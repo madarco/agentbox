@@ -28,14 +28,18 @@ import {
 import { findLeaks, removeLeaks } from './lib/sweep.js';
 import { parseTargets, type Target } from './lib/targets.js';
 import { runLinuxTarget, prepareLinuxSsh } from './lib/linux.js';
+import { macosBoxBudget, vzHostSkip } from './lib/vz.js';
 import { SCENARIOS } from './scenarios/index.js';
 
 const HELP = `pnpm e2e [options]   — pre-release e2e run (docs/release-e2e-plan.md)
 
-  --targets <list>     docker@mac,docker@linux,remote-docker,daytona,hetzner,vercel,e2b | all
-                       (default docker@mac). Opt-in, never in "all": team@hetzner (S11:
-                       deploys a control box, uses the Linux test VM as a second person)
-  --scenarios <list>   s1..s11 (default all)
+  --targets <list>     docker@mac,docker@linux,remote-docker,daytona,hetzner,vercel,e2b,
+                       vz,vz-omarchy,vz-macos | all (default docker@mac). The vz targets
+                       run only on an Apple silicon Mac and skip elsewhere. Opt-in, never
+                       in "all": team@hetzner (S11: deploys a control box, uses the Linux
+                       test VM as a second person)
+  --scenarios <list>   s1..s12 (default all)
+  --plan               print what would run on each target (steps, skips and why), run nothing
   --reuse-bake         keep the previous run's bakes; S1 checks them instead of re-baking
   --no-build           reuse the last packed tarball instead of rebuilding
   --tarball <path>     install this tarball (implies --no-build)
@@ -78,15 +82,37 @@ async function startHub(log: string): Promise<void> {
   );
 }
 
+function scenariosFor(t: Target, scenarioIds: string[]) {
+  return SCENARIOS.filter(
+    (s) => scenarioIds.includes(s.id) && (!t.scenarios || t.scenarios.includes(s.id)),
+  );
+}
+
+function boxBudget(t: Target): number {
+  return t.provider === 'vz-macos' ? macosBoxBudget(t.maxBoxes) : t.maxBoxes;
+}
+
 async function runTarget(
   t: Target,
   scenarioIds: string[],
   opts: RunOptions,
 ): Promise<ScenarioResult[]> {
-  const budget = new Budget(t.maxBoxes);
-  const defs = SCENARIOS.filter(
-    (s) => scenarioIds.includes(s.id) && (!t.scenarios || t.scenarios.includes(s.id)),
-  );
+  const defs = scenariosFor(t, scenarioIds);
+  const hostSkip = vzHostSkip(t);
+  if (hostSkip) {
+    progress(`${t.id}: skipped (${hostSkip})`);
+    return defs.map((d) => ({
+      id: d.id,
+      title: d.title,
+      target: t.id,
+      status: 'skip' as const,
+      skipReason: hostSkip,
+      startedAt: new Date().toISOString(),
+      durationMs: 0,
+      steps: [],
+    }));
+  }
+  const budget = new Budget(boxBudget(t));
   const results: ScenarioResult[] = [];
   const s1 = defs.find((d) => d.id === 's1');
   if (s1) {
@@ -126,6 +152,35 @@ async function runTarget(
   return [...results, ...rest];
 }
 
+/** `--plan`: the matrix a run would execute, with every skip and its reason. Runs nothing. */
+function printPlan(targets: Target[], scenarioIds: string[], opts: RunOptions): void {
+  const out = (line: string) => process.stdout.write(`${line}\n`);
+  for (const t of targets) {
+    const hostSkip = vzHostSkip(t);
+    out(
+      `${t.id}${hostSkip ? `: SKIP, ${hostSkip}` : ` (at most ${String(boxBudget(t))} boxes at once)`}`,
+    );
+    if (hostSkip) continue;
+    for (const d of scenariosFor(t, scenarioIds)) {
+      const skip = d.skipOn?.(t, opts);
+      out(`  ${d.id} ${d.title}${skip ? `: skip, ${skip}` : ''}`);
+      if (skip) continue;
+      const steps = typeof d.steps === 'function' ? d.steps(t, opts) : d.steps;
+      const edges = typeof d.edges === 'function' ? d.edges(t, opts) : (d.edges ?? []);
+      for (const [kind, list] of [
+        ['step', steps],
+        ['edge', edges],
+      ] as const) {
+        for (const st of list) {
+          const why = st.skipOn?.(t, opts);
+          const mark = why ? `skip, ${why}` : st.expectedFail ? 'expected-fail' : '';
+          out(`    ${kind} ${st.name}${mark ? `  [${mark}]` : ''}`);
+        }
+      }
+    }
+  }
+}
+
 async function main(): Promise<number> {
   const { values } = parseArgs({
     options: {
@@ -141,6 +196,7 @@ async function main(): Promise<number> {
       repo2: { type: 'string' },
       'run-id': { type: 'string' },
       worker: { type: 'boolean', default: false },
+      plan: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
     allowPositionals: false,
@@ -159,6 +215,19 @@ async function main(): Promise<number> {
     if (!SCENARIOS.some((s) => s.id === id)) throw new Error(`unknown scenario ${id}`);
   }
   const runId = values['run-id'] ?? runIdNow();
+  if (values.plan) {
+    printPlan(targets, scenarioIds, {
+      runId,
+      runDir: '',
+      keep: values.keep,
+      judge: !values['no-judge'],
+      reuseBake: values['reuse-bake'],
+      tray: !values['no-tray'] && process.platform === 'darwin',
+      agentsFor,
+      cleanup: async () => undefined,
+    });
+    return 0;
+  }
   const sha = git(['rev-parse', 'HEAD']);
   const runDir = join(RUNS_DIR, `${sha.slice(0, 10) || 'nosha'}-${runId}`);
   mkdirSync(runDir, { recursive: true });
@@ -220,7 +289,7 @@ async function main(): Promise<number> {
   const sweepLog = join(runDir, 'sweep.log');
   if (!values.keep) {
     progress('sweep: leftovers');
-    for (const t of localTargets) {
+    for (const t of localTargets.filter((x) => !vzHostSkip(x))) {
       try {
         const leaks = await findLeaks(t, runId, sweepLog);
         const left = await removeLeaks(t, leaks, sweepLog);

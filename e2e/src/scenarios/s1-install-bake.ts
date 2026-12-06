@@ -1,13 +1,13 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { PtySession, driveAvailable } from '../lib/drive.js';
 import { AGENTBOX_BIN, E2E_HOME, E2E_HUB_PORT, E2E_ROOT, killStaleHub } from '../lib/env.js';
-import { ab, poll, run } from '../lib/exec.js';
-import { hubFetch, hubTarget } from '../lib/hub.js';
+import { ab, abJson, poll, run } from '../lib/exec.js';
+import { hubFetch, hubTarget, lanIp } from '../lib/hub.js';
 import { judge } from '../lib/judge.js';
 import type { Ctx, ScenarioDef } from '../lib/runner.js';
 import { LINUX_VM_ALIAS, type Target } from '../lib/targets.js';
+import { isVzTarget } from '../lib/vz.js';
 
 /** Target-independent checks run once per host, on its docker target. */
 const primaryOnly = (t: Target): string | undefined =>
@@ -32,13 +32,6 @@ function statusBlock(out: string, provider: string): string {
   if (start < 0) return '';
   const end = lines.findIndex((l, i) => i > start && /^\S.*:$/.test(l));
   return lines.slice(start, end < 0 ? undefined : end).join('\n');
-}
-
-function lanIp(): string | undefined {
-  for (const addrs of Object.values(networkInterfaces())) {
-    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
-  }
-  return undefined;
 }
 
 async function port8787Owner(): Promise<string> {
@@ -237,6 +230,33 @@ export const s1: ScenarioDef = {
       group: 'bake',
       skipOn: (t) => (t.kind === 'docker' ? 'docker needs no login' : undefined),
       fn: async (ctx) => {
+        if (isVzTarget(ctx.target)) {
+          // No login: the host is the credential. `doctor` checks it (Apple silicon, the
+          // Command Line Tools that build the helper, free disk, macOS 27 for vz-macos).
+          const report = await abJson<{
+            groups?: Array<{
+              title: string;
+              results: Array<{ label: string; status: string; detail?: string }>;
+            }>;
+          }>(['doctor', '-p', ctx.target.provider, '--json'], {
+            log: ctx.log,
+            timeoutMs: 120_000,
+            // It exits non-zero while the base is missing.
+            allowFail: true,
+          });
+          const rows = (report.groups ?? [])
+            .filter((g) => g.title === ctx.target.provider)
+            .flatMap((g) => g.results);
+          if (!rows.length) throw new Error(`doctor -p ${ctx.target.provider} reported no rows`);
+          // The base rows say "not baked yet" before the bake; the next step bakes it.
+          const failed = rows.filter((r) => r.status === 'fail' && !/base/i.test(r.label));
+          if (failed.length)
+            throw new Error(
+              `doctor: ${failed.map((r) => `${r.label}: ${r.detail ?? 'fail'}`).join('; ')}`,
+            );
+          ctx.note(rows.map((r) => `${r.label} ${r.status}`).join(', '));
+          return;
+        }
         if (ctx.target.kind === 'remote-docker') {
           await ab(['remote-docker', 'add', LINUX_VM_ALIAS, LINUX_VM_ALIAS], {
             log: ctx.log,

@@ -21,6 +21,11 @@ CLI, not the raw commits.
 - **Your own box instructions.** `agentbox instructions show|edit|set|clear|apply` stores Markdown that is appended to the system prompt of every box you own, for every agent.
 - **One-time sign-in links for testing a hub with users.** `agentbox hub sign-in-link <email>`, off unless the hub sets `hub.signInLinks` (`hub update --sign-in-links`).
 - **`agentbox hub update --rebake`** queues a bake of every provider base on the hub after an update.
+- **Apple VZ provider (preview): Linux VMs on your Mac.** `agentbox prepare --provider vz` bakes an Ubuntu base once, and `agentbox vz claude` runs each box in its own VM with its own kernel and Docker, no Docker Desktop and no cloud. `stop` saves the VM's memory and `start` restores it; checkpoints are APFS clones.
+- **macOS boxes (`vz-macos`, preview).** A macOS VM per box on a macOS 27 Mac, baked from Apple's restore image, running Claude Code, Codex, OpenCode or Pi, with the Mac's Xcode shared read-only (`box.vzMacosXcode`). At most two run at once, as macOS allows.
+- **Omarchy boxes (`vz-omarchy`, preview).** An Omarchy (Arch Linux and Hyprland) desktop VM per box, installed unattended from Omarchy's pinned ISO.
+- **A vz box's screen, here and from another device.** `agentbox screen` opens any vz box's desktop over noVNC, and the hub serves that viewer to a browser on another device through a short-lived screen ticket.
+- **`agentbox screen --native`** opens a `vz-macos` or `vz-omarchy` box's own VM window on the hub's Mac (`--hide` closes it, `--screenshot <file>` saves a PNG); the menu-bar app's Show Screen does the same.
 
 ### Changed
 

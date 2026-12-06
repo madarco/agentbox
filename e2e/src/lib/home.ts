@@ -6,13 +6,22 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { stringify } from 'yaml';
-import { E2E_HOME, E2E_HUB_PORT, E2E_PREFIX, REAL_HOME, assertIsolatedHome } from './env.js';
+import {
+  E2E_HOME,
+  E2E_HUB_PORT,
+  E2E_PREFIX,
+  E2E_ROOT,
+  REAL_HOME,
+  assertIsolatedHome,
+} from './env.js';
+import { VZ_CACHE_DIRS, stopE2eVzHelpers } from './vz.js';
 
 const REAL_STATE = join(REAL_HOME, '.agentbox');
 const STATE = join(E2E_HOME, '.agentbox');
@@ -92,11 +101,16 @@ export function bootstrapHome(opts: HomeOptions): void {
       ? readFileSync(join(STATE, 'config.yaml'), 'utf8')
       : undefined;
 
+  stopE2eVzHelpers();
+  const vzKeep = join(E2E_ROOT, 'vz-keep');
+  stashVz(vzKeep, opts.reuseBake);
+
   rmSync(E2E_HOME, { recursive: true, force: true });
   mkdirSync(STATE, { recursive: true, mode: 0o700 });
   mkdirSync(join(E2E_HOME, 'tmux'), { recursive: true, mode: 0o700 });
 
   for (const [f, buf] of kept) writeFileSync(join(STATE, f), buf);
+  restoreVz(vzKeep);
 
   writeFileSync(join(STATE, 'config.yaml'), stringify(e2eConfig(keptConfig)));
 
@@ -150,6 +164,45 @@ export function bootstrapHome(opts: HomeOptions): void {
     ].join('\n'),
   );
   writeFileSync(join(E2E_HOME, '.zprofile'), `export PATH="${join(E2E_PREFIX, 'bin')}:$PATH"\n`);
+}
+
+/**
+ * Move the vz download and build caches (and, on `--reuse-bake`, the baked bases) out of
+ * the home before it is wiped: a macOS bake alone downloads a 26 GB IPSW. Same volume,
+ * so a rename.
+ */
+function stashVz(keep: string, reuseBake: boolean): void {
+  rmSync(keep, { recursive: true, force: true });
+  const vz = join(STATE, 'vz');
+  if (!existsSync(vz)) return;
+  mkdirSync(keep, { recursive: true });
+  for (const name of [...VZ_CACHE_DIRS, ...(reuseBake ? ['bases'] : [])]) {
+    if (existsSync(join(vz, name))) renameSync(join(vz, name), join(keep, name));
+  }
+}
+
+/**
+ * Put the stashed vz dirs back. A cache the e2e home has never filled is seeded from the
+ * user's own `~/.agentbox/vz` with APFS clones (`cp -c`: no extra disk, the original is
+ * only read); a failed clone just means the bake downloads it.
+ */
+function restoreVz(keep: string): void {
+  const vz = join(STATE, 'vz');
+  mkdirSync(vz, { recursive: true });
+  if (existsSync(keep)) {
+    for (const name of readdirSync(keep)) renameSync(join(keep, name), join(vz, name));
+    rmSync(keep, { recursive: true, force: true });
+  }
+  if (process.platform !== 'darwin') return;
+  for (const name of ['ipsw', 'images']) {
+    const src = join(REAL_STATE, 'vz', name);
+    if (existsSync(join(vz, name)) || !existsSync(src)) continue;
+    try {
+      execFileSync('cp', ['-cRp', src, join(vz, name)], { stdio: 'ignore' });
+    } catch {
+      rmSync(join(vz, name), { recursive: true, force: true });
+    }
+  }
 }
 
 function e2eConfig(previous: string | undefined): Record<string, unknown> {

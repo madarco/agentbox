@@ -85,13 +85,15 @@ agentbox config set box.dockerCacheShared true --global
 The compose + buildx plugins land in the base at bake time. If you prepared a hetzner/vercel/e2b base before they were added, re-run `agentbox prepare --provider <name>` to pick them up (docker-provider boxes get them with the next image pull/build automatically).
 </Callout>
 
-| Provider         | DinD                                                                  |
-| ---------------- | --------------------------------------------------------------------- |
-| docker (default) | Yes — per-box volume; `--shared-docker-cache` available               |
-| daytona          | Yes — auto-launched; no shared-cache option                           |
-| hetzner          | Yes — runs inside the VPS, baked into the prepare snapshot            |
-| vercel           | Yes — baked into the prepare snapshot; auto-launched on create/resume |
-| e2b              | Yes — baked into the prepare template; auto-launched on create/resume |
+| Provider         | DinD                                                                    |
+| ---------------- | ----------------------------------------------------------------------- |
+| docker (default) | Yes — per-box volume; `--shared-docker-cache` available                 |
+| daytona          | Yes — auto-launched; no shared-cache option                             |
+| hetzner          | Yes — runs inside the VPS, baked into the prepare snapshot              |
+| vercel           | Yes — baked into the prepare snapshot; auto-launched on create/resume   |
+| e2b              | Yes — baked into the prepare template; auto-launched on create/resume   |
+| vz, vz-omarchy   | Yes — a Linux kernel per box; baked into the base, started with the box |
+| vz-macos         | No — a macOS guest gets no nested virtualization                        |
 
 ```bash
 agentbox shell <cloud-box> -- docker info

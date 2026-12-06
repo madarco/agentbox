@@ -778,6 +778,51 @@ the hub, a full `agentbox vz-omarchy claude` through the CLI and hub. Omarchy's 
 An e2e scenario for `vz` on the owner's Mac (CI runners cannot run VZ guests), the public provider page, the
 tray release that shows `vz*` boxes, the changelog line.
 
+Built (2026-12-06, `feat/vz-phase8`), nothing run live.
+
+- **e2e.** Three targets in `pnpm e2e` (`e2e/src/lib/targets.ts`), all in `--targets all`: `vz` (S1-S5, S9,
+  S12), `vz-omarchy` (S1-S5, S12; checkpoint steps skip) and `vz-macos` (S1-S3, S5, S12; no S4 because its
+  postgres runs in docker, no checkpoints, no restore check because `stop` is a guest shutdown). Each skips,
+  with the reason, off an Apple silicon Mac, and `vz-macos` also off macOS < 27 or when two macOS VMs already
+  run outside the e2e home (`e2e/src/lib/vz.ts`, from the `agentbox-vz` helper processes). `vz-macos` holds at
+  most two boxes, less the user's own running macOS VMs. S1 runs `doctor -p <provider> --json` in place of a
+  login. New S12 (`s12-vz-screen.ts`): `nativeScreen` in the payload, `screen --native` open/focus/hide (and
+  the headless refusal on `vz`), `--screenshot` PNG + judge, web VNC from the Mac's LAN address through a
+  screen ticket (302, sandboxed noVNC page, RFB greeting over the proxied WebSocket, the macOS noVNC patch),
+  and a headless-Chrome picture of that viewer + judge. S3 gains "stop saved the VM and start restored it"
+  from the box's `lifecycle.log`; a cold boot passes only on a locked screen. Steps that need an unlocked
+  screen skip on a locked one, and window steps wait for a locked screen or a minute without input. The
+  e2e home now keeps `~/.agentbox/vz/{images,ipsw,bin}` across runs (bases too on `--reuse-bake`), seeds an
+  empty cache from the user's own with APFS clones, stops every e2e helper before wiping the home, and the
+  sweep removes leaked vz box dirs. `pnpm e2e --plan` prints the matrix with every skip and runs nothing.
+  The gate: `pnpm e2e --targets vz,vz-omarchy,vz-macos --no-tray`, with the screen unlocked and the Mac idle.
+- **Docs.** `vz.mdx` reordered (Linux, macOS, Omarchy, then the screen for all three), a three-way comparison
+  table at the top, the stale "macOS and Omarchy come later" callout and the Omarchy checkpoint key removed;
+  the three providers added to core concepts, the DinD table, the CLI provider paragraph, `box.size` and the
+  bench page list.
+- **Changelog.** Five `[Unreleased]` bullets (the three providers, web VNC from another device, `screen
+  --native`), all marked preview.
+- **Tray** (`feat/vz-screen`): provider labels, settings icons and setup cards for the three providers.
+
+Found while doing it, left as is: bench rows from a vz box cannot be posted. `BENCH_PROVIDER_IDS` lists the
+three vz pages, but `PROVIDER_IDS` in `packages/usage-view/src/schema.ts` (and so the `BENCH_PROVIDERS`
+enum the receiver validates) does not include them.
+
+**Still unverified live across Phases 2-7** (the e2e gate covers the starred ones on an unlocked, idle Mac):
+
+- A logged-in agent turn that pushes through the CLI, hub and relay, on every kind: `agentbox claude
+  --provider vz` (Phase 2), `vz-macos` (Phase 6) and `vz-omarchy` (Phase 7) (*, S2).
+- A successful restore after `stop` on an unlocked screen, through the helper (Phases 1, 3) (*, S3), and
+  save/restore across a real host reboot (Phase 3, not in the gate).
+- A window screenshot PNG with the screen unlocked, for `vz-macos` and `vz-omarchy` (Phase 4) (*, S12), and
+  whether a closed window leaves the window server's list.
+- A macOS picture over web VNC with the screen unlocked (Phase 4) (*, S12), and remote web VNC for docker
+  and hetzner boxes through the same proxy (not in the gate).
+- The Omarchy web VNC route from the hub and a full `agentbox vz-omarchy claude` (Phase 7) (*, S12 and S2).
+- `xcodebuild` in a `vz-macos` box from a shared real Xcode (Phase 6; this Mac has no Xcode; not in the gate).
+- Git LFS, openclaw and adding an agent to a live box on `vz-macos` (Phase 6, open).
+- A tray build that shows `vz*` boxes, not yet released (no tray release in this phase).
+
 ### Phase 9: CI-built bases, downloaded by fingerprint
 
 Only after the local bakes work. CI builds the `vz` and `vz-omarchy` bases and publishes them to GHCR as OCI

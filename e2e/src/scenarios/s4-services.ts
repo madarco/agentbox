@@ -32,6 +32,10 @@ export const s4: ScenarioDef = {
     'TOP-001',
   ],
   boxes: 1,
+  skipOn: (t) =>
+    t.lacks?.includes('dind')
+      ? `express-ready runs postgres in docker, and ${t.provider} has no in-box docker`
+      : undefined,
   steps: [
     {
       name: 'start examples/express-ready in a box',
