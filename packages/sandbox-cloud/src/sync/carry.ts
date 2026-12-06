@@ -172,8 +172,8 @@ async function uploadOneEntry(args: UploadOneArgs): Promise<void> {
   // Backends that declare `stageFilesAsRoot` (vercel, e2b, and any plugin whose
   // exec user is unprivileged) run the whole chain as root — see that field's
   // doc for why each one needs it. Ownership stays correct because the chown
-  // names the box user (`vscode:`, see chownTarget) rather than a hardcoded number, so the files land on
-  // the real vscode uid whatever `useradd` picked. Backends that leave it unset
+  // names the box user (`vscode:`, see chownTarget) rather than a number, so
+  // the files land on the real vscode uid whatever `useradd` picked. Backends that leave it unset
   // (hetzner, daytona) keep their existing, working non-root path.
   const execOpts = args.backend.stageFilesAsRoot ? { user: 'root' as const } : undefined;
   const res = await args.backend.exec(args.handle, cmd, execOpts);

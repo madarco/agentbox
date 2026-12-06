@@ -26,7 +26,7 @@ BOX_USER="${AGENTBOX_BOX_USER:-vscode}"
 NODE_MAJOR=24
 NOVNC_TAG=v1.6.0
 # tmux is built from source: macOS ships none and the base has no package manager. Pinned with
-# the release tarballs' sha256 (the same values Homebrew's formulae check).
+# the sha256 of each release tarball, checked before it is built.
 LIBEVENT_VERSION=2.1.12-stable
 LIBEVENT_SHA256=92e6de1be9ec176428fd2367677e61ceffc2ee1cb119035037a27d346b0403bb
 UTF8PROC_VERSION=2.10.0
@@ -246,7 +246,9 @@ TMUX
 done_ "tmux $TMUX_VERSION (from source)"
 
 step "corepack (pnpm + yarn shims)"
-/usr/local/bin/corepack enable --install-directory /usr/local/bin pnpm yarn
+# corepack is `#!/usr/bin/env node`; the bake runs this script with the non-login PATH (no
+# /usr/local/bin), so put node on it.
+PATH="/usr/local/bin:$PATH" /usr/local/bin/corepack enable --install-directory /usr/local/bin pnpm yarn
 done_ "corepack (pnpm + yarn shims)"
 
 step "git system config"
@@ -345,8 +347,9 @@ python3 -m venv /usr/local/lib/agentbox-websockify
 /usr/local/lib/agentbox-websockify/bin/pip install --quiet --disable-pip-version-check websockify
 ln -sf /usr/local/lib/agentbox-websockify/bin/websockify /usr/local/bin/websockify
 rm -rf /usr/local/share/novnc
-git clone --quiet --depth 1 --branch "$NOVNC_TAG" https://github.com/novnc/noVNC /usr/local/share/novnc \
-  || git clone --quiet --depth 1 https://github.com/novnc/noVNC /usr/local/share/novnc
+# The CLT git, not the shim above (which hands a clone to the host relay).
+/usr/bin/git clone --quiet --depth 1 --branch "$NOVNC_TAG" https://github.com/novnc/noVNC /usr/local/share/novnc \
+  || /usr/bin/git clone --quiet --depth 1 https://github.com/novnc/noVNC /usr/local/share/novnc
 rm -rf /usr/local/share/novnc/.git
 install -m 0755 "$SRC/agentbox-vnc-start" /usr/local/bin/agentbox-vnc-start
 /usr/local/bin/websockify --help >/dev/null

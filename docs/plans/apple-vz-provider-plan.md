@@ -666,6 +666,30 @@ the credentials file as on Linux, so neither is in this phase any more. Declarin
 of the literal is later cleanup. Done when `agentbox claude --provider vz-macos` runs a turn and pushes, and
 `xcodebuild` works in the box.
 
+Built (2026-12-06), `docs/cloud-providers.md` §3f. The base stays agentless: `install-macos.sh` now adds a
+`vscode` group (the shared recipes say `chown vscode:vscode`), tmux 3.5a built from pinned, checksummed
+source (static libevent + utf8proc), corepack, the git/gh/host-tool shims in `/usr/local/bin`, the agent
+config files with `/Library/Application Support/ClaudeCode` symlinked to `/etc/claude-code` (where Claude
+Code on macOS reads managed settings), `/etc/profile.d/agentbox.sh` hooked from `/etc/profile` and
+`/etc/zprofile`, and an sshd `SetEnv PATH` so the attach's non-login `zsh -c` finds tmux and the shims. The
+reboot check also wants tmux and the git shim. Agent recipes run unchanged: claude (native installer), codex,
+opencode and pi; any other agent is refused at create (`assertVzMacosAgents`). BSD fixes in the shared box
+scripts, Linux behaviour unchanged: credential placement `mv -fh` on darwin (`-fT` elsewhere), carry's
+default chown is `vscode:` (no `--reference` on BSD), the workspace wipe uses `find -H` (`/workspace` is a
+symlink), and the detached-agent probe clock falls back to whole seconds without `%N`. Xcode: the host's
+Xcode.app, named by the global-only `box.vzMacosXcode`, is shared read-only over virtiofs, mounted at
+`/Applications/Xcode.app` at every boot, `xcode-select`ed, given the host's licence keys (never accepted on
+the user's behalf) and `-runFirstLaunch` once per version (`macos-xcode.ts`); no Apple ID in the box.
+Live [T] on a Phase 5 box with the new script applied: install 58 s incremental (tmux build included); all
+four agents install in 5-23 s and run `--version`; ctl bootstrap 4-6 s; a detached claude tmux session over
+raw SSH renders claude's welcome screen; the git shim takes `git push`; the share mounts and re-mounts after
+stop/start (fake Xcode stub, so `xcode-select` refused it as expected). Full rebake on 27.2.1 [T]: 505 s
+with the IPSW cached (`install-macos.sh` 240 s, tmux build 34 s, reboot check 27 s), base 35.8 GB on disk; a
+box from it is up in 22.5 s and a non-login SSH command finds tmux, the shims, node and pnpm. Not verified here: real
+`xcodebuild` (no Xcode on this Mac) and the full CLI/hub turn plus push (a script for that run is kept out of
+the repo). Open: Git LFS, checkpoints, openclaw on darwin, and adding an agent to a live box is not gated by
+the allowlist.
+
 ### Phase 7: Omarchy
 
 `prepare --provider vz-omarchy` from the pinned ISO (4.6.0) through Omarchy's cidata autoinstall, the LUKS
