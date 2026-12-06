@@ -30,11 +30,33 @@ $ agent-browser open --headed https://example.com
 
 ## Links the box opens
 
-When something inside the box opens a URL — `agentbox-ctl open`, or anything that goes through `xdg-open` / `$BROWSER` (an agent's OAuth sign-in, `gh`, `git web--browse`) — it lands in the box's own browser **and** in yours.
+When something inside the box opens a URL — `agentbox-ctl open`, or anything that goes through `xdg-open` / `$BROWSER` (an agent's OAuth sign-in, `gh`, `git web--browse`) — it opens where you are: in your own browser by default, or in the box's own desktop browser.
 
-That second half needs no approval: opening a link is part of the safe host-action subset (`box.autoApproveSafeHostActions`, on by default), so the tab just appears. It is rate-limited instead of gated — 2 links per 30s and 10 per 10 minutes per box, and an identical link repeated within 30s is dropped — so a looping agent can't bury you in tabs. Past that budget the link arrives as an **Open link** card in the attach footer, `agentbox dashboard`, the hub UI, or the menu-bar app, and opens when you take it.
+Opening a link needs no approval: it is part of the safe host-action subset (`box.autoApproveSafeHostActions`, on by default), so the tab just appears. It is rate-limited instead of gated — 2 links per 30s and 10 per 10 minutes per box, and an identical link repeated within 30s is dropped — so a looping agent can't bury you in tabs. Past that budget the link arrives as an **Open link** card in the attach footer, `agentbox dashboard`, the hub UI, or the menu-bar app, and opens when you take it.
 
 The link opens on **your** machine, not on whatever machine the relay runs on. With a [remote hub](/docs/deployed-hub) the two are different computers, so the link is offered to whichever surface you're actually at; exactly one of them opens it, however many are watching. With nothing attached and the hub running locally, it just opens.
+
+### Here or in the box
+
+A box with a desktop (VNC on, the default for Linux boxes, or a vz-macos / vz-omarchy screen) can open the link in its own browser instead, the one you see with `agentbox screen`. `box.openLinksIn` picks where a link goes when nobody chooses:
+
+| Value | What happens |
+|---|---|
+| `host` (default) | Opens on your machine, no card. |
+| `box` | Opens in the box's desktop browser, no card. |
+| `ask` | Every link shows a card with **Open here** and **Open in box**. |
+
+```bash
+agentbox config set box.openLinksIn ask
+```
+
+The setting is read when the link arrives, so it applies to running boxes at once. A box without a desktop always opens links on your machine. A card offers both choices whatever the setting: in the attach footer and the dashboard press `y` to open it here, `b` to open it in the box, `n` to dismiss it; `agentbox agent approve <id> --in-box` does the same from a script.
+
+### Signing in from the box
+
+A CLI that logs in from inside the box (`claude`, `gcloud`, `gh` in web mode) waits for the provider's redirect on the box's own `localhost:<port>`. When that link opens on your machine, the hub listens on your `localhost:<port>` for the length of the sign-in and carries the callback into the box, so the login completes from your browser. The listener closes a few seconds after the callback, when the card is dismissed or sent to the box, or after 10 minutes.
+
+This works for docker, hetzner, digitalocean and vz boxes with the hub on your machine. When it cannot (the port is already used on your machine, a remote hub, or a provider that cannot forward a port yet: daytona, e2b, vercel, remote-docker), the card says so: open the link in the box instead, which reaches the box's `localhost` directly.
 
 Set `box.autoApproveSafeHostActions=false` to be asked about every link (and every other host action).
 
