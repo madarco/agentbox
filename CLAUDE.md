@@ -96,7 +96,7 @@ session); building it needs a Swift 6 toolchain:
   `/api/v1/approvals` (+ `…/{id}/answer`), live events the SSE `/api/events` stream.
   With a control box configured, `agentbox hub target --json --all` lists every hub
   (`[{name, mode, url, token, onThisMachine, active, localBoxes?}]`), and a box carries `hostedHere: true` on
-  the hub that runs it, so the tray reads this machine's hub (its vz boxes) beside the control box, and sends a vz bake or create from its panel to that hub.
+  the hub that runs it, so the tray reads this machine's hub (its docker and vz boxes) beside the control box, and sends a docker or vz bake or create from its panel to that hub.
   The Manager window's Timeline reads `GET /api/v1/workspaces/{id}/timeline` (`{items, live, summary,
   github}`; a row naming a branch with a known GitHub repo carries `branchUrl`, and every item and live row
   carries `lane` — `{id: trunk|box:<id>|branch:<head>, kind, from?, into?, branch?, open?}` — for drawing the
