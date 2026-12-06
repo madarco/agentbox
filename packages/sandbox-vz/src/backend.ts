@@ -545,6 +545,8 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     // per box rather than baked.
     seedsAgentStaticAtCreate: true,
 
+    hostLocal: true,
+
     async provision(req: CloudProvisionRequest): Promise<CloudHandle> {
       const log = req.onLog ?? (() => {});
       const source = resolveBase(req, await baseForCreate(req, log), deps.home(), flavor);

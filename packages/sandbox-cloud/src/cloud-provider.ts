@@ -396,6 +396,24 @@ export async function writeWakeAgentEnv(
   );
 }
 
+/**
+ * The create request a backend actually acts on. A relative `-w ../repo` is made
+ * absolute (mirroring the docker provider): the git-clone seed reads `file://../repo`
+ * as host `/repo`, and the record's workspacePath must not depend on the caller's
+ * cwd. A host-local backend (a VM on this machine) drops `controlPlaneUrl`, so it
+ * never registers on a control box that cannot reach it.
+ */
+export function normalizeCreateRequest(
+  backend: Pick<CloudBackend, 'hostLocal'>,
+  req: CreateBoxRequest,
+): CreateBoxRequest {
+  return {
+    ...req,
+    ...(req.workspacePath ? { workspacePath: resolve(req.workspacePath) } : {}),
+    ...(backend.hostLocal ? { controlPlaneUrl: undefined } : {}),
+  };
+}
+
 export function createCloudProvider(
   backend: CloudBackend,
   opts: CreateCloudProviderOptions = {},
@@ -882,16 +900,7 @@ export function createCloudProvider(
     name: providerName,
 
     async create(reqRaw: CreateBoxRequest): Promise<CreatedBox> {
-      // Resolve the host workspace path to absolute up front, mirroring the
-      // docker provider (`resolve(opts.workspacePath)` in sandbox-docker's
-      // create). A relative `-w ../repo` would otherwise flow into the
-      // git-clone seed as `git clone file://../repo` — `file://` needs an
-      // absolute path, so git reads it as host `/repo` and fails with "does
-      // not appear to be a git repository". Resolving here also keeps the
-      // box record's workspacePath stable regardless of the caller's cwd.
-      const req: CreateBoxRequest = reqRaw.workspacePath
-        ? { ...reqRaw, workspacePath: resolve(reqRaw.workspacePath) }
-        : reqRaw;
+      const req = normalizeCreateRequest(backend, reqRaw);
       const step = req.onStep ?? (() => {});
       step('preflight');
       // Refuse a workspace that isn't there BEFORE provisioning. Every downstream
