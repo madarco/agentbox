@@ -1050,11 +1050,13 @@ What deliberately stays on your machine, and why:
 
 The control box's worker clones your repo with a leased GitHub-App token, so it gets everything you've committed — but by definition **not** your untracked files or `.env`/secrets. Those are stored as the project's **seed material** in custody.
 
-Creating a cloud box from your laptop pushes the seed automatically. To register a project before creating a box from it — so a web-UI create has the files it needs:
+Creating a cloud box from your laptop pushes the seed automatically. To register a project before creating a box from it, run this in the project's folder:
 
 ```bash
 agentbox hub project push
 ```
+
+It uploads the seed and adds the repo to the control box's projects, so the web UI and the macOS tray list the project and can create a box from it straight away. Boxes the control box builds from it group under it; once you create a box from a PC's folder, that folder's project takes its place, so the repo is listed once. The folder needs a git `origin`: the control box builds every box by cloning it, so the command refuses a folder without one. Running it again is safe: it reports the project as already registered.
 
 The seed is filed under the repo's key (`projects/github.com__owner__repo/`), so every spelling of one origin (ssh or https, any case, an ssh host alias from your `~/.ssh/config`) lands in one place, and a GitHub and a GitLab repo of the same name stay apart. Your laptop expands its own ssh aliases and sends the key with the create, since the control box cannot read your ssh config. Seeds pushed by an older CLI under the old `owner__repo` name are still read, as long as the seed's recorded origin is the same repo; nothing needs re-pushing.
 

@@ -11,6 +11,7 @@ import * as seed from '../app/(projects)/api/v1/projects/[id]/seed/route';
 import * as repos from '../app/(projects)/api/v1/projects/[id]/repos/route';
 import * as config from '../app/(projects)/api/v1/projects/[id]/config/route';
 import * as multiRepo from '../app/(projects)/api/v1/projects/multi-repo/route';
+import * as repoProject from '../app/(projects)/api/v1/projects/repo/route';
 import * as checkouts from '../app/(projects)/api/v1/checkouts/route';
 import * as checkpoints from '../app/(projects)/api/v1/checkpoints/route';
 import * as checkpointDefault from '../app/(projects)/api/v1/checkpoints/default/route';
@@ -20,6 +21,7 @@ type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) 
 const STATIC: Record<string, Record<string, unknown>> = {
   '/api/v1/projects': projects,
   '/api/v1/projects/multi-repo': multiRepo,
+  '/api/v1/projects/repo': repoProject,
   '/api/v1/checkouts': checkouts,
   '/api/v1/checkpoints': checkpoints,
   '/api/v1/checkpoints/default': checkpointDefault,

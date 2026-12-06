@@ -32,6 +32,7 @@ import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
 import { resolveCreateRepos, sameRepoSet } from '../../(projects)/lib/multi-repo-create';
 import { checkProjectConfig, overlayKeys } from '../../(projects)/lib/project-config';
 import { createMultiRepoStore, type MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
+import type { RepoProjectStore } from '../../(projects)/lib/repo-project-store';
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
@@ -61,10 +62,12 @@ import { runCreateGates } from './create-gates';
 export function createBoxCreateBackend({
   handle,
   multiRepoStore,
-}: Pick<BoxBackendDeps, 'handle'> & { multiRepoStore?: MultiRepoStore }): Pick<
-  HubBackend,
-  'create' | 'createPreflight'
-> {
+  repoProjects,
+}: Pick<BoxBackendDeps, 'handle'> & {
+  multiRepoStore?: MultiRepoStore;
+  /** Repos registered by URL (`hub project push`): a project id with nothing else behind it. */
+  repoProjects?: Pick<RepoProjectStore, 'get'>;
+}): Pick<HubBackend, 'create' | 'createPreflight'> {
   const projects = (): MultiRepoStore => (multiRepoStore ??= createMultiRepoStore());
 
   /**
@@ -128,6 +131,8 @@ export function createBoxCreateBackend({
     // recorded while it was there, then to a box registration's git identity.
     const entry = (await listProjectsConfigured()).find((e) => e.hash === projectId);
     if (entry?.originUrl) return entry.originUrl;
+    const registered = await repoProjects?.get(projectId, scope).catch(() => null);
+    if (registered) return registered.originUrl;
     const regs = await handle.store.listBoxes(scope).catch(() => []);
     for (const reg of regs) {
       if (!reg.originUrl) continue;

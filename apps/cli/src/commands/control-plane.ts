@@ -20,9 +20,7 @@ import {
   type HubGitAuthMode,
 } from '@agentbox/config';
 import {
-  DEFAULT_ENV_PATTERNS,
   CP_WORKER_CLONE_PREFIX,
-  projectSlugAtEdge,
   repoKeyAtEdge,
   hubBearerFor,
   readPreparedStateRaw,
@@ -35,12 +33,11 @@ import {
   deadlineFetch,
   hostReachable,
   pushPreparedToCustody,
-  pushProjectSeedToCustody,
-  readGitOriginUrl,
 } from '@agentbox/sandbox-cloud';
 
 /** Bound on the worker's seed download once the control box is known to be up. */
 const SEED_FETCH_MS = 120_000;
+import { projectSlug, runProjectPush } from '../control-plane/project-push.js';
 import {
   drainCreateJobs,
   GitHubAppLeaser,
@@ -1301,6 +1298,8 @@ export interface CustodyApiTarget {
    * gates byte-reads itself).
    */
   adminToken?: string;
+  /** A control box (or a `hub expose`d hub), not this machine's own hub. */
+  remote?: boolean;
 }
 
 /**
@@ -1346,7 +1345,7 @@ export async function resolveCustodyApiTarget(
       if (!opts.quiet) log.error(noCredentialError);
       return null;
     }
-    return { url: target.url, apiKey, adminToken };
+    return { url: target.url, apiKey, adminToken, remote: true };
   }
 
   // No control box. `remoteOnly` callers stop here (expected no-op, silent).
@@ -1487,26 +1486,6 @@ export async function resolveHubApiClient(
 ): Promise<HubApiClient | null> {
   const target = await resolveHubApiTarget(urlFlag, opts);
   return target ? new HubApiClient(target) : null;
-}
-
-/**
- * Slug a project into a custody `projects/<slug>` key: the repo-key slug
- * (`github.com__owner__repo`), else the dir name.
- *
- * Delegates to the shared `projectSlugAtEdge` — every producer and
- * consumer of the `projects/<slug>` scope MUST derive the same key from the same
- * origin, and a second local implementation is exactly how they drift apart. (It
- * did: this used to take the *first* two path segments unsanitized, while the
- * create path and the hub worker take the last two and sanitize — so for a
- * nested remote like `gitlab.com/group/subgroup/repo` a push landed under
- * `group__subgroup` while the worker looked in `subgroup__repo`.)
- */
-async function projectSlug(explicit: string | undefined, projectRoot: string): Promise<string> {
-  if (explicit) return explicit.replace(/[^A-Za-z0-9._-]/g, '-');
-  const origin = await readGitOriginUrl(projectRoot).catch(() => undefined);
-  const slug = await projectSlugAtEdge(origin);
-  if (slug) return slug;
-  return basename(projectRoot).replace(/[^A-Za-z0-9._-]/g, '-') || 'project';
 }
 
 /** Upload a set of items with a hash-skip pass; logs one line per decision. */
@@ -1742,7 +1721,7 @@ const secretsCmd = new Command('secrets')
 
 const projectPushSub = new Command('push')
   .description(
-    "Push this project's seed material (untracked files + env/secrets) to the control box, so boxes created from its web UI get the files a fresh clone can't provide. A PC create does this automatically; run this to register a project before creating a box from it.",
+    "Register this project on the control box: push its seed material (untracked files + env/secrets) and add its repo to the control box's projects, so the web UI and the tray list it and create boxes from it. A PC create pushes the seed automatically. The folder needs a git origin.",
   )
   .option('--url <url>', 'override the control-plane URL (default: relay.controlPlaneUrl)')
   .option(
@@ -1758,62 +1737,16 @@ const projectPushSub = new Command('push')
         return;
       }
       const root = (await findProjectRoot(process.cwd())).root;
-      const slug = await projectSlug(opts.project, root);
       const cfg = await loadEffectiveConfig(root).catch(() => null);
-      const client = new CustodyClient(target);
-      const res = await pushProjectSeedToCustody({
-        // Client surface: the seed rides the hub's /api/v1 custody (writes need
-        // only the API key). The create path uses the /admin sink instead.
-        sink: {
-          list: (prefix) => client.list(prefix),
-          put: async (path, data) => {
-            await client.put(path, data);
-          },
-        },
-        probeUrl: target.url,
-        slug,
-        projectRoot: root,
-        // The default env set (same one `--with-env` uses). Unlike a create —
-        // which mirrors that box's own wizard picks and must not widen them —
-        // this command has no box and no picks: the user is explicitly asking to
-        // register the project's seed, so the default set is the intent. What
-        // actually gets captured is reported below.
-        envPatterns: DEFAULT_ENV_PATTERNS,
-        // Honour the configured cap, so raising it actually admits a bigger seed.
+      const res = await runProjectPush({
+        target: { ...target, remote: target.remote === true },
+        root,
+        ...(opts.project ? { project: opts.project } : {}),
+        ...(opts.force ? { force: true } : {}),
         maxBodyBytes: cfg?.effective.relay.custodyMaxBlobBytes,
-        force: opts.force,
-        log: (line) => log.info(line),
+        log,
       });
-      if (res.unreachable) {
-        log.error(
-          `Control box unreachable at ${target.url} — nothing was pushed. The project is NOT registered; re-run when it is up.`,
-        );
-        process.exitCode = 1;
-        return;
-      }
-      const head = res.manifest.repoHeadSha?.slice(0, 8) ?? 'unknown';
-      log.success(
-        `Pushed ${String(res.uploaded)} item(s), skipped ${String(res.skipped)} unchanged → projects/${slug}/seed (at ${head}).`,
-      );
-      // Name the env files that went up. This command captures the default env
-      // set rather than a per-box selection, so the user should never have to
-      // guess which secrets now live on the control box.
-      if (res.envFiles.length > 0) {
-        log.info(`env/secret files captured: ${res.envFiles.join(', ')}`);
-      }
-      if (res.skippedTarBytes !== undefined) {
-        log.warn(
-          `The untracked-files tar (${String(Math.round(res.skippedTarBytes / 1024 / 1024))}MB) exceeded this machine's custody body cap and was NOT pushed — ` +
-            'hub-created boxes will miss those files. To include it, raise `relay.custodyMaxBlobBytes` here AND ' +
-            'AGENTBOX_CUSTODY_MAX_BLOB_BYTES on the control box (it enforces its own cap).',
-        );
-      }
-      if (res.dropped.length > 0) {
-        log.warn(
-          `The control box refused ${res.dropped.join(', ')} — hub-created boxes will miss those files. ` +
-            'If it is a size limit, raise AGENTBOX_CUSTODY_MAX_BLOB_BYTES on the control box.',
-        );
-      }
+      if (!res.ok) process.exitCode = 1;
     } catch (err) {
       handleLifecycleError(err);
     }

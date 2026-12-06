@@ -7,6 +7,7 @@ import type {
   CheckoutBackend,
   MultiRepoProjectsBackend,
   ProjectsBackend,
+  RepoProjectsBackend,
 } from '../../app/(projects)/lib/backend-types';
 import type {
   ManagerBackend,
@@ -83,6 +84,7 @@ export interface HubBackend
     CheckoutBackend,
     ProjectsBackend,
     MultiRepoProjectsBackend,
+    RepoProjectsBackend,
     AccountBackend,
     AccountLoginBackend,
     SystemBackend,
