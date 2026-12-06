@@ -38,3 +38,19 @@ export function fmtAgo(iso: string | null | undefined): string | null {
   }
   return 'just now';
 }
+
+/** GiB from MiB: whole numbers bare, the rest to one decimal (`3.6`, `8`). */
+function gibOf(mib: number): string {
+  const t = (mib / 1024).toFixed(1);
+  return t.endsWith('.0') ? t.slice(0, -2) : t;
+}
+
+/** A vz box's memory: `3.6 / 8 GB` (what the VM holds / its size). */
+export function fmtMemory(m: { usedMiB: number; sizeMiB: number }): string {
+  return `${gibOf(m.usedMiB)} / ${gibOf(m.sizeMiB)} GB`;
+}
+
+/** The same, compact for a table cell: `3.6/8G`. */
+export function fmtMemoryShort(m: { usedMiB: number; sizeMiB: number }): string {
+  return `${gibOf(m.usedMiB)}/${gibOf(m.sizeMiB)}G`;
+}

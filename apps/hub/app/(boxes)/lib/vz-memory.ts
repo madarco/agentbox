@@ -1,0 +1,57 @@
+// A running vz box's memory on this Mac (docs/plans/vz-memory-plan.md, Phase 1),
+// read from its helper when the box list is built. The list is polled (the web
+// UI, the tray, every SSE refetch), so a reading is kept a few seconds, and a
+// helper that does not answer costs one short timeout and is then left alone
+// for longer: the list never waits on a dead helper twice in a row.
+import type { Box, BoxMemory } from '../../../lib/boxes/types';
+
+const VZ_PROVIDERS: ReadonlySet<string> = new Set(['vz', 'vz-omarchy', 'vz-macos']);
+export const MEMORY_TTL_MS = 5_000;
+export const MEMORY_MISS_TTL_MS = 30_000;
+const READ_TIMEOUT_MS = 1_500;
+
+export interface VzMemoryDeps {
+  read?: (sandboxId: string) => Promise<BoxMemory | null>;
+  now?: () => number;
+}
+
+async function readFromHelper(sandboxId: string): Promise<BoxMemory | null> {
+  const vz = await import('@agentbox/sandbox-vz');
+  return vz.vzBoxMemory(sandboxId, { timeoutMs: READ_TIMEOUT_MS });
+}
+
+export function createVzMemory(deps: VzMemoryDeps = {}): { apply(box: Box): Promise<Box> } {
+  const read = deps.read ?? readFromHelper;
+  const now = deps.now ?? Date.now;
+  const cache = new Map<string, { at: number; value: BoxMemory | null }>();
+  const inflight = new Map<string, Promise<BoxMemory | null>>();
+
+  async function memoryOf(sandboxId: string): Promise<BoxMemory | null> {
+    const hit = cache.get(sandboxId);
+    if (hit && now() - hit.at < (hit.value ? MEMORY_TTL_MS : MEMORY_MISS_TTL_MS)) return hit.value;
+    const pending = inflight.get(sandboxId);
+    if (pending) return pending;
+    const p = read(sandboxId)
+      .catch(() => null)
+      .then((value) => {
+        cache.set(sandboxId, { at: now(), value });
+        inflight.delete(sandboxId);
+        return value;
+      });
+    inflight.set(sandboxId, p);
+    return p;
+  }
+
+  return {
+    async apply(box) {
+      if (!VZ_PROVIDERS.has(box.provider ?? '') || !box.sandboxId) return box;
+      if ((box.state ?? box.status) !== 'running') {
+        // A stopped box's next start is a new VM: read it fresh then.
+        cache.delete(box.sandboxId);
+        return box;
+      }
+      const memory = await memoryOf(box.sandboxId);
+      return memory ? { ...box, memory } : box;
+    },
+  };
+}

@@ -45,7 +45,8 @@ function omarchyBaseCheck(): CheckResult {
 
 /** The vz host checks, with the Omarchy base in place of the Ubuntu one. */
 export async function omarchyDoctorChecks(): Promise<CheckResult[]> {
-  const checks = await vzDoctorChecks();
+  // The memory rows cover every vz VM of this Mac; the vz group already shows them.
+  const checks = await vzDoctorChecks({ memory: false });
   if (checks.length === 1) return checks;
   return checks.map((c) => (c.label === 'base' ? omarchyBaseCheck() : c));
 }

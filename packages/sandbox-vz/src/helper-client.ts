@@ -364,15 +364,16 @@ export class HelperClient {
     return this.request<PhaseResult>('resume');
   }
 
-  /**
-   * Pause, write `<boxDir>/state.vzvmsave`, and exit. The next `spawnHelper` restores from it
-   * and deletes it once the guest runs; a start that fails keeps it. Fails with `save_unsupported` when the configuration cannot save; the caller
-   * then shuts the guest down instead.
-   */
-  memory(): Promise<MemoryResult> {
-    return this.request<MemoryResult>('memory');
+  /** What the VM costs this Mac (`MemoryResult`). */
+  memory(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<MemoryResult> {
+    return this.request<MemoryResult>('memory', {}, { timeoutMs });
   }
 
+  /**
+   * Pause, write `<boxDir>/state.vzvmsave`, and exit. The next `spawnHelper` restores from it
+   * and deletes it once the guest runs; a start that fails keeps it. Fails with `save_unsupported`
+   * when the configuration cannot save; the caller then shuts the guest down instead.
+   */
   async save(timeoutMs = 120_000): Promise<SaveResult> {
     const r = await this.request<SaveResult>('save', {}, { timeoutMs });
     await this.waitForExit(10_000);

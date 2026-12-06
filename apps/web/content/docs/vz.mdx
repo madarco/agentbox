@@ -112,6 +112,16 @@ A checkpoint is an APFS clone of the box's disk under `~/.agentbox/vz/checkpoint
 
 Before a box starts, AgentBox checks that the Mac can hold it: its memory, minus what running vz boxes hold, minus 20% of RAM (at least 4 GB) kept for macOS. A start that does not fit is refused with the numbers rather than letting the Mac swap.
 
+## Memory
+
+A box's memory is reserved by its size but taken from the Mac only as the guest touches it, and nothing is given back while the box runs:
+
+- An **Omarchy** box costs about 3.5 GB after boot. Once it has run a build (or anything that fills the page cache) it holds its full size, and keeps it.
+- A **macOS** box holds its full size from boot.
+- A box started from its saved memory (`agentbox start` after `agentbox stop`) holds its full size at once.
+
+Only `agentbox stop` gives the memory back (a paused box keeps it). See what each running box holds against its size with `agentbox status <box>` (`memory  3.6 / 8 GB`), the MEM column of `agentbox ls` (and `memory` in `ls --json`), the box's page in the hub, or the menu-bar app. `agentbox doctor` lists every running vz VM and their total against your Mac's RAM and the reserve kept for macOS. A box restored from its saved memory is counted at its size plus VZ's overhead (about 600 MB), as macOS reads it high after a restore.
+
 ## Disk and cleanup
 
 `agentbox doctor` shows what vz keeps on disk (bases, boxes and their save files, checkpoints, downloaded images) and how many of macOS's NAT addresses are in use. A clone's size counts the blocks it shares with its base, so the free space on the volume is the honest number.
@@ -120,7 +130,7 @@ Before a box starts, AgentBox checks that the Mac can hold it: its memory, minus
 
 ## Caveats
 
-- **The VMs live on your Mac.** They use its memory while they run (a paused box keeps it; a stopped one does not).
+- **The VMs live on your Mac.** They use its memory while they run (a paused box keeps it; a stopped one does not). See [Memory](#memory).
 - **A refused restore costs processes, not files.** See [Stop and start](#stop-and-start).
 - **Arm64 only.** The guest is arm64 Linux, so images and binaries must have an arm64 build. Google Chrome has none; the in-box browser is Chromium, fetched on first use.
 

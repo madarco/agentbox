@@ -111,6 +111,9 @@ const server = createServer((c) => {
           reply({ ok: true, result: { path: req.path, bytes: png.length, windowId, width: 960, height: 600 } });
         }
       }
+      else if (req.op === 'memory') {
+        reply({ ok: true, result: { configuredMiB: 8192, vmPid: process.pid, footprintMiB: bootedFrom === 'restore' ? 10097 : 3710 } });
+      }
       else if (req.op === 'save') {
         writeFileSync(f('state.vzvmsave'), 'x');
         reply({ ok: true, result: { path: f('state.vzvmsave'), bytes: 1, ms: 1 } });
