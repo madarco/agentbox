@@ -239,6 +239,7 @@ The bake downloads Omarchy's pinned 4.6.0 aarch64 ISO (about 6 GB, checked again
 **Caveats.**
 
 - **No idle lock.** The screen is reached through the VM window or your own VNC session, and the box user has a random password nobody knows, so the bake turns hypridle's lock off and every boot turns on Omarchy's own "stay awake" setting, which keeps the Omarchy shell from locking after 5 idle minutes.
+- **Terminals open in the project.** A terminal that would open in the home folder opens in `/workspace`, and Omarchy's agent launcher, which starts in `~/Work`, lands there too (`~/Work` is a link to `/workspace`), so `claude` starts in a folder it already trusts. Omarchy's first-run invitations (agent setup, themes, Wi-Fi) are left out of the base, since AgentBox has already set up the agent.
 - **No checkpoints.** `agentbox checkpoint` and `--snapshot` refuse a `vz-omarchy` box.
 - **Omarchy's own shortcuts.** Omarchy's tmux configuration binds some keys (for example Alt-Return) at the top level, which an agent's TUI under tmux may expect for itself.
 - **Pinned packages.** The base keeps the ISO's packages. A few tools Omarchy does not ship (npm, git-lfs, wayvnc) come from the Arch Linux ARM mirror at bake time, and noVNC and websockify from their pinned releases.

@@ -202,6 +202,18 @@ case $- in
 esac
 PROFILE
 chmod 0644 /etc/profile.d/agentbox.sh
+# Omarchy's terminals run non-login shells, which read /etc/bash.bashrc instead, and open in
+# $HOME; the project is where claude is already trusted.
+if ! grep -q 'agentbox: start in /workspace' /etc/bash.bashrc; then
+  cat >> /etc/bash.bashrc <<'BASHRC'
+# agentbox: start in /workspace, the box's project, when a terminal opens in $HOME.
+if [[ $- == *i* && $PWD == "$HOME" && -d /workspace ]]; then cd /workspace; fi
+BASHRC
+fi
+# Omarchy's agent launcher (omarchy-agent) starts in ~/Work; the link sends it to the project.
+rm -rf "$BOX_HOME/Work"
+ln -s /workspace "$BOX_HOME/Work"
+chown -h "$BOX_USER:$BOX_USER" "$BOX_HOME/Work"
 done_ "login-shell shim (/etc/profile.d/agentbox.sh)"
 
 step "sshd hardening drop-in"
