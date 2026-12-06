@@ -115,6 +115,8 @@ export interface HubApiBox {
   webUrl?: string | null;
   vncUrl?: string | null;
   vncEnabled?: boolean;
+  /** The box opens in a native window on the hub's Mac (vz-macos, vz-omarchy). */
+  nativeScreen?: boolean;
   /** Always-on box (`box.persistent`); `agentbox list` marks it. */
   persistent?: boolean;
   // ── Adoption / reconstruction fields (non-secret; cloud boxes only, EXCEPT
@@ -1636,6 +1638,25 @@ export class HubApiClient {
   vncUrl(id: string, opts: { ttl?: number } = {}): Promise<{ url: string; ttl?: number }> {
     const query = opts.ttl === undefined ? {} : { ttl: opts.ttl };
     return this.call((api) => api.boxes.vnc({ params: { id }, query }));
+  }
+
+  /**
+   * Open (`show`) or close (`hide`) the box's VM window on the Mac running the
+   * hub. Throws HubApiError 'conflict' for a box with no native screen or one
+   * that is not running.
+   */
+  display(id: string, action: 'show' | 'hide'): Promise<{ windowOpen: boolean; opened?: boolean }> {
+    return this.call((api) => api.boxes.display({ params: { id }, body: { action } }));
+  }
+
+  /** A PNG of the box's VM window on the hub's Mac (`GET /boxes/{id}/screenshot`). */
+  async screenshot(id: string): Promise<Buffer> {
+    const res = await this.fetchImpl(
+      `${this.base}/api/v1/boxes/${encodeURIComponent(id)}/screenshot`,
+      { headers: { Authorization: `Bearer ${this.token}` } },
+    );
+    if (!res.ok) await readAnswer(res);
+    return Buffer.from(await res.arrayBuffer());
   }
 
   /**

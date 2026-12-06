@@ -103,6 +103,8 @@ agentbox url mybox             # open the web app host-side
 
 The most useful part is one origin from both sides: the in-box browser loads the same URL the host uses, so Next.js `allowedDevOrigins`, OAuth, and CORS behave identically on both sides. This holds across engines and cloud providers (see [local-docker](/docs/local-docker) for the Portless vs OrbStack details).
 
+**From another device.** A box whose viewer lives on the hub machine's loopback (docker, hetzner and DigitalOcean forwards, [vz](/docs/vz#the-screen)) can still be opened from a phone or another computer through the hub web UI: when the request comes from another device, the hub serves the viewer itself under `/screen/<ticket>/`, sandboxed so the page never sees your hub sign-in. The ticket expires after 15 idle minutes and 12 hours at most. Cloud boxes with a public preview URL open directly, as before.
+
 From [`agentbox dashboard`](/docs/background-and-parallel), the same two actions are chords on the selected box: `Ctrl-a s` (screen — noVNC viewer + in-box browser) and `Ctrl-a u` (url — web app host-side). They shell out to `agentbox screen` / `agentbox url`, inheriting the same Portless behavior.
 
 <Callout title="TIP">

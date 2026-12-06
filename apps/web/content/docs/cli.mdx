@@ -161,6 +161,8 @@ agentbox dashboard
 
 Add `--print` to `url`, `screen`, or `code` to print the URL instead of opening it. `url`/`screen` accept `--loopback` (docker: use `127.0.0.1` instead of the OrbStack/Portless URL) and `--ttl <seconds>` (cloud signed-URL expiry). `shell` has `attach`, `ls`, and `kill` subcommands.
 
+On a `vz-macos` or `vz-omarchy` box, `screen --native` opens the VM's own window on the Mac that runs the hub (or brings it to the front), `screen --native --hide` closes it without stopping the box, and `screen --screenshot <file>` saves a PNG of that window. A headless box (a `vz` Linux box, or any other provider) refuses them. See [the vz screen](/docs/vz#the-screen).
+
 The PROJECT column of `agentbox ls` names each box's project the same way the hub and the menu-bar app do: the folder's name, or `owner/repo` for a box built on a control box or adopted with no local checkout. Two projects that would share a name get their parent folder too (`app/src`, `lib/src`). When the folder is on this machine the name links to it. In a folder of clones, `agentbox ls` lists the boxes of the folder's multi-repo project, including those a control box built.
 
 `agentbox ls` also links each box's desktop: the URL column carries a `(VNC)` hyperlink next to the box's web URL. On docker and hetzner it points straight at the box; on the cloud providers it points at the hub, which mints a fresh signed URL when you click (their signed URLs expire, so a printed one would be dead by then).

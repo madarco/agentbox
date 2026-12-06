@@ -9,8 +9,21 @@
 // the clean URL), so a click that carries no Authorization header can still
 // authenticate itself. Under /api/v1 the gate answers a JSON 401 a browser
 // cannot follow.
+//
+// A browser on another device (an exposed hub, the LAN, a tunnel) cannot open a
+// URL that resolves only on the hub's machine (an SSH forward on 127.0.0.1, a
+// Portless `*.localhost` alias). For that caller the redirect goes to the hub's
+// own screen proxy instead (lib/screen-proxy.ts), which carries the noVNC page
+// and its WebSocket to the box's loopback port.
 import { boxVisibleTo } from '@/app/(boxes)/lib/plain-guard';
+import {
+  isHostLocalUrl,
+  loopbackPort,
+  mintScreenTicket,
+  screenViewerPath,
+} from '@/app/(boxes)/lib/screen-proxy';
 import { backendOrNull } from '@/lib/api-state';
+import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
 import { parseVncTtl } from '@/app/(boxes)/lib/vnc-link';
 
 export const runtime = 'nodejs';
@@ -44,6 +57,20 @@ export async function GET(
     return problem(notFound ? 404 : 409, `Can't open the desktop for ${id}: ${res.error}`);
   }
 
+  let location = res.url;
+  if (req.headers.get(PEER_LOOPBACK_HEADER) !== '1' && isHostLocalUrl(res.url)) {
+    const loop = await backend.vncUrl(id, { loopback: true });
+    const port = loop.ok ? loopbackPort(loop.url) : null;
+    if (!loop.ok || port === null) {
+      return problem(
+        409,
+        `Can't open the desktop for ${id} from another device: its viewer is reachable only on the hub's machine${loop.ok ? '' : ` (${loop.error})`}`,
+      );
+    }
+    const password = new URL(loop.url).searchParams.get('password') ?? '';
+    location = screenViewerPath(mintScreenTicket(id, port), password);
+  }
+
   // Best-effort prep: point the in-box browser at the box's web app so the
   // desktop isn't a blank X screen. Not awaited — a slow in-box exec must not
   // stall the redirect the user is waiting on.
@@ -52,7 +79,7 @@ export async function GET(
   return new Response(null, {
     status: 302,
     headers: {
-      location: res.url,
+      location,
       'cache-control': 'no-store',
       // Without this the noVNC page would receive this URL — which may carry
       // `?token=<hub token>` — as its Referer.

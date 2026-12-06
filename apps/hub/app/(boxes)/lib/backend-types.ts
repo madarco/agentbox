@@ -77,6 +77,16 @@ export interface ServicesResult {
 // Box payload — which is why its `vncUrl` is null for daytona/vercel/e2b.
 export type VncUrlResult = { ok: true; url: string; ttl?: number } | { ok: false; error: string };
 
+// The box's native window on the hub's Mac (vz-macos, vz-omarchy).
+export type BoxDisplayResult =
+  | { ok: true; windowOpen: boolean; opened?: boolean }
+  | { ok: false; error: string };
+
+// A PNG of the box's native window.
+export type BoxScreenshotResult =
+  | { ok: true; png: Buffer; width?: number; height?: number }
+  | { ok: false; error: string };
+
 /**
  * A service agent's web URL, plus the sign-in link when its UI takes an auth
  * token from the URL fragment.
@@ -707,6 +717,13 @@ export interface BoxesBackend {
   // token is an exec into the box, and it is a live credential that has no
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
+  // Open (`show`) or close (`hide`) the box's VM window on the Mac running this
+  // hub. Only a box whose provider has `nativeScreen`; refused otherwise, and
+  // when the box is not running.
+  display(id: string, action: 'show' | 'hide'): Promise<BoxDisplayResult>;
+  // Capture the box's VM window as a PNG (opening it for the capture when it is
+  // closed). Fails while the Mac's screen is locked.
+  screenshot(id: string): Promise<BoxScreenshotResult>;
   // Enqueue a background create job for a registered project; returns the jobId.
   // `scope`: the organization and team the box registers under. `owner`: whose
   // box it is and who asked (`box-owner.ts` resolves it from the caller).

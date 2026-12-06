@@ -44,6 +44,11 @@ export interface VzFlavor {
   writeSeed(req: VzSeedRequest): Promise<VmDisk[]>;
   /** A screen for the guest (absent: headless). */
   display?: VmDisplay;
+  /**
+   * Run as the box user after every boot and restore, once SSH answers. Best-effort and
+   * idempotent: a failure is logged, never fatal.
+   */
+  bootCommand?: string;
 }
 
 export const ubuntuFlavor: VzFlavor = {

@@ -75,6 +75,8 @@ const ADDED_SINCE: readonly string[] = [
   'get /settings/box-instructions',
   'put /settings/box-instructions',
   'post /boxes/{id}/instructions/apply',
+  // A vz box's native window on the hub's Mac (apple-vz plan Phase 4).
+  'post /boxes/{id}/display',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */
@@ -92,6 +94,8 @@ const PR_SHAPE: Json = {
 const FIELDS_ADDED_SINCE: Record<string, Json> = {
   Box: {
     projectName: { type: 'string' },
+    // vz-macos and vz-omarchy boxes (apple-vz plan Phase 4).
+    nativeScreen: { type: 'boolean' },
     // Multi-repo boxes (multi-repo-plan Phase 7): present only with 2+ repos.
     repos: {
       type: 'array',

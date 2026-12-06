@@ -34,6 +34,7 @@ import {
   type PreparedVzMacosBase,
 } from './macos-prepared-state.js';
 import { writeMacosSeedIso, type MacosSeedFiles } from './macos-seed.js';
+import { macosNovncAuthPatchCommand } from './macos-novnc.js';
 import { macosSlotHolders, VZ_MACOS_ID_PREFIX, withMacosSlot } from './macos-slots.js';
 import { macosPaths } from './macos.js';
 import { vzBoxDir, vzBoxesDir, vzHome } from './paths.js';
@@ -186,6 +187,13 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
       identity: join(sshDir(id), 'id_ed25519'),
       boxSshDir: sshDir(id),
     });
+    // Best-effort: without it the web viewer stops at a credentials form, nothing else breaks.
+    const novnc = await inner
+      .exec({ sandboxId: id }, macosNovncAuthPatchCommand(), { attemptTimeoutMs: 15_000 })
+      .catch((err: unknown) => ({ exitCode: -1, stdout: '', stderr: String(err) }));
+    if (novnc.exitCode !== 0) {
+      log(`vz-macos: could not set noVNC to the box's VNC password (${novnc.stderr.trim()})`);
+    }
   }
 
   async function forceStop(id: string): Promise<void> {

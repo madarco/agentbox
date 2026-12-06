@@ -104,6 +104,25 @@ export const plainOperations: PlainOperations = {
         },
       },
     },
+    '/boxes/{id}/screenshot': {
+      get: {
+        tags: ['Boxes'],
+        summary: "A PNG of the box's native window on the hub's Mac",
+        description:
+          "Captures the VM window of a box whose payload carries `nativeScreen` (vz-macos, vz-omarchy). When the window is closed it is opened for the capture and closed again, so it flashes on the hub's Mac. 409 for any other box, a box that is not running, and while the Mac's screen is locked (the window server captures nothing then).",
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: {
+          '200': {
+            description: 'PNG',
+            content: { 'image/png': { schema: { type: 'string', format: 'binary' } } },
+          },
+          '401': ERROR,
+          '404': ERROR,
+          '409': ERROR,
+          '503': ERROR,
+        },
+      },
+    },
     '/boxes/{id}/exec': {
       post: {
         tags: ['Boxes'],

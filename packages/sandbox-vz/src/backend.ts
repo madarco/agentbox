@@ -423,6 +423,14 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         )
         .catch(() => undefined);
     }
+    if (flavor.bootCommand) {
+      const r = await deps.ssh
+        .exec(targetFor(id, ip, deps.tunnels.controlPath(id)), bashScript(flavor.bootCommand), {
+          timeoutMs: 15_000,
+        })
+        .catch((err: unknown) => ({ exitCode: -1, stdout: '', stderr: String(err) }));
+      if (r.exitCode !== 0) log(`${flavor.name}: the boot step failed (${r.stderr.trim()})`);
+    }
     if (!restored) await note(id, `cold boot to ssh in ${secs(started)}`);
     return ip;
   }

@@ -27,6 +27,7 @@ import { createBoxCheckpointBackend } from '../app/(boxes)/lib/box-checkpoint';
 import { createBoxFactSeams } from '../app/(boxes)/lib/box-facts';
 import { createBoxGitBackend } from '../app/(boxes)/lib/box-git';
 import { createBoxLinksBackend } from '../app/(boxes)/lib/box-links';
+import { createBoxDisplayBackend } from '../app/(boxes)/lib/box-display';
 import { createBoxScope } from '../app/(boxes)/lib/box-scope';
 import { createBoxPrLookup } from '../app/(boxes)/lib/box-prs';
 import { createBoxServicesBackend } from '../app/(boxes)/lib/box-services';
@@ -262,6 +263,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createJobsBackend(boxDeps),
     ...createBoxGitBackend(boxDeps),
     ...createBoxLinksBackend(boxDeps),
+    ...createBoxDisplayBackend(boxDeps),
     ...createBoxServicesBackend(boxDeps),
     ...createBoxCheckpointBackend(boxDeps),
     ...createBoxAgentBackend(boxDeps),
