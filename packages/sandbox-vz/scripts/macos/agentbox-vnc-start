@@ -1,0 +1,35 @@
+#!/bin/bash
+# vz-macos: the box's VNC stack, the darwin counterpart of the Linux agentbox-vnc-start that
+# `agentbox-ctl bootstrap` runs. Screen Sharing (screensharingd, :5900, turned on by the bake)
+# serves the real desktop; this script sets the box's own legacy VNC password and starts
+# websockify on 127.0.0.1:6080 serving noVNC and proxying to :5900. The host reaches 6080 only
+# through the box's SSH forward. Idempotent: a second run while websockify is up is a no-op.
+set -euo pipefail
+
+PASS="${AGENTBOX_VNC_PASSWORD:-}"
+if [[ -z "$PASS" ]]; then
+  echo "agentbox-vnc-start: AGENTBOX_VNC_PASSWORD is not set" >&2
+  exit 64
+fi
+
+if pgrep -u "$(id -u)" -f "websockify.*6080" >/dev/null; then
+  exit 0
+fi
+
+KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+# Classic VNC auth compares at most 8 characters, as on Linux.
+sudo -n "$KS" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$PASS" >/dev/null
+if ! nc -z 127.0.0.1 5900 >/dev/null 2>&1; then
+  sudo -n "$KS" -activate -restart -agent >/dev/null
+  for _ in $(seq 1 20); do
+    nc -z 127.0.0.1 5900 >/dev/null 2>&1 && break
+    sleep 0.5
+  done
+fi
+
+NOVNC_WEB=/usr/local/share/novnc
+LOG_DIR=/var/log/agentbox
+mkdir -p "$LOG_DIR" 2>/dev/null || LOG_DIR=/tmp
+nohup /usr/local/bin/websockify --web="$NOVNC_WEB" 127.0.0.1:6080 127.0.0.1:5900 \
+  >>"$LOG_DIR/websockify.log" 2>&1 </dev/null &
+disown || true

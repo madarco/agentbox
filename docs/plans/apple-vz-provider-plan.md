@@ -643,6 +643,21 @@ slots taken failed the restore (code 12), then the cold boot (code 6), and kept 
 byte-identical, exiting with `vm_limit_exceeded`; with a slot freed the next start failed the restore again,
 cold booted, and only then removed the file.
 
+Built, the provider half (2026-12-06). A `vz-macos` PROVIDERS row (cloud, not hub-routable, no DinD, no
+checkpoints, sizes `4x8`/`8x16`/`6x12`) with `box.imageVzMacos`, `box.sizeVzMacos` and
+`box.defaultCheckpointVzMacos`, loaded from `@agentbox/sandbox-vz` (`vzMacosProviderModule`). The bake is
+`macos-prepare.ts` (§6.2 flow, darwin scripts in `packages/sandbox-vz/scripts/macos/`); create is
+`macos-backend.ts` (clonefile disk + `aux.img`, copy `hardware-model`, no `machine-id`/`mac`, a seed ISO the
+`sh.agent-box.seed` LaunchDaemon reads for the key, host names and instance id); slots are `macos-slots.ts` (a
+mkdir lock, `vzm-*` boxes plus macOS bakes counted, "N of 2 macOS slots in use (...)"). `doctor` refuses a host
+older than 27. The first create logs the licence note once. Live on 27.2.1 [T]: bake 486 s with the IPSW
+cached (install 204 s, provisioned boot to SSH 22 s, `install-macos.sh` 225 s, reboot check 26 s), base 33 GB on
+disk; create 22-24 s; ctl bootstrap 5 s (launchd job, `vnc=up`); `/workspace`, `/home/vscode`, `/run` and
+`/var/lib/agentbox` present and writable; CLT, Node 24.23, git; Screen Sharing passes VNC auth on 5900 with
+the per-box password (1920x1200); noVNC 200 through `previewUrl(6080)`; LocalHostName and the instance id from
+the seed; fresh SSH host keys; stop 6-7 s, start 7 s; with one real box and a second running holder, a third
+create refused in 50 ms and left no box dir.
+
 ### Phase 6: macOS box runtime
 
 ctl on darwin (`bootstrap`, PORTS through `lsof`, the resource sampler, a launchd job), platform-aware agent

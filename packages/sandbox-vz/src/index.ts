@@ -33,9 +33,72 @@ export const providerModule: ProviderModule = {
   doctorChecks,
 };
 
+// vz-macos: the same package with macOS guests. Loaders pick `vzMacosProviderModule`.
+export {
+  vzMacosBackend,
+  vzMacosProvider,
+  vzMacosProviderModule,
+  vzMacosDoctorChecks,
+} from './macos-provider-module.js';
+export {
+  makeVzMacosBackend,
+  macosSlotsInUse,
+  parseVzMacosSize,
+  resolveMacosBase,
+  VZ_MACOS_DEFAULT_CPUS,
+  VZ_MACOS_DEFAULT_MEMORY_GB,
+  VZ_MACOS_DISK_GB,
+  type VzMacosBackendOptions,
+} from './macos-backend.js';
+export {
+  prepareVzMacos,
+  prepareVzMacosProvider,
+  assertVzMacosHost,
+  opensshPasswordExec,
+  type PasswordSshExec,
+  type PrepareVzMacosOptions,
+  type PrepareVzMacosResult,
+} from './macos-prepare.js';
+export {
+  readMacosPreparedState,
+  writeMacosPreparedState,
+  macosPreparedStatePath,
+  currentMacosBase,
+  macosBaseComplete,
+  currentVzMacosBaseFingerprintLive,
+  currentVzMacosBaseFileHashes,
+  vzMacosPreparedBaseExists,
+  MACOS_BASE_FILES,
+  type PreparedVzMacosBase,
+  type PreparedVzMacosState,
+} from './macos-prepared-state.js';
+export {
+  macosSlotHolders,
+  slotsFullMessage,
+  vmLimitMessage,
+  withMacosSlot,
+  macosSlotLockDir,
+  VZ_MACOS_ID_PREFIX,
+  type MacosSlotHolder,
+  type SlotLockOptions,
+} from './macos-slots.js';
+export {
+  macosSeedContents,
+  writeMacosSeedIso,
+  MACOS_SEED_VOLUME,
+  type MacosSeedFiles,
+} from './macos-seed.js';
+export {
+  resolveMacosAssets,
+  resolveMacosScriptsDir,
+  macosContextManifest,
+  type MacosAsset,
+} from './macos-assets.js';
 export {
   makeVzBackend,
   parseVzSize,
+  isSandboxId,
+  VZ_LINUX_ID_PREFIX,
   resolveBase,
   seedBoxEnv,
   newSandboxId,

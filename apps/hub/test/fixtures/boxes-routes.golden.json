@@ -1264,7 +1264,7 @@
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":5}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":5}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, vz-macos, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":5}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"name\":5}",
@@ -1334,7 +1334,7 @@
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":\"Bad Name\"}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":\"Bad Name\"}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, vz-macos, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":\"Bad Name\"}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":\"docker:host-1\"}",
@@ -1383,7 +1383,7 @@
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":null}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":null}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, vz-macos, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":null}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"agentArgs\":[\"a\",5]}",
