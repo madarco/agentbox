@@ -1140,7 +1140,7 @@ agentbox hub jobs show <jobId>
 # Seed material into the control box's custody store
 agentbox hub credentials push        # host agent logins → custody (hub setup does this for you; re-pushed on change)
 agentbox hub secrets push [--project] # a project's .env → custody
-agentbox hub project push             # untracked files + env → custody
+agentbox hub project push             # untracked files + env → custody; lists the repo as a project
 agentbox hub custody list [prefix]    # manifest (paths + hashes)
 
 # Drain the box-creation queue and provision boxes (long-running worker)

@@ -5,8 +5,9 @@
 //
 // Everything here is host state in files under ~/.agentbox (the project and
 // checkouts registries, checkpoint manifests): hub-wide by design, so nothing
-// reads `context.tenant` — except multi-repo projects, records the hub owns,
-// which carry their organization and are read and written under it.
+// reads `context.tenant` — except multi-repo projects and repo projects
+// registered by URL, records the hub owns, which carry their organization and
+// are read and written under it.
 import type { TenantScope } from '@agentbox/core';
 import { apiError, type CreatePreflight } from '@agentbox/hub-api';
 import { actionErrorCode } from '@/lib/envelope';
@@ -122,6 +123,16 @@ export const projectsRouter = hub.projects.router({
       }
       return { ok: true as const };
     }
+    // A repo registered by URL: the record goes once the project lists no box
+    // (same message as the folder registry's refusal below).
+    if (await backend.repoProjectExists(input.id, tenant)) {
+      const { boxes } = await readState({ tenant });
+      if (boxes.some((b) => b.projectId === input.id)) {
+        throw apiError('conflict', 'project has boxes; delete them first');
+      }
+      await backend.removeRepoProject(input.id, tenant);
+      return { ok: true as const };
+    }
     const res = await backend.removeProject(input.id);
     if (!res.ok) throw actionError(res.error);
     return { ok: true as const };
@@ -145,6 +156,15 @@ export const projectsRouter = hub.projects.router({
       }
       const res = await context.backend.createMultiRepoProject(input, context.tenant);
       if (!res.ok) throw apiError(res.code, res.error);
+      return { project: res.project, created: res.created };
+    }),
+
+  registerRepo: p.registerRepo
+    .use(withBackend)
+    .use(rejectInvalidJson)
+    .handler(async ({ context, input }) => {
+      const res = await context.backend.registerRepoProject(input, context.tenant);
+      if (!res.ok) throw apiError('invalid_request', res.error);
       return { project: res.project, created: res.created };
     }),
 

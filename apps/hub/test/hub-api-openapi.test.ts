@@ -61,6 +61,7 @@ const ADDED_SINCE: readonly string[] = [
   'get /folders',
   'get /projects/{id}',
   'post /projects/multi-repo',
+  'post /projects/repo',
   'put /projects/{id}/repos',
   'get /projects/{id}/config',
   'put /projects/{id}/config',

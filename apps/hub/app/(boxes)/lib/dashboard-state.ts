@@ -11,7 +11,7 @@ import {
   tryGetMachineId,
   type ProjectNameSource,
 } from '@agentbox/config';
-import { loadQueue, type RelayServerHandle } from '@agentbox/relay';
+import { loadQueue, repoProjectKey, type RelayServerHandle } from '@agentbox/relay';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import { listApprovals } from '../../(approvals)/lib/approvals';
@@ -24,6 +24,7 @@ import {
 } from '../../(projects)/lib/project-key';
 import { joinMultiRepoProjects, type BoxFolderKey } from '../../(projects)/lib/multi-repo-join';
 import type { MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
+import type { RepoProjectStore } from '../../(projects)/lib/repo-project-store';
 import { listProjects } from '../../(projects)/lib/project-list';
 import { custodyIdentityFromRegistration } from '../../(projects)/lib/seed-slug';
 import { accountsInfoOf, subscriptionsOf } from '../../(subscriptions)/lib/accounts';
@@ -152,6 +153,8 @@ export function createDashboardState(deps: {
   vzMemory?: ReturnType<typeof createVzMemory>;
   /** Multi-repo project records; boxes join them by folder (multi-repo-join.ts). */
   multiRepoStore?: Pick<MultiRepoStore, 'list'>;
+  /** Repos registered by URL (`hub project push`), listed before their first box. */
+  repoProjects?: Pick<RepoProjectStore, 'list'>;
 }): Pick<HubBackend, 'getData'> {
   const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus, vzMemory } =
     deps;
@@ -278,6 +281,29 @@ export function createDashboardState(deps: {
           custodySlugs: custodySlugs.registered(reg),
         });
       }
+      // Repos registered by URL with no folder here and no box yet. Keyed like a
+      // registered box of the repo, so its first box joins this card; skipped
+      // when a listed project already is that repo (a folder of it on this hub).
+      const repoKeys = new Set(
+        projects.map((p) => (p.originUrl ? repoProjectKey(p.originUrl) : undefined)),
+      );
+      const repoRecords = (await deps.repoProjects?.list(tenant).catch(() => [])) ?? [];
+      const listedRepoRecords = repoRecords.filter(
+        (r) => !projectIds.has(r.id) && !repoKeys.has(r.id),
+      );
+      for (const r of listedRepoRecords) {
+        projectIds.add(r.id);
+        projects.push({
+          id: r.id,
+          name: r.name,
+          repo: r.name,
+          defaultBranch: 'main',
+          provider: 'cloud',
+          createdAt: Date.parse(r.createdAt) || Date.now(),
+          ...custodyIdentityFromRegistration(r),
+          custodySlugs: custodySlugs.registered(r),
+        });
+      }
       // Resolved before mapping because `mapBox` is sync and the git answer is a
       // filesystem probe; the resolver caches per project root, so a fleet of
       // boxes over three projects costs three stats, not one per box.
@@ -339,6 +365,7 @@ export function createDashboardState(deps: {
         })),
         ...[...repoGrouped.values()].map((g) => registrationNameSource(g.reg)),
         ...registered.map(registrationNameSource),
+        ...listedRepoRecords.map((r) => ({ id: r.id, originUrl: r.originUrl, fallback: r.name })),
         // Boxes under no card: one still being created, or whose folder is gone.
         ...[...jobBoxes, ...listedBoxes]
           .filter((b) => !repoGrouped.has(b.id))

@@ -2769,6 +2769,24 @@ export class HubApiClient {
     return this.call((api) => api.projects.createMultiRepo(body));
   }
 
+  /**
+   * Register a repo as a project on this hub (`POST /projects/repo`), idempotent
+   * per organization. `repoUrl` must be credential-free, its ssh alias expanded.
+   */
+  registerRepoProject(body: { repoUrl: string; slug?: string }): Promise<{
+    project: {
+      id: string;
+      name: string;
+      originUrl: string;
+      slug?: string;
+      createdAt: string;
+      updatedAt: string;
+    };
+    created: boolean;
+  }> {
+    return this.call((api) => api.projects.registerRepo(body));
+  }
+
   /** A multi-repo project's stored agentbox.yaml; `config` is null when none is stored. */
   getProjectConfig(id: string): Promise<{ config: string | null; updatedAt?: string }> {
     return this.call((api) => api.projects.getConfig({ id }));

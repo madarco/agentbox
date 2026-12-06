@@ -418,6 +418,14 @@ interface ApiBox {
   status?: string;
   owner?: { id: string; name: string } | null;
   createdBy?: { id: string; name: string } | null;
+  projectId?: string;
+}
+
+interface ApiProject {
+  id: string;
+  name: string;
+  repo?: string;
+  originUrl?: string | null;
 }
 
 async function theBox(ctx: Ctx): Promise<ApiBox> {
@@ -576,7 +584,7 @@ async function leftovers(ctx: Ctx): Promise<{ ours: string[]; others: string[] }
 export const s11: ScenarioDef = {
   id: 's11',
   title: 'Two people, two machines, a deployed control box',
-  covers: ['TEAM-010', 'TEAM-011', 'TEAM-012', 'TEAM-013', 'TEAM-014', 'TEAM-015'],
+  covers: ['TEAM-010', 'TEAM-011', 'TEAM-012', 'TEAM-013', 'TEAM-014', 'TEAM-015', 'TEAM-016'],
   boxes: 2,
   skipOn: (t) =>
     t.id === 'team@hetzner' ? undefined : 'runs only on the opt-in team@hetzner target',
@@ -772,6 +780,102 @@ export const s11: ScenarioDef = {
       },
     },
     {
+      name: 'A registers a project from the Mac with hub project push: the control box lists it before any box, once, with its seed',
+      covers: ['TEAM-016'],
+      fn: async (ctx) => {
+        const { a, root } = v(ctx);
+        // The test repo's origin; nothing is cloned or fetched, the push reads it locally.
+        const originUrl = `https://github.com/${v(ctx).repo}.git`;
+        const repo = join(root, 'push-repo');
+        mkdirSync(repo, { recursive: true });
+        await run('git', ['init', '-q', '-b', 'main'], { cwd: repo });
+        writeFileSync(join(repo, 'README.md'), '# s11 project push\n');
+        await run(
+          'git',
+          [
+            '-c',
+            'user.name=e2e',
+            '-c',
+            'user.email=e2e@example.com',
+            '-c',
+            'commit.gpgsign=false',
+            'commit',
+            '-qm',
+            'init',
+            '--allow-empty',
+          ],
+          { cwd: repo },
+        );
+        await run('git', ['remote', 'add', 'origin', originUrl], { cwd: repo });
+        // Untracked, not ignored: what the seed carries.
+        writeFileSync(join(repo, 'notes.txt'), 'not committed\n');
+
+        const before = await apiOk<{ projects: ApiProject[] }>(ctx, '/api/v1/projects', a);
+        const sameRepo = (p: ApiProject) =>
+          (p.originUrl ?? '').replace(/\.git$/, '').endsWith(v(ctx).repo);
+        expect(
+          !before.projects.some(sameRepo),
+          'the control box lists the test repo before the push',
+        );
+
+        const pushed = await as(a, ['hub', 'project', 'push'], {
+          cwd: repo,
+          log: ctx.log,
+          timeoutMs: 300_000,
+        });
+        const said = stripAnsi(`${pushed.stdout}\n${pushed.stderr}`);
+        expect(
+          /Registered project/.test(said),
+          `push did not register: ${said.trim().slice(-300)}`,
+        );
+
+        const after = await apiOk<{ projects: ApiProject[] }>(ctx, '/api/v1/projects', a);
+        const listed = after.projects.filter(sameRepo);
+        expect(
+          listed.length === 1,
+          `the control box lists ${String(listed.length)} projects for the repo, want 1`,
+        );
+        const project = listed[0]!;
+        expect(
+          project.originUrl === originUrl,
+          `the project's origin is ${String(project.originUrl)}`,
+        );
+        ctx.note(`project ${project.name} (${project.id}) listed after the push`);
+
+        // A re-push finds it registered: still one card.
+        const again = await as(a, ['hub', 'project', 'push'], {
+          cwd: repo,
+          log: ctx.log,
+          timeoutMs: 300_000,
+        });
+        expect(
+          /Already registered/.test(stripAnsi(again.stdout + again.stderr)),
+          're-push did not report the project as already registered',
+        );
+        const twice = await apiOk<{ projects: ApiProject[] }>(ctx, '/api/v1/projects', a);
+        expect(twice.projects.filter(sameRepo).length === 1, 'a re-push added a second card');
+
+        const seed = await apiOk<{
+          custodyAvailable?: boolean;
+          seed: { hasUntracked: boolean } | null;
+        }>(ctx, `/api/v1/projects/${project.id}/seed`, a);
+        expect(seed.custodyAvailable === true, 'the project has no custody on the control box');
+        expect(seed.seed?.hasUntracked, 'the control box holds no untracked-files seed for it');
+
+        // Its id is a project id a hub create takes: the preflight answers for it.
+        const pre = await apiOk<{ unavailable: { topic: string }[] }>(
+          ctx,
+          `/api/v1/projects/${project.id}/create-preflight`,
+          a,
+          { body: { agent: 'claude' } },
+        );
+        expect(
+          pre.unavailable.some((u) => u.topic === 'carry'),
+          'the preflight does not treat the project as a repo the control box clones',
+        );
+      },
+    },
+    {
       name: 'the control box bakes the Hetzner base',
       fn: async (ctx) => {
         const { a } = v(ctx);
@@ -825,6 +929,16 @@ export const s11: ScenarioDef = {
         expect(
           box.createdBy?.id === b.userId,
           `createdBy is ${JSON.stringify(box.createdBy)}, want B`,
+        );
+        // The repo stays one project: the box (keyed by B's folder) takes the place
+        // of the card A's push registered, not a second card beside it.
+        const projects = await apiOk<{ projects: ApiProject[] }>(ctx, '/api/v1/projects', a);
+        const forRepo = projects.projects.filter((p) =>
+          (p.originUrl ?? '').replace(/\.git$/, '').endsWith(v(ctx).repo),
+        );
+        expect(
+          forRepo.length === 1 && forRepo[0]?.id === box.projectId,
+          `the repo is listed as ${String(forRepo.length)} projects (${forRepo.map((p) => p.id).join(', ')}), want one holding the box`,
         );
 
         // A's terminal on the box, from the Mac: the attach gate passes and ssh reaches it.

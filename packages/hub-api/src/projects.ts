@@ -182,6 +182,21 @@ export const multiRepoProjectSchema = z
   .meta({ title: 'MultiRepoProject' });
 export type MultiRepoProject = z.infer<typeof multiRepoProjectSchema>;
 
+/** A repo project registered by URL (`POST /projects/repo`). */
+export const repoProjectSchema = z
+  .object({
+    id: z
+      .string()
+      .describe('The repo key: the id every box of this repo groups under, on every hub.'),
+    name: z.string().describe('The repo name.'),
+    originUrl: z.string().describe('Credential-free git URL the hub clones.'),
+    slug: z.string().optional().describe('Custody slug its seed sits under, when set.'),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .meta({ title: 'RepoProject' });
+export type RepoProject = z.infer<typeof repoProjectSchema>;
+
 /** Byte cap of a project's stored agentbox.yaml. */
 export const PROJECT_CONFIG_MAX_BYTES = 64 * 1024;
 
@@ -1220,6 +1235,31 @@ export const projectsContract = {
       }),
     )
     .output(z.object({ project: multiRepoProjectSchema, created: z.boolean() })),
+
+  registerRepo: hubContract
+    .route({
+      method: 'POST',
+      path: '/projects/repo',
+      tags: ['Projects'],
+      summary: 'Register a repo as a project',
+      description:
+        "A project the hub knows only by its repo: no folder on the hub's disk and no box yet. `GET /projects` lists it, and its `id` works wherever a project id does (a create clones the repo, like a create with `repoUrl`). The id is the repo key, which a box the hub builds from it groups under; once a project of the same repo is listed another way (a box created from a PC's folder), that project replaces this one, so the repo is listed once. `slug` is the custody slug the seed sits under when it is not the repo key's. Idempotent per organization: the same repo in any spelling returns the existing project (`created: false`). `agentbox hub project push` calls it after uploading the project's seed. Send the URL with any `~/.ssh/config` alias already expanded: the hub cannot read the PC's ssh config. URLs must carry no credentials.",
+      successDescription: 'The project, and whether it was created',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
+    .input(
+      z.object({
+        repoUrl: z
+          .string({ error: 'repoUrl is required' })
+          .min(1, 'repoUrl is required')
+          .describe('Git URL, without credentials.'),
+        slug: z
+          .string()
+          .optional()
+          .describe("Custody slug the project's seed was pushed under, when not the repo key's."),
+      }),
+    )
+    .output(z.object({ project: repoProjectSchema, created: z.boolean() })),
 
   putRepos: hubContract
     .route({

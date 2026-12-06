@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HubBackend } from '../lib/boxes/backend-types';
 import { createMultiRepoProjectsBackend } from '../app/(projects)/lib/multi-repo-projects';
 import { createMultiRepoStore } from '../app/(projects)/lib/multi-repo-store';
+import { createRepoProjectsBackend } from '../app/(projects)/lib/repo-projects';
+import { createRepoProjectStore } from '../app/(projects)/lib/repo-project-store';
 
 vi.mock('server-only', () => ({}));
 
@@ -92,6 +94,7 @@ function stubBackend(calls: Calls, script: Record<string, (...args: unknown[]) =
     'addProject',
     'createProject',
     'removeProject',
+    'repoProjectExists',
     'listBranches',
     'listBots',
     'prepareRestore',
@@ -107,6 +110,8 @@ function stubBackend(calls: Calls, script: Record<string, (...args: unknown[]) =
     'setMultiRepoProjectRepos',
     'removeMultiRepoProject',
     'multiRepoProjectOfFolderId',
+    'registerRepoProject',
+    'removeRepoProject',
     'getProjectConfig',
     'setProjectConfig',
   ];
@@ -196,6 +201,7 @@ async function scenario(): Promise<Recorded[]> {
       },
       recordLocalCheckouts: () => undefined,
       removeProject: () => removeAnswer,
+      repoProjectExists: () => false,
       multiRepoProjectOfFolderId: () => null,
       listBranches: () => branchesAnswer,
       listBots: () => botsAnswer,
@@ -819,6 +825,72 @@ async function scenario(): Promise<Recorded[]> {
   await mr('delete', { method: 'DELETE', path: `/projects/${ID}` });
   extraProjects = [];
   await mr('delete again', { method: 'DELETE', path: `/projects/${ID}` });
+
+  // ── repo projects registered by URL (`hub project push`) ──
+  globalThis.__AGENTBOX_HUB_BACKEND = undefined;
+  await send('unavailable', { method: 'POST', path: '/projects/repo', body: {} });
+  const repoSlice = createRepoProjectsBackend(
+    { notify: () => {} },
+    createRepoProjectStore({
+      file: join(mkdtempSync(join(tmpdir(), 'repo-golden-')), 'repo-projects.json'),
+      now: () => new Date('2026-12-06T10:00:00.000Z'),
+    }),
+  );
+  const rp = (label: string, c: Call): Promise<void> => {
+    calls = [];
+    const b = backend() as unknown as Record<string, unknown>;
+    const scripted = stubBackend(calls, {
+      registerRepoProject: (...a) =>
+        repoSlice.registerRepoProject(...(a as Parameters<typeof repoSlice.registerRepoProject>)),
+      repoProjectExists: (...a) =>
+        repoSlice.repoProjectExists(...(a as Parameters<typeof repoSlice.repoProjectExists>)),
+      removeRepoProject: (...a) =>
+        repoSlice.removeRepoProject(...(a as Parameters<typeof repoSlice.removeRepoProject>)),
+    }) as unknown as Record<string, unknown>;
+    globalThis.__AGENTBOX_HUB_BACKEND = { ...b, ...scripted } as unknown as HubBackend;
+    return send(label, c);
+  };
+  const RP = '/projects/repo';
+  await rp('repo bad json', { method: 'POST', path: RP, rawBody: 'nope' });
+  await rp('repo empty', { method: 'POST', path: RP, body: {} });
+  await rp('repo not a string', { method: 'POST', path: RP, body: { repoUrl: 5 } });
+  await rp('repo credential', {
+    method: 'POST',
+    path: RP,
+    body: { repoUrl: 'https://x:tok@github.com/acme/api.git' },
+  });
+  await rp('repo local path', { method: 'POST', path: RP, body: { repoUrl: '/srv/api' } });
+  await rp('repo created', { method: 'POST', path: RP, body: { repoUrl: API } });
+  await rp('repo again', {
+    method: 'POST',
+    path: RP,
+    body: { repoUrl: 'https://github.com/acme/api' },
+  });
+  const registered = (await repoSlice.registerRepoProject(
+    { repoUrl: API },
+    {
+      organizationId: 'org_default',
+      teamId: 'team_default',
+    },
+  )) as { ok: true; project: { id: string } };
+  extraProjects = [
+    {
+      id: registered.project.id,
+      name: 'acme/api',
+      repo: 'acme/api',
+      defaultBranch: 'main',
+      provider: 'cloud',
+      createdAt: 1,
+    },
+  ];
+  extraBoxes = [{ id: 'b2', projectId: registered.project.id }];
+  await rp('repo delete with boxes', {
+    method: 'DELETE',
+    path: `/projects/${registered.project.id}`,
+  });
+  extraBoxes = [];
+  await rp('repo delete', { method: 'DELETE', path: `/projects/${registered.project.id}` });
+  extraProjects = [];
 
   return out;
 }

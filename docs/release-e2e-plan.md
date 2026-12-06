@@ -194,22 +194,23 @@ Before anything is made, the step lists every server, firewall, snapshot and SSH
    - A invites B, and B registers from the invitation.
    - On the VM, `hub login <hub> --no-browser` prints a code. B approves it with B's own sign-in-link session; A approves nothing.
    - The device is listed as B's, and the deploy enrolled A's Mac as A's.
-2. **Bake.** `agentbox prepare --provider hetzner` from A runs on the control box. It must produce a new base snapshot, which the teardown deletes.
-3. **A box for A, made by B.** The VM holds no Hetzner token. B runs `agentbox create --provider hetzner --owner ada@example.com` in the test repo, and the control box builds the box. The hub lists it with owner A and creator B. A opens a shell from the Mac (`agentbox shell <box> -- git remote get-url origin`, which adopts the box and reaches it over SSH). B's `agentbox attach` from the VM is refused, naming A and `agentbox assign`.
-4. **Assign.** `agentbox assign <box>` from the VM makes B the owner, and the VM's device token may attach. The box now commits as B's identity, read over SSH with the key A's adoption pulled. A separate group step opens `agentbox shell` from the VM. It is marked expected-fail: the box's firewall does not admit a computer that has no Hetzner key (see the backlog).
-5. **Removal.** A removes B (`DELETE /members/{id}`). The VM's device token gets 401 at once, the VM's `ls` fails, and the box stops with no owner.
-6. **A local box beside the control box** ([`plans/local-hub-exception-plan.md`](./plans/local-hub-exception-plan.md)). In a scratch repo with a local bare origin, A runs `agentbox create --provider docker` on the Mac.
+2. **Register a project from the Mac.** In a scratch repo whose origin is the test repo, with one untracked file, A runs `agentbox hub project push`. Before it, `GET /api/v1/projects` lists no project for the repo; after it, exactly one, with that origin. A second push says the project is already registered and still leaves one. `GET /projects/{id}/seed` shows the untracked-files seed, and the create preflight for that id reports carry as unavailable, as for any repo the control box clones. After B creates a box from the VM's checkout in step 4, the repo is still one project, the one holding the box.
+3. **Bake.** `agentbox prepare --provider hetzner` from A runs on the control box. It must produce a new base snapshot, which the teardown deletes.
+4. **A box for A, made by B.** The VM holds no Hetzner token. B runs `agentbox create --provider hetzner --owner ada@example.com` in the test repo, and the control box builds the box. The hub lists it with owner A and creator B. A opens a shell from the Mac (`agentbox shell <box> -- git remote get-url origin`, which adopts the box and reaches it over SSH). B's `agentbox attach` from the VM is refused, naming A and `agentbox assign`.
+5. **Assign.** `agentbox assign <box>` from the VM makes B the owner, and the VM's device token may attach. The box now commits as B's identity, read over SSH with the key A's adoption pulled. A separate group step opens `agentbox shell` from the VM. It is marked expected-fail: the box's firewall does not admit a computer that has no Hetzner key (see the backlog).
+6. **Removal.** A removes B (`DELETE /members/{id}`). The VM's device token gets 401 at once, the VM's `ls` fails, and the box stops with no owner.
+7. **A local box beside the control box** ([`plans/local-hub-exception-plan.md`](./plans/local-hub-exception-plan.md)). In a scratch repo with a local bare origin, A runs `agentbox create --provider docker` on the Mac.
    - The Mac's own hub builds it, and the create prints the one line `Built on this Mac: it stops when this Mac sleeps…` with no refusal or warning.
    - `ls` shows a `Control box <host>` section and a `This Mac` section with the box in the second, and no `(inactive)` tag. In `ls --json` the box carries `hub.name: local`.
    - `agentbox git push <box>` reaches the bare origin through the Mac's hub.
    - An in-box `agentbox-ctl cp toHost` to a path outside the workspace raises an approval. `hub approvals list --json` tags it `hub: local`, `answer <id> n` denies it, and no file is written.
    - `destroy` removes the container.
    A vz box is the same path on a vz-capable Mac. It is covered by the plan's sign-off, not here: the `team@hetzner` target bakes no vz base.
-7. **Teardown, checked.** The box is destroyed through the hub, the baked snapshot is deleted, `hub destroy --force` runs, the VM is reset (`hub-test-vm.sh reset`), and the tunnel and tarball server stop. Then the Hetzner listing is compared with the one taken at the start. Nothing the run made may be left: the control box server and firewall, the box and its firewall, and the snapshot. Resources someone else created on the shared account during the run are named in the report, not deleted. The scenario's teardown repeats all of this, so a failed run cleans up too.
+8. **Teardown, checked.** The box is destroyed through the hub, the baked snapshot is deleted, `hub destroy --force` runs, the VM is reset (`hub-test-vm.sh reset`), and the tunnel and tarball server stop. Then the Hetzner listing is compared with the one taken at the start. Nothing the run made may be left: the control box server and firewall, the box and its firewall, and the snapshot. Resources someone else created on the shared account during the run are named in the report, not deleted. The scenario's teardown repeats all of this, so a failed run cleans up too.
 
 Cost and time: 15 to 17 minutes for the scenario, plus the CLI build. The deploy and the VM setup take 7 to 9 minutes, the bake about 5, the box create a little over 1, the local docker box 1 to 2 (more when its image must be pulled), and the checked teardown under 1. That pays for the control box (the deploy's default Hetzner type) for about a quarter of an hour, one box and the bake's throwaway server for a few minutes each, and the snapshot until the teardown: a few cents a run.
 
-Covers: TEAM-010..015.
+Covers: TEAM-010..016.
 
 ### S12. Apple VZ screens (vz targets only)
 

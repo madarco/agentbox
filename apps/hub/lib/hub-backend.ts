@@ -67,6 +67,8 @@ import { createSystemBackend } from '../app/(system)/lib/system-backend';
 import { refreshUsageAfterFlush } from '../app/(usage)/lib/usage-stats';
 import { createMultiRepoProjectsBackend } from '../app/(projects)/lib/multi-repo-projects';
 import { createMultiRepoStore } from '../app/(projects)/lib/multi-repo-store';
+import { createRepoProjectsBackend } from '../app/(projects)/lib/repo-projects';
+import { createRepoProjectStore } from '../app/(projects)/lib/repo-project-store';
 import { createGithubPrSync } from '../app/(workspaces)/lib/github-prs';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/timeline';
@@ -192,6 +194,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   });
   const subscriptions = createSubscriptionsBackend(handle, { tokenBoxes: boxTokenOps(boxDeps) });
   const multiRepoStore = createMultiRepoStore();
+  const repoProjects = createRepoProjectStore();
   const gitAccounts = createGitAccountsBackend({
     // The repos an access check may probe: what boxes registered and what
     // workspaces and projects name, never anything a client sends.
@@ -206,6 +209,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       }
       const ws = await listWorkspaceRecords().catch(() => []);
       const projects = await multiRepoStore.list().catch(() => []);
+      const repoRecords = await repoProjects.list().catch(() => []);
       return [
         ...regs.flatMap((r) => [
           r.originUrl ?? '',
@@ -213,6 +217,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
         ]),
         ...ws.flatMap((w) => w.projects.map((p) => p.repoUrl ?? '')),
         ...projects.flatMap((p) => p.repos.map((r) => r.url)),
+        ...repoRecords.map((r) => r.originUrl),
       ].filter((u) => u.length > 0);
     },
   });
@@ -235,6 +240,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...checkouts,
     ...projectRegistry,
     ...createMultiRepoProjectsBackend(backendDeps, multiRepoStore),
+    ...createRepoProjectsBackend(backendDeps, repoProjects),
     ...skills,
     ...createHostSessionsBackend(),
     ...subscriptions,
@@ -255,13 +261,14 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       liveStatus,
       vzMemory: createVzMemory(),
       multiRepoStore,
+      repoProjects,
     }),
     boxInOrganization: (id, filter) => boxScope.owns(id, filter),
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),
     ...createPruneBackend({ handle, boxGone: (id) => workspaces.boxGone(id) }),
     ...openTargetsBackend,
     ...lifecycle,
-    ...createBoxCreateBackend({ ...boxDeps, multiRepoStore }),
+    ...createBoxCreateBackend({ ...boxDeps, multiRepoStore, repoProjects }),
     ...createJobsBackend(boxDeps),
     ...createBoxGitBackend(boxDeps),
     ...createBoxLinksBackend(boxDeps),

@@ -270,6 +270,15 @@
     "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"project has boxes; delete them first\"}}",
     "backend": [
       {
+        "repoProjectExists": [
+          "p1",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      },
+      {
         "removeProject": [
           "p1"
         ]
@@ -281,6 +290,15 @@
     "status": 200,
     "body": "{\"ok\":true}",
     "backend": [
+      {
+        "repoProjectExists": [
+          "p2",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      },
       {
         "removeProject": [
           "p2"
@@ -1946,5 +1964,142 @@
     "status": 404,
     "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"unknown project mr-0000000000000001\"}}",
     "backend": []
+  },
+  {
+    "call": "unavailable: POST /projects/repo",
+    "status": 503,
+    "body": "{\"error\":{\"code\":\"backend_unavailable\",\"message\":\"hub backend unavailable (run the hub server)\"}}",
+    "backend": []
+  },
+  {
+    "call": "repo bad json: POST /projects/repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"body is not valid JSON\"}}",
+    "backend": []
+  },
+  {
+    "call": "repo empty: POST /projects/repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoUrl is required\"}}",
+    "backend": []
+  },
+  {
+    "call": "repo not a string: POST /projects/repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"repoUrl is required\"}}",
+    "backend": []
+  },
+  {
+    "call": "repo credential: POST /projects/repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"remove the credentials from the repo URL\"}}",
+    "backend": [
+      {
+        "registerRepoProject": [
+          {
+            "repoUrl": "https://x:tok@github.com/acme/api.git"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "repo local path: POST /projects/repo",
+    "status": 400,
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"a local path is not a repo URL: /srv/api\"}}",
+    "backend": [
+      {
+        "registerRepoProject": [
+          {
+            "repoUrl": "/srv/api"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "repo created: POST /projects/repo",
+    "status": 200,
+    "body": "{\"project\":{\"id\":\"44891dbecc061e0f\",\"name\":\"acme/api\",\"originUrl\":\"git@github.com:acme/api.git\",\"createdAt\":\"2026-12-06T10:00:00.000Z\",\"updatedAt\":\"2026-12-06T10:00:00.000Z\"},\"created\":true}",
+    "backend": [
+      {
+        "registerRepoProject": [
+          {
+            "repoUrl": "git@github.com:acme/api.git"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "repo again: POST /projects/repo",
+    "status": 200,
+    "body": "{\"project\":{\"id\":\"44891dbecc061e0f\",\"name\":\"acme/api\",\"originUrl\":\"https://github.com/acme/api\",\"createdAt\":\"2026-12-06T10:00:00.000Z\",\"updatedAt\":\"2026-12-06T10:00:00.000Z\"},\"created\":false}",
+    "backend": [
+      {
+        "registerRepoProject": [
+          {
+            "repoUrl": "https://github.com/acme/api"
+          },
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "repo delete with boxes: DELETE /projects/44891dbecc061e0f",
+    "status": 409,
+    "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"project has boxes; delete them first\"}}",
+    "backend": [
+      {
+        "repoProjectExists": [
+          "44891dbecc061e0f",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "call": "repo delete: DELETE /projects/44891dbecc061e0f",
+    "status": 200,
+    "body": "{\"ok\":true}",
+    "backend": [
+      {
+        "repoProjectExists": [
+          "44891dbecc061e0f",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      },
+      {
+        "removeRepoProject": [
+          "44891dbecc061e0f",
+          {
+            "organizationId": "org_default",
+            "teamId": "team_default"
+          }
+        ]
+      }
+    ]
   }
 ]
