@@ -663,7 +663,14 @@ Built, the rest (2026-12-06, `feat/vz-phase4`).
   Measured [T] from a browser on another address (the LAN IP, a non-loopback peer): the Omarchy desktop
   rendered and took clicks and typing (a todo added in the in-box browser); the Linux Xvnc desktop rendered;
   macOS connected without a credentials form at 1920x1200, but the picture stayed black while the host's
-  screen was locked, so a macOS image over the proxy is still to be seen with the screen unlocked. The same
+  screen was locked, so a macOS image over the proxy is still to be seen with the screen unlocked.
+  Measured again with the screen unlocked (2026-12-06, the vz gate): still black, with or without the
+  native window open. The cause is in the guest: `screensharingd` checks its agent in with
+  `screenCaptureFlag 0` and logs "Unable to capture screen", because `ScreensharingAgent` has no Screen
+  Recording (TCC) grant. `kickstart` turns VNC on but cannot grant it on current macOS (only a click in
+  System Settings or MDM can), and the system TCC.db is SIP-protected. Open: grant it at bake (UI
+  automation of the System Settings toggle, or a base with SIP off), or serve VNC from the host helper
+  with `_VZVNCServer` as tart does (private API, works headless and for every guest). The same
   route fixes remote VNC for docker and hetzner boxes, untested there.
 - **Native window, live [T].** Creates through the scratch hub: `vz` 13.7 s, `vz-omarchy` 19 s, `vz-macos` 37.5
   and 37.8 s (each including the hub queue). `screen --native` opened, focused and closed an Omarchy box's
