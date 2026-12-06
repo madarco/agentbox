@@ -564,9 +564,9 @@ export interface OpenLinkCallback {
    * Why it is not forwarded: `port-in-use` (something on this machine already
    * has the port), `remote-hub` (the hub is a control box, not the machine the
    * browser runs on), `unsupported` (this provider cannot carry a box port yet),
-   * `box-target` (the link is set to open in the box, which needs no forward).
+   * `failed` (the listener could not start for another reason).
    */
-  reason?: 'port-in-use' | 'remote-hub' | 'unsupported' | 'box-target' | 'failed';
+  reason?: 'port-in-use' | 'remote-hub' | 'unsupported' | 'failed';
 }
 
 /**
@@ -636,6 +636,20 @@ export interface CpRpcParams {
 export interface BrowserOpenRpcParams {
   /** Absolute http(s) URL to open in the host's default browser. */
   url: string;
+}
+
+/**
+ * The relay's 200 for `browser.open`. `routed: true` means the relay now owns
+ * where the link opens (the human's machine, the box's own screen, or a choice
+ * of the two, per `box.openLinksIn`), so the box must not also open it itself.
+ * Absent (an older relay, or one that mirrors nothing): the box opens it in its
+ * own browser as it always did.
+ */
+export interface BrowserOpenRpcResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  routed?: boolean;
 }
 
 export type { DownloadKind };

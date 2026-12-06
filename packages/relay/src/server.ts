@@ -183,6 +183,7 @@ import type {
   BridgeActionResultBody,
   BridgePollResponse,
   BrowserOpenRpcParams,
+  BrowserOpenRpcResult,
   CheckpointRpcParams,
   ClearNoticeBody,
   CpRpcParams,
@@ -2288,14 +2289,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           });
           return;
         }
-        // The box already opened the link in its own browser; this RPC is
-        // just a notification. Record the event and answer at once — never
-        // block the box on the host user's decision.
+        // Record the event and answer at once — never block the box on the
+        // host user's decision. `routed` tells a current ctl that this relay
+        // decides where the link opens, so the box does not open it too (an
+        // older ctl opened it in the box before calling, and still does).
         await store.appendEvent(
           { boxId: reg.boxId, type: 'browser-open', payload: { url } },
           await tenantOfBox(store, reg.boxId),
         );
-        send(res, 200, { exitCode: 0, stdout: '', stderr: '' });
+        const routed =
+          process.env.AGENTBOX_PROMPT !== 'off' && (mode !== 'box' || hostActions !== undefined);
+        const reply: BrowserOpenRpcResult = { exitCode: 0, stdout: '', stderr: '', routed };
+        send(res, 200, reply);
         // Mirror the link to the host browser. Part of the safe host-action
         // subset (`box.autoApproveSafeHostActions`), so it normally just opens
         // — `browserOpenBudget` is what keeps a looping agent from spraying

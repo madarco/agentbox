@@ -382,6 +382,12 @@ export interface HubApiApproval {
   url?: string;
   /** `open-link` only: already cleared host-side — open it without asking. */
   autoOpen?: boolean;
+  /** `open-link` only: `['host', 'box']` when the box has a desktop to open it on. */
+  targets?: ('host' | 'box')[];
+  /** `open-link` only, with `targets`: the `box.openLinksIn` pick. */
+  preferredTarget?: 'host' | 'box';
+  /** `open-link` only: the login callback on the box's loopback, and whether the hub forwards it. */
+  callback?: { port: number; path: string; forwarded: boolean; reason?: string };
 }
 
 /** Result of a box git/service op (mirrors the backend `BoxOpResult`). */
@@ -1886,12 +1892,15 @@ export class HubApiClient {
     answer: 'y' | 'n',
     cancelled?: boolean,
     openedByClient?: boolean,
+    openIn?: 'box',
   ): Promise<void> {
     await this.call((api) =>
       api.approvals.answer({
         id,
         answer,
         ...(cancelled === true ? { cancelled: true } : {}),
+        // `open-link` only: open it in the box's own browser; we open nothing.
+        ...(openIn ? { openIn } : {}),
         // `open-link` only: this machine opened the URL, so the hub's host must
         // not open a second copy (on a control box, one nobody can see).
         ...(openedByClient === true ? { openedByClient: true } : {}),
@@ -1909,7 +1918,13 @@ export class HubApiClient {
     id: string,
     answer: 'y' | 'n',
     cancelled?: boolean,
+    /** `box`: open an `open-link` in the box's own browser instead of here. */
+    openIn?: 'box',
   ): Promise<string | undefined> {
+    if (openIn === 'box' && answer === 'y' && cancelled !== true) {
+      await this.answerApproval(id, answer, false, false, 'box');
+      return undefined;
+    }
     const link =
       answer === 'y' && cancelled !== true
         ? await this.listApprovals()

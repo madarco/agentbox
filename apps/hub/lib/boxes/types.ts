@@ -429,6 +429,17 @@ export interface Approval {
   url?: string;
   /** `open-link` only: the host already approved it — open without asking. */
   autoOpen?: boolean;
+  /** `open-link` only: present when the box has a desktop, so "open in the box" is a choice. */
+  targets?: ('host' | 'box')[];
+  /** `open-link` only, with `targets`: the `box.openLinksIn` pick, drawn as the primary button. */
+  preferredTarget?: 'host' | 'box';
+  /** `open-link` only: the link's login callback on the box's loopback, and whether it is forwarded here. */
+  callback?: {
+    port: number;
+    path: string;
+    forwarded: boolean;
+    reason?: 'port-in-use' | 'remote-hub' | 'unsupported' | 'failed';
+  };
   /** The box owner's, on a hub with users. */
   owner?: UserRef;
   /** The box is the viewer's; absent on a hub without users or for a box with no owner. */

@@ -449,7 +449,7 @@ export default function SkillsPage() {
                   </div>
                 </div>
                 <div className="flex-none pt-0.5">
-                  <ApprovalActions id={a.id} url={a.url} />
+                  <ApprovalActions id={a.id} url={a.url} link={a} />
                 </div>
               </div>
             ))}

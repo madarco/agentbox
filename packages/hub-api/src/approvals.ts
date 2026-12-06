@@ -38,6 +38,29 @@ export const approvalSchema = z.object({
     .describe(
       '`open-link` only: the host already approved this link (safe subset + rate budget), so a client that can open URLs should claim it and open it without asking. Absent means a human has to act.',
     ),
+  targets: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "`open-link` only: where the link may open, `['host', 'box']`, present only when the box has a desktop of its own (a vz-macos / vz-omarchy screen, an Xvnc box with VNC on). Answer `openIn: 'box'` to open it in the box. Absent: this machine is the only choice.",
+    ),
+  preferredTarget: z
+    .string()
+    .optional()
+    .describe(
+      '`open-link` only, with `targets`: `host` or `box`, the pick `box.openLinksIn` makes when nobody chooses. Draw it as the primary button.',
+    ),
+  callback: z
+    .object({
+      port: z.number(),
+      path: z.string(),
+      forwarded: z.boolean(),
+      reason: z.string().optional(),
+    })
+    .optional()
+    .describe(
+      "`open-link` only: the link is a login whose `redirect_uri` is the box's own `localhost:<port><path>`. `forwarded: true` means the hub listens on its own `127.0.0.1:<port>` and carries the callback into the box, so opening it on the hub's machine completes the login. `forwarded: false` comes with `reason` (`port-in-use`, `remote-hub`, `unsupported`, `failed`): opening it on this machine strands the redirect, so steer to the box (when `targets` has it) or tell the user.",
+    ),
   owner: userRefSchema
     .describe(
       "The box owner's, on a hub with users: shown to them first. Any member may answer it.",
@@ -85,6 +108,12 @@ export const approvalsContract = {
             .optional()
             .describe(
               '`open-link` only: this client already opened the URL on its own machine, so the host must not open it again. Answering is also the CLAIM — several surfaces see the same link and only the first gets 200; a 404 means someone else opened it, so open nothing.',
+            ),
+          openIn: z
+            .enum(['host', 'box'], { error: "openIn must be 'host' or 'box' when present" })
+            .optional()
+            .describe(
+              "`open-link` only, with `answer: 'y'`: `box` makes the hub open the link in the box's own desktop browser (offered when the approval's `targets` has `box`); the client opens nothing. Absent or `host`: the classic open-on-this-machine.",
             ),
           cancelled: z
             .boolean({ error: 'cancelled must be a boolean when present' })

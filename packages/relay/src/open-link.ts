@@ -93,6 +93,29 @@ export type OpenLinkOutcome =
   /** Denied, dismissed, or expired unclaimed. */
   | 'unclaimed';
 
+/**
+ * The card's question. A login says whether opening it here can finish: every
+ * surface shows `message`, including ones that predate `callback`.
+ */
+export function linkMessage(
+  box: string,
+  callback: OpenLinkCallback | undefined,
+  canBox: boolean,
+): string {
+  if (!callback) return `Open link from box ${box}?`;
+  const port = `localhost:${String(callback.port)}`;
+  if (callback.forwarded) return `Sign-in link from box ${box} (callback ${port} forwarded here)`;
+  const why =
+    callback.reason === 'port-in-use'
+      ? `${port} is busy here`
+      : callback.reason === 'remote-hub'
+        ? 'the hub is not on this machine'
+        : `${port} cannot be forwarded from this box`;
+  return canBox
+    ? `Sign-in link from box ${box}: open it in the box (${why})`
+    : `Sign-in link from box ${box}: its callback will not reach the box (${why})`;
+}
+
 async function safely<T>(p: () => Promise<T>, fallback: T): Promise<T> {
   try {
     return await p();
@@ -200,7 +223,7 @@ export async function offerBrowserOpen(deps: OpenLinkDeps, url: string): Promise
 
   const promptEvent: Omit<PromptAskEvent, 'id'> = {
     kind: 'open-link',
-    message: `Open link from box ${deps.boxName ?? deps.boxId}?`,
+    message: linkMessage(deps.boxName ?? deps.boxId, callback, canBox),
     detail: url,
     defaultAnswer: 'n',
     url,

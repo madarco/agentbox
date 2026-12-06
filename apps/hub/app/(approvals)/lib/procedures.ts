@@ -59,6 +59,7 @@ export const approvalsRouter = hub.approvals.router({
         input.openedByClient === true ? true : undefined,
         context.tenant,
         context.userId,
+        input.openIn,
       );
       if (!res.ok) {
         // The not-found split of the hand-written routes' failFromAction.

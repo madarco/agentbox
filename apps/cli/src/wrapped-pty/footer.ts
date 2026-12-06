@@ -142,6 +142,19 @@ function answerChip(defaultAnswer: 'y' | 'n' | undefined): { ansi: string; width
   return { ansi, width };
 }
 
+/** The chip for a link a box with a desktop opened: here, in the box, or neither. */
+function linkChip(preferred: 'host' | 'box' | undefined): { ansi: string; width: number } {
+  const here = 'y Here';
+  const box = 'b In box';
+  const no = 'n No';
+  const sep = ' · ';
+  const mark = (k: string, on: boolean): string => (on ? `${UNDERLINE}${k}${NO_UNDERLINE}` : k);
+  const ansi =
+    `${NOTICE_BG}${NOTICE_FG} ${mark(here, preferred !== 'box')}${sep}` +
+    `${mark(box, preferred === 'box')}${sep}${no} ${RESET}`;
+  return { ansi, width: ` ${here}${sep}${box}${sep}${no} `.length };
+}
+
 /**
  * Render the footer row as a single ANSI string. Caller positions the
  * cursor at the last row, col 0 before writing, and restores it afterwards.
@@ -265,7 +278,10 @@ function renderPromptBand(prompt: PromptAskEvent, cols: number, rows: number): s
   // e.g. GIT PUSH) flags what needs approval; the high-contrast answer chip
   // sits right next to it so the keys are spotted immediately — not stranded
   // dim in the bottom-right corner.
-  const chip = answerChip(prompt.defaultAnswer);
+  const chip =
+    prompt.kind === 'open-link' && prompt.targets?.includes('box') === true
+      ? linkChip(prompt.preferredTarget)
+      : answerChip(prompt.defaultAnswer);
   const title = (prompt.context?.command ?? 'confirm').toUpperCase();
   const titleW = Math.max(0, cols - tag.length - chip.width);
   const titlePadded = padTo(title, titleW);

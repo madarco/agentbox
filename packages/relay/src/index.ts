@@ -15,6 +15,7 @@ export type {
   BridgeActionResultBody,
   BridgePollResponse,
   BrowserOpenRpcParams,
+  BrowserOpenRpcResult,
   CheckpointRpcParams,
   ClearNoticeBody,
   CpRpcParams,

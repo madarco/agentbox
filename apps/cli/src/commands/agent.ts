@@ -452,6 +452,7 @@ interface ApproveOpts {
   deny?: boolean;
   cancel?: boolean;
   option?: string;
+  inBox?: boolean;
 }
 
 const agentApproveCommand = new Command('approve')
@@ -464,6 +465,10 @@ const agentApproveCommand = new Command('approve')
   .argument('<id>', 'approval id from `agent approvals` (relay UUID or a tui:... id)')
   .option('--deny', 'reject instead of approving')
   .option('--cancel', 'relay approvals only: dismiss (treated as denied; marks it cancelled)')
+  .option(
+    '--in-box',
+    "a link (open-link) approval: open it in the box's own desktop browser instead of on this machine",
+  )
   .option(
     '--option <n|label>',
     'in-TUI question/permission: pick this 1-based option (or match its label) instead of the default',
@@ -498,7 +503,8 @@ const agentApproveCommand = new Command('approve')
 async function approveRelay(id: string, opts: ApproveOpts): Promise<void> {
   const cancelled = opts.cancel === true;
   const answer: 'y' | 'n' = opts.deny === true || cancelled ? 'n' : 'y';
-  const label = answer === 'y' ? 'approved' : 'denied';
+  const label = answer === 'y' ? (opts.inBox === true ? 'opened in the box' : 'approved') : 'denied';
+  const openIn = opts.inBox === true ? ('box' as const) : undefined;
 
   // Track whether we actually reached a hub: a `not_found` from a hub we DID
   // reach means the prompt is genuinely gone, but never reaching one (local hub
@@ -512,7 +518,7 @@ async function approveRelay(id: string, opts: ApproveOpts): Promise<void> {
   if (localClient) {
     reachedHub = true;
     try {
-      const opened = await localClient.answerApprovalOpeningLinks(id, answer, cancelled);
+      const opened = await localClient.answerApprovalOpeningLinks(id, answer, cancelled, openIn);
       log.success(opened ? `approval ${id}: opened ${opened}` : `approval ${id}: ${label}`);
       return;
     } catch (err) {
@@ -535,7 +541,12 @@ async function approveRelay(id: string, opts: ApproveOpts): Promise<void> {
     try {
       // Open a link HERE rather than on the control box, which has no human
       // (and no browser) — answering it with a plain `y` would drop it.
-      const opened = await remoteClient.answerApprovalOpeningLinks(id, answer, cancelled);
+      const opened = await remoteClient.answerApprovalOpeningLinks(
+        id,
+        answer,
+        cancelled,
+        openIn,
+      );
       log.success(
         opened
           ? `approval ${id}: opened ${opened}`

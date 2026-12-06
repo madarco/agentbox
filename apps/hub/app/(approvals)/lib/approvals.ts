@@ -28,6 +28,9 @@ export function mapApproval(p: PendingApproval): Approval {
     createdAt: Date.parse(p.createdAt) || Date.now(),
     ...(p.ev.url !== undefined ? { url: p.ev.url } : {}),
     ...(p.ev.autoOpen === true ? { autoOpen: true } : {}),
+    ...(p.ev.targets ? { targets: p.ev.targets } : {}),
+    ...(p.ev.preferredTarget ? { preferredTarget: p.ev.preferredTarget } : {}),
+    ...(p.ev.callback ? { callback: p.ev.callback } : {}),
   };
 }
 
@@ -98,6 +101,7 @@ export async function answerApproval(
   openedByClient?: boolean,
   filter: TenantFilter = DEFAULT_TENANT_SCOPE,
   answeredBy?: string | null,
+  openIn?: 'host' | 'box',
 ): Promise<ActionResult> {
   const entry = handle.prompts.all().find((p) => p.id === id);
   if (!entry || (await visibleApprovals(handle, [entry], filter)).length === 0) {
@@ -106,7 +110,7 @@ export async function answerApproval(
   const boxId = entry.boxId;
   // The bool is the claim: several surfaces may race to open the same
   // `open-link`, and only the first one through here gets `ok: true`.
-  if (!handle.prompts.resolve(id, answer, cancelled, openedByClient)) {
+  if (!handle.prompts.resolve(id, answer, cancelled, openedByClient, openIn)) {
     return { ok: false, error: 'no pending approval' };
   }
   handle.subscribers.broadcast(boxId, 'prompt-resolved', {
