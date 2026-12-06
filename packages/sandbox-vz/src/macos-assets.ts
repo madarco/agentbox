@@ -3,7 +3,8 @@
  *
  * The darwin scripts ship under `runtime/vz/macos/` in the CLI package
  * (apps/cli/scripts/stage-runtime.mjs) and live in `packages/sandbox-vz/scripts/macos/` in the
- * repo; the ctl bundle is the one every Linux bake installs.
+ * repo; the ctl bundle, the box->host shims and the agent config files are the ones every Linux
+ * bake installs (resolved through hetzner's runtime assets).
  */
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -23,6 +24,19 @@ const MACOS_SCRIPTS = [
   { name: 'agentbox-vnc-start', mode: 0o755 },
   { name: 'agentbox-seed', mode: 0o755 },
   { name: 'sh.agent-box.seed.plist', mode: 0o644 },
+  { name: 'custom-system-CLAUDE.md', mode: 0o644 },
+] as const;
+
+/** Shared with the Linux bakes; `name` is the hetzner runtime asset's name, kept in the guest. */
+const SHARED_ASSETS = [
+  { name: 'agentbox-ctl', mode: 0o755 },
+  { name: 'git-shim', mode: 0o755 },
+  { name: 'gh-shim', mode: 0o755 },
+  { name: 'agentbox-tool-shim', mode: 0o755 },
+  { name: 'claude-managed-settings.json', mode: 0o644 },
+  { name: 'agentbox-codex-hooks.json', mode: 0o644 },
+  { name: 'agentbox-setup-skill.md', mode: 0o644 },
+  { name: 'agentbox-identity-skill.md', mode: 0o644 },
 ] as const;
 
 export interface MacosAsset {
@@ -61,11 +75,14 @@ export function resolveMacosAssets(opts: { cliRuntimeRoot?: string } = {}): Maco
     localPath: join(dir, s.name),
     mode: s.mode,
   }));
-  const ctl = resolveRuntimeAssets({
+  const shared = resolveRuntimeAssets({
     cliRuntimeRoot: opts.cliRuntimeRoot ?? findStagedCliRuntimeRoot(),
-  }).find((a) => a.name === 'agentbox-ctl');
-  if (!ctl) throw new Error('vz-macos: the agentbox-ctl bundle is missing from the runtime assets');
-  out.push({ name: 'agentbox-ctl', localPath: ctl.localPath, mode: 0o755 });
+  });
+  for (const s of SHARED_ASSETS) {
+    const a = shared.find((r) => r.name === s.name);
+    if (!a) throw new Error(`vz-macos: ${s.name} is missing from the runtime assets`);
+    out.push({ name: s.name, localPath: a.localPath, mode: s.mode });
+  }
   return out;
 }
 

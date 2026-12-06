@@ -1214,7 +1214,9 @@ async function readOriginUrl(hostRepo: string): Promise<string | null> {
  */
 function wipeDirSteps(dir: string): string[] {
   const q = quoteShellArgv([dir]);
-  return [`$SUDO mkdir -p ${q}`, `$SUDO find ${q} -mindepth 1 -maxdepth 1 -exec rm -rf {} +`];
+  // `-H`: on a macOS box `/workspace` is a symlink (synthetic.conf), which BSD find would list
+  // and not descend.
+  return [`$SUDO mkdir -p ${q}`, `$SUDO find -H ${q} -mindepth 1 -maxdepth 1 -exec rm -rf {} +`];
 }
 
 interface SeedFromTarArgs {

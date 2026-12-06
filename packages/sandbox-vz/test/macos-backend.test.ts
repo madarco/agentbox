@@ -2,7 +2,7 @@
  * The vz-macos backend, slot allocator, seed and prepared state against fake deps (no VM, ssh,
  * APFS or hdiutil).
  */
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,7 +16,11 @@ import {
   macosSlotLockDir,
   makeVzBackend,
   makeVzMacosBackend,
+  assertVzMacosAgents,
+  guestXcodeSetupScript,
   parseVzMacosSize,
+  resolveHostXcode,
+  XCODE_SHARE_TAG,
   readMacosPreparedState,
   vzBakesDir,
   vzBoxDir,
@@ -57,7 +61,9 @@ async function withMacosBase(w: FakeWorld): Promise<string> {
   return dir;
 }
 
-async function setup(opts: { base?: boolean } = {}) {
+async function setup(
+  opts: { base?: boolean; xcode?: string; licence?: Record<string, string> } = {},
+) {
   world = await fakeWorld({ withBase: false });
   if (opts.base !== false) await withMacosBase(world);
   const seeds = new Map<string, MacosSeedFiles>();
@@ -68,8 +74,19 @@ async function setup(opts: { base?: boolean } = {}) {
       seeds.set(isoPath, files);
       await writeFile(isoPath, 'iso');
     },
+    // Never the real global config.
+    configuredXcode: async () => opts.xcode,
+    hostXcodeLicence: async () => opts.licence ?? {},
   });
   return { w: world, backend, seeds };
+}
+
+/** A directory shaped like an Xcode app (what `resolveHostXcode` checks). */
+async function fakeXcodeApp(root: string): Promise<string> {
+  const app = join(root, 'Xcode.app');
+  await mkdir(join(app, 'Contents', 'Developer', 'usr', 'bin'), { recursive: true });
+  await writeFile(join(app, 'Contents', 'Developer', 'usr', 'bin', 'xcodebuild'), '#!/bin/sh\n');
+  return realpathSync(app);
 }
 
 describe('vz-macos provision', () => {
@@ -148,6 +165,83 @@ describe('vz-macos provision', () => {
     expect((await backend.list!()).map((r) => r.sandboxId)).toEqual([h.sandboxId]);
     expect(await linux.list!()).toEqual([]);
     expect(await linux.get(h.sandboxId)).toBeNull();
+  });
+});
+
+describe('vz-macos Xcode share', () => {
+  it('shares the configured Xcode read-only, mounts and selects it at boot with the host licence', async () => {
+    world = await fakeWorld({ withBase: false });
+    await withMacosBase(world);
+    const w = world;
+    const app2 = await fakeXcodeApp(w.home);
+    w.execStdout['mount_virtiofs'] = 'Xcode 26.2';
+    const lines: string[] = [];
+    const h = await makeVzMacosBackend({
+      deps: w.deps,
+      writeSeed: async (iso) => writeFile(iso, 'iso'),
+      configuredXcode: async () => app2,
+      hostXcodeLicence: async () => ({ IDEXcodeVersionForAgreedToGMLicense: '26.2' }),
+    }).provision({ name: 'x', image: '', onLog: (l) => lines.push(l) });
+    const dir = vzBoxDir(h.sandboxId, w.home);
+    const vm = JSON.parse(await readFile(join(dir, 'vm.json'), 'utf8')) as Record<string, unknown>;
+    expect(vm.shares).toEqual([{ tag: XCODE_SHARE_TAG, path: app2, readOnly: true }]);
+    const setupExec = w.execs.find((e) => e.cmd.includes('mount_virtiofs'));
+    expect(setupExec?.cmd).toContain('xcode-select -s /Applications/Xcode.app/Contents/Developer');
+    expect(setupExec?.cmd).toContain('IDEXcodeVersionForAgreedToGMLicense');
+    expect(lines.some((l) => l.includes('Xcode 26.2'))).toBe(true);
+  });
+
+  it('says how to accept the licence when this Mac has not', async () => {
+    world = await fakeWorld({ withBase: false });
+    await withMacosBase(world);
+    const app = await fakeXcodeApp(world.home);
+    world.execStdout['mount_virtiofs'] = 'licence-missing';
+    const lines: string[] = [];
+    await makeVzMacosBackend({
+      deps: world.deps,
+      writeSeed: async (iso) => writeFile(iso, 'iso'),
+      configuredXcode: async () => app,
+      hostXcodeLicence: async () => ({}),
+    }).provision({ name: 'x', image: '', onLog: (l) => lines.push(l) });
+    expect(lines.some((l) => l.includes('sudo xcodebuild -license'))).toBe(true);
+  });
+
+  it('shares nothing when unset, and refuses a path that is not an Xcode app', async () => {
+    const { w, backend } = await setup();
+    const h = await backend.provision({ name: 'a', image: '' });
+    const vm = JSON.parse(
+      await readFile(join(vzBoxDir(h.sandboxId, w.home), 'vm.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(vm.shares).toBeUndefined();
+    expect(w.execs.some((e) => e.cmd.includes('mount_virtiofs'))).toBe(false);
+    expect(resolveHostXcode('')).toBeUndefined();
+    expect(() => resolveHostXcode('Xcode.app')).toThrow(/absolute/);
+    expect(() => resolveHostXcode(join(w.home, 'nope.app'))).toThrow(UserFacingError);
+    expect(() => resolveHostXcode(w.home)).toThrow(/not an Xcode app/);
+  });
+
+  it('the guest script never accepts a licence itself', () => {
+    const none = guestXcodeSetupScript({});
+    expect(none).toContain('licence-missing');
+    expect(none).not.toContain('-license');
+    expect(none).not.toContain('-runFirstLaunch');
+    const some = guestXcodeSetupScript({ IDEXcodeVersionForAgreedToGMLicense: "26'2" });
+    expect(some).toContain(`-string '26'\\''2'`);
+    expect(some).toContain('-runFirstLaunch');
+  });
+});
+
+describe('vz-macos agents', () => {
+  it('lets the darwin agents through and refuses the rest at create', () => {
+    expect(() => assertVzMacosAgents({ agent: 'claude', agents: ['claude'] })).not.toThrow();
+    expect(() => assertVzMacosAgents({ agents: ['codex', 'opencode', 'pi'] })).not.toThrow();
+    expect(() => assertVzMacosAgents({})).not.toThrow();
+    expect(() => assertVzMacosAgents({ agent: 'openclaw' })).toThrow(
+      /openclaw does not run in a macOS box/,
+    );
+    expect(() => assertVzMacosAgents({ agents: ['claude', 'some-plugin-agent'] })).toThrow(
+      UserFacingError,
+    );
   });
 });
 

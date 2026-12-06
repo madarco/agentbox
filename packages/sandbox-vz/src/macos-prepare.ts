@@ -365,7 +365,7 @@ export async function prepareVzMacos(
 
     const tz = opts.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     progress(
-      'running install-macos.sh in the builder (Command Line Tools, Node, ctl, Screen Sharing; about 5-8 min)',
+      'running install-macos.sh in the builder (Command Line Tools, Node, tmux, ctl, shims, Screen Sharing; about 6-9 min)',
     );
     const install = await deps.ssh.exec(
       target,
@@ -399,6 +399,8 @@ export async function prepareVzMacos(
         'pgrep -x "Setup Assistant" >/dev/null && echo "setup-assistant"',
         'nc -z 127.0.0.1 5900 >/dev/null 2>&1 || echo "no-screen-sharing"',
         '[ -x /usr/local/bin/agentbox-ctl ] || echo "no-ctl"',
+        '/usr/local/bin/tmux -V >/dev/null 2>&1 || echo "no-tmux"',
+        '[ "$(command -v git)" = /usr/local/bin/git ] || echo "no-git-shim"',
         'true',
       ].join('; '),
       { timeoutMs: 30_000 },
@@ -413,7 +415,9 @@ export async function prepareVzMacos(
     if (problems.length > 0) {
       throw new Error(`vz-macos: the rebooted builder is not ready: ${problems.join(', ')}`);
     }
-    progress('the rebooted builder has /workspace, /home and /run, Screen Sharing and ctl');
+    progress(
+      'the rebooted builder has /workspace, /home and /run, Screen Sharing, ctl, tmux and the git shim',
+    );
 
     // The base holds no login: the builder key and the SSH host keys go (sshd makes new ones in
     // each box), and so does the seed state, so the first boot of a box applies its own seed.
