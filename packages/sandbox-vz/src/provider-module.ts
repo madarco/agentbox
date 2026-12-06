@@ -7,6 +7,8 @@ import { statfs } from 'node:fs/promises';
 import { execa } from 'execa';
 import { errSummary, type CheckResult, type CredStatusSummary } from '@agentbox/sandbox-core';
 import { listAllCloudCheckpoints, portlessDoctorCheck } from '@agentbox/sandbox-cloud';
+import { defaultMemoryReserveBytes } from './backend.js';
+import { vzMemoryReport } from './memory.js';
 import { currentBase, readPreparedState } from './prepared-state.js';
 import {
   natLeaseCount,
@@ -130,6 +132,63 @@ async function boxesCheck(home?: string): Promise<CheckResult> {
   };
 }
 
+const MIB = 1024 ** 2;
+
+/** `3.6 / 8 GB`: what a VM holds against its size. */
+export function usedOfSize(usedMiB: number, sizeMiB: number): string {
+  const g = (mib: number): string => {
+    const t = (mib / 1024).toFixed(1);
+    return t.endsWith('.0') ? t.slice(0, -2) : t;
+  };
+  return `${g(usedMiB)} / ${g(sizeMiB)} GB`;
+}
+
+/**
+ * What the running vz VMs of this Mac hold (all kinds: vz, vz-omarchy, vz-macos, and bake
+ * builders), one row for the total against RAM and the admission reserve, one per VM. Admission
+ * counts configured sizes, so both totals are shown.
+ */
+async function memoryChecks(home?: string): Promise<CheckResult[]> {
+  const r = await vzMemoryReport({ home, reserveBytes: defaultMemoryReserveBytes });
+  if (r.vms.length === 0 && r.unreadable.length === 0) {
+    return [{ label: 'memory', status: 'ok', detail: 'no vz VM running' }];
+  }
+  const used = r.vms.reduce((n, v) => n + v.usedMiB, 0) * MIB;
+  const configured = r.vms.reduce((n, v) => n + v.sizeMiB, 0) * MIB;
+  const forBoxes = r.hostBytes - r.reserveBytes;
+  const count = r.vms.length + r.unreadable.length;
+  const total: CheckResult = {
+    label: 'memory',
+    status: used > forBoxes ? 'warn' : 'ok',
+    detail:
+      `${String(count)} VM${count === 1 ? ' holds' : 's hold'} ${gb(used)} (${gb(configured)} configured) ` +
+      `of ${gb(forBoxes)} for boxes: ${gb(r.hostBytes)} RAM, ${gb(r.reserveBytes)} kept for macOS`,
+    ...(used > forBoxes
+      ? { hint: 'the Mac is short of memory; `agentbox stop` a box to give its memory back' }
+      : {}),
+  };
+  return [
+    total,
+    ...r.vms.map(
+      (v): CheckResult => ({
+        label: `  ${v.name ?? v.id}`,
+        status: 'info',
+        detail:
+          usedOfSize(v.usedMiB, v.sizeMiB) +
+          (v.bake ? ' (bake builder)' : '') +
+          (v.paused ? ' (paused)' : ''),
+      }),
+    ),
+    ...r.unreadable.map(
+      (id): CheckResult => ({
+        label: `  ${id}`,
+        status: 'info',
+        detail: 'no reading (helper busy, or started by an older agentbox)',
+      }),
+    ),
+  ];
+}
+
 async function guarded(label: string, probe: () => Promise<CheckResult>): Promise<CheckResult> {
   try {
     return await probe();
@@ -138,7 +197,7 @@ async function guarded(label: string, probe: () => Promise<CheckResult>): Promis
   }
 }
 
-export async function doctorChecks(): Promise<CheckResult[]> {
+export async function doctorChecks(opts: { memory?: boolean } = {}): Promise<CheckResult[]> {
   const host = hostCheck();
   if (host.status !== 'ok') return [host];
   return [
@@ -148,6 +207,11 @@ export async function doctorChecks(): Promise<CheckResult[]> {
     baseCheck(),
     await guarded('disk usage', () => usageCheck()),
     await guarded('boxes', () => boxesCheck()),
+    ...(opts.memory === false
+      ? []
+      : await memoryChecks().catch((err: unknown): CheckResult[] => [
+          { label: 'memory', status: 'warn', detail: errSummary(err) },
+        ])),
     // Host Portless mints the <box>.localhost alias for the SSH-forwarded port.
     await portlessDoctorCheck(),
   ];

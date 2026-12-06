@@ -24,6 +24,8 @@ interface TopOptions {
 
 const COLS = ['BOX', 'STATE', 'CPU%', 'MEM USAGE / LIMIT', 'MEM%', 'PIDS', 'DISK', 'NET I/O'];
 
+const VZ_PROVIDERS: ReadonlySet<string> = new Set(['vz', 'vz-omarchy', 'vz-macos']);
+
 function row(name: string, state: string, s: BoxResourceStats): string[] {
   const mem = `${fmtBytes(s.memUsedBytes)} / ${fmtBytes(s.memLimitBytes)}`;
   const net =
@@ -34,7 +36,7 @@ function row(name: string, state: string, s: BoxResourceStats): string[] {
     name,
     state,
     fmtPercent(s.cpuPercent),
-    s.live ? mem : '—',
+    s.memUsedBytes !== null ? mem : '—',
     fmtPercent(s.memPercent),
     s.pids === null ? '—' : String(s.pids),
     fmtBytes(s.diskUsedBytes),
@@ -82,7 +84,14 @@ async function snapshot(
   // overrides it with an authoritative SDK probe.
   if (opts.live) await applyLiveCloudStates(boxes);
   const stats = await Promise.all(
-    boxes.map((b) => {
+    boxes.map(async (b) => {
+      // A vz VM runs on this Mac: its helper answers for memory and CPU, its
+      // box dir for disk and limits (docs/plans/vz-memory-plan.md).
+      const provider = b.provider ?? 'docker';
+      if (VZ_PROVIDERS.has(provider) && b.cloud?.sandboxId) {
+        const vz = await import('@agentbox/sandbox-vz');
+        return vz.vzBoxStats(b.cloud.sandboxId, provider);
+      }
       // Skip the docker-only `boxResourceStats` for cloud boxes — it would
       // try to `docker inspect` the synthetic `agentbox-cloud-*` container
       // name. Hand back an empty placeholder stats record so the row still

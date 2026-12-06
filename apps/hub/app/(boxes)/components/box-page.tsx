@@ -180,6 +180,7 @@ export default function BoxDetailPage() {
               )}
               <DRow k="Agent" v={<AgentLabel agent={box.agent} />} />
               <DRow k="Host" v={box.host} mono />
+              {box.memory ? <MemoryRow memory={box.memory} /> : null}
               {box.status === 'creating' || box.status === 'error' ? null : (
                 <AccountRows box={box} />
               )}
@@ -189,6 +190,38 @@ export default function BoxDetailPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+const gib = (mib: number): string => {
+  const t = (mib / 1024).toFixed(1);
+  return t.endsWith('.0') ? t.slice(0, -2) : t;
+};
+
+/**
+ * What a running vz box holds on the hub's Mac against its size. A box at its
+ * size is normal (after a build, or a macOS guest from boot), so the bar keeps
+ * one tone: nothing is given back until the box stops.
+ */
+function MemoryRow({ memory }: { memory: NonNullable<Box['memory']> }) {
+  const value = `${gib(memory.usedMiB)} / ${gib(memory.sizeMiB)} GB`;
+  const pct = Math.min(100, Math.max(0, (memory.usedMiB / memory.sizeMiB) * 100));
+  return (
+    <DRow
+      k="Memory"
+      v={
+        <div className="ml-auto w-full max-w-[200px] max-sm:ml-0">
+          <div className="whitespace-nowrap font-mono text-xs">{value}</div>
+          <div
+            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary"
+            role="img"
+            aria-label={`Memory: ${value}`}
+          >
+            <div className="h-full rounded-full bg-primary" style={{ width: `${String(pct)}%` }} />
+          </div>
+        </div>
+      }
+    />
   );
 }
 

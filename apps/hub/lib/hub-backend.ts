@@ -40,6 +40,7 @@ import { createDashboardState } from '../app/(boxes)/lib/dashboard-state';
 import { createJobsBackend } from '../app/(boxes)/lib/jobs';
 import { createLifecycleBackend } from '../app/(boxes)/lib/lifecycle';
 import { createLiveStatus } from '../app/(boxes)/lib/live-status';
+import { createVzMemory } from '../app/(boxes)/lib/vz-memory';
 import { openInBackend } from '../app/(boxes)/lib/open-in';
 import { lifecycleHistoryFlush } from '../app/(history)/lib/history-flush';
 import { createHostSessionsBackend } from '../app/(history)/lib/history-host';
@@ -252,6 +253,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       boxPrs,
       custodySlugs,
       liveStatus,
+      vzMemory: createVzMemory(),
       multiRepoStore,
     }),
     boxInOrganization: (id, filter) => boxScope.owns(id, filter),
