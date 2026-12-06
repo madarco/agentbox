@@ -3,7 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetTempAgentboxHome } from '../../../scripts/test-home.js';
 
 // Redirect HOME before importing anything that resolves ~/.agentbox — the box
@@ -93,10 +93,20 @@ const row = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+// Load (and transform) the listing's module graph once, outside any test's 5 s
+// budget: on a busy CI runner the cold import alone came close to it, and the
+// first test timed out.
+beforeAll(async () => {
+  await import('../src/control-plane/hub-list.js');
+}, 60_000);
+
 beforeEach(() => {
   // Fresh module registry each test → a fresh in-process memo, so one test's
   // memoized listing can't leak into the next.
   vi.resetModules();
+  // And a fresh home: one test's cache files (or a timed-out test still
+  // running) can never be read by the next.
+  process.env['HOME'] = mkdtempSync(join(TEST_HOME, 'case-'));
   state.probe = LOCAL_PROBE;
   state.target = null; // default: unresolvable → the cache/offline path
   state.localProbe = null;
@@ -196,7 +206,7 @@ describe('per-hub cache files', () => {
   it('keys the local hub `local` and a remote one by a url hash', async () => {
     const { hubBoxesCachePath } = await import('../src/control-plane/hub-list.js');
     expect(hubBoxesCachePath({ name: 'local', url: 'http://127.0.0.1:8787' })).toBe(
-      join(TEST_HOME, '.agentbox', 'hub-boxes-cache.local.json'),
+      join(process.env['HOME']!, '.agentbox', 'hub-boxes-cache.local.json'),
     );
     const remote = hubBoxesCachePath({ name: 'remote', url: 'https://cp.example' });
     expect(remote).toMatch(/hub-boxes-cache\.[0-9a-f]{12}\.json$/);

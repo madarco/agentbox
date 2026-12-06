@@ -28,6 +28,7 @@ import {
   type ListedHubBox,
 } from '../control-plane/hub-list.js';
 import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
+import { hubHeading } from '../control-plane/hub-targets.js';
 import {
   dockerProvidersHidden,
   dockerHiddenReason,
@@ -765,13 +766,7 @@ async function buildListText(all: boolean, live: boolean): Promise<string> {
 
 /** A section's heading when `ls` shows more than one hub. */
 export function sectionHeading(source: Pick<HubListing, 'hub'>): string {
-  if (source.hub.name === 'local')
-    return process.platform === 'darwin' ? 'This Mac' : 'This computer';
-  try {
-    return `Control box ${new URL(source.hub.url).host}`;
-  } catch {
-    return 'Control box';
-  }
+  return hubHeading(source.hub);
 }
 
 /**

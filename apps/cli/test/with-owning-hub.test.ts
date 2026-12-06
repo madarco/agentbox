@@ -78,3 +78,75 @@ describe('withOwningHub on a locally built box', () => {
     expect(calls).toEqual([`${LOCAL}/boxes/b1/destroy`]);
   });
 });
+
+/**
+ * `agentbox git` on a box this machine's hub owns, with a control box configured
+ * (backlog item 3): the ops went to the control box, which never registered the
+ * box, and failed with `box <id> not found`.
+ */
+describe('git ops route to the hub that owns the box', () => {
+  const ops = ['push', 'push-host', 'pull', 'checkout', 'branch'] as const;
+
+  it.each([
+    { id: 'b1', provider: 'vz' },
+    { id: 'b1', provider: 'docker' },
+  ])('$provider: every op goes to the local hub only', async (box) => {
+    knownBy = [LOCAL];
+    for (const op of ops) {
+      expect(
+        await withOwningHub(box, async (c) => {
+          await c.git(box.id, op, {});
+        }),
+      ).toBe('ok');
+    }
+    expect(calls).toEqual(ops.map((op) => `${LOCAL}/boxes/b1/git/${op}`));
+  });
+
+  it('a cloud box goes to the control box', async () => {
+    knownBy = [PLANE];
+    const box = { id: 'b1', provider: 'hetzner' };
+    expect(
+      await withOwningHub(box, async (c) => {
+        await c.git(box.id, 'push', {});
+      }),
+    ).toBe('ok');
+    expect(calls).toEqual([`${PLANE}/boxes/b1/git/push`]);
+  });
+
+  it('not-found on both hubs is reported as such, not as success', async () => {
+    knownBy = [];
+    const box = { id: 'b1', provider: 'vz' };
+    expect(
+      await withOwningHub(box, async (c) => {
+        await c.git(box.id, 'push', {});
+      }),
+    ).toBe('not-found');
+  });
+});
+
+describe("a git op's own not-found", () => {
+  it('is reported from the owning hub, not retried and called an unknown box', async () => {
+    const { onOwningHub } = await import('../src/commands/git.js');
+    const { log } = await import('@clack/prompts');
+    vi.stubGlobal('fetch', async (input: string | URL) => {
+      const url = String(input);
+      const json = (status: number, body: unknown) =>
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        });
+      if (url.endsWith('/health')) return json(200, { ok: true, apiVersion: 'v1' });
+      calls.push(url.replace('/api/v1', ''));
+      return json(404, { error: { code: 'not_found', message: 'branch nope not found' } });
+    });
+    const box = { id: 'b1', name: 'lhx', provider: 'vz' } as unknown as Parameters<
+      typeof onOwningHub
+    >[0];
+    await onOwningHub(box, async (c) => {
+      await c.git('b1', 'checkout', { branch: 'nope' });
+    });
+    expect(calls).toEqual([`${LOCAL}/boxes/b1/git/checkout`]);
+    expect(vi.mocked(log.error)).toHaveBeenLastCalledWith('branch nope not found');
+    process.exitCode = 0;
+  });
+});

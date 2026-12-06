@@ -1953,44 +1953,48 @@ const boxesCmd = new Command('boxes')
 // --- control-plane approvals (answerable from the PC over /api/v1) ---
 
 const approvalsListSub = new Command('list')
-  .description('List pending host-action approvals across control-box boxes')
-  .option('--url <url>', 'override the control-plane URL (default: relay.controlPlaneUrl)')
+  .description(
+    "List pending host-action approvals on the hub, and on this machine's hub beside a control box",
+  )
+  .option('--url <url>', "ask only this hub (default: relay.controlPlaneUrl, plus this machine's)")
   .option('--json', 'print raw JSON')
   .action(async (opts: { url?: string; json?: boolean }) => {
     try {
-      const client = await resolveHubApiClient(opts.url);
-      if (!client) {
-        process.exitCode = 1;
+      const { resolveHubClients } = await import('../control-plane/hub-targets.js');
+      const { approvalsJson, listApprovalsPerHub, renderApprovals } =
+        await import('../control-plane/hub-approvals.js');
+      const results = await listApprovalsPerHub(await resolveHubClients(opts.url));
+      const only = results.length === 1 ? results[0] : undefined;
+      if (only && 'error' in only) {
+        // The configured hub alone, failing: as before there could be two hubs.
+        if (only.error === undefined) process.exitCode = 1;
+        else handleLifecycleError(only.error);
         return;
       }
-      // One call returns every pending approval (vs the admin wire's N per-box
-      // fetches); cross-ref the box list once for human-readable names.
-      const [approvals, boxes] = await Promise.all([
-        client.listApprovals(),
-        client.listBoxes().catch(() => []),
-      ]);
+      if (results.some((r) => 'error' in r)) process.exitCode = 1;
       if (opts.json) {
-        process.stdout.write(`${JSON.stringify(approvals, null, 2)}\n`);
+        process.stdout.write(`${JSON.stringify(approvalsJson(results), null, 2)}\n`);
         return;
       }
-      if (approvals.length === 0) {
+      const text = renderApprovals(results);
+      if (!text) {
         log.info('No pending approvals.');
         return;
       }
-      const nameBy = new Map(boxes.map((b) => [b.id, b.name ?? b.task]));
-      for (const a of approvals) {
-        process.stdout.write(`${a.id}  [${nameBy.get(a.boxId) ?? a.boxId}]  ${a.message}\n`);
-      }
+      process.stdout.write(`${text}\n`);
     } catch (err) {
       handleLifecycleError(err);
     }
   });
 
 const approvalsAnswerSub = new Command('answer')
-  .description('Answer a pending approval on the control box')
+  .description('Answer a pending approval on the hub that holds it')
   .argument('<id>', 'the approval id from `hub approvals list`')
   .argument('[answer]', 'y | n (default: y)', 'y')
-  .option('--url <url>', 'override the control-plane URL (default: relay.controlPlaneUrl)')
+  .option(
+    '--url <url>',
+    "answer only on this hub (default: relay.controlPlaneUrl, then this machine's)",
+  )
   .action(async (id: string, answer: string, opts: { url?: string }) => {
     try {
       if (answer !== 'y' && answer !== 'n') {
@@ -1998,26 +2002,28 @@ const approvalsAnswerSub = new Command('answer')
         process.exitCode = 1;
         return;
       }
-      const client = await resolveHubApiClient(opts.url);
-      if (!client) {
+      const { resolveHubClients } = await import('../control-plane/hub-targets.js');
+      const { answerOnHoldingHub } = await import('../control-plane/hub-approvals.js');
+      const hubs = await resolveHubClients(opts.url);
+      if (!hubs.some((h) => h.client)) {
         process.exitCode = 1;
         return;
       }
-      // An `open-link` opens on this machine, not on the control box.
-      const opened = await client.answerApprovalOpeningLinks(id, answer);
-      log.success(opened ? `Opened ${opened}.` : `Answered ${id} → ${answer}.`);
-    } catch (err) {
-      if (err instanceof HubApiError && err.code === 'not_found') {
+      // An `open-link` opens on this machine, whichever hub holds it.
+      const done = await answerOnHoldingHub(hubs, id, answer);
+      if (!done) {
         log.info(`No pending approval with id ${id} (already answered or expired?).`);
         process.exitCode = 1;
         return;
       }
+      log.success(done.opened ? `Opened ${done.opened}.` : `Answered ${id} → ${answer}.`);
+    } catch (err) {
       handleLifecycleError(err);
     }
   });
 
 const approvalsCmd = new Command('approvals')
-  .description('List + answer control-box host-action approvals from the PC')
+  .description("List + answer host-action approvals from the PC, on the hub and this machine's")
   .addCommand(approvalsListSub)
   .addCommand(approvalsAnswerSub);
 

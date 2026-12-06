@@ -3,7 +3,7 @@
 // credential file, not the account volume a login container writes, so a
 // sign-in reaches running boxes only through this fan-out.
 import { log, spinner } from '@clack/prompts';
-import { DEFAULT_ACCOUNT_ID, namedAccounts } from '@agentbox/core';
+import { DEFAULT_ACCOUNT_ID, boxOwningHubIsLocal, namedAccounts } from '@agentbox/core';
 import {
   isRealAgentCredential,
   readCredentialBackup,
@@ -46,6 +46,80 @@ export async function fanOutLogin(
     if (!line.startsWith('propagated ')) log.message(line);
   }
   if (r.failed > 0) process.exitCode = 1;
+}
+
+/** One hub's part of a renew: the account's id on that hub and, for `--box`, its boxes there. */
+export interface RenewTarget {
+  /** True: this machine's hub. False: the configured hub. */
+  preferLocal: boolean;
+  id: string;
+  boxIds?: readonly string[];
+}
+
+/**
+ * Which hubs a renew runs on (docs/plans/local-hub-exception-plan.md, decision
+ * 7). Pure.
+ *
+ *   - no control box elsewhere (`remote` false): the one hub, as before;
+ *   - a control box, `--box` given: each box on the hub that owns it, under the
+ *     account's id on that hub (`hubId` there, `localId` here);
+ *   - a control box, no `--box`: the control box, plus this machine's hub when
+ *     it owns boxes here on the account (`localBoxes`).
+ */
+export function renewTargets(o: {
+  remote: boolean;
+  preferLocal: boolean;
+  hubId: string;
+  localId: string;
+  localBoxes: number;
+  boxes?: readonly { id: string; local: boolean }[];
+}): RenewTarget[] {
+  const withBoxes = (t: RenewTarget, ids?: readonly string[]): RenewTarget =>
+    ids ? { ...t, boxIds: ids } : t;
+  if (!o.remote) {
+    return [
+      withBoxes(
+        { preferLocal: o.preferLocal, id: o.hubId },
+        o.boxes?.map((b) => b.id),
+      ),
+    ];
+  }
+  const remote: RenewTarget = { preferLocal: false, id: o.hubId };
+  const local: RenewTarget = { preferLocal: true, id: o.localId };
+  if (o.boxes) {
+    const there = o.boxes.filter((b) => !b.local).map((b) => b.id);
+    const here = o.boxes.filter((b) => b.local).map((b) => b.id);
+    return [
+      ...(there.length ? [withBoxes(remote, there)] : []),
+      ...(here.length ? [withBoxes(local, here)] : []),
+    ];
+  }
+  return o.localBoxes > 0 ? [remote, local] : [remote];
+}
+
+/** Run {@link fanOutLogin} on each target in turn. */
+export async function fanOutLoginTo(agent: string, targets: readonly RenewTarget[]): Promise<void> {
+  for (const t of targets) {
+    await fanOutLogin(agent, t.id, {
+      preferLocal: t.preferLocal,
+      ...(t.boxIds ? { boxIds: t.boxIds } : {}),
+    });
+  }
+}
+
+/**
+ * Boxes on the `agent` `id` account that this machine's hub owns (a vz VM, a
+ * docker box), from `~/.agentbox/state.json`. Adopted control-box boxes sit
+ * there too, so count by the ownership predicate.
+ */
+export async function localBoxesOnAccount(agent: string, id: string): Promise<number> {
+  const state = await readState().catch(() => ({ boxes: [] }));
+  return state.boxes.filter(
+    (b) =>
+      boxOwningHubIsLocal(b) &&
+      (!b.agents || b.agents.includes(agent)) &&
+      (namedAccounts(b.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID) === id,
+  ).length;
 }
 
 /** The default login as its shared volume holds it, or null (no volume, no image yet). */

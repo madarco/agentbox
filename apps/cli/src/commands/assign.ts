@@ -2,6 +2,7 @@ import { log } from '@clack/prompts';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
 import type { HubApiAssignJob } from '../control-plane/hub-api-client.js';
+import { boxOwningHubIsLocal, type HubOwned } from '@agentbox/core';
 import { withHubClient } from '../control-plane/with-hub.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -16,6 +17,22 @@ function printJob(job: HubApiAssignJob): void {
   }
 }
 
+/**
+ * Why `assign` cannot run on `box`, or null. Owners exist only on a hub with
+ * users; a box this machine's hub runs beside a control box elsewhere is not on
+ * that hub, so reassigning it there would answer for a box the control box
+ * does not have.
+ */
+export async function localBoxAssignRefusal(
+  box: { name: string } & HubOwned,
+): Promise<string | null> {
+  if (!boxOwningHubIsLocal(box)) return null;
+  const { resolveHubTarget } = await import('./hub.js');
+  const target = await resolveHubTarget().catch(() => null);
+  if (!target || target.onThisMachine) return null;
+  return `${box.name} runs on this computer's hub, not on the control box at ${target.url}: owners exist only on a hub with users, so it cannot be assigned.`;
+}
+
 export const assignCommand = new Command('assign')
   .description(
     "Make a box yours (or another member's): it then runs in that person's context and only they attach. On a hub with users; logged.",
@@ -28,6 +45,12 @@ export const assignCommand = new Command('assign')
   .action(async (idOrName: string | undefined, opts: { to?: string }) => {
     try {
       const box = await resolveBoxOrExit(idOrName);
+      const refusal = await localBoxAssignRefusal(box);
+      if (refusal) {
+        log.error(refusal);
+        process.exitCode = 1;
+        return;
+      }
       // Owners live on the hub with users, as for the attach check: the box's
       // own control box, else the configured hub.
       const url = box.cloud?.controlPlaneUrl;
