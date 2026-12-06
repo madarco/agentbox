@@ -74,6 +74,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             fail(HelperError("internal", describe(error)))
         }
         installSignalHandlers()
+        window.onKeyChange = { [weak self] key in self?.shareClipboard(key) }
         let delegate = HelperAppDelegate(
             closeWindow: { [weak self] in _ = self?.window.hide() },
             systemQuit: { [weak self] in self?.stopForExit() })
@@ -155,6 +156,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         c.memoryBalloonDevices = [VZVirtioTraditionalMemoryBalloonDeviceConfiguration()]
         c.socketDevices = [VZVirtioSocketDeviceConfiguration()]
         if config.console ?? (config.kind == "linux") { c.serialPorts = [try serialPort()] }
+        if config.clipboard == true { c.consoleDevices = [spiceAgentConsole()] }
 
         var shares: [VZDirectorySharingDeviceConfiguration] = []
         for s in config.shares ?? [] {
@@ -268,10 +270,43 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         return port
     }
 
+    /// The host side of clipboard sharing: VZ speaks the SPICE agent protocol on a virtio console
+    /// port named com.redhat.spice.0, and the guest's spice-vdagent answers it. Text only; VZ
+    /// advertises no file transfer. Once plugged, the guest can read and replace the Mac's
+    /// clipboard whenever it likes, window or not, so `shareClipboard` keeps the attachment
+    /// unplugged except while the box's window is the key window.
+    private func spiceAgentConsole() -> VZVirtioConsoleDeviceConfiguration {
+        let spice = VZSpiceAgentPortAttachment()
+        spice.sharesClipboard = true
+        let port = VZVirtioConsolePortConfiguration()
+        port.name = VZSpiceAgentPortAttachment.spiceAgentPortName
+        port.attachment = spice
+        let dev = VZVirtioConsoleDeviceConfiguration()
+        dev.ports[0] = port
+        return dev
+    }
+
+    /// The live attachment VZ built from the configuration. Only this instance can be plugged
+    /// back in: setting a freshly made VZSpiceAgentPortAttachment on a running VM's port crashes
+    /// inside VZ (EXC_BAD_ACCESS in -[VZSpiceAgentPortAttachment _attachment], macOS 27.2).
+    private var spiceAttachment: VZSerialPortAttachment?
+
+    private var spicePort: VZVirtioConsolePort? {
+        (vm?.consoleDevices.first as? VZVirtioConsoleDevice)?.ports[0]
+    }
+
+    private func shareClipboard(_ on: Bool) {
+        guard let port = spicePort, let spice = spiceAttachment, (port.attachment != nil) != on else { return }
+        port.attachment = on ? spice : nil
+        Log.line("clipboard sharing \(on ? "on (window is key)" : "off")")
+    }
+
     private func makeVM() {
         vm = VZVirtualMachine(configuration: vzConfig)
         vm.delegate = self
         window.attach(vm)
+        spiceAttachment = spicePort?.attachment
+        if let port = spicePort, !window.isKey { port.attachment = nil }
         if let dev = vm.socketDevices.first as? VZVirtioSocketDevice {
             let l = VZVirtioSocketListener()
             l.delegate = ipListener
@@ -412,6 +447,8 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             "mac": macAddress,
             "saveSupported": saveSupport == nil,
             "hasDisplay": !vzConfig.graphicsDevices.isEmpty,
+            "clipboard": !vzConfig.consoleDevices.isEmpty,
+            "clipboardShared": spicePort?.attachment != nil,
             "windowOpen": window.isOpen,
         ]
         if let b = bootedFrom { s["bootedFrom"] = b }

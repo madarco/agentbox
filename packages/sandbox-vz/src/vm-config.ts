@@ -73,6 +73,11 @@ export interface VmConfig {
   console?: boolean;
   provision?: VmProvision;
   display?: VmDisplay;
+  /**
+   * A SPICE agent port with clipboard sharing (text), answered by the guest's spice-vdagent. Part
+   * of the device set a save file records, so it is fixed at create.
+   */
+  clipboard?: boolean;
 }
 
 /**

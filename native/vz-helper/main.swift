@@ -4,6 +4,7 @@
 //   agentbox-vz run <boxDir> [--cold]
 //   agentbox-vz install-macos <ipsw> <boxDir> [--disk <path>] [--disk-gib N]
 //   agentbox-vz ipsw-latest          print the newest IPSW this Mac can install (JSON)
+//   agentbox-vz render-icon <flavor> <out.png>   the Dock icon of a box of that provider
 //
 // `run` reads <boxDir>/vm.json, boots (or restores <boxDir>/state.vzvmsave), and serves
 // line-delimited JSON on <boxDir>/helper.sock until the VM stops. VZ ties a VM to the
@@ -15,7 +16,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 setvbuf(stderr, nil, _IOLBF, 0)
 
 func usage() -> Never {
-    FileHandle.standardError.write("usage: agentbox-vz version | run <boxDir> [--cold] | install-macos <ipsw> <boxDir> [--disk <path>] [--disk-gib N] | ipsw-latest\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: agentbox-vz version | run <boxDir> [--cold] | install-macos <ipsw> <boxDir> [--disk <path>] [--disk-gib N] | ipsw-latest | render-icon <flavor> <out.png>\n".data(using: .utf8)!)
     exit(64)
 }
 
@@ -62,6 +63,15 @@ case "install-macos":
     MacInstaller(ipsw: ipsw, box: box, diskPath: diskPath, diskGiB: diskGiB).run()
 case "ipsw-latest":
     printLatestSupportedIpsw()
+case "render-icon":
+    guard args.count == 2 else { usage() }
+    do {
+        try GuestIcon.writePNG(args[0], to: URL(fileURLWithPath: args[1]))
+    } catch {
+        FileHandle.standardError.write("render-icon: \(error)\n".data(using: .utf8)!)
+        exit(1)
+    }
+    exit(0)
 default:
     usage()
 }

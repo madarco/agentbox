@@ -381,7 +381,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     const dir = boxDir(id);
     const started = Date.now();
     const hadSave = existsSync(helperPaths(dir).save);
-    const binary = await deps.helperBinary(log);
+    const binary = await deps.helperBinary(flavor.name, log);
     const client = await deps.spawnHelper({ binary, boxDir: dir, readyTimeoutMs: HELPER_READY_MS });
     const st = await client.state().catch(() => null);
     const restored = st?.bootedFrom === 'restore';
@@ -605,7 +605,8 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
           disks: [{ path: BASE_DISK }, ...seedDisks],
           hostname: id,
           console: true,
-          ...(flavor.display ? { display: flavor.display } : {}),
+          // A screen gets clipboard sharing with it: the guest's spice-vdagent answers the port.
+          ...(flavor.display ? { display: flavor.display, clipboard: true } : {}),
         });
         await note(
           id,

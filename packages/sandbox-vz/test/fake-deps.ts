@@ -122,7 +122,7 @@ export async function fakeWorld(opts: { withBase?: boolean } = {}): Promise<Fake
 
   world.deps = {
     home: () => home,
-    helperBinary: async () => '/fake/agentbox-vz',
+    helperBinary: async (flavor) => `/fake/${flavor}.app/Contents/MacOS/agentbox-vz`,
     spawnHelper: async (o: SpawnHelperOptions) => {
       const existing = world.vms.get(o.boxDir);
       if (existing?.alive) throw new Error('already running');

@@ -132,7 +132,7 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
 
   // The helper first: a missing Command Line Tools install fails here, before the download.
   progress('building the agentbox-vz helper (cached after the first build)');
-  const binary = await deps.helperBinary(log);
+  const binary = await deps.helperBinary('vz', log);
 
   // The published base for this fingerprint first, as docker pulls its box image before building.
   const registry = vzPullRegistry(opts);
