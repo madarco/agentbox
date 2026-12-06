@@ -644,14 +644,20 @@ Built, the rest (2026-12-06, `feat/vz-phase4`).
 - **Remote web VNC: route (a), the PC hub reachable from the device.** Picked because it needs no new
   channel. The noVNC address a vz box (or a docker/hetzner/DO forward) gives is the hub machine's loopback,
   which a phone cannot open. When `/boxes/:id/vnc` sees a non-loopback peer and a host-local URL, it mints a
-  **screen ticket** (random 32-char token bound to the box's loopback noVNC port; idle 15 min, at most 12 h,
-  in the hub process's memory) and redirects to `/screen/<ticket>/vnc.html?…&path=screen/<ticket>/websockify`.
-  `server.ts` serves `/screen/*` before Next: plain HTTP is proxied to `127.0.0.1:<port>` and WebSocket
-  upgrades are spliced onto it (`app/(boxes)/lib/screen-proxy.ts`). The ticket is the capability (minting it
+  **screen ticket** (random 32-char token naming the box and the organization scope that minted it, never a
+  port; idle 15 min, at most 12 h, in the hub process's memory) and redirects to
+  `/screen/<ticket>/vnc.html?…&path=screen/<ticket>/websockify`. `server.ts` serves `/screen/*` before Next:
+  each request checks the box is still in that organization and resolves its current noVNC loopback port
+  again (cached 2 s for the page's burst of module loads; a WebSocket always asks afresh), so a port another
+  box's forward took over is never reached. Plain HTTP is proxied to `127.0.0.1:<port>`, and only
+  `Upgrade: websocket` requests are taken (`shouldUpgradeCallback`; an `h2c` upgrade stays an ordinary
+  request) and spliced onto it, after the box's handshake is rebuilt from an allowlist (a non-101 is
+  refused); an open viewer is closed when its ticket reaches 12 h (`app/(boxes)/lib/screen-proxy.ts`). The
+  ticket is the capability (minting it
   needed a signed-in member), and the box's page cannot reach the hub: responses carry `Content-Security-Policy:
   sandbox allow-scripts …` without `allow-same-origin`, so the page runs in an opaque origin; cookies,
-  `Authorization` and `x-agentbox-*` headers never reach the box, and the box's `Set-Cookie` never reaches the
-  browser. A sandboxed page has no `localStorage`, which noVNC 1.3 (Ubuntu's) dies on, so the proxy injects an
+  `Authorization` and `x-agentbox-*` headers never reach the box, and only an allowlist of the box's response
+  headers reaches the browser (no `Set-Cookie`, no `Clear-Site-Data`, on the page or the WebSocket handshake). A sandboxed page has no `localStorage`, which noVNC 1.3 (Ubuntu's) dies on, so the proxy injects an
   in-memory storage shim into the HTML. The local hub listens on all interfaces behind its token gate, so the
   LAN works with the hub token; `agentbox hub expose --tunnel cloudflare` gives an internet address.
   Measured [T] from a browser on another address (the LAN IP, a non-loopback peer): the Omarchy desktop

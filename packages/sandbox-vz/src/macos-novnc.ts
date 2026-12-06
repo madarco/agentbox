@@ -18,13 +18,21 @@ function sedEscape(s: string): string {
   return s.replace(/[\\/&.[\]*^$]/g, '\\$&');
 }
 
-/** The guest command (run as the box user, sudo for the root-owned file). Exit 0 when done or already done. */
-export function macosNovncAuthPatchCommand(): string {
+const MARKER = '_rfbCredentials.username) ? [2] : types';
+
+/**
+ * The guest command (run as the box user, sudo for the root-owned file). Exit 0 when done or
+ * already done; otherwise exit 1 with the reason on stderr, which the boot log shows. The edit is
+ * checked afterwards, because a noVNC whose line differs would leave sed matching nothing.
+ */
+export function macosNovncAuthPatchCommand(file: string = RFB_JS): string {
   const expr = `s/^${sedEscape(ORIGINAL)}$/${PATCHED.replace(/[\\/&]/g, '\\$&')}/`;
   return [
-    `test -f ${RFB_JS}`,
-    `{ grep -qF '_rfbCredentials.username) ? [2] : types' ${RFB_JS} || sudo -n sed -i '' '${expr}' ${RFB_JS}; }`,
-  ].join(' && ');
+    `test -f ${file} || { echo 'no noVNC at ${file}' >&2; exit 1; }`,
+    `grep -qF '${MARKER}' ${file} && exit 0`,
+    `sudo -n sed -i '' '${expr}' ${file} || exit 1`,
+    `grep -qF '${MARKER}' ${file} || { echo 'the security-type loop in ${file} has changed; noVNC was left as it is' >&2; exit 1; }`,
+  ].join('\n');
 }
 
 export const MACOS_NOVNC_RFB_JS = RFB_JS;

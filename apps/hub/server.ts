@@ -127,7 +127,7 @@ import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-s
 import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
-import { handleScreenRequest, handleScreenUpgrade } from './app/(boxes)/lib/screen-proxy';
+import { handleScreenRequest, installScreenUpgrade } from './app/(boxes)/lib/screen-proxy';
 import { historyBoxes } from './app/(history)/lib/history-boxes';
 import {
   buildContribution,
@@ -1033,13 +1033,9 @@ async function main(): Promise<void> {
   // handle's in-process prompt map for approvals (block mode); the notifier drives
   // the /api/events SSE stream. __AGENTBOX_BOX_SOURCE (the Store) is kept for the
   // deferred poll-mode path only.
-  // The screen proxy's WebSocket (noVNC's RFB stream). In production nothing
-  // else on this port upgrades, so any other upgrade is refused rather than left
-  // hanging; `next dev` adds its own listener for HMR, so it is left alone there.
-  daemon.handle.server.on('upgrade', (req, socket, head: Buffer) => {
-    if (handleScreenUpgrade(req, socket, head)) return;
-    if (!dev) socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
-  });
+  // The screen proxy's WebSocket (noVNC's RFB stream). Only `Upgrade: websocket`
+  // is taken; see installScreenUpgrade for what happens to the rest.
+  installScreenUpgrade(daemon.handle.server, { ownsUpgrades: !dev });
 
   globalThis.__AGENTBOX_BOX_SOURCE = daemon.handle.store;
   relayForMcp = daemon.handle;

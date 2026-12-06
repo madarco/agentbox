@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -67,11 +68,58 @@ describe('the box window (fake binary, no VM)', () => {
 });
 
 describe('the macOS noVNC auth patch', () => {
-  it('is guarded so a second run changes nothing, and escapes the sed replacement', () => {
+  it('escapes the sed replacement', () => {
     const cmd = macosNovncAuthPatchCommand();
-    expect(cmd).toMatch(/^test -f \/usr\/local\/share\/novnc\/core\/rfb\.js && \{ grep -qF /);
-    expect(cmd).toContain("sudo -n sed -i ''");
+    expect(cmd).toContain("sudo -n sed -i '' ");
+    expect(cmd).toContain('/usr/local/share/novnc/core/rfb.js');
     // `&` in a sed replacement is the match: each must be escaped.
     expect(cmd).toContain('types.includes(2) \\&\\& !(this._rfbCredentials \\&\\& ');
   });
+
+  // The command uses BSD sed (`-i ''`), as the macOS guest has.
+  const onMac = process.platform === 'darwin';
+  const LOOP = '            for (let type of types) {';
+
+  async function run(
+    content: string | null,
+  ): Promise<{ code: number; stderr: string; after: string }> {
+    const dir = await mkdtemp(join(tmpdir(), 'vzn-'));
+    const file = join(dir, 'rfb.js');
+    if (content !== null) await writeFile(file, content);
+    // No sudo in a test: a stand-in that runs its arguments.
+    await writeFile(join(dir, 'sudo'), '#!/bin/sh\n[ "$1" = -n ] && shift\nexec "$@"\n', {
+      mode: 0o755,
+    });
+    const r = spawnSync('bash', ['-c', macosNovncAuthPatchCommand(file)], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ''}` },
+    });
+    const after = content === null ? '' : await readFile(file, 'utf8');
+    await rm(dir, { recursive: true, force: true });
+    return { code: r.status ?? -1, stderr: r.stderr, after };
+  }
+
+  it.skipIf(!onMac)('patches the loop once, and a second run changes nothing', async () => {
+    const first = await run(`a\n${LOOP}\nb\n`);
+    expect(first.code).toBe(0);
+    expect(first.after).toContain(
+      'for (let type of (types.includes(2) && !(this._rfbCredentials && this._rfbCredentials.username) ? [2] : types)) {',
+    );
+    const second = await run(first.after);
+    expect(second.code).toBe(0);
+    expect(second.after).toBe(first.after);
+  });
+
+  it.skipIf(!onMac)(
+    'fails, saying why, when the line has changed or noVNC is missing',
+    async () => {
+      const changed = await run('            for (const type of types) {\n');
+      expect(changed.code).toBe(1);
+      expect(changed.stderr).toMatch(/has changed; noVNC was left as it is/);
+      expect(changed.after).toBe('            for (const type of types) {\n');
+      const missing = await run(null);
+      expect(missing.code).toBe(1);
+      expect(missing.stderr).toMatch(/no noVNC at /);
+    },
+  );
 });

@@ -1658,9 +1658,10 @@ native window: vz-macos and vz-omarchy (a `vz` Linux box has no `display`). `POS
 /api/v1/boxes/:id/display` (`show`/`hide`) and `GET /api/v1/boxes/:id/screenshot` drive the
 helper through `packages/sandbox-vz/src/display.ts`; `agentbox screen --native` and the tray's
 Show Screen call the route. Web VNC is the generic `/boxes/:id/vnc`; from another device the
-hub serves it through its screen proxy (`app/(boxes)/lib/screen-proxy.ts`: a ticket bound to
-the box's loopback noVNC port, HTTP and the WebSocket spliced to it, the page CSP-sandboxed
-so it never shares the hub's origin). See the apple-vz plan, Phase 4.
+hub serves it through its screen proxy (`app/(boxes)/lib/screen-proxy.ts`: a ticket naming
+the box and the minting organization, the box's noVNC loopback port resolved again on each
+request, HTTP and the WebSocket spliced to it with the box's headers cut to an allowlist, the
+page CSP-sandboxed so it never shares the hub's origin). See the apple-vz plan, Phase 4.
 
 ## 4. Authentication
 

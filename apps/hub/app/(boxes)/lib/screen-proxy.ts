@@ -8,31 +8,57 @@
 // The ticket is minted by the authenticated `GET /boxes/:id/vnc` page route and
 // is the only credential here: these paths are served by the custom server
 // before Next and its gate (a WebSocket upgrade never reaches Next), and a
-// browser's cookies are never forwarded to the box.
+// browser's cookies are never forwarded to the box. A ticket names the box and
+// the organization scope that minted it, never a port: every request resolves
+// the box's current noVNC port again, so a port another box's forward took over
+// after this box stopped is never reached.
 //
 // The page is the box's own websockify/noVNC, so it is box-controlled content on
 // the hub's origin. Every proxied response therefore carries a CSP `sandbox`
-// without `allow-same-origin`: the document runs in an opaque origin and cannot
-// read the hub's cookies or call its API as the signed-in user.
+// without `allow-same-origin` (the document runs in an opaque origin and cannot
+// read the hub's cookies or call its API as the signed-in user), and only an
+// allowlist of the box's response headers reaches the browser, the WebSocket
+// handshake included: a `Set-Cookie` or `Clear-Site-Data` from the box would act
+// on the hub's own cookies, sandbox or not.
 import { randomBytes } from 'node:crypto';
-import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
-import { request as httpRequest } from 'node:http';
+import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } from 'node:http';
+import { request as httpRequest, ServerResponse as NodeServerResponse } from 'node:http';
 import { connect, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
+import type { TenantFilter } from '@agentbox/core';
 
 export const SCREEN_PROXY_PREFIX = '/screen/';
 
 /** A ticket left unused this long is gone; an open viewer refreshes it when it closes. */
 export const SCREEN_TICKET_IDLE_MS = 15 * 60_000;
-/** And none outlives this, used or not. */
+/** And none outlives this, used or not: an open viewer is closed when it is reached. */
 export const SCREEN_TICKET_MAX_MS = 12 * 60 * 60_000;
+/**
+ * How long one resolved port serves the page's requests. noVNC loads ~50 module
+ * files at once; this keeps that to one backend lookup. A WebSocket always
+ * resolves afresh.
+ */
+const PORT_CACHE_MS = 2_000;
 
 export interface ScreenTicket {
   boxId: string;
-  /** The loopback port on the hub's machine that serves the box's noVNC (websockify). */
-  port: number;
+  /** The organization scope of the request that minted it; the box must still be in it. */
+  scope: TenantFilter;
   created: number;
   lastUsed: number;
+  cached?: { port: Promise<number | null>; at: number };
+}
+
+/** The box's noVNC port on 127.0.0.1 now, or null when the box is gone, out of scope or not serving. */
+export type ScreenPortResolver = (ticket: ScreenTicket) => Promise<number | null>;
+
+/** The real resolver: the hub backend, asked again on every use. */
+export async function resolveScreenPort(ticket: ScreenTicket): Promise<number | null> {
+  const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+  if (!backend) return null;
+  if (!(await backend.boxInOrganization(ticket.boxId, ticket.scope))) return null;
+  const res = await backend.vncUrl(ticket.boxId, { loopback: true });
+  return res.ok ? loopbackPort(res.url) : null;
 }
 
 // On globalThis: the Next route that mints a ticket and the custom server that
@@ -47,11 +73,11 @@ function expired(t: ScreenTicket, now: number): boolean {
   return now - t.lastUsed > SCREEN_TICKET_IDLE_MS || now - t.created > SCREEN_TICKET_MAX_MS;
 }
 
-export function mintScreenTicket(boxId: string, port: number, now = Date.now()): string {
+export function mintScreenTicket(boxId: string, scope: TenantFilter, now = Date.now()): string {
   const all = tickets();
   for (const [k, t] of all) if (expired(t, now)) all.delete(k);
   const token = randomBytes(24).toString('base64url');
-  all.set(token, { boxId, port, created: now, lastUsed: now });
+  all.set(token, { boxId, scope, created: now, lastUsed: now });
   return token;
 }
 
@@ -66,6 +92,14 @@ export function useScreenTicket(token: string, now = Date.now()): ScreenTicket |
   }
   t.lastUsed = now;
   return t;
+}
+
+function portFor(ticket: ScreenTicket, resolve: ScreenPortResolver, fresh: boolean) {
+  const now = Date.now();
+  if (!fresh && ticket.cached && now - ticket.cached.at < PORT_CACHE_MS) return ticket.cached.port;
+  const port = resolve(ticket).catch(() => null);
+  ticket.cached = { port, at: now };
+  return port;
 }
 
 /** `/screen/<token>/<rest>?<query>` → its parts; null for any other path. */
@@ -143,6 +177,30 @@ const FORWARDED_UPGRADE_HEADERS = [
   'sec-websocket-extensions',
   'user-agent',
 ];
+// What the box's answer may carry to the browser: what a static file server and
+// noVNC need, nothing that acts on the hub's origin.
+const FORWARDED_RESPONSE_HEADERS = [
+  'accept-ranges',
+  'cache-control',
+  'content-encoding',
+  'content-language',
+  'content-length',
+  'content-range',
+  'content-type',
+  'etag',
+  'expires',
+  'last-modified',
+  'vary',
+];
+const FORWARDED_HANDSHAKE_HEADERS = [
+  'upgrade',
+  'connection',
+  'sec-websocket-accept',
+  'sec-websocket-protocol',
+  'sec-websocket-extensions',
+];
+/** A handshake head longer than this is not websockify's. */
+const MAX_HANDSHAKE_BYTES = 16 * 1024;
 
 const SANDBOX_CSP =
   'sandbox allow-scripts allow-forms allow-modals allow-pointer-lock allow-popups allow-downloads';
@@ -167,10 +225,13 @@ export function injectStorageShim(html: string): string {
   return html.slice(0, at) + STORAGE_SHIM + html.slice(at);
 }
 
-function pickHeaders(req: IncomingMessage, names: readonly string[]): OutgoingHttpHeaders {
+function pickHeaders(
+  from: Record<string, string | string[] | undefined>,
+  names: readonly string[],
+): OutgoingHttpHeaders {
   const out: OutgoingHttpHeaders = {};
   for (const n of names) {
-    const v = req.headers[n];
+    const v = from[n];
     if (v !== undefined) out[n] = v;
   }
   return out;
@@ -186,12 +247,18 @@ function plain(res: ServerResponse, status: number, body: string): void {
 
 const EXPIRED =
   'This screen link has expired or the hub restarted. Open the desktop again from the box page.';
+const UNAVAILABLE =
+  "This box's desktop is not available now (the box stopped, was destroyed, or left your organization). Open it again from the box page.";
 
 /**
  * Serve a `/screen/…` request. Returns false for any other path, so the caller
  * hands it on.
  */
-export function handleScreenRequest(req: IncomingMessage, res: ServerResponse): boolean {
+export function handleScreenRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  resolve: ScreenPortResolver = resolveScreenPort,
+): boolean {
   const parsed = parseScreenPath(req.url ?? '');
   if (!parsed) return false;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -203,30 +270,42 @@ export function handleScreenRequest(req: IncomingMessage, res: ServerResponse): 
     plain(res, 403, EXPIRED);
     return true;
   }
+  void portFor(ticket, resolve, false).then((port) => {
+    if (res.destroyed) return;
+    if (port === null) {
+      plain(res, 409, UNAVAILABLE);
+      return;
+    }
+    proxyHttp(req, res, port, `${parsed.path}${parsed.search}`);
+  });
+  return true;
+}
+
+function proxyHttp(req: IncomingMessage, res: ServerResponse, port: number, path: string): void {
   const upstream = httpRequest(
     {
       host: '127.0.0.1',
-      port: ticket.port,
+      port,
       method: req.method,
-      path: `${parsed.path}${parsed.search}`,
+      path,
       headers: {
-        ...pickHeaders(req, FORWARDED_REQUEST_HEADERS),
-        host: `127.0.0.1:${String(ticket.port)}`,
+        ...pickHeaders(req.headers, FORWARDED_REQUEST_HEADERS),
+        host: `127.0.0.1:${String(port)}`,
       },
     },
     (up) => {
-      const headers: OutgoingHttpHeaders = {};
-      for (const [k, v] of Object.entries(up.headers)) {
-        if (v === undefined) continue;
-        if (k === 'set-cookie' || k === 'content-security-policy' || k === 'connection') continue;
-        headers[k] = v;
-      }
+      const headers = pickHeaders(up.headers, FORWARDED_RESPONSE_HEADERS);
       headers['content-security-policy'] = SANDBOX_CSP;
       // The sandboxed page has an opaque origin, so its module scripts are
       // cross-origin fetches with `Origin: null`.
       headers['access-control-allow-origin'] = '*';
       headers['referrer-policy'] = 'no-referrer';
       headers['x-content-type-options'] = 'nosniff';
+      // A box that stops mid-body must not leave the browser waiting.
+      up.on('error', () => res.destroy());
+      up.on('close', () => {
+        if (!up.complete) res.destroy();
+      });
       const isHtml = /^text\/html\b/i.test(String(up.headers['content-type'] ?? ''));
       if (!isHtml || req.method === 'HEAD') {
         res.writeHead(up.statusCode ?? 502, headers);
@@ -238,12 +317,10 @@ export function handleScreenRequest(req: IncomingMessage, res: ServerResponse): 
       up.on('end', () => {
         const body = Buffer.from(injectStorageShim(Buffer.concat(chunks).toString('utf8')));
         delete headers['content-encoding'];
-        delete headers['transfer-encoding'];
         headers['content-length'] = String(body.length);
         res.writeHead(up.statusCode ?? 502, headers);
         res.end(body);
       });
-      up.on('error', () => res.destroy());
     },
   );
   upstream.on('error', (err) => {
@@ -253,22 +330,51 @@ export function handleScreenRequest(req: IncomingMessage, res: ServerResponse): 
       res.destroy();
     }
   });
-  req.on('aborted', () => upstream.destroy());
+  // And a browser that goes away must not leave the box's answer streaming.
+  res.on('close', () => {
+    if (!res.writableFinished) upstream.destroy();
+  });
   upstream.end();
-  return true;
 }
 
 function refuseUpgrade(socket: Duplex, status: string, body: string): void {
+  if (socket.destroyed) return;
   socket.end(
     `HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${String(Buffer.byteLength(body))}\r\nConnection: close\r\n\r\n${body}`,
   );
+}
+
+/** The browser-bound 101 rebuilt from the box's handshake, or null when it is not a 101. */
+export function rebuildHandshake(head: string): string | null {
+  const [status = '', ...lines] = head.split('\r\n');
+  if (!/^HTTP\/1\.1 101\b/.test(status)) return null;
+  const upstream: Record<string, string[]> = {};
+  for (const line of lines) {
+    const i = line.indexOf(':');
+    if (i <= 0) continue;
+    const k = line.slice(0, i).trim().toLowerCase();
+    (upstream[k] ??= []).push(line.slice(i + 1).trim());
+  }
+  const out = ['HTTP/1.1 101 Switching Protocols'];
+  for (const k of FORWARDED_HANDSHAKE_HEADERS) {
+    for (const v of upstream[k] ?? []) out.push(`${k}: ${v}`);
+  }
+  return `${out.join('\r\n')}\r\n\r\n`;
 }
 
 /**
  * Serve a WebSocket upgrade under `/screen/…` by splicing the browser's socket
  * onto the box's websockify. Returns false for any other path.
  */
-export function handleScreenUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
+export function handleScreenUpgrade(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  resolve: ScreenPortResolver = resolveScreenPort,
+): boolean {
+  // Node drops its own 'error' listener when it hands a socket to 'upgrade': a
+  // client that resets now would otherwise crash the hub.
+  if (socket.listenerCount('error') === 0) socket.on('error', () => socket.destroy());
   const parsed = parseScreenPath(req.url ?? '');
   if (!parsed) return false;
   const ticket = useScreenTicket(parsed.token);
@@ -276,44 +382,143 @@ export function handleScreenUpgrade(req: IncomingMessage, socket: Duplex, head: 
     refuseUpgrade(socket, '403 Forbidden', EXPIRED);
     return true;
   }
-  const upstream: Socket = connect(ticket.port, '127.0.0.1');
-  const teardown = (): void => {
+  void portFor(ticket, resolve, true).then((port) => {
+    if (socket.destroyed) return;
+    if (port === null) {
+      refuseUpgrade(socket, '409 Conflict', UNAVAILABLE);
+      return;
+    }
+    splice(req, socket, head, port, ticket, `${parsed.path}${parsed.search}`);
+  });
+  return true;
+}
+
+function splice(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  port: number,
+  ticket: ScreenTicket,
+  path: string,
+): void {
+  const upstream: Socket = connect(port, '127.0.0.1');
+  let upgraded = false;
+  let closed = false;
+  const maxAge = setTimeout(
+    () => teardown(),
+    Math.max(0, ticket.created + SCREEN_TICKET_MAX_MS - Date.now()),
+  );
+  maxAge.unref();
+  function teardown(): void {
+    if (closed) return;
+    closed = true;
+    clearTimeout(maxAge);
     ticket.lastUsed = Date.now();
     upstream.destroy();
     socket.destroy();
-  };
-  let connected = false;
+  }
+  function refuse(status: string, body: string): void {
+    closed = true;
+    clearTimeout(maxAge);
+    upstream.destroy();
+    refuseUpgrade(socket, status, body);
+  }
+
   upstream.once('connect', () => {
-    connected = true;
     const headers: OutgoingHttpHeaders = {
-      host: `127.0.0.1:${String(ticket.port)}`,
+      host: `127.0.0.1:${String(port)}`,
       upgrade: 'websocket',
       connection: 'Upgrade',
-      ...pickHeaders(req, FORWARDED_UPGRADE_HEADERS),
+      ...pickHeaders(req.headers, FORWARDED_UPGRADE_HEADERS),
     };
-    const lines = [`GET ${parsed.path}${parsed.search} HTTP/1.1`];
+    const lines = [`GET ${path} HTTP/1.1`];
     for (const [k, v] of Object.entries(headers)) {
       if (v === undefined) continue;
       for (const one of Array.isArray(v) ? v : [String(v)]) lines.push(`${k}: ${one}`);
     }
     upstream.write(`${lines.join('\r\n')}\r\n\r\n`);
-    if (head.length > 0) upstream.write(head);
     upstream.setNoDelay(true);
-    upstream.pipe(socket);
-    socket.pipe(upstream);
   });
-  upstream.on('error', () => {
-    if (!connected) {
-      upstream.destroy();
-      refuseUpgrade(socket, '502 Bad Gateway', "the box's desktop did not answer");
+
+  // The box's handshake is read whole and rebuilt, never piped: its headers
+  // would land on the hub's origin.
+  let buffered = Buffer.alloc(0);
+  const onHandshake = (chunk: Buffer): void => {
+    buffered = Buffer.concat([buffered, chunk]);
+    const end = buffered.indexOf('\r\n\r\n');
+    if (end < 0) {
+      if (buffered.length > MAX_HANDSHAKE_BYTES) refuse('502 Bad Gateway', 'bad handshake');
       return;
     }
-    teardown();
+    upstream.off('data', onHandshake);
+    const answer = rebuildHandshake(buffered.subarray(0, end).toString('latin1'));
+    if (answer === null) {
+      refuse('502 Bad Gateway', "the box's desktop refused the WebSocket");
+      return;
+    }
+    upgraded = true;
+    socket.write(answer);
+    const rest = buffered.subarray(end + 4);
+    if (rest.length > 0) socket.write(rest);
+    if (head.length > 0) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  };
+  upstream.on('data', onHandshake);
+
+  upstream.on('error', () => {
+    if (!upgraded && !closed) refuse('502 Bad Gateway', "the box's desktop did not answer");
+    else teardown();
   });
   upstream.on('close', () => {
-    if (connected) teardown();
+    if (upgraded) teardown();
+    else if (!closed) refuse('502 Bad Gateway', "the box's desktop closed the connection");
   });
   socket.on('error', teardown);
   socket.on('close', teardown);
-  return true;
+}
+
+/** Whether a request asks to become a WebSocket (and not, say, `Upgrade: h2c`). */
+export function isWebSocketUpgrade(req: IncomingMessage): boolean {
+  return /(^|,)\s*websocket\s*(,|$)/i.test(String(req.headers.upgrade ?? ''));
+}
+
+/**
+ * Serve a request Node handed to 'upgrade' as the ordinary request it also is.
+ * Node 24.9+ never gets here (`shouldUpgradeCallback` keeps such requests on
+ * 'request'); older Node sends every Upgrade-bearing request to the listener.
+ */
+function serveAsRequest(server: Server, req: IncomingMessage, socket: Duplex): void {
+  const res = new NodeServerResponse(req);
+  res.shouldKeepAlive = false;
+  res.assignSocket(socket as Socket);
+  res.on('finish', () => socket.end());
+  server.emit('request', req, res);
+}
+
+/**
+ * Take the hub server's WebSocket upgrades for the screen proxy. Only
+ * `Upgrade: websocket` is intercepted; anything else (`h2c` from `curl --http2`)
+ * stays an ordinary request. With `ownsUpgrades` (production, where nothing else
+ * on this port upgrades) any other WebSocket is refused rather than left
+ * hanging; `next dev` adds its own listener for HMR, so it is left alone there.
+ */
+export function installScreenUpgrade(
+  server: Server,
+  opts: { ownsUpgrades: boolean; resolve?: ScreenPortResolver },
+): void {
+  if ('shouldUpgradeCallback' in server) {
+    (server as { shouldUpgradeCallback: (req: IncomingMessage) => boolean }).shouldUpgradeCallback =
+      isWebSocketUpgrade;
+  }
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    // First, before any branch: see handleScreenUpgrade.
+    socket.on('error', () => socket.destroy());
+    if (!isWebSocketUpgrade(req)) {
+      if (opts.ownsUpgrades) serveAsRequest(server, req, socket);
+      return;
+    }
+    if (handleScreenUpgrade(req, socket, head, opts.resolve)) return;
+    if (opts.ownsUpgrades) refuseUpgrade(socket, '404 Not Found', 'not found');
+  });
 }

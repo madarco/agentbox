@@ -23,6 +23,7 @@ import {
   screenViewerPath,
 } from '@/app/(boxes)/lib/screen-proxy';
 import { backendOrNull } from '@/lib/api-state';
+import { requireOrg } from '@/lib/request-scope';
 import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
 import { parseVncTtl } from '@/app/(boxes)/lib/vnc-link';
 
@@ -68,7 +69,7 @@ export async function GET(
       );
     }
     const password = new URL(loop.url).searchParams.get('password') ?? '';
-    location = screenViewerPath(mintScreenTicket(id, port), password);
+    location = screenViewerPath(mintScreenTicket(id, requireOrg(req)), password);
   }
 
   // Best-effort prep: point the in-box browser at the box's web app so the
