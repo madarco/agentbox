@@ -338,7 +338,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
    * memory minus a reserve must hold the new VM. VZ commits guest memory lazily, so this is the
    * worst case, which is the one that hurts.
    */
-  async function admit(id: string, memoryBytes: number, exceptDir?: string): Promise<void> {
+  async function admit(what: string, memoryBytes: number, exceptDir?: string): Promise<void> {
     const host = hostMemoryBytes();
     const reserve = memoryReserve(host);
     const running = await runningVms(exceptDir);
@@ -350,7 +350,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         ? ` (${running.map((r) => `${r.id} ${gb(r.bytes)}`).join(', ')})`
         : '';
     throw new UserFacingError(
-      `vz: not enough memory to start ${id} with ${gb(memoryBytes)}: this Mac has ${gb(host)}, ` +
+      `vz: not enough memory to start ${what} with ${gb(memoryBytes)}: this Mac has ${gb(host)}, ` +
         `running vz VMs hold ${gb(used)}${holders} and ${gb(reserve)} stays free for macOS, ` +
         `leaving ${gb(Math.max(0, free))}. Stop a box, or use a smaller --size.`,
     );
@@ -460,8 +460,8 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
       const log = req.onLog ?? (() => {});
       const source = resolveBase(req, currentBase(readPreparedState(deps.home())), deps.home());
       const { cpus, memoryGB, diskGB } = parseVzSize(req.size);
+      await admit('a new box', memoryGB * GIB);
       const id = newSandboxId();
-      await admit(id, memoryGB * GIB);
       const dir = boxDir(id);
       const t0 = Date.now();
       await mkdir(vzBoxesDir(deps.home()), { recursive: true, mode: 0o700 });
@@ -512,14 +512,22 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         await note(id, `created from ${source.label} (${String(cpus)}x${String(memoryGB)}, ${String(diskGB)} GB disk)`);
         await bootAndConnect(id, log);
         if (source.kind === 'checkpoint') {
-          // cloud-init appends the new key; the source box's key must not log in here.
-          await deps.ssh.exec(
+          // cloud-init appends the new key; the source box's key must not log in here. The
+          // machine id is the source box's too (only the base is generalised): renew it, so
+          // journald and DHCP identities stop matching the source from the next boot on.
+          const fixup = await deps.ssh.exec(
             await liveTarget(id),
             bashScript(
-              `printf '%s\\n' ${shellQuote(key.publicKey.trim())} > ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys`,
+              `printf '%s\\n' ${shellQuote(key.publicKey.trim())} > ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && ` +
+                'sudo rm -f /etc/machine-id && sudo systemd-machine-id-setup >/dev/null',
             ),
             { timeoutMs: 15_000 },
           );
+          if (fixup.exitCode !== 0) {
+            throw new Error(
+              `vz: could not reset the checkpoint's login key and machine id (exit ${String(fixup.exitCode)}): ${fixup.stderr.slice(-300)}`,
+            );
+          }
         }
         log(`vz: box ${id} ready in ${secs(t0)}`);
         return {
@@ -585,7 +593,11 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         );
       }
       const cfg = await readVmConfig(dir);
-      await admit(h.sandboxId, (cfg?.memoryMiB ?? VZ_DEFAULT_MEMORY_GB * 1024) * 1024 * 1024, dir);
+      await admit(
+        `box ${h.sandboxId}`,
+        (cfg?.memoryMiB ?? VZ_DEFAULT_MEMORY_GB * 1024) * 1024 * 1024,
+        dir,
+      );
       await bootAndConnect(h.sandboxId, () => {});
     },
 

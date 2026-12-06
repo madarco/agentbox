@@ -94,7 +94,7 @@ async function usageCheck(home?: string): Promise<CheckResult> {
     `${String(u.boxes.count)} box${u.boxes.count === 1 ? '' : 'es'} ${gb(u.boxes.bytes)}` +
       (u.saves.count > 0 ? ` (${String(u.saves.count)} saved, ${gb(u.saves.bytes)})` : ''),
     `${String(u.checkpoints.count)} checkpoint${u.checkpoints.count === 1 ? '' : 's'} ${gb(u.checkpoints.bytes)}`,
-    `images ${gb(u.images.bytes)}`,
+    ...(u.images.count > 0 ? [`images ${gb(u.images.bytes)}`] : []),
     ...(u.bakes.count > 0 ? [`${String(u.bakes.count)} bake dir(s) ${gb(u.bakes.bytes)}`] : []),
   ];
   const detail = `${parts.join(', ')} (allocated; clones share blocks with their base)`;
@@ -103,7 +103,7 @@ async function usageCheck(home?: string): Promise<CheckResult> {
       label: 'disk usage',
       status: 'warn',
       detail,
-      hint: `checkpoint dir(s) no checkpoint names: ${orphans.join(', ')} (under ~/.agentbox/vz/checkpoints; safe to delete)`,
+      hint: `no checkpoint refers to ${orphans.join(', ')} under ~/.agentbox/vz/checkpoints; safe to delete`,
     };
   }
   return { label: 'disk usage', status: 'ok', detail };
