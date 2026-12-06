@@ -8,8 +8,9 @@
  *    auto-login and Remote Login. Over that password session the host installs its builder key
  *    and passwordless sudo, then runs the darwin install script (scripts/macos/install-macos.sh)
  *    as root.
- * 4. A guest reboot, after which the bake checks the paths, Screen Sharing and that no Setup
- *    Assistant came back.
+ * 4. A shutdown, the Screen Sharing agent's Screen Recording and input grant written into the
+ *    stopped disk's system TCC.db (macos-tcc.ts), and a cold boot, after which the bake checks
+ *    the paths, Screen Sharing and its grant, and that no Setup Assistant came back.
  * 5. Generalise (builder key, SSH host keys and seed state removed), shut down over SSH, and keep
  *    `disk.raw`, `aux.img` and `hardware-model` as the base. `machine-id` and `mac` stay behind:
  *    each box gets its own.
@@ -38,6 +39,12 @@ import {
   type PreparedVzMacosBase,
 } from './macos-prepared-state.js';
 import { withMacosSlot } from './macos-slots.js';
+import {
+  grantScreenSharingOnDisk,
+  missingScreenSharingGrants,
+  SCREEN_SHARING_CHECK_SQL,
+  SYSTEM_TCC_DB,
+} from './macos-tcc.js';
 import {
   assertMacOSGuestHost,
   downloadIpsw,
@@ -127,6 +134,8 @@ export interface PrepareVzMacosOptions {
   timeZone?: string;
   machineId?: string | null;
   cliRuntimeRoot?: string;
+  /** Writes the Screen Sharing TCC grant into the stopped builder's disk. Tests replace it. */
+  grantScreenSharing?: (disk: string, workDir: string) => Promise<void>;
 }
 
 export interface PrepareVzMacosResult {
@@ -259,7 +268,7 @@ export async function prepareVzMacos(
     });
 
     // The installer runs a macOS VM too, so the slot is held from the install to the first boot.
-    const client: HelperClient = await withMacosSlot(home, deps.probeHelper, bakeDir, async () => {
+    let client: HelperClient = await withMacosSlot(home, deps.probeHelper, bakeDir, async () => {
       progress(`installing macOS into the builder (about 3-4 min)`);
       let lastPct = -1;
       const done = await installMacOS({
@@ -343,7 +352,7 @@ export async function prepareVzMacos(
       );
     }
 
-    const target: SshTargetArgs = {
+    let target: SshTargetArgs = {
       host: ip,
       user: BOX_USER,
       identity: key.privatePath,
@@ -384,13 +393,33 @@ export async function prepareVzMacos(
       );
     }
 
-    progress('rebooting the builder to check what a box boots into');
-    await deps.ssh
-      .exec(target, 'sudo shutdown -r now', { timeoutMs: 15_000 })
-      .catch(() => undefined);
-    await new Promise((res) => setTimeout(res, 15_000));
+    // The Screen Sharing grant can only be written with the guest off (macos-tcc.ts), so the
+    // check boot that follows the install is a shutdown, the grant, and a cold boot.
+    progress('shutting the builder down to grant Screen Sharing its Screen Recording and input');
+    const off = await client.stop({
+      guestShutdown: () =>
+        deps.ssh.exec(target, 'sudo sync; sudo shutdown -h now', { timeoutMs: 30_000 }),
+      guestShutdownTimeoutMs: 120_000,
+    });
+    if (off.how === 'force') {
+      throw new Error('vz-macos: the builder did not shut down cleanly after the install');
+    }
+    await (opts.grantScreenSharing ?? grantScreenSharingOnDisk)(join(bakeDir, 'disk.raw'), bakeDir);
+    progress('granted; booting the builder again to check what a box boots into');
+    client = await withMacosSlot(home, deps.probeHelper, bakeDir, () =>
+      retryAuxLock(() =>
+        deps.spawnHelper({ binary, boxDir: bakeDir, cold: true, readyTimeoutMs: 120_000 }),
+      ),
+    );
+    const again = await client.ip(IP_WAIT_MS);
+    if (!again.ip) {
+      throw new Error(
+        `vz-macos: the builder got no address after the grant\n${await readHelperLogTail(bakeDir, 15)}`,
+      );
+    }
+    if (again.ip !== target.host) target = { ...target, host: again.ip };
     if (!(await deps.ssh.waitReady(target, SSH_WAIT_MS))) {
-      throw new Error(`vz-macos: the builder did not come back on ssh after its reboot`);
+      throw new Error(`vz-macos: the builder did not come back on ssh after the grant`);
     }
     // Give the auto-login session a moment: Setup Assistant, if it comes back, starts with it.
     await new Promise((res) => setTimeout(res, 10_000));
@@ -400,14 +429,21 @@ export async function prepareVzMacos(
         `for p in /workspace /home/${BOX_USER} /run; do [ -d "$p" ] || echo "missing:$p"; done`,
         'pgrep -x "Setup Assistant" >/dev/null && echo "setup-assistant"',
         'nc -z 127.0.0.1 5900 >/dev/null 2>&1 || echo "no-screen-sharing"',
+        '[ "$(defaults read /Library/Preferences/com.apple.RemoteManagement VNCAlwaysStartOnConsole 2>/dev/null)" = 1 ] || echo "vnc-not-on-console"',
         '[ -x /usr/local/bin/agentbox-ctl ] || echo "no-ctl"',
         '/usr/local/bin/tmux -V >/dev/null 2>&1 || echo "no-tmux"',
         '[ "$(command -v git)" = /usr/local/bin/git ] || echo "no-git-shim"',
+        // sshd has Full Disk Access in the guest, so root can read (not write) the system TCC.db.
+        `echo "tcc:$(sudo -n sqlite3 '/${SYSTEM_TCC_DB}' ${shellQuote(SCREEN_SHARING_CHECK_SQL)} | tr '\\n' ',')"`,
         'true',
       ].join('; '),
       { timeoutMs: 30_000 },
     );
-    const problems = check.stdout.split(/\s+/).filter(Boolean);
+    const words = check.stdout.split(/\s+/).filter(Boolean);
+    const tcc = (words.find((w) => w.startsWith('tcc:')) ?? 'tcc:').slice(4).replace(/,/g, '\n');
+    const problems = words.filter((w) => !w.startsWith('tcc:'));
+    const ungranted = missingScreenSharingGrants(tcc);
+    if (ungranted.length > 0) problems.push(`no-screen-sharing-grant(${ungranted.join(',')})`);
     if (problems.includes('setup-assistant')) {
       throw new Error(
         'vz-macos: Setup Assistant came back after the reboot; this macOS build does not keep the ' +
@@ -418,7 +454,8 @@ export async function prepareVzMacos(
       throw new Error(`vz-macos: the rebooted builder is not ready: ${problems.join(', ')}`);
     }
     progress(
-      'the rebooted builder has /workspace, /home and /run, Screen Sharing, ctl, tmux and the git shim',
+      'the rebooted builder has /workspace, /home and /run, Screen Sharing with Screen Recording ' +
+        'and input, ctl, tmux and the git shim',
     );
 
     // The base holds no login: the builder key and the SSH host keys go (sshd makes new ones in
