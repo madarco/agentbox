@@ -2,14 +2,12 @@
  * `~/.agentbox/vz-prepared.json`: what `agentbox prepare --provider vz` baked. The base disk lives
  * under `~/.agentbox/vz/bases/vz/<fingerprint>/disk.raw`; this record says which one is current.
  */
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import {
   computeContextManifest,
   computeContextSha256,
-  preparedStatePathFor,
-  readPreparedStateRaw,
-  writePreparedStateRaw,
   type FileManifest,
 } from '@agentbox/sandbox-core';
 import { findStagedCliRuntimeRoot, resolveRuntimeAssets } from '@agentbox/sandbox-hetzner';
@@ -39,20 +37,33 @@ export interface PreparedVzState {
   base?: PreparedVzBase;
 }
 
-export function preparedStatePath(): string {
-  return preparedStatePathFor('vz');
+/**
+ * The same file `preparedStatePathFor('vz')` names, which the generic readers (bake freshness,
+ * the hub's provider list) open. `home` lets the backend's injected home reach it too.
+ */
+export function preparedStatePath(home: string = homedir()): string {
+  return join(home, '.agentbox', 'vz-prepared.json');
 }
 
-export function readPreparedState(): PreparedVzState {
-  const raw = readPreparedStateRaw('vz');
+export function readPreparedState(home?: string): PreparedVzState {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(preparedStatePath(home), 'utf8'));
+  } catch {
+    return { schema: SCHEMA };
+  }
   if (raw === null || typeof raw !== 'object') return { schema: SCHEMA };
   const parsed = raw as Partial<PreparedVzState>;
   if (parsed.schema !== SCHEMA) return { schema: SCHEMA };
   return { schema: SCHEMA, ...(parsed.base ? { base: parsed.base } : {}) };
 }
 
-export function writePreparedState(state: PreparedVzState): void {
-  writePreparedStateRaw('vz', state);
+export function writePreparedState(state: PreparedVzState, home?: string): void {
+  const path = preparedStatePath(home);
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  renameSync(tmp, path);
 }
 
 export const BASE_DISK = 'disk.raw';

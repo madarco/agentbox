@@ -111,10 +111,12 @@ const opensshTransport: VzSsh = {
   argv: (t) => sshOptArgs(t),
 };
 
-export function defaultVzDeps(): VzDeps {
+/** `home` moves every vz path (bases, boxes, the helper cache, the prepared record) under it. */
+export function defaultVzDeps(opts: { home?: string } = {}): VzDeps {
+  const home = (): string => opts.home ?? homedir();
   return {
-    home: () => homedir(),
-    helperBinary: async (log) => (await ensureHelperBinary({ log })).path,
+    home,
+    helperBinary: async (log) => (await ensureHelperBinary({ log, home: home() })).path,
     spawnHelper,
     probeHelper: (dir) => probeHelper(dir),
     cloneFile: cloneFileApfs,

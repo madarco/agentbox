@@ -57,6 +57,8 @@ export interface PrepareVzOptions {
   onLog?: (line: string) => void;
   onResource?: (event: BakeResourceEvent) => void;
   deps?: VzDeps;
+  /** The machine stamped as the baker; null stamps none. Default: this machine. */
+  machineId?: string | null;
   /** Ubuntu image mirror override (tests). */
   imageBaseUrl?: string;
 }
@@ -103,7 +105,7 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
   const fp = manifest.contextSha256;
   const description = opts.name ?? `agentbox-base-vz-${fp.slice(0, 12)}`;
 
-  const existing = currentBase(readPreparedState());
+  const existing = currentBase(readPreparedState(home));
   if (!opts.force && existing && existing.contextSha256 === fp) {
     progress(
       `base ${existing.description} already matches the build context (${fp.slice(0, 12)}); ` +
@@ -247,7 +249,7 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
 
     const cli = readCliStamp();
     const base: PreparedVzBase = {
-      ...bakedByStamp(),
+      ...(opts.machineId !== undefined ? bakedByStamp(opts.machineId) : bakedByStamp()),
       description,
       dir: baseDir,
       contextSha256: fp,
@@ -258,8 +260,8 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
       cliVersion: cli.cliVersion,
       cliCommit: cli.cliCommit,
     };
-    writePreparedState({ schema: 1, base });
-    progress(`wrote ${preparedStatePath()}`);
+    writePreparedState({ schema: 1, base }, home);
+    progress(`wrote ${preparedStatePath(home)}`);
 
     // Boxes are independent clones, so the superseded base can go as soon as the record moved.
     if (aside) await rm(aside, { recursive: true, force: true });

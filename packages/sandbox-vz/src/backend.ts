@@ -265,7 +265,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
 
     async provision(req: CloudProvisionRequest): Promise<CloudHandle> {
       const log = req.onLog ?? (() => {});
-      const base = resolveBase(req, currentBase(readPreparedState()));
+      const base = resolveBase(req, currentBase(readPreparedState(deps.home())));
       const { cpus, memoryGB } = parseVzSize(req.size);
       const id = newSandboxId();
       const dir = boxDir(id);
