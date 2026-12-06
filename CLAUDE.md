@@ -116,7 +116,9 @@ session); building it needs a Swift 6 toolchain:
   goes only to the stream of the person it names.
 - **Inherently-local actions** via the installed CLI, shelled through a login shell
   (`/bin/zsh -lc 'agentbox …'`, because a GUI app has no inherited PATH): `open --in`/`open --targets`
-  (terminal attach in iTerm2/cmux/Herdr), and `hub status`/`hub start` to bootstrap the hub itself.
+  (terminal attach in iTerm2/cmux/Herdr), `hub status`/`hub start` to bootstrap the hub itself, and
+  `hub project push` (run in the project folder) for Add/Create Project when the active hub is a control box
+  on another machine: the push registers the repo with `POST /api/v1/projects/repo`, so the project lists.
 
 **When you change the hub `/api/v1` API (the Box payload especially), the SSE event/auth contract, or
 the CLI commands the app still shells (`open`, `hub`), update the tray app too** — its own
