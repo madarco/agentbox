@@ -70,8 +70,8 @@ export function limitsText(a: Pick<HubApiAccount, 'limits'>): string {
 }
 
 /**
- * The account's status, worst first: `revoked` (a box had it refused; renew it),
- * `no secret`, `at limit`, `expiring`, `ok`.
+ * The account's status, worst first: `expired` (auth state `revoked`: a box had it
+ * refused; renew it), `no secret`, `at limit`, `expiring`, `ok`.
  */
 export function statusText(
   a: Pick<HubApiAccount, 'auth' | 'hasSecret' | 'limits'>,
@@ -79,7 +79,7 @@ export function statusText(
 ): string {
   if (a.auth?.state === 'revoked') {
     const where = a.auth.box ? ` in ${a.auth.box}` : '';
-    return `revoked${where}${a.auth.since ? ` ${ago(a.auth.since, now)}` : ''}`;
+    return `expired${where}${a.auth.since ? ` ${ago(a.auth.since, now)}` : ''}`;
   }
   if (!a.hasSecret) return 'no secret';
   if (a.limits?.atLimit) return 'at limit';
@@ -161,7 +161,7 @@ export function accountCells(a: HubApiAccount, now = Date.now()): string[] {
   ];
 }
 
-/** The status column's color: revoked red, anything needing a look amber, ok green. */
+/** The status column's color: expired red, anything needing a look amber, ok green. */
 export function statusTone(a: HubApiAccount): 'red' | 'yellow' | 'green' {
   if (a.auth?.state === 'revoked') return 'red';
   if (!a.hasSecret || a.limits?.atLimit || a.auth?.state === 'expiring') return 'yellow';
