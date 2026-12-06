@@ -109,6 +109,7 @@ export {
 export {
   RUNTIME_ASSETS,
   candidatesFor,
+  findStagedCliRuntimeRoot,
   resolveRuntimeAssets,
   type ResolvedAsset,
   type RuntimeAsset,

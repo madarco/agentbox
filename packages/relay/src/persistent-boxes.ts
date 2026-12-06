@@ -227,6 +227,7 @@ async function defaultResolveProvider(name: string): Promise<Provider | null> {
     'e2b',
     'digitalocean',
     'remote-docker',
+    'vz',
   ];
   if (builtIn.includes(name)) {
     const pkg = '@agentbox/sandbox-' + name;

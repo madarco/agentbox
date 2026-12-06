@@ -15,6 +15,30 @@ export function helperBinaryPath(sourceHash: string, home?: string): string {
   return join(vzBinDir(home), `agentbox-vz-${sourceHash}`);
 }
 
+/** One dir per box: the helper's files, the box disk, and its SSH key under `ssh/`. */
+export function vzBoxesDir(home?: string): string {
+  return join(vzHome(home), 'boxes');
+}
+
+export function vzBoxDir(sandboxId: string, home?: string): string {
+  return join(vzBoxesDir(home), sandboxId);
+}
+
+/** Baked bases, `bases/<kind>/<fingerprint>/disk.raw`. */
+export function vzBaseDir(kind: string, fingerprint: string, home?: string): string {
+  return join(vzHome(home), 'bases', kind, fingerprint);
+}
+
+/** Downloaded and converted distro images, shared by every bake. */
+export function vzImagesDir(home?: string): string {
+  return join(vzHome(home), 'images');
+}
+
+/** Builder VMs of in-flight bakes. */
+export function vzBakesDir(home?: string): string {
+  return join(vzHome(home), 'bakes');
+}
+
 /** The files the helper owns inside a box dir. Names are fixed by native/vz-helper/Support.swift. */
 export interface HelperPaths {
   boxDir: string;

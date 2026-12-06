@@ -577,6 +577,51 @@ export const PROVIDERS = [
     imageDesc:
       'Per-provider override of `box.image` for remote-docker (a docker image ref on the REMOTE engine). Normally left empty: the provider derives a fingerprint-tagged ref (`agentbox/box:<sha12>`) and ensures it on the remote itself.',
   },
+  {
+    name: 'vz',
+    // 'cloud' for the scaffold it shares with the VPS providers (git-bundle
+    // seeding, the bridge relay, SSH comms), although the VM runs on this Mac.
+    kind: 'cloud',
+    label: 'Apple VZ (local Linux VM, preview)',
+    loginHint: 'Apple silicon Mac; no login needed',
+    credentials: { envKeys: [], fields: [] },
+    bake: {
+      required: true,
+      approxMinutes: '5-10',
+      createProgressSteps: 41,
+      bakeProgressSteps: 900,
+    },
+    capabilities: {
+      // Disk-clone checkpoints and save/restore come with the next phase.
+      checkpoints: false,
+      checkpointReboots: false,
+      ssh: true,
+      persistentSsh: true,
+      directBoxSsh: true,
+      inbound: false,
+      directGit: true,
+      resync: true,
+      prune: true,
+      vnc: true,
+      dind: true,
+      // vm.pause(): CPU and memory frozen, the process tree kept.
+      pauseSemantics: 'freeze',
+      // The VM lives in a helper process on this Mac: only the local hub can own it.
+      hubRoutable: false,
+    },
+    // `<cpus>x<memGB>` (parseVzSize). The first entry is the default.
+    sizes: [
+      { key: '4x8', label: '4 vCPU / 8 GB (default)' },
+      { key: '2x4', label: '2 vCPU / 4 GB' },
+      { key: '8x16', label: '8 vCPU / 16 GB' },
+    ],
+    sizeHint: 'cpus x memory GB, e.g. 6x12',
+    blurb: 'Linux VMs on this Mac (Apple Virtualization)',
+    sizeDesc:
+      'Per-provider override of `box.size` for vz. `<cpus>x<memGB>` (e.g. `4x8`, the default). The disk is a 64 GB sparse file.',
+    imageDesc:
+      'Per-provider override of `box.image` for vz (the base name, e.g. `agentbox-base-vz-<fingerprint>`). Written by `agentbox prepare --provider vz`.',
+  },
 ] as const satisfies readonly ProviderDescriptor[];
 
 /** Sandbox backend new boxes are created on. Derived from the `PROVIDERS` table. */

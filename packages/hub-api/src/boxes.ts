@@ -706,11 +706,20 @@ export const createBoxSchema = z.object({
   provider: z
     .string()
     .describe(
-      'Sandbox provider: docker (default), daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a `docker:<host>` spec.',
+      'Sandbox provider: docker (default), daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz (a Linux VM on the hub Mac), a registered plugin provider, or a `docker:<host>` spec.',
     )
     .meta({
       default: 'docker',
-      examples: ['docker', 'daytona', 'hetzner', 'vercel', 'e2b', 'digitalocean', 'remote-docker'],
+      examples: [
+        'docker',
+        'daytona',
+        'hetzner',
+        'vercel',
+        'e2b',
+        'digitalocean',
+        'remote-docker',
+        'vz',
+      ],
     })
     .optional(),
   name: z.string().optional(),

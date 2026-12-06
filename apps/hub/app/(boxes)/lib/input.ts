@@ -32,6 +32,7 @@ const PROVIDERS = [
   'e2b',
   'digitalocean',
   'remote-docker',
+  'vz',
 ] as const;
 // `screen` isn't lifecycle strictly speaking — it's the open-VNC prep step
 // (point the in-box browser at the web app) — but it shares the exact
