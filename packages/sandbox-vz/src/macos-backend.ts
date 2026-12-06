@@ -12,10 +12,11 @@
  *   (macos-slots.ts).
  * - stop is `shutdown -h` over SSH: VZ's stop request does not stop a macOS guest.
  * - no in-box Portless and no `find -printf` (BSD userland).
+ * - optionally the host's Xcode, shared read-only and mounted at every boot (macos-xcode.ts).
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   CloudBackend,
@@ -24,6 +25,7 @@ import type {
   CloudProvisionRequest,
 } from '@agentbox/core';
 import { UserFacingError } from '@agentbox/core';
+import { loadGlobalConfigValues } from '@agentbox/config';
 import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import type { SshTargetArgs } from '@agentbox/sandbox-core';
 import { isSandboxId, makeVzBackend, newSandboxId, parseVzSize, VZ_USER } from './backend.js';
@@ -37,6 +39,13 @@ import { writeMacosSeedIso, type MacosSeedFiles } from './macos-seed.js';
 import { macosNovncAuthPatchCommand } from './macos-novnc.js';
 import { macosSlotHolders, VZ_MACOS_ID_PREFIX, withMacosSlot } from './macos-slots.js';
 import { macosPaths } from './macos.js';
+import {
+  guestXcodeSetupScript,
+  readHostXcodeLicence,
+  resolveHostXcode,
+  xcodeShare,
+  type XcodeLicence,
+} from './macos-xcode.js';
 import { vzBoxDir, vzBoxesDir, vzHome } from './paths.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { writeVmConfig } from './vm-config.js';
@@ -53,6 +62,7 @@ const HELPER_READY_MS = 120_000;
 const IP_WAIT_MS = 120_000;
 const SSH_WAIT_MS = 240_000;
 const BOX_META = 'box.json';
+const XCODE_SETUP_MS = 15 * 60_000;
 const LICENCE_NOTED = 'macos-licence-noted';
 export const VZ_MACOS_LICENCE_NOTE =
   "vz-macos: Apple's macOS licence allows macOS VMs for development and testing on your own Mac, two at a time. AgentBox never shares or hosts them.";
@@ -129,11 +139,21 @@ export interface VzMacosBackendOptions {
   deps?: VzDeps;
   /** Writes the seed disk; tests replace it (it shells out to `hdiutil`). */
   writeSeed?: (isoPath: string, files: MacosSeedFiles) => Promise<void>;
+  /** `box.vzMacosXcode` from the GLOBAL config (a project config must not share host folders). */
+  configuredXcode?: () => Promise<string | undefined>;
+  /** This Mac's Xcode licence acceptance. */
+  hostXcodeLicence?: () => Promise<XcodeLicence>;
+}
+
+async function globalXcodeSetting(): Promise<string | undefined> {
+  return (await loadGlobalConfigValues()).box?.vzMacosXcode;
 }
 
 export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBackend {
   const deps = options.deps ?? defaultVzDeps();
   const writeSeed = options.writeSeed ?? writeMacosSeedIso;
+  const configuredXcode = options.configuredXcode ?? globalXcodeSetting;
+  const hostXcodeLicence = options.hostXcodeLicence ?? readHostXcodeLicence;
   const inner = makeVzBackend({ deps, idPrefix: VZ_MACOS_ID_PREFIX });
   const boxDir = (id: string): string => vzBoxDir(id, deps.home());
   const sshDir = (id: string): string => join(boxDir(id), 'ssh');
@@ -194,6 +214,41 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
     if (novnc.exitCode !== 0) {
       log(`vz-macos: could not set noVNC to the box's VNC password (${novnc.stderr.trim()})`);
     }
+    await setupXcode(id, log);
+  }
+
+  /** Mount and select the shared Xcode, if the box has one. Best effort: the box works without it. */
+  async function setupXcode(id: string, log: (l: string) => void): Promise<void> {
+    const meta = await readFile(join(boxDir(id), BOX_META), 'utf8')
+      .then((t) => JSON.parse(t) as { xcode?: string })
+      .catch(() => ({}) as { xcode?: string });
+    if (!meta.xcode) return;
+    const t0 = Date.now();
+    const licence = await hostXcodeLicence().catch(() => ({}));
+    const r = await inner
+      .exec({ sandboxId: id }, guestXcodeSetupScript(licence), { attemptTimeoutMs: XCODE_SETUP_MS })
+      .catch((err: unknown) => ({
+        exitCode: -1,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : String(err),
+      }));
+    if (r.stdout.includes('licence-missing')) {
+      log(
+        `vz-macos: Xcode (${meta.xcode}) is mounted, but this Mac has not accepted its licence, so ` +
+          '`xcodebuild` refuses to run in the box. Accept it on this Mac with `sudo xcodebuild -license`, ' +
+          'then restart the box.',
+      );
+      return;
+    }
+    if (r.exitCode !== 0) {
+      log(
+        `vz-macos: could not set up the shared Xcode (${meta.xcode}) in the box (exit ${String(r.exitCode)}): ` +
+          `${(r.stderr || r.stdout).trim().slice(-400)}`,
+      );
+      return;
+    }
+    const version = r.stdout.trim().split(/\r?\n/).pop() ?? '';
+    log(`vz-macos: ${version || 'Xcode'} from ${meta.xcode} ready in ${secs(t0)}`);
   }
 
   async function forceStop(id: string): Promise<void> {
@@ -221,6 +276,7 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
       const log = req.onLog ?? (() => {});
       const base = resolveMacosBase(req, currentMacosBase(readMacosPreparedState(deps.home())));
       const { cpus, memoryGB } = parseVzMacosSize(req.size);
+      const hostXcode = resolveHostXcode(await configuredXcode());
       const id = newSandboxId(VZ_MACOS_ID_PREFIX);
       const dir = boxDir(id);
       const t0 = Date.now();
@@ -230,7 +286,7 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
       try {
         await writeFile(
           join(dir, BOX_META),
-          `${JSON.stringify({ name: req.name, base: base.description, kind: 'macos', createdAt: new Date().toISOString() })}\n`,
+          `${JSON.stringify({ name: req.name, base: base.description, kind: 'macos', ...(hostXcode ? { xcode: hostXcode } : {}), createdAt: new Date().toISOString() })}\n`,
           { mode: 0o600 },
         );
         const from = macosPaths(base.dir);
@@ -256,6 +312,7 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
           cpus,
           memoryMiB: memoryGB * 1024,
           disks: [{ path: 'disk.raw' }, { path: 'seed.iso', readOnly: true }],
+          ...(hostXcode ? { shares: [xcodeShare(hostXcode)] } : {}),
         });
         await boot(id, log);
         log(`vz-macos: box ${id} ready in ${secs(t0)}`);

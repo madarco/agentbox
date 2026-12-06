@@ -1583,8 +1583,11 @@ What differs:
   run `install-macos.sh`: headless CLT, Node 24, `synthetic.conf`
   (`/workspace`, `/home`, `/run`), `/var/lib/agentbox`, time zone, Screen
   Sharing + legacy VNC, websockify + noVNC, `agentbox-ctl`, the
-  `sh.agent-box.seed` LaunchDaemon. A reboot checks the paths, Screen Sharing
-  and ctl, then the generalise step (SSH host keys, the bake key, logs) and
+  `sh.agent-box.seed` LaunchDaemon, and (Phase 6) tmux built from source
+  (libevent + utf8proc + tmux, pinned sha256), corepack, the Linux bases'
+  git/gh/host-tool shims and agent config files, a `vscode` group, the
+  login environment and an sshd `SetEnv PATH` (below). A reboot checks the
+  paths, Screen Sharing, ctl, tmux and the git shim, then the generalise step (SSH host keys, the bake key, logs) and
   `shutdown -h` in one exec. `disk.raw`, `aux.img` and `hardware-model` move to
   `~/.agentbox/vz/bases/vz-macos/<fp16>/`; the record is
   `~/.agentbox/vz-macos-prepared.json`. Never shared with or adopted from a
@@ -1602,6 +1605,32 @@ What differs:
 - **Lifecycle**: `stop` is `sudo shutdown -h now` over SSH (VZ's stop request
   does nothing to a macOS guest); no in-box Portless (`startInBoxPortless` is
   absent), no DinD, no checkpoints; `listFiles` uses BSD `find`.
+- **Box runtime on darwin (Phase 6)**: agentless like the Linux bases;
+  `ensureAgentInstalled` runs the same recipes (claude's native installer has a
+  darwin-arm64 build, codex/opencode/pi from npm). The shared recipes say
+  `chown vscode:vscode` / `install -g vscode`, so the bake makes a `vscode`
+  group (the user's primary group stays `staff`). macOS's `/etc/profile` and
+  `/etc/zprofile` source `/etc/profile.d/agentbox.sh` (box.env, `~/.local/bin`
+  first on PATH), and `/etc/ssh/sshd_config.d/100-agentbox.conf` sets PATH for
+  a non-login SSH command (the attach runs under the box user's zsh, whose
+  sshd default PATH has no `/usr/local/bin`). Claude Code on macOS reads its
+  managed settings, CLAUDE.md and skills from `/Library/Application
+  Support/ClaudeCode`, which the bake points at `/etc/claude-code`. Only
+  claude, codex, opencode and pi are allowed (`assertVzMacosAgents` refuses
+  the rest at create); `launchDockerd: false`. Shared in-box commands made
+  BSD-safe: the credential place (`mv -fT` on GNU, `mv -fh` on Darwin), carry's
+  chown (`vscode:` in place of `--reference`), the workspace wipe (`find -H`,
+  `/workspace` is a symlink), the status probe's clock (`date +%s%3N` falls back
+  to seconds).
+- **Xcode** (`box.vzMacosXcode`, global config only): the create validates
+  the host path (a `.app` with `Contents/Developer/usr/bin/xcodebuild`), adds
+  a read-only virtiofs share (tag `agentbox-xcode`) to `vm.json` and records it
+  in `box.json`; every boot runs `mount_virtiofs` at `/Applications/Xcode.app`,
+  `xcode-select -s`, copies this Mac's licence keys from
+  `/Library/Preferences/com.apple.dt.Xcode.plist` (never accepts one) and runs
+  `xcodebuild -runFirstLaunch` once per Xcode version (`macos-xcode.ts`). No
+  Apple ID in the box. Without a host licence the mount stays and the create
+  says to run `sudo xcodebuild -license` on the Mac.
 - **Live (27.2.1, 26B131)**: bake 486 s with the IPSW cached (install 204 s,
   tools 225 s), base 33 GB on disk; create 22-24 s; `agentbox-ctl bootstrap`
   5 s (launchd job, VNC up); Screen Sharing answers VNC auth on 5900 with the
@@ -1611,7 +1640,8 @@ What differs:
   `[30, 33, 36, 2, 35]` and stops at a credentials form, so every boot patches the
   guest's `core/rfb.js` to take classic VNC auth (type 2) when no user name is given
   (`macos-novnc.ts`); the hub route then works as for the other kinds.
-- **Not yet (Phase 6)**: agents, tmux, git shims, save/restore and checkpoints.
+- **Not yet**: save/restore and checkpoints, Git LFS (not in the Command Line
+  Tools), agents other than the four above.
 
 ### vz-omarchy (preview)
 

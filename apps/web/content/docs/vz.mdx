@@ -127,16 +127,15 @@ agentbox screen <box> --screenshot shot.png   # a PNG of the VM's window
 ## macOS boxes (vz-macos)
 
 <Callout title="PREVIEW">
-  macOS boxes are an early preview. A box boots to a ready macOS with `agentbox-ctl`, Node, the
-  Command Line Tools and Screen Sharing, but agents do not run in it yet: that comes in a later
-  release.
+  macOS boxes are an early preview. Claude Code, Codex, OpenCode and Pi run in them; there are no
+  checkpoints yet.
 </Callout>
 
 The `vz-macos` provider runs each box in its own **macOS** virtual machine on your Mac, for agents that need Xcode, Swift, or anything else that only runs on macOS.
 
 ```bash
-agentbox prepare --provider vz-macos   # once: bake the macOS base (about 8 minutes, plus the download)
-agentbox create --provider vz-macos    # a macOS box
+agentbox prepare --provider vz-macos   # once: bake the macOS base (about 10 minutes, plus the download)
+agentbox vz-macos claude               # a macOS box with Claude in it
 ```
 
 ### Requirements
@@ -161,19 +160,21 @@ agentbox prepare --provider vz-macos
 
 The bake asks Apple's catalog for the latest restore image this Mac supports, downloads it (resumable, kept for the next bake), installs macOS into a new VM, and boots it once with a provisioned `vscode` admin user and Remote Login turned on, so no Setup Assistant appears. Over SSH it then installs, without any window:
 
-- the Xcode Command Line Tools and Node 24;
+- the Xcode Command Line Tools (clang, git, make, python3) and Node 24, with pnpm and yarn through corepack;
+- tmux (built from source), so `agentbox shell` and agent attach work as on Linux;
 - the `/workspace`, `/home` and `/run` paths the other providers use (through `synthetic.conf`), and the Mac's time zone;
+- the same `git`, `gh` and host-tool shims as the Linux boxes, so `git push` and `gh pr create` in the box go through your Mac's relay;
 - Screen Sharing, for a VNC view of the box's desktop (see [The screen](#the-screen));
 - `agentbox-ctl`, the in-box supervisor.
 
-It shuts the VM down and keeps its disk under `~/.agentbox/vz/bases/vz-macos/`. With the restore image already downloaded the bake takes about 8 minutes (3-4 to install macOS, 4 for the tools). Like the Linux base, it always runs on this Mac and is reused until AgentBox changes what goes into it.
+Like the Linux base it carries no agent: `agentbox vz-macos claude` installs Claude Code in the box on first use (Anthropic's native installer, which has a macOS build), and the same goes for `codex`, `opencode` and `pi` (from npm). It shuts the VM down and keeps its disk under `~/.agentbox/vz/bases/vz-macos/`. With the restore image already downloaded the bake takes about 10 minutes (3-4 to install macOS, the rest for the tools). Like the Linux base, it always runs on this Mac and is reused until AgentBox changes what goes into it.
 
 ### Use it
 
 ```bash
-agentbox create --provider vz-macos
+agentbox vz-macos claude                          # also: codex, opencode, pi
 agentbox create --provider vz-macos --size 8x16   # 8 vCPUs, 16 GB (default 4x8)
-agentbox shell <box> --ssh-config   # then: ssh <box>
+agentbox shell <box>                              # a shell in the box, in tmux
 ```
 
 Each box clones the base's disk, gets a new machine identity (serial number, hardware UUID and MAC address), its own SSH key and its own host name, and boots. The first create prints the licence note above once.
@@ -192,9 +193,26 @@ vz-macos: 2 of 2 macOS slots in use (ios-build (vzm-...), docs (vzm-...)). ...
 Stop one of them (`agentbox stop <box>`) and try again.
 ```
 
+Claude Code in a macOS box reads its login from `~/.claude/.credentials.json`, which AgentBox writes as on Linux (an SSH session cannot use the box's Keychain). Git pushes go through the relay on your Mac like any cloud box's.
+
+### Xcode
+
+The base has the Command Line Tools, which have no `xcodebuild`. To build with full Xcode in a box, share the Xcode installed on your Mac:
+
+```bash
+sudo xcodebuild -license                                       # once, on your Mac, if you have not accepted it yet
+agentbox config set --global box.vzMacosXcode /Applications/Xcode.app
+agentbox vz-macos claude
+```
+
+A new box mounts that Xcode read-only at `/Applications/Xcode.app` (a virtiofs share of your Mac's copy, so it takes no space in the box), selects it with `xcode-select`, copies over your Mac's acceptance of the Xcode licence, and runs Xcode's first-launch setup once. No Apple ID is used in the box, and nothing is downloaded. The key is read from your global config only: a project config or `agentbox.yaml` cannot share a folder of your Mac into a box. It applies to boxes created after you set it.
+
+The box's macOS must be one that Xcode supports, which holds while the base is the same macOS as your Mac. If your Mac has not accepted the licence, the box still gets the mount and the create says what to run. A box created with Xcode shared needs it at the same path to start: if you move or delete that Xcode, recreate the box.
+
 ### Caveats
 
-- **No agents yet.** Claude, Codex and the other agents do not install in a macOS box in this preview, and there is no tmux, so `agentbox shell` and `attach` do not work yet. Reach the box over SSH with `agentbox shell <box> --ssh-config`.
+- **Only Claude Code, Codex, OpenCode and Pi.** Other agents (OpenClaw, plugin agents) are refused at create; use `vz` for them.
+- **No Git LFS.** The Command Line Tools have no `git lfs`.
 - **No in-box Docker.** macOS guests get no nested virtualization.
 - **No checkpoints.** `agentbox checkpoint` and `--snapshot` refuse a `vz-macos` box.
 - **`stop` is a guest shutdown.** The box's files survive; its processes do not.

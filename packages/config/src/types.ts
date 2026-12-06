@@ -222,6 +222,7 @@ export interface UserConfig {
     daytonaTimeoutMs?: number;
     daytonaVmBaseImage?: string;
     hetznerLocation?: string;
+    vzMacosXcode?: string;
     digitaloceanRegion?: string;
     digitaloceanProject?: string;
     remoteDockerHost?: string;
@@ -548,6 +549,7 @@ export interface EffectiveConfig {
     daytonaTimeoutMs: number;
     daytonaVmBaseImage: string;
     hetznerLocation: string;
+    vzMacosXcode: string;
     digitaloceanRegion: string;
     digitaloceanProject: string;
     remoteDockerHost: string;
@@ -803,6 +805,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     // Empty = the fingerprint-tagged image CI publishes to GHCR.
     daytonaVmBaseImage: '',
     hetznerLocation: 'nbg1',
+    vzMacosXcode: '',
     digitaloceanRegion: 'nyc3',
     // Empty = leave boxes in the account's default project (DigitalOcean's own
     // behavior). There is no sane default id to pick — it differs per account.
@@ -1345,6 +1348,13 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       'Hetzner datacenter location new --provider hetzner boxes are created in (e.g. `nbg1`, `fsn1`, `hel1`, `ash`). Default `nbg1`. Overridable per-create with `--location`. Hetzner-only; ignored by other providers.',
+  },
+  {
+    key: 'box.vzMacosXcode',
+    type: 'string',
+    globalOnly: true,
+    description:
+      "An Xcode on this Mac to share into new vz-macos boxes, e.g. `/Applications/Xcode.app`. Empty (the default) shares none and a box has only the Command Line Tools (no `xcodebuild`). The box mounts it read-only at /Applications/Xcode.app over virtiofs, selects it with `xcode-select`, carries over this Mac's acceptance of the Xcode licence (accept it here first with `sudo xcodebuild -license`) and runs Xcode's first-launch setup; no Apple ID is needed in the box. Read from your GLOBAL config only (`agentbox config set --global`): a project config or `agentbox.yaml` cannot share a folder of this Mac into a box. Applies to boxes created after the change. vz-macos only.",
   },
   {
     key: 'box.digitaloceanRegion',

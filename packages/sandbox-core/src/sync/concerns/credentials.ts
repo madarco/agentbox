@@ -591,10 +591,13 @@ export async function pushCredentialToBox(
     }
     await transport.pushFile(tmp, staged);
     const normalize = `chown "$(id -un):" '${staged}' && chmod 600 '${staged}'`;
+    // Replace `abs` itself even when it is a symlink to a directory: GNU `mv -T`, BSD `mv -h`
+    // (a macOS box).
+    const noFollow = `$([ "$(uname)" = Darwin ] && echo -fh || echo -fT)`;
     const place = await transport.exec([
       'sh',
       '-c',
-      `{ { ${normalize}; } 2>/dev/null || sudo sh -c "${normalize.replaceAll('"', '\\"')}"; } && mv -fT '${staged}' '${abs}'`,
+      `{ { ${normalize}; } 2>/dev/null || sudo sh -c "${normalize.replaceAll('"', '\\"')}"; } && mv ${noFollow} '${staged}' '${abs}'`,
     ]);
     if (place.exitCode !== 0) {
       // Some transports (Daytona) return the combined output as stdout.

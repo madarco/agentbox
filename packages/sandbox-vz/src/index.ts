@@ -39,7 +39,17 @@ export {
   vzMacosProvider,
   vzMacosProviderModule,
   vzMacosDoctorChecks,
+  assertVzMacosAgents,
+  VZ_MACOS_AGENTS,
 } from './macos-provider-module.js';
+export {
+  guestXcodeSetupScript,
+  resolveHostXcode,
+  xcodeShare,
+  GUEST_XCODE_PATH,
+  XCODE_SHARE_TAG,
+  type XcodeLicence,
+} from './macos-xcode.js';
 export {
   makeVzMacosBackend,
   macosSlotsInUse,

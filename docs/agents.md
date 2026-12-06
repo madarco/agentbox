@@ -889,6 +889,17 @@ holds across pause/resume too — verified live on hetzner and daytona.
 > agentless base removes the source, and a resumed box now shows only its own
 > agent's credential.
 
+**macOS boxes (`vz-macos`).** The same recipes run in a macOS guest, at create
+only (no derived agent tier): claude's native installer has a darwin-arm64
+build, and codex, opencode and pi come from npm with darwin binaries. The
+recipes' `chown vscode:vscode` / `install -g vscode` work because the macOS bake
+makes a `vscode` group. An agent that has not been run on darwin is refused at
+create by `VZ_MACOS_AGENTS` in `packages/sandbox-vz/src/macos-provider-module.ts`
+(openclaw and plugin agents today): a new agent goes there once it has run a
+turn in a macOS box. Avoid GNU-only commands in a recipe or `postInstall`
+(`mv -T`, `stat -c`, `sed -i` without a suffix, `date +%N`); see
+[`cloud-providers.md`](./cloud-providers.md) (vz-macos).
+
 ### The three tiers, per provider
 
 Everything below is the same idea as docker's `FROM base` layer: an agentless
