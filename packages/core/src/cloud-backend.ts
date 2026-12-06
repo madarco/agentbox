@@ -332,6 +332,14 @@ export interface CloudBackend {
   readonly seedsAgentStaticAtCreate?: boolean;
 
   /**
+   * The sandbox runs on this machine (a local VM), so no control box can reach it.
+   * A create ignores `controlPlaneUrl`: the box keeps host-side sync and this
+   * machine's relay, and is never registered on the control box, which could not
+   * drive it and would keep its record after a local destroy.
+   */
+  readonly hostLocal?: boolean;
+
+  /**
    * Box user an attach must drop to, for backends whose interactive session
    * lands as root.
    *

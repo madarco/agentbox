@@ -56,7 +56,7 @@ Running `prepare` again is instant when nothing changed; after an AgentBox upgra
 
 The base carries no agent. Each box installs its agent when it is created (Claude takes about 10 seconds), and your agent settings, skills and login are copied in the same way as for the other providers.
 
-The bake always runs on **this Mac's** hub, even when a [control box](/docs/deployed-hub) is configured: a vz base is a file on this Mac, and only this Mac can run its boxes. For the same reason vz boxes are always created here, never on a control box.
+The bake always runs on **this Mac's** hub, even when a [control box](/docs/deployed-hub) is configured: a vz base is a file on this Mac, and only this Mac can run its boxes. For the same reason vz boxes are always created here, never on a control box. They are not registered on the control box either: their pushes and host requests go through this Mac's hub.
 
 ## Use it
 
