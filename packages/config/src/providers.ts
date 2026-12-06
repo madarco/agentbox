@@ -589,7 +589,7 @@ export const PROVIDERS = [
     // 'cloud' for the scaffold it shares with the VPS providers (git-bundle
     // seeding, the bridge relay, SSH comms), although the VM runs on this Mac.
     kind: 'cloud',
-    label: 'Apple VZ (local Linux VM, preview)',
+    label: 'Ubuntu (Apple VZ VM, preview)',
     loginHint: 'Apple silicon Mac; no login needed',
     credentials: { envKeys: [], fields: [] },
     bake: {
@@ -634,7 +634,7 @@ export const PROVIDERS = [
     // (`vzMacosProviderModule`), not in a sandbox-vz-macos package.
     name: 'vz-macos',
     kind: 'cloud',
-    label: 'Apple VZ macOS (local macOS VM, preview)',
+    label: 'macOS (Apple VZ VM, preview)',
     loginHint: 'macOS 27+ Mac; 2 run at once',
     credentials: { envKeys: [], fields: [] },
     bake: {
@@ -677,7 +677,7 @@ export const PROVIDERS = [
     // The vz backend with an Omarchy (Arch + Hyprland) guest and a screen.
     name: 'vz-omarchy',
     kind: 'cloud',
-    label: 'Omarchy on Apple VZ (preview)',
+    label: 'Omarchy (Apple VZ VM, preview)',
     loginHint: 'Apple silicon Mac; no login needed',
     credentials: { envKeys: [], fields: [] },
     bake: {
