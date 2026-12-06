@@ -16,6 +16,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { helperPaths, MAX_SOCKET_PATH_BYTES } from './paths.js';
+import type { VmKind } from './vm-config.js';
 
 export type HelperPhase = 'starting' | 'restoring' | 'running' | 'paused' | 'saving' | 'stopping';
 
@@ -38,7 +39,7 @@ export interface HelperState {
   pid: number;
   /** Source hash the running binary was built from. */
   helperVersion: string;
-  kind: 'linux';
+  kind: VmKind;
   phase: HelperPhase;
   vmState: VmState;
   startedAt: string;
@@ -54,6 +55,8 @@ export interface HelperState {
   saveUnsupportedReason?: string;
   ip?: string;
   ipSource?: IpSource;
+  /** macOS only: whether the provisioned first start has happened (`<boxDir>/provisioned`). */
+  provisioned?: boolean;
 }
 
 export interface IpResult {
@@ -78,8 +81,12 @@ export interface StopResult {
   ms?: number;
 }
 
+/**
+ * What this helper knows about the macOS slot limit: a running macOS VM holds one of the Mac's
+ * two slots, a Linux VM none. Counting across boxes is the hub's job.
+ */
 export interface SlotsResult {
-  kind: 'linux';
+  kind: VmKind;
   holdsMacOSSlot: boolean;
   macOSSlotLimit: number;
 }
@@ -97,7 +104,9 @@ export interface HelperExitRecord {
 }
 
 /**
- * Codes from the helper (`busy`, `save_unsupported`, `vm_limit_exceeded`, ...) plus the client's
+ * Codes from the helper (`busy`, `save_unsupported`, `vm_limit_exceeded` when the Mac already
+ * runs two macOS guests, `unsupported_host` for a macOS guest on a host older than macOS 27,
+ * `provision_invalid`, ...) plus the client's
  * own: `not_running` (no socket or nobody listening), `disconnected` (the helper closed before
  * answering, usually because it exited), `timeout`, `bad_response`, `already_running`,
  * `start_failed`.
@@ -244,8 +253,10 @@ export async function readHelperLogTail(boxDir: string, lines = 20): Promise<str
 
 export interface StopOptions {
   /**
-   * The clean stop: shut the guest down over SSH (`systemctl poweroff`). Errors are ignored,
-   * since the SSH session usually dies with the guest; what counts is the helper exiting.
+   * The clean stop: shut the guest down over SSH (`systemctl poweroff`, or `sudo shutdown -h now`
+   * in a macOS guest). Errors are ignored, since the SSH session usually dies with the guest; what
+   * counts is the helper exiting. A macOS guest ignores VZ's stop request, so without this step
+   * its helper goes straight to a forced stop.
    */
   guestShutdown?: () => Promise<unknown>;
   /** How long to wait for the helper to exit after `guestShutdown`. Default 30 s. */

@@ -101,13 +101,20 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         c.cpuCount = config.cpus
         c.memorySize = UInt64(config.memoryMiB) << 20
 
-        let platform = VZGenericPlatformConfiguration()
-        platform.machineIdentifier = try loadOrCreateMachineIdentifier()
-        c.platform = platform
+        if config.kind == "macos" {
+            c.platform = try macPlatformConfiguration(box)
+            c.bootLoader = VZMacOSBootLoader()
+            addMacGraphicsAndInput(c, display: config.display)
+        } else {
+            let platform = VZGenericPlatformConfiguration()
+            platform.machineIdentifier = try loadOrCreateMachineIdentifier()
+            c.platform = platform
 
-        let boot = VZEFIBootLoader()
-        boot.variableStore = try loadOrCreateEFIStore()
-        c.bootLoader = boot
+            let boot = VZEFIBootLoader()
+            boot.variableStore = try loadOrCreateEFIStore()
+            c.bootLoader = boot
+            c.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
+        }
 
         c.storageDevices = try config.disks.map(storageDevice)
 
@@ -118,10 +125,9 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         macAddress = mac.string
         c.networkDevices = [net]
 
-        c.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
         c.memoryBalloonDevices = [VZVirtioTraditionalMemoryBalloonDeviceConfiguration()]
         c.socketDevices = [VZVirtioSocketDeviceConfiguration()]
-        if config.console ?? true { c.serialPorts = [try serialPort()] }
+        if config.console ?? (config.kind == "linux") { c.serialPorts = [try serialPort()] }
 
         var shares: [VZDirectorySharingDeviceConfiguration] = []
         for s in config.shares ?? [] {
@@ -268,6 +274,8 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         phase = .restoring
         let t = Date()
         vm.restoreMachineStateFrom(url: box.saveFile) { [self] err in
+            // Refused for want of a slot, nothing was restored: the save file is still good.
+            if let err, let limit = vmLimitError(err) { fail(limit) }
             // Consumed either way: VZ will not save over an existing file, and a stale image
             // must never be restored a second time.
             try? FileManager.default.removeItem(at: box.saveFile)
@@ -300,7 +308,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
     private func coldBoot() {
         phase = .starting
         let t = Date()
-        vm.start { [self] r in
+        let started: (Result<Void, Error>) -> Void = { [self] r in
             switch r {
             case .success:
                 bootedFrom = "cold"
@@ -308,12 +316,15 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
                 runningSince = Date()
                 Log.line("started in \(ms(since: t)) ms")
             case .failure(let e):
-                let ns = e as NSError
-                if ns.domain == VZErrorDomain && ns.code == 6 {
-                    fail(HelperError("vm_limit_exceeded", "the Mac's limit of running virtual machines was reached; another app may hold a macOS VM slot (\(describe(e)))"))
-                }
+                if let he = e as? HelperError { fail(he) }
+                if let limit = vmLimitError(e) { fail(limit) }
                 fail(HelperError("start_failed", describe(e)))
             }
+        }
+        if config.kind == "macos" {
+            startMacOSGuest(vm, box: box, config: config, completion: started)
+        } else {
+            vm.start(completionHandler: started)
         }
     }
 
@@ -330,7 +341,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             stop(force: (args["force"] as? Bool) ?? false,
                  timeoutMs: intArg(args["timeoutMs"]) ?? 30_000, reply: reply)
         case "slots":
-            reply(.success(["kind": config.kind, "holdsMacOSSlot": false, "macOSSlotLimit": 2]))
+            reply(.success(["kind": config.kind, "holdsMacOSSlot": config.kind == "macos", "macOSSlotLimit": macOSSlotLimit]))
         case "console": console(args["data"] as? String, reply)
         case "show":
             reply(.failure(HelperError("unsupported", "show is not implemented by this helper version")))
@@ -362,6 +373,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         if let r = saveSupport { s["saveUnsupportedReason"] = r }
         if let r = runningSince { s["runningSince"] = Log.iso(r) }
         if let h = config.hostname { s["hostname"] = h }
+        if config.kind == "macos" { s["provisioned"] = FileManager.default.fileExists(atPath: box.provisionedMarker.path) }
         if let a = resolver.resolve() {
             s["ip"] = a.ip
             s["ipSource"] = a.source
@@ -497,7 +509,8 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         if let reply { stopWaiters.append(reply) }
         phase = .stopping
         stopRequestedAt = Date()
-        if !force && vm.canRequestStop {
+        // macOS guests ignore VZ's stop request (Phase 0): asking would only add the timeout.
+        if !force && config.kind != "macos" && vm.canRequestStop {
             do {
                 try vm.requestStop()
                 Log.line("requested a guest stop; forcing in \(timeoutMs) ms")
