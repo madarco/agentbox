@@ -118,6 +118,23 @@ export interface StopResult {
 }
 
 /**
+ * What the VM costs this Mac. The guest's memory lives in VZ's per-VM XPC service process, not
+ * in the helper: `footprintMiB` is that process's `phys_footprint` (compressed pages at their
+ * compressed size). It matches what a stop frees for a cold-booted VM and reads high after a
+ * restore. The VM fields are absent until the VM has started.
+ */
+export interface MemoryResult {
+  configuredMiB: number;
+  /** The balloon's target. Nothing sets it (docs/plans/vz-memory-plan.md, Phase 0). */
+  balloonTargetMiB?: number;
+  vmPid?: number;
+  footprintMiB?: number;
+  residentMiB?: number;
+  peakFootprintMiB?: number;
+  helperFootprintMiB?: number;
+}
+
+/**
  * What this helper knows about the macOS slot limit: a running macOS VM holds one of the Mac's
  * two slots, a Linux VM none. Counting across boxes is the hub's job.
  */
@@ -352,6 +369,10 @@ export class HelperClient {
    * and deletes it once the guest runs; a start that fails keeps it. Fails with `save_unsupported` when the configuration cannot save; the caller
    * then shuts the guest down instead.
    */
+  memory(): Promise<MemoryResult> {
+    return this.request<MemoryResult>('memory');
+  }
+
   async save(timeoutMs = 120_000): Promise<SaveResult> {
     const r = await this.request<SaveResult>('save', {}, { timeoutMs });
     await this.waitForExit(10_000);

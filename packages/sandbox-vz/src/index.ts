@@ -258,6 +258,7 @@ export {
   type SaveResult,
   type StopResult,
   type SlotsResult,
+  type MemoryResult,
   type ShowOptions,
   type ShowResult,
   type HideResult,
