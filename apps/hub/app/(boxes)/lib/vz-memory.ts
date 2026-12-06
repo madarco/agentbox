@@ -17,7 +17,17 @@ export interface VzMemoryDeps {
 
 async function readFromHelper(sandboxId: string): Promise<BoxMemory | null> {
   const vz = await import('@agentbox/sandbox-vz');
-  return vz.vzBoxMemory(sandboxId, { timeoutMs: READ_TIMEOUT_MS });
+  // The read is a state probe then the `memory` op, each with its own timeout:
+  // one bound on the whole read keeps a hung helper to one timeout of list time.
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), READ_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([vz.vzBoxMemory(sandboxId, { timeoutMs: READ_TIMEOUT_MS }), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function createVzMemory(deps: VzMemoryDeps = {}): { apply(box: Box): Promise<Box> } {
@@ -27,6 +37,8 @@ export function createVzMemory(deps: VzMemoryDeps = {}): { apply(box: Box): Prom
   const inflight = new Map<string, Promise<BoxMemory | null>>();
 
   async function memoryOf(sandboxId: string): Promise<BoxMemory | null> {
+    // A destroyed box just stops being listed; drop what has aged out.
+    for (const [id, e] of cache) if (now() - e.at >= MEMORY_MISS_TTL_MS) cache.delete(id);
     const hit = cache.get(sandboxId);
     if (hit && now() - hit.at < (hit.value ? MEMORY_TTL_MS : MEMORY_MISS_TTL_MS)) return hit.value;
     const pending = inflight.get(sandboxId);
