@@ -416,6 +416,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         case "slots":
             reply(.success(["kind": config.kind, "holdsMacOSSlot": config.kind == "macos", "macOSSlotLimit": macOSSlotLimit]))
         case "console": console(args["data"] as? String, reply)
+        case "memory": reply(.success(memoryJSON()))
         case "show": show(title: args["title"] as? String, reply)
         case "hide": reply(.success(window.hide()))
         case "screenshot":
@@ -504,6 +505,40 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         let given = title.flatMap { $0.isEmpty ? nil : $0 }
         reply(.success(window.show(vm: vm, title: given, defaultTitle: config.hostname ?? box.url.lastPathComponent,
                                    displayPixels: px)))
+    }
+
+    // MARK: memory
+
+    private var vmPid: pid_t?
+
+    private var balloonDevice: VZVirtioTraditionalMemoryBalloonDevice? {
+        vm?.memoryBalloonDevices.first as? VZVirtioTraditionalMemoryBalloonDevice
+    }
+
+    /// The VM's service process, found once by the box disk it holds and re-found if it changed
+    /// (a restore that fell back to a cold boot makes a new VZVirtualMachine).
+    private func vmProcess() -> pid_t? {
+        if let p = vmPid, VMProcess.isService(p), VMProcess.usage(p) != nil { return p }
+        guard let disk = config.disks.first else { return nil }
+        vmPid = VMProcess.find(holding: box.resolve(disk.path))
+        return vmPid
+    }
+
+    /// What the VM really holds: the service process's `phys_footprint` (compressed pages count at
+    /// their compressed size) and resident size. The ledger matches the memory a stop frees for a
+    /// cold-booted VM; after a restore it reads up to 1.5 GB high (docs/plans/vz-memory-plan.md).
+    /// The balloon's target is reported but nothing sets it: VZ keeps ballooned pages resident.
+    private func memoryJSON() -> [String: Any] {
+        var m: [String: Any] = ["configuredMiB": config.memoryMiB]
+        if let t = balloonDevice?.targetVirtualMachineMemorySize { m["balloonTargetMiB"] = Int(t >> 20) }
+        if let p = vmProcess(), let u = VMProcess.usage(p) {
+            m["vmPid"] = Int(p)
+            m["footprintMiB"] = Int(u.ri_phys_footprint >> 20)
+            m["residentMiB"] = Int(u.ri_resident_size >> 20)
+            m["peakFootprintMiB"] = Int(u.ri_lifetime_max_phys_footprint >> 20)
+        }
+        if let u = VMProcess.usage(getpid()) { m["helperFootprintMiB"] = Int(u.ri_phys_footprint >> 20) }
+        return m
     }
 
     private func busy(_ what: String) -> HelperError {

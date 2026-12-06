@@ -329,3 +329,18 @@ describe('writeVmConfig', () => {
     expect(JSON.parse(await readFile(p, 'utf8'))).toMatchObject({ cpus: 4, hostname: 'ab-test' });
   });
 });
+
+describe('memory', () => {
+  it('reads the VM footprint over the socket', async () => {
+    let seen: Record<string, unknown> | undefined;
+    server = await fakeSocket(helperPaths(box).socket, {
+      memory: (req) => {
+        seen = req;
+        return { ok: true, result: { configuredMiB: 8192, vmPid: 42, footprintMiB: 2900 } };
+      },
+    });
+    const c = new HelperClient(box, process.pid);
+    expect(await c.memory()).toMatchObject({ configuredMiB: 8192, vmPid: 42, footprintMiB: 2900 });
+    expect(seen).toMatchObject({ op: 'memory' });
+  });
+});

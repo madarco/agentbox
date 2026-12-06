@@ -8,6 +8,7 @@ import { Command } from 'commander';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { boxLabel } from '../box-label.js';
+import { fmtMemoryShort } from '../fmt.js';
 import { hyperlink } from '../hyperlink.js';
 import {
   hubBoxAgentStatus,
@@ -494,6 +495,8 @@ function renderTable(
   const color = !!stream.isTTY && !process.env.NO_COLOR;
   // Only a hub with users names owners; a one-person hub keeps today's columns.
   const owners = boxes.some((b) => b.owner);
+  // Only when a running vz box carries a reading: every other listing keeps its columns.
+  const memory = boxes.some((b) => b.memory);
   const header = [
     'N',
     'NAME',
@@ -503,6 +506,7 @@ function renderTable(
     'SUBSCRIPTION',
     'SHELLS',
     'PROVIDER',
+    ...(memory ? ['MEM'] : []),
     'URL',
     'PROJECT',
   ];
@@ -519,6 +523,7 @@ function renderTable(
     // non-docker box, which carries no shell count).
     plain(b.shellCount && b.shellCount > 0 ? String(b.shellCount) : '-'),
     providerCell(b, mutedIds.has(b.id), color),
+    ...(memory ? [plain(b.memory ? fmtMemoryShort(b.memory) : '-')] : []),
     urlCell(b, stream, hub),
   ]);
   const leadHeader = header.slice(0, projectCol).map(plain);
