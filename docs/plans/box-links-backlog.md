@@ -36,3 +36,12 @@ Open items for [`box-links-plan.md`](./box-links-plan.md), kept live while it is
 - vz-macos has no `agentbox-open` shim, so a CLI in a macOS guest opens links in the
   guest's own browser and never reaches the relay. Installing the shim there would give
   macOS boxes the same choice.
+- **Bases baked before this change** (hetzner, digitalocean, vz, vz-omarchy snapshots,
+  cloud templates) carry the old `agentbox-ctl`, which opens every link in the box's own
+  browser before telling the relay, and stops there if that launch fails. The host/box
+  choice and the callback forward work on them, but the box also opens its own copy until
+  the base is prepared again. Docker boxes pick up the new ctl with the image.
+- Omarchy bases baked before this change keep Chrome's `SingletonLock` naming the bake
+  host, so Chrome will not start on the box until it is removed. "Open in box" drops it;
+  a user opening Chrome from the dock first still hits it. `OMARCHY_BAKE_RECIPE` was not
+  bumped for this alone.
