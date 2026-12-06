@@ -149,6 +149,9 @@
         "autoApproveSafeHostActions": {
           "type": "boolean"
         },
+        "openLinksIn": {
+          "enum": ["host", "box", "ask"]
+        },
         "isolateClaudeConfig": {
           "type": "boolean"
         },

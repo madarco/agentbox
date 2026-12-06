@@ -128,7 +128,7 @@ import {
 } from './host-tools.js';
 import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
 import { recordAgents } from './registration-to-record.js';
-import { offerBrowserOpen } from './open-link.js';
+import { offerBrowserOpen, type BoxLinkOps } from './open-link.js';
 import type {
   CheckpointRpcParams,
   CpRpcParams,
@@ -153,6 +153,8 @@ export interface CloudActionRunHooks {
 }
 
 export interface CloudActionExecutorDeps {
+  /** See `RelayServerOptions.boxLinks` in ./server.ts. */
+  boxLinks?: BoxLinkOps;
   /** See {@link CloudActionRunHooks}. */
   run?: CloudActionRunHooks;
   /**
@@ -1162,6 +1164,7 @@ async function runBrowserOpenMirror(
         boxName: deps.boxName,
         autoApproveSafe: deps.autoApproveSafeHostActions !== false,
         controlPlane: deps.controlPlane === true,
+        ...(deps.boxLinks ? { links: deps.boxLinks } : {}),
         log: deps.log,
       },
       url,

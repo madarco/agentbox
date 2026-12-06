@@ -109,6 +109,10 @@ export type HubMode = 'auto' | 'thin' | 'local';
 /** Where `agentbox claude|codex|opencode` opens the attached session when the host
  *  shell is running inside tmux, cmux, Herdr, or iTerm2. `same` keeps today's inline behavior. */
 export type AttachOpenIn = 'split' | 'window' | 'tab' | 'same';
+
+/** `box.openLinksIn`: where a box's link opens when nobody picks. */
+export const OPEN_LINKS_IN = ['host', 'box', 'ask'] as const;
+export type OpenLinksIn = (typeof OPEN_LINKS_IN)[number];
 /** Where a background `-i` (queued) run opens the box once the worker has created
  *  it. `none` (default) opens nothing — the historical behavior. The open is
  *  driven by the host relay's queue worker when the box becomes ready, not at
@@ -188,6 +192,7 @@ export interface UserConfig {
     vnc?: boolean;
     autoApproveHostActions?: boolean;
     autoApproveSafeHostActions?: boolean;
+    openLinksIn?: OpenLinksIn;
     persistent?: boolean;
     isolateClaudeConfig?: boolean;
     isolateCodexConfig?: boolean;
@@ -520,6 +525,7 @@ export interface EffectiveConfig {
     vnc: boolean;
     autoApproveHostActions: boolean;
     autoApproveSafeHostActions: boolean;
+    openLinksIn: OpenLinksIn;
     persistent: boolean;
     isolateClaudeConfig: boolean;
     isolateCodexConfig: boolean;
@@ -773,6 +779,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     vnc: true,
     autoApproveHostActions: false,
     autoApproveSafeHostActions: true,
+    openLinksIn: 'host',
     persistent: false,
     ...(perAgentIsolateDefaults() as Pick<EffectiveConfig['box'], AgentIsolateKey>),
     image: 'agentbox/box:dev',
@@ -1260,6 +1267,13 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'bool',
     description:
       "Auto-approve the SAFE subset of host actions without a prompt: opening a PR, PR/review comments, re-running CI, pushing to the box's scratch or host-sanctioned branch, checkpoints, calls to a granted host tool, file copy/download that stays inside the box project folder (non-secret), and opening a link from the box in your host browser (rate-limited to 2 per 30s and 10 per 10min per box; over that it asks). Uncontained or secret file transfers, non-sanctioned-branch pushes, and PR merge/checkout still prompt. On by default; set false to prompt for every host action (the pre-relax behavior). Superseded by box.autoApproveHostActions, which approves everything. Each auto-approval is recorded as a relay event.",
+  },
+  {
+    key: 'box.openLinksIn',
+    type: 'enum',
+    enumValues: OPEN_LINKS_IN,
+    description:
+      "Where a link a box opens (a CLI login, `gh`, a preview) goes when nobody picks: `host` (default) opens it on your machine, `box` opens it in the box's own desktop browser, `ask` shows both choices on every link. `box` and `ask` apply only to a box with a desktop (vz-macos, vz-omarchy, or VNC on); any other box opens on your machine. A login whose redirect is the box's own `localhost:<port>` is carried back into the box while it is open on your machine.",
   },
   {
     key: 'box.persistent',

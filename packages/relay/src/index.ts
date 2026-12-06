@@ -29,6 +29,8 @@ export type {
   PostRpcBody,
   PromptAnswerBody,
   PromptAskEvent,
+  OpenLinkTarget,
+  OpenLinkCallback,
   PromptContext,
   PromptKind,
   RegisterBoxBody,
@@ -500,3 +502,12 @@ export {
   loginClearPath,
   markLoginClear,
 } from './login-clear.js';
+export { offerBrowserOpen, type BoxLinkOps, type OpenLinksIn } from './open-link.js';
+export { detectLoopbackCallback, type LoopbackCallback } from './link-callback.js';
+export {
+  childProcessStream,
+  openCallbackForward,
+  type BoxPortDial,
+  type CallbackForward,
+} from './link-forward.js';
+export { boxHasDisplay, defaultBoxLinkOps } from './box-link-ops.js';

@@ -494,6 +494,24 @@ export interface PromptAskEvent {
    */
   autoOpen?: boolean;
   /**
+   * `kind: 'open-link'` only: where the link may open. Present (and then always
+   * `['host', 'box']`) when the box has a desktop of its own a browser can open
+   * on (a vz-macos / vz-omarchy screen, an Xvnc box with VNC on); absent means
+   * the human's machine is the only choice, which is the pre-choice behavior.
+   * Answer `openIn: 'box'` to open it in the box. See docs/plans/box-links-plan.md.
+   */
+  targets?: OpenLinkTarget[];
+  /**
+   * `kind: 'open-link'` only, with {@link targets}: the pick `box.openLinksIn`
+   * makes when nobody chooses. A surface draws it as the primary button.
+   */
+  preferredTarget?: OpenLinkTarget;
+  /**
+   * `kind: 'open-link'` only: the link is an authorize URL whose `redirect_uri`
+   * is the box's own loopback (a CLI login). Absent for any other link.
+   */
+  callback?: OpenLinkCallback;
+  /**
    * Structured content a client MAY render richly (a file table, a credential
    * card) instead of the flat `detail` line. Shared with the create-time prompt
    * schema so the hub web and the tray need ONE renderer for both surfaces. No
@@ -516,6 +534,39 @@ export interface PromptAnswerBody {
    * rather than the human's laptop on a remote hub.
    */
   openedByClient?: boolean;
+  /**
+   * `kind: 'open-link'` only, with `answer: 'y'`: where the human chose to open
+   * it. `box` makes the relay launch the box's own desktop browser (the client
+   * opens nothing); absent or `host` is the classic open-on-this-machine.
+   */
+  openIn?: OpenLinkTarget;
+}
+
+/** Where an `open-link` offer opens: the human's machine, or the box's own desktop. */
+export type OpenLinkTarget = 'host' | 'box';
+
+/**
+ * The loopback callback an `open-link` URL redirects to, and whether opening it
+ * on the human's machine will work.
+ */
+export interface OpenLinkCallback {
+  /** The box port the redirect names (`http://localhost:<port><path>`). */
+  port: number;
+  path: string;
+  /**
+   * True when the hub listens on its own `127.0.0.1:<port>` and carries the
+   * callback into the box, so "open here" completes the login. False when it
+   * could not (see {@link reason}): "open here" then strands the redirect, and a
+   * surface should steer to the box or say so.
+   */
+  forwarded: boolean;
+  /**
+   * Why it is not forwarded: `port-in-use` (something on this machine already
+   * has the port), `remote-hub` (the hub is a control box, not the machine the
+   * browser runs on), `unsupported` (this provider cannot carry a box port yet),
+   * `box-target` (the link is set to open in the box, which needs no forward).
+   */
+  reason?: 'port-in-use' | 'remote-hub' | 'unsupported' | 'box-target' | 'failed';
 }
 
 /**

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BrowserOpenBudget } from '../src/browser-open-budget.js';
-import { offerBrowserOpen, type OpenLinkDeps } from '../src/open-link.js';
+import type { CallbackForward } from '../src/link-forward.js';
+import {
+  offerBrowserOpen,
+  type BoxLinkOps,
+  type OpenLinkDeps,
+  type OpenLinksIn,
+} from '../src/open-link.js';
 import { PendingPrompts, PromptSubscribers } from '../src/prompts.js';
 
 /**
@@ -150,5 +156,139 @@ describe('offerBrowserOpen', () => {
     await expect(offerBrowserOpen(h.deps, 'https://a.test')).resolves.toBe('dropped');
     expect(h.opened).toEqual(['https://a.test']);
     expect(h.prompts.size()).toBe(0);
+  });
+
+  describe('box targets and login callbacks', () => {
+    const LOGIN = `https://idp.test/authorize?redirect_uri=${encodeURIComponent('http://localhost:54545/callback')}`;
+
+    function links(over: Partial<BoxLinkOps> & { pref?: OpenLinksIn; display?: boolean } = {}) {
+      const inBox: string[] = [];
+      const ops: BoxLinkOps = {
+        preference: () => Promise.resolve(over.pref ?? 'host'),
+        hasDisplay: () => Promise.resolve(over.display ?? true),
+        openInBox: (_id, url) => {
+          inBox.push(url);
+          return Promise.resolve();
+        },
+        portDial: () => Promise.resolve(() => Promise.reject(new Error('unused'))),
+        ...over,
+      };
+      return { ops, inBox };
+    }
+
+    function fakeForward() {
+      const state = { opened: [] as number[], closed: 0 };
+      const openForward: OpenLinkDeps['openForward'] = (o) => {
+        state.opened.push(o.port);
+        const forward: CallbackForward = {
+          port: o.port,
+          closed: Promise.resolve(),
+          close: () => {
+            state.closed += 1;
+          },
+        };
+        return Promise.resolve({ ok: true, forward });
+      };
+      return { state, openForward };
+    }
+
+    it('opens straight in the box when that is the preference', async () => {
+      const l = links({ pref: 'box' });
+      const h = harness({ links: l.ops });
+      await expect(offerBrowserOpen(h.deps, 'https://a.test')).resolves.toBe('opened-in-box');
+      expect(l.inBox).toEqual(['https://a.test']);
+      expect(h.opened).toEqual([]);
+    });
+
+    it('falls back to the host when the box has no desktop', async () => {
+      const l = links({ pref: 'box', display: false });
+      const h = harness({ links: l.ops });
+      await expect(offerBrowserOpen(h.deps, 'https://a.test')).resolves.toBe('opened-locally');
+      expect(l.inBox).toEqual([]);
+    });
+
+    it('asks with both targets under `ask`, and opens in the box on that pick', async () => {
+      const l = links({ pref: 'ask' });
+      const h = harness({ links: l.ops });
+      const pending = offerBrowserOpen(h.deps, 'https://a.test');
+      await new Promise((r) => setTimeout(r, 0));
+      const ev = h.prompts.all()[0]?.ev;
+      expect(ev?.autoOpen).toBeUndefined();
+      expect(ev?.targets).toEqual(['host', 'box']);
+      expect(ev?.preferredTarget).toBe('host');
+      h.prompts.resolve(ev?.id ?? '', 'y', false, false, 'box');
+      await expect(pending).resolves.toBe('opened-in-box');
+      expect(l.inBox).toEqual(['https://a.test']);
+      expect(h.opened).toEqual([]);
+    });
+
+    it('forwards a login callback before opening it here', async () => {
+      const f = fakeForward();
+      const h = harness({ links: links({ display: false }).ops, openForward: f.openForward });
+      await expect(offerBrowserOpen(h.deps, LOGIN)).resolves.toBe('opened-locally');
+      expect(f.state.opened).toEqual([54545]);
+      expect(f.state.closed).toBe(0);
+      expect(h.opened).toEqual([LOGIN]);
+    });
+
+    it('drops the forward when the human picks the box instead', async () => {
+      const f = fakeForward();
+      const h = harness({ links: links({ pref: 'ask' }).ops, openForward: f.openForward });
+      const pending = offerBrowserOpen(h.deps, LOGIN);
+      await new Promise((r) => setTimeout(r, 0));
+      const ev = h.prompts.all()[0]?.ev;
+      expect(ev?.callback).toEqual({ port: 54545, path: '/callback', forwarded: true });
+      h.prompts.resolve(ev?.id ?? '', 'y', false, false, 'box');
+      await expect(pending).resolves.toBe('opened-in-box');
+      expect(f.state.closed).toBe(1);
+    });
+
+    it('says why a callback is not forwarded on a control box', async () => {
+      const f = fakeForward();
+      const h = harness({
+        controlPlane: true,
+        links: links({ display: false }).ops,
+        openForward: f.openForward,
+      });
+      const pending = offerBrowserOpen(h.deps, LOGIN);
+      await new Promise((r) => setTimeout(r, 0));
+      const ev = h.prompts.all()[0]?.ev;
+      expect(ev?.callback).toEqual({
+        port: 54545,
+        path: '/callback',
+        forwarded: false,
+        reason: 'remote-hub',
+      });
+      expect(f.state.opened).toEqual([]);
+      h.prompts.resolve(ev?.id ?? '', 'n');
+      await expect(pending).resolves.toBe('unclaimed');
+    });
+
+    it('reports a port that is taken here, and closes nothing it never opened', async () => {
+      const h = harness({
+        links: links({ display: false }).ops,
+        openForward: () =>
+          Promise.resolve({ ok: false, reason: 'port-in-use', message: 'port 54545 is taken' }),
+      });
+      h.subscribers.addListener('box1', () => {});
+      const pending = offerBrowserOpen(h.deps, LOGIN);
+      await new Promise((r) => setTimeout(r, 0));
+      const ev = h.prompts.all()[0]?.ev;
+      expect(ev?.callback?.reason).toBe('port-in-use');
+      expect(ev?.targets).toBeUndefined();
+      h.prompts.resolve(ev?.id ?? '', 'y', false, true);
+      await expect(pending).resolves.toBe('opened-by-client');
+    });
+
+    it('closes the forward when the offer is dismissed', async () => {
+      const f = fakeForward();
+      const h = harness({ links: links({ display: false }).ops, openForward: f.openForward });
+      h.subscribers.addListener('box1', () => {});
+      const pending = offerBrowserOpen(h.deps, LOGIN);
+      await new Promise((r) => setTimeout(r, 0));
+      h.prompts.resolve(h.prompts.all()[0]?.ev.id ?? '', 'n', true);
+      await expect(pending).resolves.toBe('unclaimed');
+      expect(f.state.closed).toBe(1);
+    });
   });
 });
