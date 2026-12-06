@@ -94,12 +94,15 @@ provider. This helps when a build is too heavy for your laptop, a teammate needs
 to attach, or you want a URL you can share. The cloud providers give each box a
 public HTTPS URL for its dev server.
 
-| Provider           | Where the box lives        | Reach for it when                                                 |
-| ------------------ | -------------------------- | ----------------------------------------------------------------- |
-| `docker` (default) | Local Docker container     | Fast, free, and fully local. The best default.                    |
-| `hetzner`          | A Hetzner VPS, one per box | You want a real VM you control: root, full kernel, your region.   |
-| `daytona`          | A managed Daytona sandbox  | The work outgrows the laptop or a teammate needs to attach.       |
-| `vercel`           | A Firecracker microVM      | Fast snapshots, public URLs, free pause/resume. No in-box Docker. |
+| Provider           | Where the box lives               | Reach for it when                                                            |
+| ------------------ | --------------------------------- | ---------------------------------------------------------------------------- |
+| `docker` (default) | Local Docker container            | Fast, free, and fully local. The best default.                               |
+| `hetzner`          | A Hetzner VPS, one per box        | You want a real VM you control: root, full kernel, your region.              |
+| `daytona`          | A managed Daytona sandbox         | The work outgrows the laptop or a teammate needs to attach.                  |
+| `vercel`           | A Firecracker microVM             | Fast snapshots, public URLs, free pause/resume. No in-box Docker.            |
+| `vz`               | A Linux VM on your Mac            | A VM's own kernel and Docker, with no cloud and no Docker Desktop (preview). |
+| `vz-macos`         | A macOS VM on your Mac            | The agent needs macOS: Xcode, Swift, Apple tools (preview).                  |
+| `vz-omarchy`       | An Omarchy desktop VM on your Mac | A Linux desktop the agent can use and you can watch (preview).               |
 
 ```bash
 agentbox claude --provider hetzner     # run this agent on a Hetzner VPS
@@ -110,7 +113,8 @@ agentbox config set box.provider daytona   # or pin a default for the project
 Each cloud needs a one-time `agentbox prepare --provider <name>` and a login
 (`agentbox hetzner login`, etc.). Docker needs neither. One page each:
 [Local Docker](/docs/local-docker), [Hetzner](/docs/hetzner),
-[Daytona](/docs/daytona), [Vercel](/docs/vercel).
+[Daytona](/docs/daytona), [Vercel](/docs/vercel). The [Apple VZ](/docs/vz) providers need
+no login, only the `prepare`.
 </Callout>
 
 ## Your real project, isolated git

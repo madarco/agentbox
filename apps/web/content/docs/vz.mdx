@@ -1,11 +1,11 @@
 ---
 title: Apple VZ (preview)
-description: Run your agents in Linux VMs on your own Mac, through Apple's Virtualization framework
+description: Run your agents in Linux, macOS or Omarchy VMs on your own Mac, through Apple's Virtualization framework
 ---
 
 <Callout title="PREVIEW">
-  The vz provider is in preview: Linux boxes work end to end, and the macOS and Omarchy guests come
-  in a later release.
+  The vz providers are in preview. `vz` (Linux) works end to end; `vz-macos` and `vz-omarchy` are
+  earlier previews, with the limits listed in their sections.
 </Callout>
 
 Run each box in its own Linux virtual machine on your Mac, through Apple's Virtualization framework (the same one Docker Desktop and Apple's `container` use). Every box is a real VM with its own kernel, its own Docker engine, and full root, with no Docker Desktop, no account and no bill. A box boots in a few seconds from a base disk baked once.
@@ -16,6 +16,16 @@ agentbox vz claude               # a box with Claude in it
 ```
 
 Pick vz when you want a VM's isolation without a cloud: an agent that runs `docker`, changes kernel settings, or should simply not share a kernel with your Mac. Comparing options? See [local-docker](/docs/local-docker), [remote-docker](/docs/remote-docker) and [hetzner](/docs/hetzner).
+
+Three providers share the same helper and the same commands:
+
+| Provider                            | Guest                                  | In-box Docker | Checkpoints | `stop`                | Running at once   |
+| ----------------------------------- | -------------------------------------- | ------------- | ----------- | --------------------- | ----------------- |
+| `vz`                                | Ubuntu 24.04 arm64, headless           | yes           | yes         | saves the VM's memory | as memory allows  |
+| [`vz-macos`](#macos-boxes-vz-macos) | macOS, with Xcode shared from your Mac | no            | no          | shuts the guest down  | 2 (macOS's limit) |
+| [`vz-omarchy`](#omarchy-boxes)      | Omarchy (Arch Linux with Hyprland)     | yes           | no          | saves the VM's memory | as memory allows  |
+
+Every box has a desktop you can open in the browser, and `vz-macos` and `vz-omarchy` boxes also have a window of their own on the Mac (see [The screen](#the-screen)). The sections below describe `vz` first; the macOS and Omarchy sections say what differs.
 
 ## Requirements
 
@@ -104,25 +114,6 @@ Before a box starts, AgentBox checks that the Mac can hold it: its memory, minus
 - **The VMs live on your Mac.** They use its memory while they run (a paused box keeps it; a stopped one does not).
 - **A refused restore costs processes, not files.** See [Stop and start](#stop-and-start).
 - **Arm64 only.** The guest is arm64 Linux, so images and binaries must have an arm64 build. Google Chrome has none; the in-box browser is Chromium, fetched on first use.
-
-## The screen
-
-Every vz box has a desktop you open in the browser, and the desktop kinds (`vz-macos`, `vz-omarchy`) also have a window of their own on the Mac.
-
-```bash
-agentbox screen <box>                   # the box's desktop over noVNC, in your browser
-agentbox screen <box> --native          # the VM's own window, on the Mac that runs the hub
-agentbox screen <box> --native --hide   # close that window; the box keeps running
-agentbox screen <box> --screenshot shot.png   # a PNG of the VM's window
-```
-
-**In the browser.** `agentbox screen`, the hub web UI's Screen button and the tray's Open Screen all open the box's noVNC viewer. A `vz` box shows its Xvnc desktop, a `vz-omarchy` box its Hyprland screen, a `vz-macos` box macOS through Screen Sharing (signed in with the box's VNC password; nothing to type).
-
-**From another device.** The viewer lives on the box's loopback on your Mac, so a phone or another computer cannot open its address. When you open a box's screen from the hub web UI on another device (over your LAN, or through `agentbox hub expose --tunnel cloudflare`), the hub serves the viewer itself, under `/screen/<ticket>/` on the hub's own address. The signed-in Screen button mints the ticket; it expires after 15 idle minutes and after 12 hours at most. The proxied page runs sandboxed: it never sees your hub sign-in, and the box's page cannot call the hub. This works only through the hub on the Mac that runs the box: a [control box](/docs/deployed-hub) cannot show a vz box's screen yet.
-
-**The native window.** `--native` opens the window of the box's `agentbox-vz` helper on the Mac that runs the hub, or brings it to the front; the tray's **Show Screen** does the same. Your keyboard is captured while the window has focus. Closing the window never stops the box. A `vz` box is headless (it has no screen device), so `--native` and `--screenshot` refuse it and point at `agentbox screen`. The hub routes are `POST /api/v1/boxes/{id}/display` and `GET /api/v1/boxes/{id}/screenshot` (see the [API](/docs/api)).
-
-`--screenshot` captures the VM's window, opening it for a moment when it is closed. macOS refuses the capture while the Mac's screen is locked; the command says so.
 
 ## macOS boxes (vz-macos)
 
@@ -225,19 +216,39 @@ The box's macOS must be one that Xcode supports, which holds while the base is t
   experimental.
 </Callout>
 
-`vz-omarchy` runs each box as an [Omarchy](https://omarchy.org) desktop (Arch Linux with the Hyprland compositor) instead of a headless Ubuntu. Everything above applies: the same helper, the same SSH connection, the same sizes and lifecycle. What it adds is a screen your agent can use and you can watch.
+`vz-omarchy` runs each box as an [Omarchy](https://omarchy.org) desktop (Arch Linux with the Hyprland compositor) instead of a headless Ubuntu. Everything said for `vz` applies: the same helper, the same SSH connection, the same sizes, and `stop` saves the VM as on `vz`. There are no checkpoints yet. What it adds is a screen your agent can use and you can watch.
 
 ```bash
 agentbox prepare --provider vz-omarchy   # once: install Omarchy and bake the base (a few minutes)
 agentbox vz-omarchy claude               # an Omarchy box with Claude in it
 ```
 
-The bake downloads Omarchy's pinned 4.6.0 aarch64 ISO (about 6 GB, checked against a pinned SHA-256, cached under `~/.agentbox/vz/images/`) and installs it unattended with Omarchy's own installer. The disk is encrypted with LUKS, as every Omarchy install is; the base unlocks itself at boot with a keyfile inside the encrypted disk, so a box never stops at a password prompt and no passphrase is kept anywhere. The bake then adds the AgentBox runtime (`vscode` with passwordless sudo, `agentbox-ctl`, Docker, Node, the browser tools) and a VNC server. Its other config keys are `box.sizeVzOmarchy`, `box.imageVzOmarchy` and `box.defaultCheckpointVzOmarchy`.
+The bake downloads Omarchy's pinned 4.6.0 aarch64 ISO (about 6 GB, checked against a pinned SHA-256, cached under `~/.agentbox/vz/images/`) and installs it unattended with Omarchy's own installer. The disk is encrypted with LUKS, as every Omarchy install is; the base unlocks itself at boot with a keyfile inside the encrypted disk, so a box never stops at a password prompt and no passphrase is kept anywhere. The bake then adds the AgentBox runtime (`vscode` with passwordless sudo, `agentbox-ctl`, Docker, Node, the browser tools) and a VNC server. Its config keys are `box.sizeVzOmarchy` and `box.imageVzOmarchy`.
 
 **The screen.** Hyprland runs logged in as `vscode` from the first boot. The box's VNC screen is `wayvnc`, behind noVNC on the box's loopback, reached over the box's SSH connection like any vz box's screen. The native window of the `agentbox-vz` helper shows it too, with your keyboard captured: the Command key arrives in the guest as Super, so Omarchy's own shortcuts (Command-Return opens a terminal) work as on an Omarchy machine.
 
 **Caveats.**
 
 - **No idle lock.** The screen is reached through the VM window or your own VNC session, and the box user has a random password nobody knows, so the bake turns hypridle's lock off and every boot turns on Omarchy's own "stay awake" setting, which keeps the Omarchy shell from locking after 5 idle minutes.
+- **No checkpoints.** `agentbox checkpoint` and `--snapshot` refuse a `vz-omarchy` box.
 - **Omarchy's own shortcuts.** Omarchy's tmux configuration binds some keys (for example Alt-Return) at the top level, which an agent's TUI under tmux may expect for itself.
 - **Pinned packages.** The base keeps the ISO's packages. A few tools Omarchy does not ship (npm, git-lfs, wayvnc) come from the Arch Linux ARM mirror at bake time, and noVNC and websockify from their pinned releases.
+
+## The screen
+
+Every vz box has a desktop you open in the browser, and the desktop kinds (`vz-macos`, `vz-omarchy`) also have a window of their own on the Mac.
+
+```bash
+agentbox screen <box>                   # the box's desktop over noVNC, in your browser
+agentbox screen <box> --native          # the VM's own window, on the Mac that runs the hub
+agentbox screen <box> --native --hide   # close that window; the box keeps running
+agentbox screen <box> --screenshot shot.png   # a PNG of the VM's window
+```
+
+**In the browser.** `agentbox screen`, the hub web UI's Screen button and the tray's Open Screen all open the box's noVNC viewer. A `vz` box shows its Xvnc desktop, a `vz-omarchy` box its Hyprland screen, a `vz-macos` box macOS through Screen Sharing (signed in with the box's VNC password; nothing to type).
+
+**From another device.** The viewer lives on the box's loopback on your Mac, so a phone or another computer cannot open its address. When you open a box's screen from the hub web UI on another device (over your LAN, or through `agentbox hub expose --tunnel cloudflare`), the hub serves the viewer itself, under `/screen/<ticket>/` on the hub's own address. The signed-in Screen button mints the ticket; it expires after 15 idle minutes and after 12 hours at most. The proxied page runs sandboxed: it never sees your hub sign-in, and the box's page cannot call the hub. This works only through the hub on the Mac that runs the box: a [control box](/docs/deployed-hub) cannot show a vz box's screen yet.
+
+**The native window.** `--native` opens the window of the box's `agentbox-vz` helper on the Mac that runs the hub, or brings it to the front; the tray's **Show Screen** does the same. Your keyboard is captured while the window has focus. Closing the window never stops the box. A `vz` box is headless (it has no screen device), so `--native` and `--screenshot` refuse it and point at `agentbox screen`. The hub routes are `POST /api/v1/boxes/{id}/display` and `GET /api/v1/boxes/{id}/screenshot` (see the [API](/docs/api)).
+
+`--screenshot` captures the VM's window, opening it for a moment when it is closed. macOS refuses the capture while the Mac's screen is locked; the command says so.

@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { abJson } from './exec.js';
 
 export interface HubTarget {
@@ -88,4 +89,12 @@ export async function snapshot(path: string, apiPath: string): Promise<unknown> 
   const body = await hubJson<unknown>(apiPath);
   writeFileSync(path, `${JSON.stringify(body, null, 2)}\n`);
   return body;
+}
+
+/** This machine's first LAN IPv4: a peer on it is "another device" to the hub. */
+export function lanIp(): string | undefined {
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
+  }
+  return undefined;
 }

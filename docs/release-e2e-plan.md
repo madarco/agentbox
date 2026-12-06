@@ -26,7 +26,12 @@ Nothing here runs in GitHub CI. It runs locally, with real bakes, real boxes, re
 | `hetzner` | this Mac | Mind the account's server quota. |
 | `vercel` | this Mac | Max 4 exposed ports, `iad1` only. |
 | `e2b` | this Mac | Hobby tier: 1 h session cap and a concurrency limit. |
+| `vz` | this Mac (Apple silicon only) | Linux VMs through Apple's Virtualization framework. CI runners cannot run VZ guests, so the target skips on any other host with the reason. Runs S1-S5, S9, S12. |
+| `vz-omarchy` | this Mac (Apple silicon only) | Omarchy desktop VMs. No checkpoints, so S3's checkpoint steps skip. Runs S1-S5, S12. |
+| `vz-macos` | this Mac (Apple silicon, macOS 27+) | macOS VMs. At most 2 boxes at once (macOS allows two macOS VMs per Mac), less any the user already runs; skipped when two already run. No DinD (S4 skips) and no checkpoints; `stop` is a guest shutdown, so S3's restore check skips. Runs S1-S3, S5, S12. |
 | `team@hetzner` | this Mac + the Linux test VM | **Opt-in, never in `all`.** Runs S11 only: it deploys its own control box (a VPS per run). |
+
+`--targets all` includes the three vz targets; they skip themselves off an Apple silicon Mac, so `all` stays green on a host that cannot run them. The vz gate on its own is `pnpm e2e --targets vz,vz-omarchy,vz-macos --no-tray`.
 
 The tray only runs on `*@mac` targets, since it is a macOS app. It follows the e2e hub, whichever provider the boxes are on.
 
@@ -199,6 +204,21 @@ Cost and time: 15 to 17 minutes for the scenario, plus the CLI build. The deploy
 
 Covers: TEAM-010..014.
 
+### S12. Apple VZ screens (vz targets only)
+
+What a user sees of a vz box's screen, on this Mac and from another device ([`plans/apple-vz-provider-plan.md`](./plans/apple-vz-provider-plan.md) Phase 4). The box is a plain `create` from a local repo: no GitHub, no agent.
+
+- The box payload carries `nativeScreen: true` on `vz-macos` and `vz-omarchy`, and nothing on a headless `vz` box.
+- `vz`: `screen --native` is refused, naming the headless box and `agentbox screen`.
+- `vz-macos`, `vz-omarchy`: `screen --native` opens the VM window, a second `POST /api/v1/boxes/{id}/display` `show` finds it open, `--native --hide` closes it and the box keeps running. A window takes keyboard focus, so this runs only on a locked screen or after a minute without input (as the tray steps do).
+- `screen --screenshot` saves a PNG (signature and size checked, then the AI judge). Skipped while the screen is locked: the window server refuses the capture.
+- Web VNC from another device: `GET /boxes/{id}/vnc` from the Mac's LAN address answers a 302 to `/screen/<ticket>/vnc.html`, the page is noVNC under a CSP `sandbox` without `allow-same-origin` and sets no cookie, and the proxied WebSocket starts with an RFB greeting (`RFB 003.889` from macOS Screen Sharing). On `vz-macos` the box's `core/rfb.js` carries the classic-VNC-auth patch.
+- A headless Chrome screenshot of that viewer shows the guest's desktop (AI judge). Skipped on `vz-macos` while the screen is locked: Screen Sharing sends a black picture then.
+
+S3 on `vz` and `vz-omarchy` adds one step: after `stop` the box's `lifecycle.log` has a save, and after `start` a restore. A cold boot passes only while the screen is locked, because VZ refuses a restore then and the cold boot is the designed fallback.
+
+Covers: VZ-001..005.
+
 ### Dropped from the release run
 
 - **Config plumbing (`CFG-*`) and schema checks (`CTL-003..005`, `CTL-016`)** are pure logic. They move to vitest unit tests, if they aren't already there.
@@ -218,6 +238,10 @@ The whole run lives in an e2e `HOME` (`~/.agentbox-e2e/home`) on the same machin
 | Portless (80/443, `~/.portless`) | Shared proxy | Portless stays on (S4 checks it). Routes carry the run-id box names. |
 | Keychain (Claude OAuth, `gh`) | `gh` would act as you | `GH_TOKEN` set to the test account's token. Reading your Claude login is fine. |
 | Cloud accounts | Shared quotas | Only matters near the limits. |
+| VZ guests (memory, macOS's two macOS-VM slots, NAT addresses) | e2e boxes and your own vz boxes compete; a third macOS VM fails to start | `vz-macos` runs at most 2 boxes, less your own running macOS VMs (found from the `agentbox-vz` helper processes), and skips when you run two. Stop your own `vz-macos` boxes before the gate. Other apps' macOS VMs (UTM, Parallels) are invisible to the harness. |
+| VZ helpers outliving a wiped e2e home | A deleted box dir does not stop its VM | The bootstrap SIGTERMs every `agentbox-vz` helper whose box dir is under the e2e home before wiping it; the sweep stops and deletes leaked vz box dirs by helper pid. |
+| VZ downloads (Ubuntu image, Omarchy ISO, the 26 GB macOS IPSW) and built helpers | Re-downloaded every run | `~/.agentbox/vz/{images,ipsw,bin}` survive the wipe (moved aside and back); on `--reuse-bake` so do the bases. An empty cache is seeded from your own `~/.agentbox/vz` with APFS clones (`cp -c`: read only, no extra disk). |
+| The Mac's screen and keyboard | A VM window takes focus | S12's window steps wait for a locked screen or a minute without input. |
 
 The e2e `HOME` holds a symlinked `~/.claude` and `~/.claude.json`, a seeded `~/.agentbox/secrets.env` and the agent-login backups (the same vault shape as `hub-test-vm.sh creds`). A guard refuses to start if `$HOME` resolves to your real home.
 
@@ -235,6 +259,8 @@ The e2e `HOME` holds a symlinked `~/.claude` and `~/.claude.json`, a seeded `~/.
 3. **Sweep.** Destroy by prefix, verify with each provider's SDK, delete the `e2e/<runid>/*` branches on GitHub.
 
 Everything is named `e2e-<runid>-<target>-<scenario>`: boxes, branches, PRs, workspaces. That keeps parallel runs from colliding and makes the sweep a prefix match.
+
+The vz targets add no wall-clock time beyond their bakes: a `vz` bake is about 3 minutes, `vz-omarchy` about 2 (plus a 6 GB ISO once), `vz-macos` about 9 (plus a 26 GB IPSW once).
 
 Expected wall-clock time: about 20–30 minutes for the full matrix. `--reuse-bake` skips S1's bake for re-runs after a fix.
 
@@ -263,6 +289,7 @@ All seven phases are built (2026-09-21):
 - **Linux + remote-docker**: `docker@linux` ships the harness and the tarball to the Hetzner test VM and runs it there as a `--worker`; `remote-docker` drives the same VM's engine from the Mac as `docker:e2e-linux`.
 - **Tray**: the tray's `feat/e2e-testability` branch builds a second bundle (`make e2e-app` → `AgentBoxE2E.app`, own bundle id and process name), adds accessibility identifiers (`agentbox.box.<name>`, …), honours `$HOME` for the setup marker, and decodes golden hub payloads in `HubFixtureTests`. The driver is `e2e/tray-driver` (AX + CGEvent, scoped by PID). The menu's AX tree is readable while closed, so lookups never touch the screen; it is opened for a screenshot only when the user has been idle for a minute.
 - **Gate**: `/release-notes` step 0 refuses a stable tag without a green run of the released commit.
+- **vz targets** (2026-12-06, Phase 8 of [`plans/apple-vz-provider-plan.md`](./plans/apple-vz-provider-plan.md)): `vz`, `vz-omarchy` and `vz-macos`, S12, the vz step in S3, and `--plan` (prints every target's scenarios and steps with each skip and its reason, runs nothing). Only the skip logic and `--plan` have run; the first live run of the vz gate is still to come.
 
 ## Fixes for bugs the suite found
 

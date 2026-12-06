@@ -2,6 +2,7 @@ import { readSecretsEnv } from './home.js';
 import { hubJson } from './hub.js';
 import { run } from './exec.js';
 import { LINUX_VM_ALIAS, type Target } from './targets.js';
+import { isVzTarget, removeVzBox } from './vz.js';
 
 export interface Leak {
   kind: 'container' | 'volume' | 'sandbox';
@@ -66,6 +67,9 @@ export async function removeLeaks(t: Target, leaks: Leak[], log: string): Promis
             ? await run('ssh', [LINUX_VM_ALIAS, 'docker', ...args], { log, allowFail: true })
             : await run('docker', args, { log, allowFail: true });
         ok = r.exitCode === 0;
+      } else if (isVzTarget(t)) {
+        // A local VM under the e2e home: stop its helper and drop its dir.
+        ok = removeVzBox(l.id);
       } else if (t.provider === 'e2b') {
         const { Sandbox } = await import('e2b');
         ok = await Sandbox.kill(l.id, { apiKey: secrets.get('E2B_API_KEY') });

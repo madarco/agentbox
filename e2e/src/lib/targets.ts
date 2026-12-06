@@ -6,6 +6,9 @@ export type TargetId =
   | 'hetzner'
   | 'vercel'
   | 'e2b'
+  | 'vz'
+  | 'vz-omarchy'
+  | 'vz-macos'
   | 'team@hetzner';
 
 export interface Target {
@@ -28,6 +31,8 @@ export interface Target {
   optIn?: boolean;
   /** The only scenarios this target runs; absent means every scenario that applies. */
   scenarios?: string[];
+  /** Provider capabilities this target does not have; the steps that need them skip. */
+  lacks?: Array<'checkpoints' | 'dind'>;
 }
 
 /** SSH alias the e2e home's ~/.ssh/config gives the Linux test VM. */
@@ -96,6 +101,43 @@ export const TARGETS: Record<TargetId, Target> = {
     kind: 'cloud',
     host: 'mac',
     maxBoxes: 3,
+  },
+  // Apple Virtualization guests on this Mac. CI runners cannot run them, so each one
+  // skips on any host that is not an Apple silicon Mac (lib/vz.ts, vzHostSkip).
+  vz: {
+    id: 'vz',
+    slug: 'vl',
+    provider: 'vz',
+    providerArg: 'vz',
+    kind: 'cloud',
+    host: 'mac',
+    maxBoxes: 3,
+    scenarios: ['s1', 's2', 's3', 's4', 's5', 's9', 's12'],
+  },
+  'vz-omarchy': {
+    id: 'vz-omarchy',
+    slug: 'vo',
+    provider: 'vz-omarchy',
+    providerArg: 'vz-omarchy',
+    kind: 'cloud',
+    host: 'mac',
+    maxBoxes: 2,
+    scenarios: ['s1', 's2', 's3', 's4', 's5', 's12'],
+    lacks: ['checkpoints'],
+  },
+  // At most two macOS guests run at once on a Mac (VZ and Apple's licence), so the
+  // budget is 2, less any macOS VM the user already runs (lib/vz.ts, macosBoxBudget).
+  // No in-box docker, so S4 (postgres in docker) does not apply.
+  'vz-macos': {
+    id: 'vz-macos',
+    slug: 'vm',
+    provider: 'vz-macos',
+    providerArg: 'vz-macos',
+    kind: 'cloud',
+    host: 'mac',
+    maxBoxes: 2,
+    scenarios: ['s1', 's2', 's3', 's5', 's12'],
+    lacks: ['checkpoints', 'dind'],
   },
   // Two people on two machines against a control box the run deploys (S11): this
   // Mac and the Linux test VM, the boxes on hetzner. A VPS per run, so opt-in.
