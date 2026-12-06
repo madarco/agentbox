@@ -334,6 +334,11 @@ KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources
 "$KS" -configure -allowAccessFor -specifiedUsers >/dev/null
 "$KS" -configure -access -on -users "$BOX_USER" -privs -all >/dev/null
 "$KS" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$(openssl rand -hex 4)" >/dev/null
+# A legacy VNC viewer (noVNC) authenticates as no user, so with vscode logged in screensharingd
+# would open a separate login-window session for it (the viewer sees a lock screen); this shows
+# it the console instead. The agent's Screen Recording and input grant is written by the host
+# into the stopped disk after this script (macos-tcc.ts): SIP keeps TCC.db read-only in here.
+defaults write /Library/Preferences/com.apple.RemoteManagement VNCAlwaysStartOnConsole -bool true
 "$KS" -activate -restart -agent -menu >/dev/null
 for i in $(seq 1 30); do
   if nc -z 127.0.0.1 5900 >/dev/null 2>&1; then echo "Screen Sharing listens on 5900"; break; fi

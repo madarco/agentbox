@@ -637,6 +637,12 @@ Built, the rest (2026-12-06, `feat/vz-phase4`).
   macOS user name and password) from that list and stops at a credentials form, so `vz-macos` now patches
   the guest's `core/rfb.js` at every boot to take type 2 (classic VNC auth, the box's VNC password) when no
   user name is given (`macos-novnc.ts`, idempotent; fold it into the next macOS bake).
+- **macOS picture and input.** Screen Sharing alone sent a black picture: the `ScreensharingAgent` needs
+  Screen Recording and PostEvent TCC grants, `kickstart` gives neither, and SIP keeps the guest's system TCC.db
+  read-only even to root with Full Disk Access [T]. The bake writes both rows into the stopped builder's disk
+  from the host (`macos-tcc.ts`: `diskutil image attach --noMount`, the Data volume mounted with owners off,
+  `sqlite3`), cold boots it and checks them; `VNCAlwaysStartOnConsole` makes a noVNC viewer of the logged-in
+  Mac see the console rather than a new login-window session [T]. Measurements in `apple-vz-backlog.md`.
 - **Omarchy idle lock.** Omarchy 4.6's own shell locks the session after 5 idle minutes, apart from the
   hypridle config the bake empties, and asks for a password nobody knows; there is no unlock over IPC.
   `VzFlavor.bootCommand` (new: run as the box user after every boot and restore, best effort) sets Omarchy's
