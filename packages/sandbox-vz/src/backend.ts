@@ -66,13 +66,16 @@ export function parseVzSize(size: string | undefined): { cpus: number; memoryGB:
   return { cpus, memoryGB };
 }
 
-export function newSandboxId(): string {
+/** Linux boxes; vz-macos boxes use `vzm-` (macos-backend.ts), so neither lists the other's. */
+export const VZ_LINUX_ID_PREFIX = 'vz-';
+
+export function newSandboxId(prefix: string = VZ_LINUX_ID_PREFIX): string {
   // Short on purpose: <boxDir>/helper.sock must fit a 103-byte unix socket path.
-  return `vz-${randomBytes(5).toString('hex')}`;
+  return `${prefix}${randomBytes(5).toString('hex')}`;
 }
 
-function isSandboxId(id: string): boolean {
-  return /^vz-[a-z0-9]{6,32}$/.test(id);
+export function isSandboxId(id: string, prefix: string = VZ_LINUX_ID_PREFIX): boolean {
+  return id.startsWith(prefix) && /^[a-z0-9]{6,32}$/.test(id.slice(prefix.length));
 }
 
 /** Box-env passthrough for the seed, minus the secrets that travel by 0600 files instead. */
@@ -148,16 +151,20 @@ function mapState(probe: Awaited<ReturnType<VzDeps['probeHelper']>>, hasDisk: bo
 
 export interface VzBackendOptions {
   deps?: VzDeps;
+  /** The sandbox-id prefix this backend owns. Default `vz-`; the vz-macos backend passes `vzm-`. */
+  idPrefix?: string;
 }
 
 export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
   const deps = options.deps ?? defaultVzDeps();
+  const prefix = options.idPrefix ?? VZ_LINUX_ID_PREFIX;
+  const isOwnId = (id: string): boolean => isSandboxId(id, prefix);
   const boxDir = (id: string): string => vzBoxDir(id, deps.home());
   const sshDir = (id: string): string => join(boxDir(id), 'ssh');
   const identity = (id: string): string => join(sshDir(id), 'id_ed25519');
 
   function checkId(id: string): void {
-    if (!isSandboxId(id)) throw new Error(`vz: invalid sandbox id '${id}'`);
+    if (!isOwnId(id)) throw new Error(`vz: invalid sandbox id '${id}'`);
   }
 
   function targetFor(id: string, ip: string, controlPath?: string): SshTargetArgs {
@@ -272,7 +279,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
       const log = req.onLog ?? (() => {});
       const base = resolveBase(req, currentBase(readPreparedState(deps.home())));
       const { cpus, memoryGB } = parseVzSize(req.size);
-      const id = newSandboxId();
+      const id = newSandboxId(prefix);
       const dir = boxDir(id);
       const t0 = Date.now();
       await mkdir(vzBoxesDir(deps.home()), { recursive: true, mode: 0o700 });
@@ -327,7 +334,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     },
 
     async get(sandboxId: string): Promise<CloudHandle | null> {
-      if (!isSandboxId(sandboxId)) return null;
+      if (!isOwnId(sandboxId)) return null;
       return existsSync(join(boxDir(sandboxId), BASE_DISK)) ? { sandboxId } : null;
     },
 
@@ -336,7 +343,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
       const names = await readdir(root).catch(() => [] as string[]);
       const out: CloudSandboxSummary[] = [];
       for (const id of names) {
-        if (!isSandboxId(id)) continue;
+        if (!isOwnId(id)) continue;
         const dir = join(root, id);
         const meta = await readFile(join(dir, BOX_META), 'utf8')
           .then((t) => JSON.parse(t) as { name?: string; createdAt?: string })
@@ -418,7 +425,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     },
 
     async state(h: CloudHandle): Promise<CloudState> {
-      if (!isSandboxId(h.sandboxId)) return 'missing';
+      if (!isOwnId(h.sandboxId)) return 'missing';
       const dir = boxDir(h.sandboxId);
       return mapState(await deps.probeHelper(dir), existsSync(join(dir, BASE_DISK)));
     },

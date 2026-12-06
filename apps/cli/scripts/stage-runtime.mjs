@@ -376,6 +376,16 @@ if (existsSync(join(repoRoot, vzHelperRel))) {
   console.warn(`[stage-runtime] WARN missing source (skipped): ${vzHelperRel}`);
   missing++;
 }
+// vz-macos bake scripts (packages/sandbox-vz/src/macos-assets.ts resolves runtime/vz/macos/).
+const vzMacosRel = 'packages/sandbox-vz/scripts/macos';
+for (const [name, exec] of [
+  ['install-macos.sh', true],
+  ['agentbox-vnc-start', true],
+  ['agentbox-seed', true],
+  ['sh.agent-box.seed.plist', false],
+]) {
+  copy(`${vzMacosRel}/${name}`, join(runtime, 'vz', 'macos', name), exec);
+}
 
 // README — npm reads the published package's README only from the package
 // root (apps/cli/), and there's no package.json field to point elsewhere.

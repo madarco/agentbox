@@ -1530,6 +1530,50 @@ a cloud API:
   (`seedsAgentStaticAtCreate`). A bake killed mid-way leaves a `vm` resource
   (the bake dir) that `cleanupVzBakeResources` stops and deletes.
 
+### vz-macos (preview)
+
+`vz-macos` is the same package and the same backend for macOS guests
+(`makeVzMacosBackend` wraps `makeVzBackend({ idPrefix: 'vzm-' })`; each backend
+owns only its own id prefix, so the Linux `list`/prune never sees a macOS box).
+What differs:
+
+- **Host gate**: macOS 27 or later (the guest provisioning API); `doctor`,
+  `prepare` and the helper (`unsupported_host`) refuse older hosts.
+- **Bake** (`prepareVzMacos`, `macos-prepare.ts`): `latestSupportedIpsw` ->
+  `downloadIpsw` into `~/.agentbox/vz/ipsw/` (kept) -> `installMacOS` -> first
+  boot with a provisioned `vscode` admin (password in a 0600 file) -> over
+  password SSH (`SSH_ASKPASS`) the bake key and passwordless sudo -> the darwin
+  scripts (`packages/sandbox-vz/scripts/macos/`, staged to `runtime/vz/macos/`)
+  run `install-macos.sh`: headless CLT, Node 24, `synthetic.conf`
+  (`/workspace`, `/home`, `/run`), `/var/lib/agentbox`, time zone, Screen
+  Sharing + legacy VNC, websockify + noVNC, `agentbox-ctl`, the
+  `sh.agent-box.seed` LaunchDaemon. A reboot checks the paths, Screen Sharing
+  and ctl, then the generalise step (SSH host keys, the bake key, logs) and
+  `shutdown -h` in one exec. `disk.raw`, `aux.img` and `hardware-model` move to
+  `~/.agentbox/vz/bases/vz-macos/<fp16>/`; the record is
+  `~/.agentbox/vz-macos-prepared.json`. Never shared with or adopted from a
+  control box (licence).
+- **Box identity**: the clone keeps `hardware-model`, gets its own `aux.img`
+  clone, and has no `machine-id`/`mac`, so the helper mints new ones. The box
+  key and host name ride a read-only `seed.iso` (volume `AGENTBOXSEED`) the
+  seed LaunchDaemon reads at boot (`authorized_keys`, `scutil` names, instance
+  id); sshd regenerates host keys at the first connection. `vm.json` has no
+  `hostname`, so the helper finds the address by the box's MAC.
+- **Slots**: every boot runs under `withMacosSlot` (mkdir lock
+  `~/.agentbox/vz/macos-slots.lock`, pid inside, stale takeover); `vzm-*` boxes
+  and macOS bakes whose helper is not exited count; a third is refused naming
+  the holders, and the helper's `vm_limit_exceeded` maps to the same message.
+- **Lifecycle**: `stop` is `sudo shutdown -h now` over SSH (VZ's stop request
+  does nothing to a macOS guest); no in-box Portless (`startInBoxPortless` is
+  absent), no DinD, no checkpoints; `listFiles` uses BSD `find`.
+- **Live (27.2.1, 26B131)**: bake 486 s with the IPSW cached (install 204 s,
+  tools 225 s), base 33 GB on disk; create 22-24 s; `agentbox-ctl bootstrap`
+  5 s (launchd job, VNC up); Screen Sharing answers VNC auth on 5900 with the
+  per-box password; noVNC answers through `previewUrl(6080)`; stop 6-7 s, start
+  7 s.
+- **Not yet (Phase 6)**: agents, tmux, git shims, noVNC through the hub route,
+  save/restore and checkpoints.
+
 ## 4. Authentication
 
 `agentbox daytona login` is the supported path. There is **no browser sign-in** —
