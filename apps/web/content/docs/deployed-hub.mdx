@@ -22,9 +22,11 @@ With a control box configured, `docker` (and `vz` on a Mac) still work: the box 
 machine's own hub, which owns it, and `agentbox ls` lists it under `This Mac` next to the control
 box's boxes. Every box command (`git`, `stop`, `start`, `destroy`, approvals) reaches the hub that
 owns the box. Docker is offered in the provider pickers, `doctor` and the hub's provider list
-whenever a docker engine is installed. The menu-bar app lists this Mac's VMs beside the control
-box's boxes, and its Create Box panel offers the VM providers under **Local**; a VM created there is
-built by this Mac's hub. The control box itself never lists the VM providers. A create built here
+whenever a docker engine is installed. The menu-bar app lists this Mac's docker boxes and VMs beside
+the control box's boxes, and its Create Box panel offers Docker, Ubuntu, macOS and Omarchy under
+**Local**. A box created there is built by this Mac's hub, from the folder on this Mac that has the
+project's repo (add it with **Add Project** first). The control box itself never lists the VM
+providers. A create built here
 prints one line:
 
 ```

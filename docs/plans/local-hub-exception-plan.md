@@ -33,14 +33,16 @@ the combination supported.
 1. **`ls` with two hubs** prints one section per hub.
 2. **Approvals of a local box stay local.** They are answered on this Mac (CLI, tray, the local hub's
    web UI) and never mirrored to the control box.
-3. **The tray shows local VMs only.** It merges the local hub but lists only `vz`, `vz-macos` and
-   `vz-omarchy` boxes from it. Local docker boxes appear in `agentbox ls` and the dashboard, not in
-   the tray. The tray's structure is the multi-hub one, so multi-hub later only widens that filter.
-4. **The tray creates local VMs.** (Reversed on 2026-12-06; first decided as "no tray create of
-   local boxes".) The tray's Create Box panel lists this Mac's VM providers under a "Local" divider,
-   below the control box's providers. A VM bake or create goes to this Mac's hub, with the control
-   box's project matched to the local folder project by its git origin, or sent as `repoUrl`. Local
-   docker boxes are still created from the CLI.
+3. **The tray shows this Mac's docker boxes and VMs.** (Widened on 2026-12-06 from "local VMs
+   only".) It merges the local hub and lists its `docker`, `vz`, `vz-macos` and `vz-omarchy` boxes
+   (`FleetSource.localProviders` in the tray). The tray's structure is the multi-hub one, so
+   multi-hub later only widens that filter.
+4. **The tray creates local boxes.** (Reversed on 2026-12-06; first decided as "no tray create of
+   local boxes".) The tray's Create Box panel lists this Mac's Docker, Ubuntu, macOS and Omarchy
+   providers under a "Local" divider, below the control box's providers. Their bake and create go to
+   this Mac's hub, with the control box's project matched to a local folder project by its git
+   origin (the most recently used when several match). With no matching folder the create fails and
+   asks for Add Project: this Mac's hub has no worker to clone a repo.
 5. **Delete the `hub.mode` config key** entirely (`auto`, `thin`, `local`), with no alias,
    deprecation or migration (the project is unreleased). Nothing in config gates docker any more.
 6. **`docker:hub` stays the default provider after a hub deploy** (`ensureHubDockerTarget`,
@@ -77,7 +79,6 @@ With a remote hub configured, on the PC:
   or server over a reverse channel. Stretch goal, in the multi-hub appendix.
 - Showing local boxes in the **control box's** web UI or box list, or answering their approvals from
   another device (decision 2).
-- Local docker boxes in the tray, listed or created (decisions 3 and 4).
 - Any change on the control box. Every phase here is PC-side (CLI, the PC's own hub, the tray), so an
   existing control box works unchanged.
 
@@ -93,7 +94,7 @@ thrown away later:
 | One `ls` cache file **per hub**: `~/.agentbox/hub-boxes-cache.<key>.json`, key = first 12 hex of `sha256(url)`, the local hub keyed `local`; token-free | same files, more keys |
 | `ls --json`: each box carries `hub: {name, url}`, `name` is `local` or `remote` | `name` becomes the registry name |
 | `agentbox hub target --json --all`: `[{name, mode, url, token, onThisMachine, active, localBoxes?}]`, at most two entries | more entries, plus `reachable` |
-| Tray: `FleetSource: BoxSource` owning one `HubAPIBoxSource(target:)` per entry; box ops dispatched on a client-side hub tag on `Box`; approvals carry their member | more members; the vz-only filter on the local member widens |
+| Tray: `FleetSource: BoxSource` owning one `HubAPIBoxSource(target:)` per entry; box ops dispatched on a client-side hub tag on `Box`; approvals carry their member | more members; the local-provider filter on the local member widens |
 | `hostedHere` on the PC hub's Box payload, from the ownership predicate moved to `@agentbox/core` | computed from `record.hub` instead; the field stays |
 | One CLI router for box ops (`withOwningHub`), with a guard test forbidding `withHubClient({})` around a box id | the router's body resolves `box.hub`; call sites unchanged |
 
