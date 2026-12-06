@@ -188,7 +188,10 @@ export {
   LIFECYCLE_LOG,
   helperBinaryPath,
   helperBundlePath,
+  helperBuildDir,
+  HELPER_FLAVORS,
   helperPaths,
+  type HelperFlavor,
   MAX_SOCKET_PATH_BYTES,
   type HelperPaths,
 } from './paths.js';

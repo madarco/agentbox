@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   GENERATED_BUILD_INFO,
+  HELPER_FLAVORS,
   helperBinaryPath,
   helperBundlePath,
   helperSourceFiles,
@@ -50,28 +51,29 @@ describe('helper sources', () => {
     expect(helperSourceHash(dir)).not.toBe(h2);
   });
 
-  it('changes when the bundle Info.plist or icon change', async () => {
+  it('changes when the bundle Info.plist or the icon drawing change', async () => {
     const src = resolveHelperSourceDir();
     cpSync(src, dir, { recursive: true });
     const h = helperSourceHash(dir);
     await writeFile(join(dir, 'Info.plist'), '<plist/>');
     const h2 = helperSourceHash(dir);
     expect(h2).not.toBe(h);
-    await writeFile(join(dir, 'AppIcon.icns'), 'icns');
+    await writeFile(join(dir, 'GuestIcon.swift'), '// another icon\n');
     expect(helperSourceHash(dir)).not.toBe(h2);
   });
 
-  it('requires main.swift, the entitlements and the bundle files', async () => {
+  it('requires main.swift, the entitlements and Info.plist', async () => {
     await writeFile(join(dir, 'main.swift'), '');
-    expect(() => helperSourceFiles(dir)).toThrow(/vz.entitlements, Info.plist, AppIcon.icns/);
+    expect(() => helperSourceFiles(dir)).toThrow(/vz.entitlements, Info.plist$/);
   });
 
-  it('keys the bundle by hash under the given HOME', () => {
-    expect(helperBundlePath('0123456789abcdef', '/h')).toBe(
-      '/h/.agentbox/vz/bin/agentbox-vz-0123456789abcdef.app',
+  it('keys one bundle per guest kind by hash under the given HOME', () => {
+    expect(HELPER_FLAVORS).toEqual(['vz', 'vz-omarchy', 'vz-macos']);
+    expect(helperBundlePath('0123456789abcdef', 'vz-omarchy', '/h')).toBe(
+      '/h/.agentbox/vz/bin/agentbox-vz-0123456789abcdef/vz-omarchy.app',
     );
-    expect(helperBinaryPath('0123456789abcdef', '/h')).toBe(
-      '/h/.agentbox/vz/bin/agentbox-vz-0123456789abcdef.app/Contents/MacOS/agentbox-vz',
+    expect(helperBinaryPath('0123456789abcdef', 'vz-macos', '/h')).toBe(
+      '/h/.agentbox/vz/bin/agentbox-vz-0123456789abcdef/vz-macos.app/Contents/MacOS/agentbox-vz',
     );
   });
 });

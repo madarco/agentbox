@@ -368,10 +368,7 @@ for (const [srcRel, destRel, exec] of e2bFiles) {
 const vzHelperRel = 'native/vz-helper';
 if (existsSync(join(repoRoot, vzHelperRel))) {
   for (const name of readdirSync(join(repoRoot, vzHelperRel))) {
-    if (
-      name.endsWith('.swift') ||
-      ['vz.entitlements', 'Info.plist', 'AppIcon.icns'].includes(name)
-    ) {
+    if (name.endsWith('.swift') || ['vz.entitlements', 'Info.plist'].includes(name)) {
       copy(`${vzHelperRel}/${name}`, join(runtime, 'vz', 'vz-helper', name));
     }
   }

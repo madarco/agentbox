@@ -20,6 +20,7 @@ import {
   type SshTargetArgs,
 } from '@agentbox/sandbox-core';
 import { ensureHelperBinary } from './helper-build.js';
+import type { HelperFlavor } from './paths.js';
 import {
   probeHelper,
   spawnHelper,
@@ -60,8 +61,8 @@ export interface VzSsh {
 
 export interface VzDeps {
   home: () => string;
-  /** The built helper binary for the current sources (builds on a miss). */
-  helperBinary: (log?: (line: string) => void) => Promise<string>;
+  /** The built helper binary of a guest kind's bundle, for the current sources (builds on a miss). */
+  helperBinary: (flavor: HelperFlavor, log?: (line: string) => void) => Promise<string>;
   spawnHelper: (opts: SpawnHelperOptions) => Promise<HelperClient>;
   probeHelper: (boxDir: string) => Promise<HelperProbe>;
   /** Copy-on-write clone (APFS `clonefile`). */
@@ -116,7 +117,8 @@ export function defaultVzDeps(opts: { home?: string } = {}): VzDeps {
   const home = (): string => opts.home ?? homedir();
   return {
     home,
-    helperBinary: async (log) => (await ensureHelperBinary({ log, home: home() })).path,
+    helperBinary: async (flavor, log) =>
+      (await ensureHelperBinary({ flavor, log, home: home() })).path,
     spawnHelper,
     probeHelper: (dir) => probeHelper(dir),
     cloneFile: cloneFileApfs,

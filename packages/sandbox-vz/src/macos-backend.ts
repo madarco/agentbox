@@ -177,7 +177,7 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
   async function boot(id: string, log: (l: string) => void): Promise<void> {
     const dir = boxDir(id);
     const started = Date.now();
-    const binary = await deps.helperBinary(log);
+    const binary = await deps.helperBinary('vz-macos', log);
     const client: HelperClient = await withMacosSlot(deps.home(), deps.probeHelper, dir, () =>
       deps.spawnHelper({ binary, boxDir: dir, cold: true, readyTimeoutMs: HELPER_READY_MS }),
     );

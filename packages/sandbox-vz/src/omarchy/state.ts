@@ -24,7 +24,7 @@ import { OMARCHY_ISO } from './iso.js';
 const SELF = dirname(fileURLToPath(import.meta.url));
 const SCHEMA = 1 as const;
 
-export const OMARCHY_PROVIDER = 'vz-omarchy';
+export const OMARCHY_PROVIDER = 'vz-omarchy' as const;
 
 /**
  * Bumped when the bake's own steps change in a way the assets do not show (the autoinstall

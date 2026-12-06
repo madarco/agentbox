@@ -325,7 +325,7 @@ export async function prepareVzOmarchy(
   }
 
   progress('building the agentbox-vz helper (cached after the first build)');
-  const binary = await deps.helperBinary(log);
+  const binary = await deps.helperBinary('vz-omarchy', log);
 
   progress(`fetching the Omarchy ${OMARCHY_ISO.version} aarch64 ISO`);
   const iso = await ensureOmarchyIso({

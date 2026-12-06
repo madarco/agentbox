@@ -381,7 +381,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     const dir = boxDir(id);
     const started = Date.now();
     const hadSave = existsSync(helperPaths(dir).save);
-    const binary = await deps.helperBinary(log);
+    const binary = await deps.helperBinary(flavor.name, log);
     const client = await deps.spawnHelper({ binary, boxDir: dir, readyTimeoutMs: HELPER_READY_MS });
     const st = await client.state().catch(() => null);
     const restored = st?.bootedFrom === 'restore';

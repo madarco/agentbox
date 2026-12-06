@@ -197,7 +197,7 @@ export async function prepareVzMacos(
   }
 
   progress('building the agentbox-vz helper (cached after the first build)');
-  const binary = await deps.helperBinary(log);
+  const binary = await deps.helperBinary('vz-macos', log);
 
   let ipswPath: string;
   let macosBuild: string | undefined;

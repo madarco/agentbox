@@ -15,6 +15,7 @@ import {
 } from './prepared-state.js';
 import { boxUserData, metaData, networkConfig } from './seed.js';
 import type { VzDeps } from './transport.js';
+import type { HelperFlavor } from './paths.js';
 import type { VmDisk, VmDisplay } from './vm-config.js';
 
 export interface VzSeedRequest {
@@ -38,8 +39,8 @@ export interface VzFetchBaseRequest {
 }
 
 export interface VzFlavor {
-  /** Provider and backend name. */
-  name: string;
+  /** Provider and backend name; also picks the helper bundle (its Dock icon). */
+  name: HelperFlavor;
   /** Sandbox ids are `<idPrefix><hex>` (`vz-`, `vzo-`); the prefix keeps each kind's boxes apart in one dir. */
   idPrefix: string;
   /** APFS checkpoints (`checkpoint create`, `--snapshot`). */
