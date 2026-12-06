@@ -91,21 +91,6 @@ export type GitPushMode = 'auto' | 'relay' | 'lease' | 'direct';
  * already running — change it there and redeploy, or set the token on the hub.
  */
 export type HubGitAuthMode = 'gh' | 'app';
-/**
- * How this machine relates to a hub, and specifically whether the local docker
- * engine is offered here.
- *
- * - `auto` (default) — docker / remote-docker are available when there is no
- *   control box, and gated OFF once one is configured (`relay.controlPlaneUrl`):
- *   a docker box built on the laptop can't run with the laptop off, which is the
- *   whole reason a control box exists, so the pickers, `doctor`, `prepare`,
- *   `create` and `ls` stop offering it and route the fleet through the hub.
- * - `thin` — force the gated behavior even without a configured control box (for
- *   a machine driven purely as a thin `/api/v1` client, e.g. via `--url`).
- * - `local` — keep docker on regardless of a control box. This is the escape
- *   hatch every "docker is hidden here" message names.
- */
-export type HubMode = 'auto' | 'thin' | 'local';
 /** Where `agentbox claude|codex|opencode` opens the attached session when the host
  *  shell is running inside tmux, cmux, Herdr, or iTerm2. `same` keeps today's inline behavior. */
 export type AttachOpenIn = 'split' | 'window' | 'tab' | 'same';
@@ -347,7 +332,6 @@ export interface UserConfig {
   };
   hub?: {
     gitAuth?: HubGitAuthMode;
-    mode?: HubMode;
     /** One-time sign-in links minted on the hub's host (a testing aid; default false). */
     signInLinks?: boolean;
     /** When `signInLinks` was last written (ISO): links minted before it are refused. */
@@ -636,7 +620,6 @@ export interface EffectiveConfig {
   };
   hub: {
     gitAuth: HubGitAuthMode;
-    mode: HubMode;
     signInLinks: boolean;
     signInLinksSince: string;
   };
@@ -890,7 +873,6 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   },
   hub: {
     gitAuth: 'gh',
-    mode: 'auto',
     signInLinks: false,
     signInLinksSince: '',
   },
@@ -1635,13 +1617,6 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       "`host:port` a CLOUD box dials to reach the hub's CONNECT proxy (`llm.proxyPort` published on an address the internet can reach). Required for `llm.proxy: forward` on a cloud box - a laptop relay is not reachable from a cloud sandbox by itself, and a Cloudflare tunnel carries no raw TCP. Docker boxes ignore it. Read from the GLOBAL config only; setting it also turns the hub's proxy listener on.",
-  },
-  {
-    key: 'hub.mode',
-    type: 'enum',
-    enumValues: ['auto', 'thin', 'local'] as const,
-    description:
-      "Whether the local docker engine is offered on this machine: `auto` (default — docker and remote-docker are available until a control box is configured (`relay.controlPlaneUrl`), then gated off since a laptop-built docker box can't run with the laptop off), `thin` (force the gated behavior even without a configured control box), or `local` (keep docker on regardless of a control box). When gated, `create --provider docker` is refused, docker rows are dropped from the provider pickers / `doctor` / `prepare`, and docker boxes are shown as inactive in `ls`. With a control box configured, boxes are built by the control box and local docker on that machine is NOT supported: `local` still builds, but the box is owned by this machine's hub, so it is missing from `agentbox list` against the control box and every `agentbox git` command against it fails — every create/bake warns. `local` is the real fix only for `thin` with no control box. Exception: with `agentbox hub expose` the control box IS this machine, so docker stays on and nothing warns.",
   },
   {
     key: 'hub.gitAuth',

@@ -1462,7 +1462,7 @@ export function createManagerBackend(
       const rec = await store.findManager(managerId);
       if (!rec) return err(`unknown manager ${managerId}`);
       // Through the store, not the file: the hub that BUILT the box may not be
-      // the one holding the record (`hub.mode=local` under a control box).
+      // the one holding the record (a box the PC's hub built beside a control box).
       await store.attachBox(rec.workspaceId, managerId, target);
       deps.notify();
       return { ok: true };

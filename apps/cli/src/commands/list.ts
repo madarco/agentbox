@@ -1,7 +1,7 @@
 import { log } from '@clack/prompts';
-import { LEGACY_AGENT_STATUS_KEYS, isDockerProvider, type AgentStatusEntry } from '@agentbox/core';
+import { LEGACY_AGENT_STATUS_KEYS, type AgentStatusEntry } from '@agentbox/core';
 import { execa } from 'execa';
-import { findProjectRoot, loadEffectiveConfig, projectBaseName } from '@agentbox/config';
+import { findProjectRoot, projectBaseName } from '@agentbox/config';
 import { repoMatchKey } from '@agentbox/relay';
 import { readState, serviceAgentForBox } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
@@ -29,12 +29,6 @@ import {
 } from '../control-plane/hub-list.js';
 import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
 import { hubHeading } from '../control-plane/hub-targets.js';
-import {
-  dockerProvidersHidden,
-  dockerHiddenReason,
-  dockerHiddenListHint,
-  remoteHubConfigured,
-} from '../control-plane/remote-hub.js';
 import { withWatchOptions, watchRender, type WatchableOptions } from '../watch.js';
 import type { AgentId } from '@agentbox/core';
 
@@ -470,34 +464,13 @@ function effectiveState(b: HubApiBox): string {
   return hubBoxState(b);
 }
 
-/**
- * The PROVIDER cell. A `muted` box (a docker box hidden under a control box — see
- * `dockerProvidersHidden`) is kept in the listing but tagged `(inactive)` and
- * dimmed on a colour terminal, so a user can still read its name off `ls` and
- * `agentbox destroy <name>` it (the only thing that reaches it here — local
- * docker alongside a control box is not supported). Not
- * silently dropped: a hidden-but-running container is a resource leak with no
- * visible handle — the same silent-skip failure class rejected earlier in this
- * series.
- */
-function providerCell(b: HubApiBox, muted: boolean, color: boolean): Cell {
-  if (!muted) return plain(b.provider);
-  const text = `${b.provider} (inactive)`;
-  return { text: color ? colorize(text, 'dim') : text, width: text.length };
-}
-
 /** The OWNER cell: the owner, and a reassign that did not finish (nobody attaches then). */
 export function ownerCell(b: Pick<HubApiBox, 'owner' | 'assignIncomplete'>): string {
   const name = b.owner?.name ?? '-';
   return b.assignIncomplete ? `${name} (assign incomplete)` : name;
 }
 
-function renderTable(
-  boxes: HubApiBox[],
-  stream: NodeJS.WriteStream,
-  mutedIds: ReadonlySet<string> = new Set(),
-  hub?: HubLinkTarget,
-): string {
+function renderTable(boxes: HubApiBox[], stream: NodeJS.WriteStream, hub?: HubLinkTarget): string {
   const color = !!stream.isTTY && !process.env.NO_COLOR;
   // Only a hub with users names owners; a one-person hub keeps today's columns.
   const owners = boxes.some((b) => b.owner);
@@ -528,7 +501,7 @@ function renderTable(
     // Live shell-session count from the hub payload; `-` for none (or a
     // non-docker box, which carries no shell count).
     plain(b.shellCount && b.shellCount > 0 ? String(b.shellCount) : '-'),
-    providerCell(b, mutedIds.has(b.id), color),
+    plain(b.provider),
     ...(memory ? [plain(b.memory ? fmtMemoryShort(b.memory) : '-')] : []),
     urlCell(b, stream, hub),
   ]);
@@ -781,10 +754,7 @@ async function renderSection(
   inSection = false,
 ): Promise<string> {
   if (source.reason === 'unauthorized') return staleNote(source).trimStart();
-  // Docker off under a remote hub (Step 12): mark (don't drop) docker boxes as
-  // inactive when docker is gated here, plus a footer note naming the key + reason.
-  const muted = await mutedDockerBoxes(boxes, source);
-  const note = staleNote(source) + dockerHiddenNote(muted.ids.size, muted.reason, muted.hint);
+  const note = staleNote(source);
   if (boxes.length === 0) {
     if (inSection) return `no boxes${note}`;
     if (scoped) {
@@ -792,67 +762,7 @@ async function renderSection(
     }
     return `no boxes — run \`agentbox create\` to make one${note}`;
   }
-  return renderTable(boxes, process.stdout, muted.ids, source.target) + note;
-}
-
-/**
- * Ids of docker boxes to show as inactive (+ the reason docker is gated, for the
- * footer): docker-provider boxes in the listing when `dockerProvidersHidden`
- * (a control box, or `hub.mode=thin`). Empty + null reason when docker is on here,
- * so `ls` is byte-identical to before.
- */
-async function mutedDockerBoxes(
-  boxes: HubApiBox[],
-  listing: Pick<HubListing, 'target'>,
-): Promise<{ ids: Set<string>; reason: string | null; hint: string }> {
-  const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
-  if (!cfg || !dockerProvidersHidden(cfg.effective))
-    return { ids: new Set(), reason: null, hint: '' };
-  const ownsLocal = listingOwnsLocalDocker(listing, remoteHubConfigured(cfg.effective));
-  const ids = new Set(
-    boxes.filter((b) => mutedUnderControlBox(b.provider, ownsLocal)).map((b) => b.id),
-  );
-  if (ids.size === 0) return { ids, reason: null, hint: '' };
-  return {
-    ids,
-    reason: dockerHiddenReason(cfg.effective),
-    hint: dockerHiddenListHint(cfg.effective),
-  };
-}
-
-/**
- * Whether the docker boxes in this listing are THIS machine's own (what the
- * "inactive" tag is for: a local docker box left behind under a control box).
- * A listing from a remote control box holds only boxes that control box drives
- * (its own engine, `docker:hub`, or an engine shared with it), so tagging them
- * "inactive, not supported alongside a control box" told another PC the exact
- * opposite of the truth. A cache with no live target came from the control box
- * whenever one is configured.
- */
-export function listingOwnsLocalDocker(
-  listing: Pick<HubListing, 'target'>,
-  controlBoxConfigured: boolean,
-): boolean {
-  if (listing.target) return listing.target.mode === 'local';
-  return !controlBoxConfigured;
-}
-
-/**
- * A box `ls` tags "inactive" under a control box. Plain `docker` is always a
- * laptop-local engine, whoever lists it. A `remote-docker` box (docker:hub
- * included) in the control box's listing runs on an engine the control box
- * drives, so it is live; in this machine's own listing it is a leftover.
- */
-export function mutedUnderControlBox(provider: string, listingOwnsLocal: boolean): boolean {
-  if (provider === 'docker') return true;
-  return listingOwnsLocal && isDockerProvider(provider);
-}
-
-/** Footer note when docker boxes are shown inactive, naming the reason + what to do. */
-function dockerHiddenNote(count: number, reason: string | null, hint: string): string {
-  if (count === 0 || reason === null) return '';
-  const n = count === 1 ? '1 docker box is' : `${count} docker boxes are`;
-  return `\n${n} shown as inactive because ${reason}; ${hint}`;
+  return renderTable(boxes, process.stdout, source.target) + note;
 }
 
 export const listCommand = withWatchOptions(

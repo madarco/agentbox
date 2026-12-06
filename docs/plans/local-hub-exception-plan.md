@@ -1,6 +1,6 @@
 # Local boxes beside a remote hub (the local-hub exception)
 
-Status: **Phases 1-2 done** (2026-12-06; Phase 1 in #680). Every open question is decided (see "Decisions").
+Status: **Phases 1-3 done** (2026-12-06; Phase 1 in #680, Phase 2 in #681). Every open question is decided (see "Decisions").
 Release-scoped: it ships with the multi-user hub now on `nightly`, so a user who configures a remote
 hub keeps their local docker boxes and Apple VZ VMs.
 
@@ -355,6 +355,15 @@ test that `config set hub.mode …` is rejected as an unknown key; keep `hub-doc
 docker` and an agent create on vz both build here, print the decision-8 line and no warning; both
 show in `ls` with no `(inactive)` tag; stop, start and destroy each; `agentbox doctor` and the
 `install` picker show docker rows; `agentbox config set hub.mode thin` is rejected.
+
+As built: `remote-hub.ts` keeps `remoteHubConfigured`, `controlBoxIsThisMachine` and the new
+`localBuildNotice` (the decision-8 line: "Built on this Mac: it stops when this Mac sleeps or shuts
+down, and the control box does not run it."; "this computer" off a Mac), printed for `docker` and
+`vz*` only: a cloud box that fell back to a local build, or a remote-docker box, does not stop with
+this Mac. `install` offers docker when
+a `docker` CLI is on PATH. The `ls` section tests from `list-docker-hub.test.ts` moved to
+`list-sections.test.ts`. `deployed-hub.mdx`'s gate paragraph and the `hub.mode` config row went in
+this phase, plus `hub-testing.md` F4/F17 and backlog item 15; the rest of the Phase 5 sweep is open.
 
 ### Phase 4: tray (`../agentbox-tray`, lands on its `nightly` branch)
 

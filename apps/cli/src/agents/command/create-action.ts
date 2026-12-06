@@ -63,11 +63,7 @@ import {
 } from '../../commands/_cloud-agent-via-hub.js';
 import { ensureProjectRepoOnControlPlane } from '../../control-plane/ensure-repo-installed.js';
 import { resolveCreateRouting, type CreateRouting } from '../../control-plane/route-create.js';
-import {
-  dockerProviderRefusal,
-  localDockerUnsupportedWarning,
-  remoteHubConfigured,
-} from '../../control-plane/remote-hub.js';
+import { localBuildNotice, remoteHubConfigured } from '../../control-plane/remote-hub.js';
 import { runCarryGate, runQueuedCarryGate } from '../../lib/carry-gate.js';
 import {
   agentSourceIds,
@@ -389,14 +385,6 @@ export async function runAgentCreate(
     if (refusal) fail(refusal, 1);
   }
 
-  // Docker off under a remote hub (Step 12): a docker box built here can't run
-  // with the laptop off, so it's refused under a control box unless hub.mode=local.
-  const dockerRefusal = await dockerProviderRefusal(cfg, providerName, remoteHost, 'create');
-  if (dockerRefusal) fail(dockerRefusal, 1);
-  // Allowed but unsupported: `hub.mode=local` under a control box builds a box
-  // this machine's hub owns while every fleet read goes to the control box.
-  const localDockerWarning = await localDockerUnsupportedWarning(cfg, providerName);
-  if (localDockerWarning) log.warn(localDockerWarning);
   const locationWarning = locationIgnoredWarning(providerName, opts.location);
   if (locationWarning) log.warn(locationWarning);
 
@@ -710,6 +698,8 @@ export async function runAgentCreate(
         `control box configured but ${iRouting.fellBackReason}; running this -i job locally.`,
       );
     }
+    const iBuiltHere = await localBuildNotice(cfg, providerName);
+    if (iBuiltHere) log.info(iBuiltHere);
     // Same selection as the foreground path; the worker only forwards it.
     let branches: { fromBranch?: string; useBranch?: string };
     try {
@@ -1096,6 +1086,8 @@ export async function runAgentCreate(
         `control box configured but ${route.fellBackReason}; building ${providerName} box locally.`,
       );
     }
+    const builtHere = await localBuildNotice(cfg, providerName);
+    if (builtHere) log.info(builtHere);
 
     // Resolved only for a build here: it runs the provider's credential setup,
     // which a create the control box builds does not need (a teammate's PC has

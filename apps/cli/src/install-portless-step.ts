@@ -39,7 +39,7 @@ export type PortlessStepDecision = 'skip' | 'ask' | 'ask-optional' | 'setup';
 export interface PortlessStepInput {
   /** `--provider`, when the user named one: then only that provider matters. */
   provider?: string;
-  /** Local docker is offered on this host (false under a control box / `hub.mode=thin`). */
+  /** A docker engine is present on this host (a docker CLI on PATH). */
   dockerOffered: boolean;
   platform: NodeJS.Platform;
   engine: DockerEngine;

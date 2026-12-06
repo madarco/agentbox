@@ -172,7 +172,7 @@ describe('tasks', () => {
     await backend.addTask(wsId, { title: 'a' });
     vi.stubEnv('AGENTBOX_HUB_WORKER', 'on');
     try {
-      // The `hub.mode=local` shape: the PC builds the box, only the assignment
+      // A box the PC's hub built beside a control box: only the assignment
       // travels here, so an id this hub has never seen is not a typo.
       expect(await backend.assignTasks(wsId, ['T-1'], { boxId: 'elsewhere' })).toMatchObject({
         ok: true,

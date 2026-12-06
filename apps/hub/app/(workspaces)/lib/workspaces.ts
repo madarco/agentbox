@@ -265,8 +265,8 @@ export function createWorkspaceBackend(
    * A box id must exist; a job id must be a create job that has not failed.
    *
    * On a CONTROL BOX an id this hub has never seen is not proof of a typo: a
-   * `hub.mode=local` docker box is built by the PC's own hub and only its
-   * assignment travels here, so refusing what we cannot see would make the one
+   * box this machine's hub built beside a control box is built by the PC's own
+   * hub and only its assignment travels here, so refusing what we cannot see would make the one
    * topology the store exists for impossible. Same call the reconcile makes —
    * an unknown box is not "gone" — so the two agree. A plain local hub owns
    * every box it is asked about and keeps the check.

@@ -74,10 +74,7 @@ import {
   withHubJobLine,
 } from '../../commands/_cloud-agent-via-hub.js';
 import { resolveCreateRouting } from '../../control-plane/route-create.js';
-import {
-  dockerProviderRefusal,
-  localDockerUnsupportedWarning,
-} from '../../control-plane/remote-hub.js';
+import { localBuildNotice } from '../../control-plane/remote-hub.js';
 import { withOwningHub } from '../../control-plane/with-hub.js';
 import type { HubApiServiceView } from '../../control-plane/hub-api-client.js';
 import { ownerRouteRefusal } from '../../lib/box-owner-flag.js';
@@ -461,18 +458,10 @@ export async function runServiceAgent(
       if (boxRef !== undefined) {
         throw new Error(`no box matched "${boxRef}" — omit the ref to create one`);
       }
-      // Resolved once, up front: the docker gate, the persistent refusal and the
-      // hub routing below all key on the provider NAME, before any provider
+      // Resolved once, up front: the persistent refusal and the hub routing
+      // below key on the provider NAME, before any provider
       // module is loaded.
       const { providerName, remoteHost } = resolveProviderChoice(cfg, { provider: opts.provider });
-      // Docker off under a control box — a box built here dies with the laptop,
-      // which for a DAEMON is the whole point of having one. This path used to
-      // skip the gate entirely, so `agentbox openclaw` built a local docker box
-      // while `agentbox claude` refused on the same machine.
-      const dockerRefusal = await dockerProviderRefusal(cfg, providerName, remoteHost, 'create');
-      if (dockerRefusal) throw new Error(dockerRefusal);
-      const localDockerWarning = await localDockerUnsupportedWarning(cfg, providerName);
-      if (localDockerWarning) log.warn(localDockerWarning);
       const locationWarning = locationIgnoredWarning(providerName, opts.location);
       if (locationWarning) log.warn(locationWarning);
 
@@ -605,6 +594,8 @@ export async function runServiceAgent(
       if (adopted) {
         box = adopted;
       } else {
+        const builtHere = await localBuildNotice(cfg, providerName);
+        if (builtHere) log.info(builtHere);
         const provider = await providerForCreate({ flag: opts.provider, config: cfg });
         // VM sizing AND the per-provider session lifetime — for a daemon the
         // latter is the difference between a bot and an outage. Docker has

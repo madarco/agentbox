@@ -64,12 +64,6 @@ import {
   type ProviderKind,
 } from '@agentbox/config';
 import { isRuntimeProvider, loadProviderModule } from '../provider/loaders.js';
-import {
-  dockerProvidersHidden,
-  dockerHiddenMessage,
-  localDockerUnsupportedWarning,
-} from '../control-plane/remote-hub.js';
-import { isDockerProvider } from '@agentbox/core';
 import { isFirstRun, markSetupComplete } from '../lib/first-run.js';
 import { maybePromptStar } from '../lib/star-prompt.js';
 import { readUpdateState, writeUpdateState } from '../lib/update-state.js';
@@ -593,6 +587,15 @@ async function maybeSetDefaultProvider(name: ProviderName, autoYes: boolean): Pr
 // `--provider` value through `isProviderName` below).
 const KNOWN_PROVIDERS: readonly ProviderKind[] = PROVIDER_NAMES;
 
+/** Whether a docker CLI is on PATH: local docker boxes are possible here at all. */
+async function dockerOnPath(): Promise<boolean> {
+  const r = await execa(process.platform === 'win32' ? 'where' : 'which', ['docker'], {
+    reject: false,
+    timeout: 4000,
+  });
+  return r.exitCode === 0;
+}
+
 function isProviderName(s: string): s is ProviderName {
   return isRuntimeProvider(s);
 }
@@ -637,21 +640,10 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
 
   const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
 
-  // Docker off under a remote hub (Step 12): a control box (or hub.mode=thin) gates
-  // docker/remote-docker off, so don't offer them in the picker AND refuse an
-  // explicit `--provider docker` — otherwise the wizard would pin box.provider to a
-  // backend `create`/`prepare` then refuse. `hub.mode=local` keeps docker on.
-  // An explicit `--provider` is checked here, before the Portless step, so a
-  // refused provider never gets Portless set up for it first.
-  const hideDocker = cfg ? dockerProvidersHidden(cfg.effective) : false;
   const namedProvider = opts.provider?.trim();
   if (namedProvider !== undefined && namedProvider !== '') {
     if (!isProviderName(namedProvider)) {
       log.error(`unknown --provider: ${namedProvider}`);
-      return false;
-    }
-    if (hideDocker && isDockerProvider(namedProvider) && cfg) {
-      log.error(dockerHiddenMessage(cfg.effective, 'setup'));
       return false;
     }
   }
@@ -659,7 +651,7 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
   // 1b) Portless (`https://<box>.localhost`), asked from the host alone, before
   // the provider picker. A separate step — see install-portless-step.ts.
   const portlessArgs = {
-    dockerOffered: !hideDocker,
+    dockerOffered: await dockerOnPath(),
     yes: opts.yes ?? false,
   };
   const portlessOutcome = await runPortlessInstallStep({
@@ -673,7 +665,7 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
   if (namedProvider && isProviderName(namedProvider)) {
     providerName = namedProvider;
   } else {
-    const offered = KNOWN_PROVIDERS.filter((p) => !hideDocker || !isDockerProvider(p));
+    const offered = KNOWN_PROVIDERS;
     const picked = await select<ProviderName>({
       message: 'Which provider do you want to set up?',
       initialValue: offered.includes('docker') ? 'docker' : offered[0],
@@ -685,17 +677,6 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
     });
     providerName = picked;
   }
-  if (hideDocker && isDockerProvider(providerName) && cfg) {
-    log.error(dockerHiddenMessage(cfg.effective, 'setup'));
-    return false;
-  }
-  // Allowed but unsupported: `hub.mode=local` keeps docker on here even though a
-  // control box owns the fleet, so say what that costs before the wizard pins it.
-  if (cfg) {
-    const warning = await localDockerUnsupportedWarning(cfg.effective, providerName);
-    if (warning) log.warn(warning);
-  }
-
   // 2b) An alias cloud picked while Portless is still undecided (the optional
   // prompt's "no" is not saved): ask once more, now that it matters.
   if (shouldReaskAfterPick(portlessOutcome, namedProvider, providerName)) {
