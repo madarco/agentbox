@@ -45,6 +45,7 @@ import {
   withRegisteredAgent,
 } from './box-view';
 import { createLiveStatus } from './live-status';
+import type { createVzMemory } from './vz-memory';
 
 /**
  * Each box's `(machine, folder)`: a box on this hub's machine by its project
@@ -147,10 +148,13 @@ export function createDashboardState(deps: {
   boxPrs: ReturnType<typeof createBoxPrLookup>;
   custodySlugs: ReturnType<typeof createProjectCustodySlugs>;
   liveStatus: ReturnType<typeof createLiveStatus>;
+  /** A running vz box's memory, from its helper. */
+  vzMemory?: ReturnType<typeof createVzMemory>;
   /** Multi-repo project records; boxes join them by folder (multi-repo-join.ts). */
   multiRepoStore?: Pick<MultiRepoStore, 'list'>;
 }): Pick<HubBackend, 'getData'> {
-  const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus } = deps;
+  const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus, vzMemory } =
+    deps;
   return {
     // authMode is layered on by source.ts (an env-derived concern), so the host
     // backend produces everything else.
@@ -319,7 +323,10 @@ export function createDashboardState(deps: {
       const boxes: Box[] = [
         ...jobBoxes,
         ...(await Promise.all(
-          [...listedBoxes, ...registeredBoxes.map(withTasks)].map((b) => liveStatus.apply(b)),
+          [...listedBoxes, ...registeredBoxes.map(withTasks)].map(async (b) => {
+            const live = await liveStatus.apply(b);
+            return vzMemory ? vzMemory.apply(live) : live;
+          }),
         )),
       ];
       // Named together, once the whole listing is known: a clash between two

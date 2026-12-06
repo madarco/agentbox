@@ -117,6 +117,8 @@ export interface HubApiBox {
   vncEnabled?: boolean;
   /** The box opens in a native window on the hub's Mac (vz-macos, vz-omarchy). */
   nativeScreen?: boolean;
+  /** A running vz box's memory on the hub's Mac: what the VM holds against its size, MiB. */
+  memory?: { usedMiB: number; sizeMiB: number };
   /** Always-on box (`box.persistent`); `agentbox list` marks it. */
   persistent?: boolean;
   // ── Adoption / reconstruction fields (non-secret; cloud boxes only, EXCEPT

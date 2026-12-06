@@ -122,6 +122,11 @@ export interface BoxAccess {
   destroy?: boolean;
 }
 
+export interface BoxMemory {
+  usedMiB: number;
+  sizeMiB: number;
+}
+
 export interface Box {
   id: string;
   projectId: string;
@@ -235,6 +240,10 @@ export interface Box {
   // The box opens in a native window on the hub's Mac (`POST /boxes/{id}/display`):
   // vz-macos and vz-omarchy. Absent for everything else.
   nativeScreen?: boolean;
+  // A running vz box's memory on the hub's Mac (vz-memory-plan Phase 1): what the
+  // VM holds, counted as the plan says, against its configured size. Absent for
+  // any other box and when the helper does not answer.
+  memory?: BoxMemory;
   // Every reporting agent's activity + session title, keyed by agent id. THE
   // source; the five named fields below are its derived projection, kept because
   // the macOS tray decodes the three title keys BY NAME and a client older than

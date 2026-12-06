@@ -260,6 +260,19 @@ export const boxSchema = z.object({
       "The box can open in a native window on the hub's Mac (`POST /boxes/{id}/display`) and be captured (`GET /boxes/{id}/screenshot`): a vz-macos or vz-omarchy box. Absent for every other box, a Linux vz box included (it is headless; its desktop is web VNC).",
     )
     .optional(),
+  memory: z
+    .object({
+      usedMiB: z
+        .number()
+        .describe(
+          "What the VM holds on the hub's Mac: its footprint, capped at the size plus 600 MiB of VZ overhead; a box restored from a save counts as that cap (a restore commits the whole guest).",
+        ),
+      sizeMiB: z.number().describe('The size the box was started with (`--size`).'),
+    })
+    .describe(
+      "A running vz box's memory on the hub's Mac (vz, vz-omarchy, vz-macos). Nothing is given back until the box stops. Absent for every other box, a paused or stopped one, and when the box's helper does not answer.",
+    )
+    .optional(),
   supportsBackup: z
     .boolean()
     .describe(

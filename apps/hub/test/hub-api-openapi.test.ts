@@ -96,6 +96,12 @@ const FIELDS_ADDED_SINCE: Record<string, Json> = {
     projectName: { type: 'string' },
     // vz-macos and vz-omarchy boxes (apple-vz plan Phase 4).
     nativeScreen: { type: 'boolean' },
+    // A running vz box's memory (vz-memory-plan Phase 1).
+    memory: {
+      type: 'object',
+      properties: { usedMiB: { type: 'number' }, sizeMiB: { type: 'number' } },
+      required: ['sizeMiB', 'usedMiB'],
+    },
     // Multi-repo boxes (multi-repo-plan Phase 7): present only with 2+ repos.
     repos: {
       type: 'array',

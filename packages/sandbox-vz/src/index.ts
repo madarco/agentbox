@@ -332,6 +332,16 @@ export {
   type BoxDisplayResult,
   type BoxScreenshot,
 } from './display.js';
+export {
+  countedMemoryMiB,
+  vzBoxMemory,
+  vzMemoryReport,
+  VZ_MEMORY_OVERHEAD_MIB,
+  type VzBoxMemory,
+  type VzMemoryReport,
+  type VzMemoryVm,
+} from './memory.js';
+export { vzBoxStats, type VzStatsOptions } from './stats.js';
 
 // Published bases (plan Phase 9): the artifact format, the registry client and the pull.
 export {
