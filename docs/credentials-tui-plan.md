@@ -221,6 +221,11 @@ the contract below (also in the PR body).
   scope: 'global' }`.
 - Any shelled `agentbox accounts …` becomes `agentbox credentials …`.
 
+Later (owner, 2026-12-06), from the tray's Subscriptions menu:
+
+- Label a `revoked` login **expired**, not "revoked". The user reads "revoked" as something they or the provider did on purpose; for them it is a login that stopped working and needs a renew. The API state can keep its name.
+- The **Renew <account>…** item sits below the list, after the separator, and reads as a menu-wide action. Revisit the design so it is clearly nested under the account it renews (a sub-row or a submenu of that account).
+
 ## Phase 4 (done): detect a dead login without a turn
 
 - **ctl credentials watcher** (`packages/ctl/src/credentials-watcher.ts`): a
