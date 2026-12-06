@@ -292,7 +292,7 @@ export default function SubscriptionsPage() {
   );
 }
 
-function SubscriptionCard({
+export function SubscriptionCard({
   account: a,
   weekTokens,
   weekLoaded,
@@ -364,7 +364,7 @@ function SubscriptionCard({
                 className="badge-err px-1.5 py-0 text-[10.5px]"
                 title={a.auth?.detail ?? 'The login was refused; sign it in again'}
               >
-                Revoked
+                Expired
               </Badge>
             ) : a.auth?.state === 'expiring' ? (
               <Badge

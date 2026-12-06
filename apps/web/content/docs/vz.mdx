@@ -164,7 +164,7 @@ The bake asks Apple's catalog for the latest restore image this Mac supports, do
 - tmux (built from source), so `agentbox shell` and agent attach work as on Linux;
 - the `/workspace`, `/home` and `/run` paths the other providers use (through `synthetic.conf`), and the Mac's time zone;
 - the same `git`, `gh` and host-tool shims as the Linux boxes, so `git push` and `gh pr create` in the box go through your Mac's relay;
-- Screen Sharing, for a VNC view of the box's desktop (see [The screen](#the-screen));
+- Screen Sharing, for a VNC view of the box's desktop (see [The screen](#the-screen)). macOS keeps its permissions database read-only inside the VM, so the bake shuts the VM down once and grants Screen Sharing its Screen Recording and input permissions from your Mac, on the stopped disk;
 - `agentbox-ctl`, the in-box supervisor.
 
 Like the Linux base it carries no agent: `agentbox vz-macos claude` installs Claude Code in the box on first use (Anthropic's native installer, which has a macOS build), and the same goes for `codex`, `opencode` and `pi` (from npm). It shuts the VM down and keeps its disk under `~/.agentbox/vz/bases/vz-macos/`. With the restore image already downloaded the bake takes about 10 minutes (3-4 to install macOS, the rest for the tools). Like the Linux base, it always runs on this Mac and is reused until AgentBox changes what goes into it.
@@ -239,6 +239,7 @@ The bake downloads Omarchy's pinned 4.6.0 aarch64 ISO (about 6 GB, checked again
 **Caveats.**
 
 - **No idle lock.** The screen is reached through the VM window or your own VNC session, and the box user has a random password nobody knows, so the bake turns hypridle's lock off and every boot turns on Omarchy's own "stay awake" setting, which keeps the Omarchy shell from locking after 5 idle minutes.
+- **Terminals open in the project.** A terminal that would open in the home folder opens in `/workspace`, and Omarchy's agent launcher, which starts in `~/Work`, lands there too (`~/Work` is a link to `/workspace`), so `claude` starts in a folder it already trusts. Omarchy's first-run invitations (agent setup, themes, Wi-Fi) are left out of the base, since AgentBox has already set up the agent.
 - **No checkpoints.** `agentbox checkpoint` and `--snapshot` refuse a `vz-omarchy` box.
 - **Omarchy's own shortcuts.** Omarchy's tmux configuration binds some keys (for example Alt-Return) at the top level, which an agent's TUI under tmux may expect for itself.
 - **Pinned packages.** The base keeps the ISO's packages. A few tools Omarchy does not ship (npm, git-lfs, wayvnc) come from the Arch Linux ARM mirror at bake time, and noVNC and websockify from their pinned releases.
@@ -254,7 +255,7 @@ agentbox screen <box> --native --hide   # close that window; the box keeps runni
 agentbox screen <box> --screenshot shot.png   # a PNG of the VM's window
 ```
 
-**In the browser.** `agentbox screen`, the hub web UI's Screen button and the tray's Open Screen all open the box's noVNC viewer. A `vz` box shows its Xvnc desktop, a `vz-omarchy` box its Hyprland screen, a `vz-macos` box macOS through Screen Sharing (signed in with the box's VNC password; nothing to type).
+**In the browser.** `agentbox screen`, the hub web UI's Screen button and the tray's Open Screen all open the box's noVNC viewer. A `vz` box shows its Xvnc desktop, a `vz-omarchy` box its Hyprland screen, a `vz-macos` box macOS through Screen Sharing (signed in with the box's VNC password; nothing to type), showing the logged-in desktop, with your mouse and keyboard. A `vz-macos` box made from a base baked before AgentBox granted Screen Sharing its permissions shows a black screen: run `agentbox prepare --provider vz-macos` and create the box again.
 
 **From another device.** The viewer lives on the box's loopback on your Mac, so a phone or another computer cannot open its address. When you open a box's screen from the hub web UI on another device (over your LAN, or through `agentbox hub expose --tunnel cloudflare`), the hub serves the viewer itself, under `/screen/<ticket>/` on the hub's own address. The signed-in Screen button mints the ticket; it expires after 15 idle minutes and after 12 hours at most. The proxied page runs sandboxed: it never sees your hub sign-in, and the box's page cannot call the hub. This works only through the hub on the Mac that runs the box: a [control box](/docs/deployed-hub) cannot show a vz box's screen yet.
 

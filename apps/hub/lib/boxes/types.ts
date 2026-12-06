@@ -514,6 +514,8 @@ export interface ProviderOption {
     pauseSemantics: 'freeze' | 'stop';
     hubRoutable: boolean;
     timeoutModel?: 'absolute' | 'inactivity';
+    /** A desktop the hub's Mac can open in a window (vz-macos, vz-omarchy). */
+    nativeScreen?: boolean;
   };
   sizes?: readonly { key: string; label: string }[];
   /**
