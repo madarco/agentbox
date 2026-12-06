@@ -53,13 +53,13 @@ describe('subscription text', () => {
 });
 
 describe('statusText', () => {
-  it('revoked wins over everything, naming the box and how long ago', () => {
+  it('an expired login (auth revoked) wins over everything, naming the box and how long ago', () => {
     const a = acct({
       hasSecret: false,
       limits: { windows: [], atLimit: true, updatedAt: '' },
       auth: { state: 'revoked', since: '2026-11-26T11:00:00Z', box: 'web' },
     });
-    expect(statusText(a, NOW)).toBe('revoked in web 1h ago');
+    expect(statusText(a, NOW)).toBe('expired in web 1h ago');
   });
   it('then no secret, at limit, expiring, ok', () => {
     expect(statusText(acct({ hasSecret: false }), NOW)).toBe('no secret');

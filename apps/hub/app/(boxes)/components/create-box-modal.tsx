@@ -148,6 +148,22 @@ export function CreateBoxButton({
   );
 }
 
+/** What a box created with no agent offers instead. `screen`: the provider's boxes have a desktop. */
+export function NoAgentNote({ screen }: { screen: boolean }) {
+  return screen ? (
+    <p className="font-mono text-xs text-muted-foreground">
+      The box is created and left running with no agent — open its screen with Show Screen or{' '}
+      <span className="text-secondary-foreground">agentbox screen</span>, or attach later from a
+      terminal (<span className="text-secondary-foreground">agentbox shell</span>).
+    </p>
+  ) : (
+    <p className="font-mono text-xs text-muted-foreground">
+      The box is created and left running with no agent — attach later from a terminal or SSH (
+      <span className="text-secondary-foreground">agentbox shell</span>).
+    </p>
+  );
+}
+
 function CreateBoxModal({
   project,
   projects,
@@ -1238,10 +1254,7 @@ function CreateBoxModal({
               </label>
             ) : null}
             {agent === 'none' && !restoring ? (
-              <p className="font-mono text-xs text-muted-foreground">
-                The box is created and left running with no agent — attach later from a terminal or
-                SSH (<span className="text-secondary-foreground">agentbox shell</span>).
-              </p>
+              <NoAgentNote screen={providerOption?.capabilities?.nativeScreen === true} />
             ) : null}
             {/* Advanced: size, location + initial prompt, collapsed to keep the form lean.
                 Same two rows as the tray's Advanced section — keep them in step. */}

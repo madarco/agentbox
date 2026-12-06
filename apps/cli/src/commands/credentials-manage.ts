@@ -902,12 +902,12 @@ export async function runCredentialsTui(): Promise<void> {
         s.start('Reading subscriptions');
         const list = await client.listAccounts({ project: process.cwd() });
         s.stop('Subscriptions read');
-        const revoked = list.accounts.filter((a) => a.auth?.state === 'revoked').length;
+        const expired = list.accounts.filter((a) => a.auth?.state === 'revoked').length;
         const accounts = sortAccounts(list.accounts);
         const now = Date.now();
         const picked = await tableSelect<string>({
           title: 'Subscriptions',
-          subtitle: `${String(list.accounts.length)} account(s)${revoked > 0 ? `, ${String(revoked)} revoked` : ''}`,
+          subtitle: `${String(list.accounts.length)} account(s)${expired > 0 ? `, ${String(expired)} expired` : ''}`,
           actions: [
             { value: '+add', label: 'Add an account…' },
             { value: '+use', label: 'What do new boxes here use?' },
