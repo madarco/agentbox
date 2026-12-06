@@ -68,8 +68,8 @@ import {
   dockerProvidersHidden,
   dockerHiddenMessage,
   localDockerUnsupportedWarning,
-  isDockerProvider,
 } from '../control-plane/remote-hub.js';
+import { isDockerProvider } from '@agentbox/core';
 import { isFirstRun, markSetupComplete } from '../lib/first-run.js';
 import { maybePromptStar } from '../lib/star-prompt.js';
 import { readUpdateState, writeUpdateState } from '../lib/update-state.js';

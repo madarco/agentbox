@@ -4,6 +4,7 @@ import path from 'node:path';
 import { hasNativeScreen, hashProjectPath, repoKey } from '@agentbox/config';
 import {
   LEGACY_AGENT_STATUS_KEYS,
+  boxOwningHubIsLocal,
   normalizeLastAgent,
   ownerStampOf,
   registrationFromRecord,
@@ -266,6 +267,7 @@ export function mapBox(
       findAgentSpec(b.lastAgent ?? b.agents?.[0] ?? '')?.stateBackup !== undefined
         ? true
         : undefined,
+    hostedHere: boxOwningHubIsLocal(b),
     ...(hasNativeScreen(b.provider ?? 'docker') ? { nativeScreen: true } : {}),
     // The keyed map is the source; the five named fields below are its derived
     // projection, kept because the macOS tray decodes the three title keys BY
@@ -385,6 +387,9 @@ export function mapRegistrationToBox(reg: BoxRegistration): Box {
     // through the relay. Silence is the honest answer, and clients read it as
     // "show" by contract.
     hasGit: (reg.worktrees?.length ?? 0) > 0 ? true : undefined,
+    // The hub knows this box only through its registration (no record, so no
+    // recorded plane to apply the ownership predicate to): it does not run it.
+    hostedHere: false,
     supportsBackup: findAgentSpec(reg.agent ?? '')?.stateBackup !== undefined ? true : undefined,
     task: reg.name,
     displayName: null,
@@ -455,6 +460,9 @@ export function mapJobToBox(job: QueueJob, status: BoxStatus): Box {
     lastActivity: createdAt,
     host: job.providerName === 'docker' ? 'local · docker' : job.providerName,
     provider: job.providerName ?? 'docker',
+    // A job on this hub's queue is a create this hub runs; the provider says
+    // whether the box it builds stays here (docker, vz) or is a cloud box.
+    hostedHere: boxOwningHubIsLocal({ provider: job.providerName ?? 'docker' }),
     commits: null,
     filesTouched: null,
     error: status === 'error' ? (job.reason ?? 'create failed') : null,

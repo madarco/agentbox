@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import type { EffectiveConfig } from '@agentbox/config';
 import {
   dockerProvidersHidden,
-  isDockerProvider,
   dockerHiddenListHint,
   dockerHiddenMessage,
   dockerHiddenReason,
@@ -23,15 +22,6 @@ function cfg(
     hub: { mode },
   } as unknown as EffectiveConfig;
 }
-
-describe('isDockerProvider', () => {
-  it('covers docker and remote-docker (matching boxOwningHubIsLocal)', () => {
-    expect(isDockerProvider('docker')).toBe(true);
-    expect(isDockerProvider('remote-docker')).toBe(true);
-    expect(isDockerProvider('e2b')).toBe(false);
-    expect(isDockerProvider('hetzner')).toBe(false);
-  });
-});
 
 describe('dockerProvidersHidden', () => {
   it('auto: hidden only when a control box is configured', () => {

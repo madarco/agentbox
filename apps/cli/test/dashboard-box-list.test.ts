@@ -224,8 +224,10 @@ describe('listDashboardBoxes', () => {
 
   it('surfaces a hub-only box alongside the local ones (sourced from /api/v1)', async () => {
     vi.doMock('@agentbox/sandbox-docker', () => ({ listBoxes: async () => [localBox] }));
-    vi.doMock('../src/control-plane/hub-list.js', () => ({
+    vi.doMock('../src/control-plane/hub-list.js', async (orig) => ({
+      ...(await orig<typeof import('../src/control-plane/hub-list.js')>()),
       fetchBoxListing: async () => ({
+        sources: [{ hub: { name: 'remote', url: 'u', mode: 'remote' }, boxes: [], stale: false }],
         boxes: [
           {
             id: 'hub-1',
@@ -235,9 +237,9 @@ describe('listDashboardBoxes', () => {
             status: 'running',
             branch: '',
             sandboxId: 'sbx_1',
+            hub: { name: 'remote', url: 'u' },
           },
         ],
-        stale: false,
       }),
     }));
 
@@ -247,6 +249,38 @@ describe('listDashboardBoxes', () => {
     expect(boxes.map((b) => b.id).sort()).toEqual(['hub-1', 'local-1']);
     expect(boxes.find((b) => b.id === 'hub-1')?.needsAdopt).toBe(true);
     expect(boxes.find((b) => b.id === 'local-1')?.source).toBe('local');
+  });
+
+  it("counts a vz box this machine's hub lists beside a control box once", async () => {
+    const vzBox = { ...localBox, id: 'vz-1', name: 'vz-1', provider: 'vz' } as unknown as ListedBox;
+    vi.doMock('@agentbox/sandbox-docker', () => ({ listBoxes: async () => [vzBox] }));
+    vi.doMock('../src/control-plane/hub-list.js', async (orig) => ({
+      ...(await orig<typeof import('../src/control-plane/hub-list.js')>()),
+      fetchBoxListing: async () => ({
+        sources: [
+          // The control box is offline: its staleness must not make the vz box an orphan.
+          { hub: { name: 'remote', url: 'u', mode: 'remote' }, boxes: [], stale: true },
+          { hub: { name: 'local', url: 'l', mode: 'local' }, boxes: [], stale: false },
+        ],
+        boxes: [
+          {
+            id: 'vz-1',
+            name: 'vz-1',
+            task: 'vz-1',
+            provider: 'vz',
+            status: 'running',
+            branch: '',
+            hostedHere: true,
+            hub: { name: 'local', url: 'l' },
+          },
+        ],
+      }),
+    }));
+
+    const { listDashboardBoxes } = await import('../src/dashboard/box-list.js');
+    const boxes = await listDashboardBoxes();
+
+    expect(boxes.map((b) => [b.id, b.source])).toEqual([['vz-1', 'hub']]);
   });
 
   it('degrades to the local boxes when the hub listing cannot be fetched', async () => {

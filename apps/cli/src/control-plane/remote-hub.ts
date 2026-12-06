@@ -1,4 +1,5 @@
 import type { EffectiveConfig } from '@agentbox/config';
+import { isDockerProvider } from '@agentbox/core';
 
 /**
  * True when a remote control box (hub) is configured — i.e. `relay.controlPlaneUrl`
@@ -10,11 +11,6 @@ import type { EffectiveConfig } from '@agentbox/config';
  */
 export function remoteHubConfigured(effective: EffectiveConfig): boolean {
   return Boolean(effective.relay.controlPlaneUrl);
-}
-
-/** True for the two providers whose boxes run on a local docker engine. */
-export function isDockerProvider(name: string): boolean {
-  return name === 'docker' || name === 'remote-docker';
 }
 
 /**
@@ -29,7 +25,7 @@ export function isDockerProvider(name: string): boolean {
  *     box, so once one is configured the fleet routes through the hub instead.
  *
  * Mirrors {@link isDockerProvider}'s docker + remote-docker pairing, the
- * family `boxOwningHubIsLocal` in with-hub.ts starts from.
+ * family `boxOwningHubIsLocal` (`@agentbox/core`) starts from.
  */
 export function dockerProvidersHidden(effective: EffectiveConfig): boolean {
   const mode = effective.hub.mode;

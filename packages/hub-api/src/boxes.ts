@@ -254,6 +254,12 @@ export const boxSchema = z.object({
       'Does the box workspace have a git repo at all? `false` means there is no worktree and no branch, and a client should HIDE its git UI (pull/push/checkout would all fail). Derived host-side on read from the recorded worktrees, else a `.git` probe of the project root, so cloud boxes — which record no worktrees — answer correctly. ABSENT is not `false`: the hosted plane and synthetic creating/error rows say nothing, and silence must be read as "show".',
     )
     .optional(),
+  hostedHere: z
+    .boolean()
+    .describe(
+      "This hub owns and runs the box itself, whether or not a control box is configured: a docker or remote-docker box it built, or a vz VM on its Mac. `false` for a cloud-provider box, a copy adopted from a control box, and a box known only through its registration. Read it only from the local hub's listing (a PC listing its own boxes beside a control box's). Absent on older hubs and on the hosted plane.",
+    )
+    .optional(),
   nativeScreen: z
     .boolean()
     .describe(

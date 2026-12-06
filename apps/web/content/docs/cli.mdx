@@ -165,6 +165,8 @@ On a `vz-macos` or `vz-omarchy` box, `screen --native` opens the VM's own window
 
 The PROJECT column of `agentbox ls` names each box's project the same way the hub and the menu-bar app do: the folder's name, or `owner/repo` for a box built on a control box or adopted with no local checkout. Two projects that would share a name get their parent folder too (`app/src`, `lib/src`). When the folder is on this machine the name links to it. In a folder of clones, `agentbox ls` lists the boxes of the folder's multi-repo project, including those a control box built.
 
+With a [control box](/docs/deployed-hub) on another machine, `agentbox ls` also lists the boxes this machine's own hub runs (a [vz](/docs/vz) VM, a docker box built here) in a second section. The control box's boxes come first under `Control box <host>`, then this machine's under `This Mac`; each section has its own project grouping and its own offline note, so a control box that is down or refuses this computer shows its last known boxes (or the re-login hint) while the boxes here stay live. This machine's hub is asked only when it is running or owns a box here, and is started for the listing only in the second case. With no control box, or when the control box is this machine (`hub expose`), there is one hub and one list, as before. `ls --json` stays one flat array; every box carries `hub: {name, url}`, where `name` is `local` (this machine's hub) or `remote` (the control box). The last answer of each hub is cached for offline use in `~/.agentbox/hub-boxes-cache.<key>.json` (no token in it).
+
 `agentbox ls` also links each box's desktop: the URL column carries a `(VNC)` hyperlink next to the box's web URL. On docker and hetzner it points straight at the box; on the cloud providers it points at the hub, which mints a fresh signed URL when you click (their signed URLs expire, so a printed one would be dead by then).
 
 `url` and `screen` resolve the box's live endpoint through the hub, so they work the same against a local hub and a remote control box — on every provider. `--loopback` is the one exception: it means "the `127.0.0.1` URL on _this_ machine", which a remote control box can't answer, so it resolves locally against the provider. If the box is **paused or stopped**, they start it first (a stale preview URL would 404 and a stopped box serves nothing) and print a one-line notice to **stderr** — so `--print` output on stdout stays clean and pipeable while the side effect stays visible.
@@ -1020,6 +1022,7 @@ agentbox hub start --local   # start the hub on THIS machine even with a control
 agentbox hub status          # warns `stale:` when the hub predates a rebuild of its own bundle
 agentbox hub target          # which hub the CLI/tray talk to (local, or a remote control box)
 agentbox hub target --json   # {mode, url, token, onThisMachine} — the seam the macOS tray reads
+agentbox hub target --json --all  # every hub: [{name, mode, url, token, onThisMachine, active, localBoxes?}]
 agentbox hub target --local  # the hub on THIS machine, where a manager process is driven
 agentbox hub stop
 agentbox hub adopt <box>     # make a control-box-created box usable here (record + SSH keys)

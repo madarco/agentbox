@@ -20,8 +20,10 @@ afterAll(async () => {
 });
 
 describe('hubBoxesCachePath', () => {
-  it('lives under the agentbox state dir', () => {
-    expect(hubBoxesCachePath()).toBe(join(homedir(), '.agentbox', 'hub-boxes-cache.json'));
+  it('lives under the agentbox state dir, one file per hub', () => {
+    expect(hubBoxesCachePath({ name: 'local', url: 'http://127.0.0.1:8787' })).toBe(
+      join(homedir(), '.agentbox', 'hub-boxes-cache.local.json'),
+    );
   });
 });
 

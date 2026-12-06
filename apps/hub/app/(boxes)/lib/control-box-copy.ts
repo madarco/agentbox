@@ -11,7 +11,7 @@ const DOCKER_FAMILY = new Set(['docker', 'remote-docker']);
 
 /**
  * The control box URL when `box` is such a copy on a hub that is not itself the
- * control box, else null. Same rule as the CLI's `boxOwningHubIsLocal`: a
+ * control box, else null. Same rule as `boxOwningHubIsLocal` (`@agentbox/core`): a
  * docker-family box carrying a control plane URL that was not seeded from this
  * machine's checkout.
  */

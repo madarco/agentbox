@@ -28,7 +28,8 @@ import { detectEngine, detectPortless, portlessServiceStatus } from '@agentbox/s
 import type { ControlBoxInventory } from '../control-plane/control-box-inventory.js';
 import { getRuntimeProviderNames, loadProviderModule } from '../provider/loaders.js';
 import { AGENTBOX_VERSION } from '../version.js';
-import { dockerProvidersHidden, isDockerProvider } from '../control-plane/remote-hub.js';
+import { isDockerProvider } from '@agentbox/core';
+import { dockerProvidersHidden } from '../control-plane/remote-hub.js';
 import { evaluateBaseFreshness } from '../checkpoint-lookup.js';
 
 // The per-provider health probes live in each `@agentbox/sandbox-<name>`
