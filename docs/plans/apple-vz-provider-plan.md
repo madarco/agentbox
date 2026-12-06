@@ -216,8 +216,8 @@ socket I expect about 1,500 [I]. We do not drive an existing CLI.
   running; `reconnect` finds them by pid file + socket. A host reboot kills them, and `recover` restarts them
   (restoring saved state where there is one).
 - Each helper listens on `<boxDir>/helper.sock` (0600) for line-delimited JSON: `state`, `ip`, `pause`,
-  `resume`, `save` (pause, save, exit), `stop` (guest request, then force), `show` (open a window, §8),
-  `slots`. The TypeScript backend is the only client.
+  `resume`, `save` (pause, save, exit), `stop` (guest request, then force), `show` / `hide` (the VM's window,
+  §8), `screenshot` (that window to a PNG), `slots`. The TypeScript backend is the only client.
 
 **Shipping it.** The owner chose the first of these two options (D2):
 
@@ -306,7 +306,7 @@ well below the limit, and `prune` reports how many leases are left.
 | `resume` | `vm.resume()` |
 | `stop` | guest `sync`, pause, `saveMachineStateTo`, helper exits: RAM freed, processes kept. 0.9 s [T]. Falls back to a guest shutdown when `validateSaveRestoreSupport` fails |
 | guest shutdown | a shutdown command over SSH (`systemctl poweroff`, `shutdown -h now` on macOS), then the helper exits on `guestDidStop`. VZ's `requestStop` is only a last try before a force stop: macOS and Omarchy guests ignored it [T] |
-| `start` | restore the save file when present (1.2 s to SSH [T]), else cold boot (about 8 s). A successful restore deletes the file: VZ refuses to save over an existing one [T], and an old file must never be restored twice. A restore that fails (macOS update, another user, screen locked) deletes the file and cold boots, saying so |
+| `start` | restore the save file when present (1.2 s to SSH [T]), else cold boot (about 8 s). The file is deleted the moment a guest runs from this start, the resumed restore or the fallback cold boot, and not before: from then on the disk has moved on, so the old image must never be restored, and VZ refuses to save over an existing file [T]. A restore that fails (macOS update, another user, screen locked) cold boots, saying so. If that cold boot fails too (`vm_limit_exceeded` with both macOS slots taken), nothing ran, so the helper keeps the file and exits with the cold-boot error; the next start tries the restore again [T] |
 | `destroy` | stop the helper, delete the box dir and the SSH dir |
 | `state` | helper socket; no socket and no pid means `stopped` when a save file or disk exists, else `missing` |
 | `list` (prune) | the box dirs under `~/.agentbox/vz/boxes/` |
@@ -455,7 +455,8 @@ AgentBox assumes a Linux box in many places. The counts today: `/home/vscode` 20
 - **Screenshots.** `cacheDisplay` on an off-screen `VZVirtualMachineView` returns black, and `screencapture` in a
   macOS guest fails over SSH (no Screen Recording permission) [T]. A thumbnail or a "what is on screen" call
   captures the helper's own window instead (ScreenCaptureKit, or `screencapture -l <windowid>`, which works
-  [T]), or goes through VNC.
+  [T]), or goes through VNC. While the screen is locked the window server captures nothing: a full-screen
+  `screencapture` is black and `-l <windowid>` fails with "could not create image from window" [T].
 - **Tray and box payload.** The box payload gains `vz.kind` and, for macOS, the slot count, so the tray can say
   "2 of 2 macOS slots in use". The tray's `CLAUDE.md` lists the new route.
 
@@ -565,6 +566,28 @@ check, disk usage in `doctor`. First, the one Phase 0 check that was not run: re
 
 The native window route, `agentbox screen --native`, the tray's "Show screen", VNC through the existing route. Web VNC must work remotely (from another device, through the hub web UI), for every guest kind including macOS (§8).
 
+Built, the helper half (2026-12-06). The helper runs an `NSApplication` run loop as an accessory app (no Dock
+icon until a window opens) and holds an App Nap opt-out, so the socket, signals and VZ callbacks still run on
+the main queue as under `dispatchMain()`. Ops: `show` (`{title?}`: open an `NSWindow` with a
+`VZVirtualMachineView`, keyboard capture on, one point per guest pixel fitted to the screen; a second `show`
+brings it to the front), `hide`, and `screenshot` (`{path}`: `screencapture -o -l <windowid>`; `no_window`
+without a window, `screenshot_failed` when the window server refuses). `state` gains `hasDisplay` and
+`windowOpen`. Closing the window, or Cmd-Q / Dock Quit, only closes the window; a quit with a logout, restart
+or shutdown reason stops the VM as SIGTERM does. A Linux `vm.json` gets an optional `display` (virtio-gpu
+scanout plus USB keyboard and pointer); without it a Linux box stays headless and `show` answers
+`no_display`. Client: `HelperClient.show` / `hide` / `screenshot`. Live on 27.2.1 with the screen locked [T]:
+a helper started headless opened windows for a Linux and a macOS guest (the window server lists them on
+screen), `show` again focused the same window, `hide` and a user quit closed it with the VM still running
+(SSH answered), a logout-reason quit force-stopped a macOS guest and exited with a record, and a Linux guest
+with `display` saw a 1280x800 virtio-gpu mode and saved and cold-booted with it. `screenshot` failed while
+locked (above), so a captured image is still to be checked with the screen unlocked; so is whether a closed
+window leaves the window server's list (while locked, closed windows stayed listed as on screen until the
+process exited, plain AppKit windows included).
+
+Left for Phase 4: the `POST /api/v1/boxes/:id/display` route in the hub (and a screenshot route), `agentbox
+screen --native`, the tray's "Show screen", and web VNC from another
+device (noVNC against each guest's VNC server, then the route a remote browser takes).
+
 ### Phase 5: macOS base
 
 `prepare --provider vz-macos`: IPSW fetch (25.6 GB, resumable) and install, first boot through the macOS 27
@@ -585,8 +608,11 @@ admin, console auto-login, no Setup Assistant), address from the MAC lease, paus
 stop by guest shutdown 6.9 s, forced stop 2.7 s, a third macOS VM refused through both the cold-boot and the
 restore path. Restore failed again with the screen locked (VZErrorDomain 12, with a slot free); the fallback
 consumed the save file and cold booted, and with both slots taken that cold boot then failed on the limit, so a
-box restored while the screen is locked can lose its saved state and still not start. Phase 3 should keep the
-save file when the cold boot is refused.
+box restored while the screen is locked could lose its saved state and still not start. Fixed (2026-12-06,
+§5.4): the save file now goes only once a guest runs. Live [T], screen locked: a saved macOS box with both
+slots taken failed the restore (code 12), then the cold boot (code 6), and kept its 1.4 GB save file
+byte-identical, exiting with `vm_limit_exceeded`; with a slot freed the next start failed the restore again,
+cold booted, and only then removed the file.
 
 ### Phase 6: macOS box runtime
 

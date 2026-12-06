@@ -52,7 +52,7 @@ export async function fakeSocket(
  */
 export async function writeFakeBinary(
   dir: string,
-  mode: 'ok' | 'fail-limit' | 'ignore-request-stop',
+  mode: 'ok' | 'fail-limit' | 'ignore-request-stop' | 'headless',
 ): Promise<string> {
   const path = join(dir, `fake-agentbox-vz-${mode}.mjs`);
   const script = `#!/usr/bin/env node
@@ -75,6 +75,8 @@ if (mode === 'fail-limit') {
   exitWith({ reason: 'error', error: { code: 'vm_limit_exceeded', message: 'limit reached' } }, 1);
 }
 let phase = 'starting';
+let windowId = 0;
+let nextWindow = 41;
 let bootedFrom = 'cold';
 if (existsSync(f('state.vzvmsave')) && flag !== '--cold') { bootedFrom = 'restore'; }
 rmSync(f('state.vzvmsave'), { force: true });
@@ -89,7 +91,26 @@ const server = createServer((c) => {
       const req = JSON.parse(buf.slice(0, nl));
       buf = buf.slice(nl + 1);
       const reply = (r) => c.write(JSON.stringify({ id: req.id, ...r }) + '\\n');
-      if (req.op === 'state') reply({ ok: true, result: { pid: process.pid, phase, bootedFrom, vmState: phase === 'starting' ? 'starting' : phase } });
+      if (req.op === 'state') reply({ ok: true, result: { pid: process.pid, phase, bootedFrom, vmState: phase === 'starting' ? 'starting' : phase, hasDisplay: mode !== 'headless', windowOpen: windowId !== 0 } });
+      else if (req.op === 'show') {
+        if (mode === 'headless') reply({ ok: false, error: { code: 'no_display', message: 'this VM has no display' } });
+        else {
+          const opened = windowId === 0;
+          if (opened) windowId = nextWindow++;
+          reply({ ok: true, result: { windowId, opened, title: req.title ?? null } });
+        }
+      } else if (req.op === 'hide') {
+        const closed = windowId !== 0;
+        windowId = 0;
+        reply({ ok: true, result: { closed } });
+      } else if (req.op === 'screenshot') {
+        if (windowId === 0) reply({ ok: false, error: { code: 'no_window', message: 'no window is open; call show first' } });
+        else {
+          const png = Buffer.from('89504e470d0a1a0a0000000d49484452000003c000000258', 'hex');
+          writeFileSync(req.path, png);
+          reply({ ok: true, result: { path: req.path, bytes: png.length, windowId, width: 960, height: 600 } });
+        }
+      }
       else if (req.op === 'save') {
         writeFileSync(f('state.vzvmsave'), 'x');
         reply({ ok: true, result: { path: f('state.vzvmsave'), bytes: 1, ms: 1 } });

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Virtualization
 
 /// One VM, its control socket, and the files that let a later process find it.
@@ -29,6 +29,9 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
     private var stopWaiters: [ControlServer.Reply] = []
     private var signalSources: [DispatchSourceSignal] = []
     private var finished = false
+    private let window = VMWindow()
+    private var appDelegate: HelperAppDelegate?
+    private var activity: NSObjectProtocol?
 
     init(box: BoxDir) {
         self.box = box
@@ -38,6 +41,15 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
 
     func run(cold: Bool) -> Never {
         signal(SIGPIPE, SIG_IGN)
+        // An accessory app: no Dock icon or menu bar until `show` opens a window. AppKit's run loop
+        // serves the main queue, so the socket, the signal sources and VZ's callbacks run on it
+        // exactly as they did under dispatchMain().
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        // An AppKit process with no window is a candidate for App Nap, which would throttle the
+        // main queue (socket replies, stop timeouts); the dispatchMain() daemon never was.
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep], reason: "agentbox-vz owns a running VM")
         do {
             try acquirePidFile()
             try? FileManager.default.removeItem(at: box.exitRecord)
@@ -62,8 +74,15 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             fail(HelperError("internal", describe(error)))
         }
         installSignalHandlers()
+        let delegate = HelperAppDelegate(
+            closeWindow: { [weak self] in _ = self?.window.hide() },
+            systemQuit: { [weak self] in self?.stopForExit() })
+        appDelegate = delegate
+        app.delegate = delegate
         boot(cold: cold)
-        dispatchMain()
+        app.run()
+        // run() returns only after NSApp.stop(_:), which nothing calls; the process ends in finish().
+        exit(0)
     }
 
     /// The pid file is also the lock: a second helper for the same box dir refuses to start
@@ -114,6 +133,14 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             boot.variableStore = try loadOrCreateEFIStore()
             c.bootLoader = boot
             c.entropyDevices = [VZVirtioEntropyDeviceConfiguration()]
+            if let d = config.display {
+                // Opt-in: a Linux box stays headless unless vm.json asks for a screen to `show`.
+                let g = VZVirtioGraphicsDeviceConfiguration()
+                g.scanouts = [VZVirtioGraphicsScanoutConfiguration(widthInPixels: d.widthPixels, heightInPixels: d.heightPixels)]
+                c.graphicsDevices = [g]
+                c.keyboards = [VZUSBKeyboardConfiguration()]
+                c.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
+            }
         }
 
         c.storageDevices = try config.disks.map(storageDevice)
@@ -244,6 +271,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
     private func makeVM() {
         vm = VZVirtualMachine(configuration: vzConfig)
         vm.delegate = self
+        window.attach(vm)
         if let dev = vm.socketDevices.first as? VZVirtioSocketDevice {
             let l = VZVirtioSocketListener()
             l.delegate = ipListener
@@ -255,12 +283,9 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
 
     private func boot(cold: Bool) {
         makeVM()
-        let fm = FileManager.default
-        let hasSave = fm.fileExists(atPath: box.saveFile.path)
+        let hasSave = FileManager.default.fileExists(atPath: box.saveFile.path)
         if hasSave && cold {
-            // The disk moves on without that memory image; restoring it later would corrupt the guest.
-            try? fm.removeItem(at: box.saveFile)
-            restoreError = "cold boot requested; the save file was discarded"
+            restoreError = "cold boot requested; the save file is discarded once the guest runs"
             Log.line(restoreError!)
         }
         if hasSave && !cold {
@@ -270,18 +295,27 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         }
     }
 
+    /// The save file lives until a guest runs from this boot, and no longer. Until then the disk
+    /// still matches it, so a start that fails (a refused restore, then a refused cold boot) keeps
+    /// the box's saved state for the next start. Once a guest runs the disk moves on: restoring the
+    /// old image would corrupt it, and VZ will not save over the file (code 11).
+    private func discardSaveFile() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: box.saveFile.path) else { return }
+        do { try fm.removeItem(at: box.saveFile) } catch {
+            Log.line("could not remove \(box.saveFile.path) after the guest started: \(describe(error)); it must not be restored")
+        }
+    }
+
     private func restore() {
         phase = .restoring
         let t = Date()
         vm.restoreMachineStateFrom(url: box.saveFile) { [self] err in
-            // Refused for want of a slot, nothing was restored: the save file is still good.
-            if let err, let limit = vmLimitError(err) { fail(limit) }
-            // Consumed either way: VZ will not save over an existing file, and a stale image
-            // must never be restored a second time.
-            try? FileManager.default.removeItem(at: box.saveFile)
             if let err {
+                // Refused for want of a slot, nothing was restored: the save file is still good.
+                if let limit = vmLimitError(err) { fail(limit) }
                 restoreError = describe(err)
-                Log.line("restore failed, cold booting instead: \(restoreError!)")
+                Log.line("restore failed, cold booting instead; the save file stays until the cold boot starts: \(restoreError!)")
                 makeVM()
                 coldBoot()
                 return
@@ -289,6 +323,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             vm.resume { [self] r in
                 switch r {
                 case .success:
+                    discardSaveFile()
                     bootedFrom = "restore"
                     phase = .running
                     runningSince = Date()
@@ -311,14 +346,17 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         let started: (Result<Void, Error>) -> Void = { [self] r in
             switch r {
             case .success:
+                discardSaveFile()
                 bootedFrom = "cold"
                 phase = .running
                 runningSince = Date()
                 Log.line("started in \(ms(since: t)) ms")
             case .failure(let e):
-                if let he = e as? HelperError { fail(he) }
-                if let limit = vmLimitError(e) { fail(limit) }
-                fail(HelperError("start_failed", describe(e)))
+                var he = (e as? HelperError) ?? vmLimitError(e) ?? HelperError("start_failed", describe(e))
+                if FileManager.default.fileExists(atPath: box.saveFile.path) {
+                    he = HelperError(he.code, "\(he.message) The save file \(box.saveFile.path) was kept for the next start.")
+                }
+                fail(he)
             }
         }
         if config.kind == "macos" {
@@ -343,8 +381,14 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         case "slots":
             reply(.success(["kind": config.kind, "holdsMacOSSlot": config.kind == "macos", "macOSSlotLimit": macOSSlotLimit]))
         case "console": console(args["data"] as? String, reply)
-        case "show":
-            reply(.failure(HelperError("unsupported", "show is not implemented by this helper version")))
+        case "show": show(title: args["title"] as? String, reply)
+        case "hide": reply(.success(window.hide()))
+        case "screenshot":
+            guard let path = args["path"] as? String else {
+                reply(.failure(HelperError("bad_request", "screenshot needs a string \"path\"")))
+                return
+            }
+            window.screenshot(to: path, reply)
         default:
             reply(.failure(HelperError("unknown_op", "unknown op \"\(op)\"")))
         }
@@ -367,6 +411,8 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             "memoryMiB": config.memoryMiB,
             "mac": macAddress,
             "saveSupported": saveSupport == nil,
+            "hasDisplay": !vzConfig.graphicsDevices.isEmpty,
+            "windowOpen": window.isOpen,
         ]
         if let b = bootedFrom { s["bootedFrom"] = b }
         if let r = restoreError { s["restoreError"] = r }
@@ -409,6 +455,18 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             }
         }
         attempt()
+    }
+
+    private func show(title: String?, _ reply: @escaping ControlServer.Reply) {
+        guard !vzConfig.graphicsDevices.isEmpty else {
+            reply(.failure(HelperError("no_display", "this VM has no display; a Linux box needs \"display\" in vm.json")))
+            return
+        }
+        let d = config.display
+        let px = CGSize(width: d?.widthPixels ?? macDefaultDisplayWidth, height: d?.heightPixels ?? macDefaultDisplayHeight)
+        let given = title.flatMap { $0.isEmpty ? nil : $0 }
+        reply(.success(window.show(vm: vm, title: given, defaultTitle: config.hostname ?? box.url.lastPathComponent,
+                                   displayPixels: px)))
     }
 
     private func busy(_ what: String) -> HelperError {
@@ -571,14 +629,19 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             s.setEventHandler { [self] in
                 Log.line("signal \(sig): stopping")
-                if phase == .starting || phase == .restoring || phase == .saving {
-                    forceStop()
-                } else {
-                    stop(force: phase == .stopping, timeoutMs: 30_000, reply: nil)
-                }
+                stopForExit()
             }
             s.resume()
             signalSources.append(s)
+        }
+    }
+
+    /// SIGTERM, SIGINT and a system quit: stop the VM and exit.
+    private func stopForExit() {
+        if phase == .starting || phase == .restoring || phase == .saving {
+            forceStop()
+        } else {
+            stop(force: phase == .stopping, timeoutMs: 30_000, reply: nil)
         }
     }
 
