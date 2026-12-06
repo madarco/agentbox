@@ -222,6 +222,7 @@ agentbox agent approvals design --json
 agentbox agent approve <id>
 agentbox agent approve <id> --option 2          # in-TUI question/plan: pick option 2 (or --option "Risk first")
 agentbox agent approve <id> --deny              # reject (relay: deny; in-TUI: Escape)
+agentbox agent approve <id> --in-box            # a link: open it in the box's desktop browser
 
 # Block until something is pending, then act on it.
 agentbox agent approvals design --wait 600000

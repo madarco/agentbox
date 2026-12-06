@@ -211,7 +211,7 @@ async function defaultListPersistentBoxes(): Promise<BoxRecord[]> {
  * tree, then the plugin registry. Returns null rather than throwing — a box on a
  * provider this relay cannot load is skipped, not fatal.
  */
-async function defaultResolveProvider(name: string): Promise<Provider | null> {
+export async function defaultResolveProvider(name: string): Promise<Provider | null> {
   const loader = currentCloudBackendLoader();
   if (loader?.resolveProvider) {
     const injected = await loader.resolveProvider(name);

@@ -153,7 +153,7 @@ export function ApprovalTable({
                   </span>
                 </TableCell>
                 <TableCell className="text-right">
-                  <ApprovalActions id={a.id} url={a.url} />
+                  <ApprovalActions id={a.id} url={a.url} link={a} />
                   {a.owner && a.mine === false ? (
                     <div className="mt-1 text-[11px] text-muted-foreground">
                       Answering for {firstName(a.owner.name)}&rsquo;s box

@@ -323,6 +323,8 @@ export function postAnswer(opts: PostAnswerOptions): Promise<PostAnswerResult> {
       // `open-link` only: we opened the URL here, so the relay must not open a
       // second copy on whatever machine it happens to run on.
       ...(opts.body.openedByClient ? { openedByClient: true } : {}),
+      // `open-link` only: open it in the box's own browser instead.
+      ...(opts.body.openIn ? { openIn: opts.body.openIn } : {}),
     });
     const req = transport(
       {

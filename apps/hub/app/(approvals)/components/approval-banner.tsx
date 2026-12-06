@@ -67,7 +67,7 @@ export function ApprovalBanner() {
             </Link>
           </div>
         ) : null}
-        <ApprovalActions id={a.id} url={a.url} />
+        <ApprovalActions id={a.id} url={a.url} link={a} />
       </div>
     </div>
   );

@@ -18,7 +18,8 @@ import {
   resolveHostPath,
 } from './host-actions.js';
 import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
-import { offerBrowserOpen } from './open-link.js';
+import { defaultBoxLinkOps } from './box-link-ops.js';
+import { offerBrowserOpen, type BoxLinkOps } from './open-link.js';
 import { HostActionQueue } from './host-action-queue.js';
 import { HostReachQueue, type HostReachTried, type HostReachUnreachable } from './host-reach.js';
 import { hostReachRouteFor } from './checkouts/route.js';
@@ -182,6 +183,7 @@ import type {
   BridgeActionResultBody,
   BridgePollResponse,
   BrowserOpenRpcParams,
+  BrowserOpenRpcResult,
   CheckpointRpcParams,
   ClearNoticeBody,
   CpRpcParams,
@@ -343,6 +345,12 @@ export interface RelayServerOptions {
    * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
    */
   onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot, tenant: TenantScope) => void;
+  /**
+   * Box-side link targets: open a box's link in its own desktop browser, and
+   * carry a login's loopback callback into the box. Injected by the hub, which
+   * owns the providers; absent, a link opens on this machine only.
+   */
+  boxLinks?: BoxLinkOps;
 }
 
 export interface RelayServerHandle {
@@ -672,6 +680,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   let queuePoke: (() => void) | null = null;
   const host = opts.host ?? '0.0.0.0';
   const mode: RelayMode = opts.mode ?? 'host';
+  // The in-sandbox relay never offers a link itself (it queues the mirror for
+  // the host), so only a host relay needs box-side link targets.
+  const boxLinks: BoxLinkOps | undefined =
+    opts.boxLinks ?? (mode === 'box' ? undefined : defaultBoxLinkOps());
   // Box mode parks host-only RPCs until the host poller answers; host mode
   // executes them inline (the historical behavior).
   const hostActions = mode === 'box' ? new HostActionQueue() : null;
@@ -1688,6 +1700,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             hostInitiatedTokens,
             autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
             controlPlane: opts.controlPlane === true,
+            ...(boxLinks ? { boxLinks } : {}),
             originUrl: reg.originUrl,
             ...(reg.ownerUserId ? { ownerUserId: reg.ownerUserId } : {}),
             ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
@@ -2276,14 +2289,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           });
           return;
         }
-        // The box already opened the link in its own browser; this RPC is
-        // just a notification. Record the event and answer at once — never
-        // block the box on the host user's decision.
+        // Record the event and answer at once — never block the box on the
+        // host user's decision. `routed` tells a current ctl that this relay
+        // decides where the link opens, so the box does not open it too (an
+        // older ctl opened it in the box before calling, and still does).
         await store.appendEvent(
           { boxId: reg.boxId, type: 'browser-open', payload: { url } },
           await tenantOfBox(store, reg.boxId),
         );
-        send(res, 200, { exitCode: 0, stdout: '', stderr: '' });
+        const routed =
+          process.env.AGENTBOX_PROMPT !== 'off' && (mode !== 'box' || hostActions !== undefined);
+        const reply: BrowserOpenRpcResult = { exitCode: 0, stdout: '', stderr: '', routed };
+        send(res, 200, reply);
         // Mirror the link to the host browser. Part of the safe host-action
         // subset (`box.autoApproveSafeHostActions`), so it normally just opens
         // — `browserOpenBudget` is what keeps a looping agent from spraying
@@ -2311,6 +2328,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                 boxName: reg.name,
                 autoApproveSafe: reg.autoApproveSafeHostActions !== false,
                 controlPlane: opts.controlPlane === true,
+                ...(boxLinks ? { links: boxLinks } : {}),
                 log,
               },
               url,
@@ -2585,6 +2603,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       hostInitiatedTokens,
                       autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
                       controlPlane: opts.controlPlane === true,
+                      ...(boxLinks ? { boxLinks } : {}),
                       originUrl: reg.originUrl,
                       ...(current.ownerUserId ? { ownerUserId: current.ownerUserId } : {}),
                       ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
@@ -2813,7 +2832,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 404, { error: 'no pending prompt with that id' });
         return;
       }
-      const hit = prompts.resolve(body.id, body.answer, body.cancelled, body.openedByClient);
+      const hit = prompts.resolve(
+        body.id,
+        body.answer,
+        body.cancelled,
+        body.openedByClient,
+        body.openIn,
+      );
       if (!hit) {
         // Already answered (idempotent) or never existed.
         send(res, 404, { error: 'no pending prompt with that id' });

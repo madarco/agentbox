@@ -15,6 +15,8 @@ export {
   lookupKey,
   UserConfigError,
   type AttachOpenIn,
+  type OpenLinksIn,
+  OPEN_LINKS_IN,
   type BrowserKind,
   type ConfigLayer,
   type ConfigScope,

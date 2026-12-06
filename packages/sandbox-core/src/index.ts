@@ -609,3 +609,9 @@ export {
   type BakedByFields,
   type ReapDecision,
 } from './bake-reap.js';
+export {
+  boxBrowserCommand,
+  boxDesktopFor,
+  desktopOpenCommand,
+  type BoxDesktop,
+} from './box-browser.js';

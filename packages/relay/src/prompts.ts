@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
-import type { PromptAnswerBody, PromptAskEvent } from './types.js';
+import type { OpenLinkTarget, PromptAnswerBody, PromptAskEvent } from './types.js';
 
 /**
  * Resolution shape passed back through `askPrompt`'s Promise. Mirrors the
@@ -15,6 +15,8 @@ export interface PromptResolution {
    * the host must not open it again. See {@link PromptAnswerBody.openedByClient}.
    */
   openedByClient?: boolean;
+  /** `kind: 'open-link'` only: see {@link PromptAnswerBody.openIn}. */
+  openIn?: OpenLinkTarget;
 }
 
 interface PendingPromptEntry {
@@ -157,11 +159,17 @@ export class PendingPrompts {
    * link, and only the first `resolve` wins. Every client therefore claims
    * BEFORE it opens — a loser sees 404 and opens nothing.
    */
-  resolve(id: string, answer: 'y' | 'n', cancelled?: boolean, openedByClient?: boolean): boolean {
+  resolve(
+    id: string,
+    answer: 'y' | 'n',
+    cancelled?: boolean,
+    openedByClient?: boolean,
+    openIn?: OpenLinkTarget,
+  ): boolean {
     const entry = this.entries.get(id);
     if (!entry) return false;
     this.entries.delete(id);
-    entry.resolve({ answer, cancelled, openedByClient });
+    entry.resolve({ answer, cancelled, openedByClient, ...(openIn ? { openIn } : {}) });
     this.onChange?.();
     return true;
   }
@@ -408,5 +416,6 @@ export function isPromptAnswerBody(v: unknown): v is PromptAnswerBody {
   if (o.answer !== 'y' && o.answer !== 'n') return false;
   if (o.cancelled !== undefined && typeof o.cancelled !== 'boolean') return false;
   if (o.openedByClient !== undefined && typeof o.openedByClient !== 'boolean') return false;
+  if (o.openIn !== undefined && o.openIn !== 'host' && o.openIn !== 'box') return false;
   return true;
 }

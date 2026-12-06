@@ -22,8 +22,33 @@
 import { randomUUID } from 'node:crypto';
 import { openOnHost } from '@agentbox/sandbox-core';
 import { browserOpenBudget, type BrowserOpenBudget } from './browser-open-budget.js';
+import { detectLoopbackCallback } from './link-callback.js';
+import { openCallbackForward, type BoxPortDial, type CallbackForward } from './link-forward.js';
 import type { PendingPrompts, PromptSubscribers } from './prompts.js';
-import type { PromptAskEvent } from './types.js';
+import type { OpenLinkCallback, OpenLinkTarget, PromptAskEvent } from './types.js';
+
+/** `box.openLinksIn`: where a box's link opens when nobody picks. */
+export type OpenLinksIn = 'host' | 'box' | 'ask';
+
+/**
+ * What the relay needs from whoever owns the box's provider (the hub) to offer
+ * "open in the box" and to carry a login callback back into it. The relay
+ * package holds no provider; the hub injects this. Every method is best effort:
+ * a throw reads as "can't".
+ */
+export interface BoxLinkOps {
+  /** `box.openLinksIn`, read at offer time so a config change applies at once. */
+  preference(boxId: string): Promise<OpenLinksIn>;
+  /** The box has a desktop a browser can open on, and it is up. */
+  hasDisplay(boxId: string): Promise<boolean>;
+  /** Launch the box's own desktop browser on `url`. */
+  openInBox(boxId: string, url: string): Promise<void>;
+  /**
+   * A dialer for `127.0.0.1:<port>` INSIDE the box, or null when this
+   * provider cannot carry a raw stream there.
+   */
+  portDial(boxId: string, port: number): Promise<BoxPortDial | null>;
+}
 
 /** How long an unclaimed open-link offer stays in the mailbox. */
 export const OPEN_LINK_TTL_MS = 90_000;
@@ -46,6 +71,10 @@ export interface OpenLinkDeps {
   budget?: BrowserOpenBudget;
   /** Test seam; defaults to a detached spawn of the host's URL handler. */
   openHost?: (url: string) => void;
+  /** Absent: no box target and no callback forward (the pre-choice behavior). */
+  links?: BoxLinkOps;
+  /** Test seam; defaults to {@link openCallbackForward}. */
+  openForward?: typeof openCallbackForward;
   log?: (msg: string) => void;
 }
 
@@ -59,8 +88,41 @@ export type OpenLinkOutcome =
   | 'opened-by-client'
   /** Claimed with a plain `y` (a client that can't open) — opened here. */
   | 'opened-after-answer'
+  /** Opened in the box's own desktop browser (by preference or by pick). */
+  | 'opened-in-box'
   /** Denied, dismissed, or expired unclaimed. */
   | 'unclaimed';
+
+/**
+ * The card's question. A login says whether opening it here can finish: every
+ * surface shows `message`, including ones that predate `callback`.
+ */
+export function linkMessage(
+  box: string,
+  callback: OpenLinkCallback | undefined,
+  canBox: boolean,
+): string {
+  if (!callback) return `Open link from box ${box}?`;
+  const port = `localhost:${String(callback.port)}`;
+  if (callback.forwarded) return `Sign-in link from box ${box} (callback ${port} forwarded here)`;
+  const why =
+    callback.reason === 'port-in-use'
+      ? `${port} is busy here`
+      : callback.reason === 'remote-hub'
+        ? 'the hub is not on this machine'
+        : `${port} cannot be forwarded from this box`;
+  return canBox
+    ? `Sign-in link from box ${box}: open it in the box (${why})`
+    : `Sign-in link from box ${box}: its callback will not reach the box (${why})`;
+}
+
+async function safely<T>(p: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await p();
+  } catch {
+    return fallback;
+  }
+}
 
 /**
  * Offer `url` to the box's attached surfaces, and open it here when this relay
@@ -80,13 +142,94 @@ export async function offerBrowserOpen(deps: OpenLinkDeps, url: string): Promise
   // tab-spray the budget exists to stop.
   if (decision.action === 'open') budget.record(deps.boxId, url);
 
+  const links = deps.links;
+  // No awaits without `links`: an offer must park synchronously on that path,
+  // which the surfaces' backlog replay (and the tests) rely on.
+  const preference: OpenLinksIn = links
+    ? await safely(() => links.preference(deps.boxId), 'host')
+    : 'host';
+  const canBox = links ? await safely(() => links.hasDisplay(deps.boxId), false) : false;
+  // `ask` and `box` mean nothing for a box with no desktop: the human's machine
+  // is the only place the link can go, exactly as before the choice existed.
+  const preferred: OpenLinkTarget = canBox && preference === 'box' ? 'box' : 'host';
+  const mustAsk = canBox && preference === 'ask';
+
+  const openBox = async (): Promise<boolean> => {
+    if (!links) return false;
+    try {
+      await links.openInBox(deps.boxId, url);
+      return true;
+    } catch (err) {
+      deps.log?.(
+        `browser.open: could not open in box ${deps.boxName ?? deps.boxId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    }
+  };
+
+  // Approved and set to open in the box: do it, whoever is attached. The box's
+  // own browser reaches its loopback directly, so a login callback needs no
+  // forward.
+  if (decision.action === 'open' && preferred === 'box' && !mustAsk) {
+    if (await openBox()) {
+      deps.prompts.noteAutoApprove(
+        deps.boxId,
+        {
+          kind: 'open-link',
+          message: `Open link from box ${deps.boxName ?? deps.boxId} in the box`,
+          url,
+          context: { command: 'browser.open', argv: [url] },
+        },
+        decision.reason,
+      );
+      return 'opened-in-box';
+    }
+  }
+
+  // A login whose callback is the box's own loopback: carry it here BEFORE any
+  // surface can open the link, so the redirect finds a listener however fast
+  // the human signs in.
+  const cb = detectLoopbackCallback(url);
+  let forward: CallbackForward | undefined;
+  let callback: OpenLinkCallback | undefined;
+  if (cb) {
+    callback = { port: cb.port, path: cb.path, forwarded: false };
+    if (deps.controlPlane) callback.reason = 'remote-hub';
+    else if (!links) callback.reason = 'unsupported';
+    else {
+      const dial = await safely(() => links.portDial(deps.boxId, cb.port), null);
+      if (!dial) callback.reason = 'unsupported';
+      else {
+        const res = await (deps.openForward ?? openCallbackForward)({
+          port: cb.port,
+          path: cb.path,
+          dial,
+          ...(deps.log ? { log: deps.log } : {}),
+        });
+        if (res.ok) {
+          forward = res.forward;
+          callback.forwarded = true;
+          deps.log?.(
+            `browser.open: forwarding localhost:${String(cb.port)} into box ${deps.boxName ?? deps.boxId} for its login callback`,
+          );
+        } else {
+          callback.reason = res.reason === 'port-in-use' ? 'port-in-use' : 'failed';
+          deps.log?.(`browser.open: no callback forward: ${res.message}`);
+        }
+      }
+    }
+  }
+  const dropForward = (): void => forward?.close();
+
   const promptEvent: Omit<PromptAskEvent, 'id'> = {
     kind: 'open-link',
-    message: `Open link from box ${deps.boxName ?? deps.boxId}?`,
+    message: linkMessage(deps.boxName ?? deps.boxId, callback, canBox),
     detail: url,
     defaultAnswer: 'n',
     url,
-    ...(decision.action === 'open' ? { autoOpen: true } : {}),
+    ...(decision.action === 'open' && !mustAsk ? { autoOpen: true } : {}),
+    ...(canBox ? { targets: ['host', 'box'] as OpenLinkTarget[], preferredTarget: preferred } : {}),
+    ...(callback ? { callback } : {}),
     context: { command: 'browser.open', argv: [url] },
   };
 
@@ -100,6 +243,7 @@ export async function offerBrowserOpen(deps: OpenLinkDeps, url: string): Promise
   // two surfaces most likely to be there when no terminal is.
   if (
     decision.action === 'open' &&
+    !mustAsk &&
     !deps.controlPlane &&
     deps.subscribers.count(deps.boxId) === 0
   ) {
@@ -114,6 +258,10 @@ export async function offerBrowserOpen(deps: OpenLinkDeps, url: string): Promise
   // and drop it at the TTL instead of opening it.
   if (decision.action !== 'open' && deps.prompts.consumeAutoApprove(deps.boxId, promptEvent)) {
     budget.record(deps.boxId, url);
+    if (preferred === 'box' && (await openBox())) {
+      dropForward();
+      return 'opened-in-box';
+    }
     if (deps.controlPlane) {
       deps.log?.(`browser.open: auto-approved but nothing here can open it (control box): ${url}`);
       return 'unclaimed';
@@ -134,13 +282,23 @@ export async function offerBrowserOpen(deps: OpenLinkDeps, url: string): Promise
 
   const verdict = await settled;
   clearTimeout(timer);
-  if (verdict.answer !== 'y' || verdict.cancelled) return 'unclaimed';
+  if (verdict.answer !== 'y' || verdict.cancelled) {
+    dropForward();
+    return 'unclaimed';
+  }
   if (decision.action === 'open') {
     deps.prompts.noteAutoApprove(deps.boxId, promptEvent, decision.reason);
   } else {
     // Only the over-budget path is uncharged at this point: an approved link
     // was recorded before it was offered.
     budget.record(deps.boxId, url);
+  }
+  if (verdict.openIn === 'box') {
+    // The box's browser reaches the callback on its own loopback.
+    dropForward();
+    if (canBox && (await openBox())) return 'opened-in-box';
+    deps.log?.(`browser.open: asked to open in a box with no desktop: ${url}`);
+    return 'unclaimed';
   }
   if (verdict.openedByClient) return 'opened-by-client';
   // A plain `y`: the answering surface either can't open URLs or predates

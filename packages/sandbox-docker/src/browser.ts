@@ -1,5 +1,5 @@
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { withServiceSignIn } from '@agentbox/sandbox-core';
+import { desktopOpenCommand, withServiceSignIn } from '@agentbox/sandbox-core';
 import { execInBox } from './docker.js';
 import { readBoxStatus } from './sync/host-export.js';
 import { livePortlessMode, routedPortlessUrl } from './portless.js';
@@ -20,6 +20,10 @@ export interface BoxBrowserResult {
 export function browserSessionActive(stdout: string, exitCode: number): boolean {
   return exitCode === 0 && !/no active sessions/i.test(stdout);
 }
+
+// Lives in sandbox-core so the relay (no docker dependency) can open a link on
+// the box's screen too.
+export { desktopOpenCommand } from '@agentbox/sandbox-core';
 
 /**
  * Ensure the box's in-box browser (agent-browser's persistent default-session
@@ -48,43 +52,6 @@ export function browserSessionActive(stdout: string, exitCode: number): boolean 
  * `AGENT_BROWSER_ARGS` env (set at create, see `portlessBrowserEnv`) carries
  * the `--host-resolver-rules` that makes that work.
  */
-/** Local helper — sandbox-cloud's `quoteShellArg` would be a cross-package import. */
-function shellQuote(arg: string): string {
-  return `'${arg.replace(/'/g, `'\\''`)}'`;
-}
-
-/**
- * Path of the in-box browser launcher that `agentbox-vnc-start` writes on every
- * VNC start (it wraps `agent-browser open` in an xterm progress window, which
- * doubles as the desktop dock's loading indicator while the first launch
- * downloads Chromium). `$HOME` is expanded in the box: the box user's home
- * differs per base image.
- */
-const DESKTOP_LAUNCHER = '"$HOME/.local/share/agentbox/desktop/open-browser"';
-
-/**
- * The shell command that opens the box's browser at `target`, preferring the
- * desktop launcher.
- *
- * The launcher branch is backgrounded on purpose: it lives as long as the
- * launch does (its progress window is the whole point), and an arm64 box's
- * first launch — a ~150MB Playwright Chromium download; x86_64 boxes exec the
- * baked Google Chrome — outruns any exec timeout the caller would be willing
- * to wait on. It reports its own failures on the desktop, in
- * the window that showed the progress.
- *
- * The fallback branch (a box whose VNC never started, or an image baked before
- * the launcher existed) stays in the foreground, so its exit code still reaches
- * the caller the way it always did.
- */
-export function desktopOpenCommand(target: string): string {
-  const url = shellQuote(target);
-  return (
-    `if [ -x ${DESKTOP_LAUNCHER} ]; then nohup ${DESKTOP_LAUNCHER} ${url} >/dev/null 2>&1 & exit 0; fi; ` +
-    `exec agent-browser open --headed ${url}`
-  );
-}
-
 export async function ensureBoxBrowser(
   container: string,
   timeoutMs = 8000,
