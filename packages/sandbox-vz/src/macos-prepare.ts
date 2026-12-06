@@ -284,7 +284,9 @@ export async function prepareVzMacos(
       progress(
         `first boot with guest provisioning (${String(cpus)} vCPU / ${String(BAKE_MEMORY_GB)} GB)`,
       );
-      return deps.spawnHelper({ binary, boxDir: bakeDir, cold: true, readyTimeoutMs: 120_000 });
+      return retryAuxLock(() =>
+        deps.spawnHelper({ binary, boxDir: bakeDir, cold: true, readyTimeoutMs: 120_000 }),
+      );
     });
 
     const ipRes = await client.ip(IP_WAIT_MS);
@@ -508,3 +510,24 @@ export const prepareVzMacosProvider: NonNullable<Provider['prepare']> = async (r
   });
   return { snapshotName: r.snapshotName };
 };
+
+/**
+ * The installer's VM runs in Virtualization.framework's XPC service, which can hold `aux.img`
+ * for a few seconds after the installer exits: the first boot then fails with "Failed to lock
+ * auxiliary storage" (measured on two re-bakes in a row). Retry that one error for up to 60 s.
+ */
+export async function retryAuxLock<T>(
+  start: () => Promise<T>,
+  opts: { attempts?: number; delayMs?: number } = {},
+): Promise<T> {
+  const attempts = opts.attempts ?? 12;
+  for (let i = 1; ; i++) {
+    try {
+      return await start();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (i >= attempts || !/Failed to lock auxiliary storage/i.test(msg)) throw err;
+      await new Promise((r) => setTimeout(r, opts.delayMs ?? 5_000));
+    }
+  }
+}
