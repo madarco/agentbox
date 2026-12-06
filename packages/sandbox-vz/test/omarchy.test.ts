@@ -158,8 +158,14 @@ async function omarchyWorld(withBase = true) {
       world.home,
     );
   }
-  const backend = makeVzBackend({ deps: world.deps, flavor: omarchyFlavor({ writeIso }) });
-  const ubuntu = makeVzBackend({ deps: world.deps });
+  // A fixed host, so memory admission never depends on the machine running the tests.
+  const hostMemoryBytes = (): number => 64 * 1024 ** 3;
+  const backend = makeVzBackend({
+    deps: world.deps,
+    flavor: omarchyFlavor({ writeIso }),
+    hostMemoryBytes,
+  });
+  const ubuntu = makeVzBackend({ deps: world.deps, hostMemoryBytes });
   return { w: world, isos, backend, ubuntu };
 }
 
