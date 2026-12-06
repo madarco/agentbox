@@ -33,6 +33,8 @@ export const IMPORTERS: Record<ProviderKind, () => Promise<{ providerModule: Pro
   // Same package as vz; macOS guests are its second module.
   'vz-macos': () =>
     import('@agentbox/sandbox-vz').then((m) => ({ providerModule: m.vzMacosProviderModule })),
+  'vz-omarchy': () =>
+    import('@agentbox/sandbox-vz').then((m) => ({ providerModule: m.omarchyProviderModule })),
 };
 
 /** Marker the build-time wiring check greps for in the standalone bundle. */

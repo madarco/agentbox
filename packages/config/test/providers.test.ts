@@ -69,7 +69,7 @@ describe('provider table is the single source of truth', () => {
     );
   });
 
-  it('hub-routable providers are the clouds MINUS remote-docker, vz and vz-macos (the control box can reach them)', () => {
+  it('hub-routable providers are the clouds MINUS remote-docker and the vz kinds (the control box can reach them)', () => {
     // remote-docker is kind:'cloud' for staging/sync, but its box runs on YOUR
     // machine over YOUR ssh config — the control box can't reach it, so a create
     // must never route to the hub for it (nor for docker). vz is the same shape:
@@ -77,8 +77,11 @@ describe('provider table is the single source of truth', () => {
     expect(HUB_ROUTABLE_PROVIDER_NAMES).not.toContain('docker');
     expect(HUB_ROUTABLE_PROVIDER_NAMES).not.toContain('remote-docker');
     expect(HUB_ROUTABLE_PROVIDER_NAMES).not.toContain('vz');
+    expect(HUB_ROUTABLE_PROVIDER_NAMES).not.toContain('vz-omarchy');
     expect([...HUB_ROUTABLE_PROVIDER_NAMES].sort()).toEqual(
-      CLOUD_PROVIDER_NAMES.filter((n) => n !== 'remote-docker' && n !== 'vz' && n !== 'vz-macos')
+      CLOUD_PROVIDER_NAMES.filter(
+        (n) => n !== 'remote-docker' && n !== 'vz' && n !== 'vz-macos' && n !== 'vz-omarchy',
+      )
         .slice()
         .sort(),
     );
@@ -88,6 +91,7 @@ describe('provider table is the single source of truth', () => {
     expect(isHubRoutableProvider('remote-docker')).toBe(false);
     expect(isHubRoutableProvider('vz')).toBe(false);
     expect(isHubRoutableProvider('vz-macos')).toBe(false);
+    expect(isHubRoutableProvider('vz-omarchy')).toBe(false);
     expect(isHubRoutableProvider('nonsense')).toBe(false);
   });
 

@@ -257,8 +257,8 @@ export async function withHubTargetQuiet<T>(
  */
 export function boxOwningHubIsLocal(box: HubOwned): boolean {
   const provider = box.provider ?? 'docker';
-  // vz boxes are VMs on this Mac: no other hub can run them.
-  if (provider === 'vz' || provider === 'vz-macos') return true;
+  // vz boxes (all three kinds) are VMs on this Mac: no other hub can run them.
+  if (provider === 'vz' || provider === 'vz-macos' || provider === 'vz-omarchy') return true;
   if (!isDockerProvider(provider)) return false;
   return !box.cloud?.controlPlaneUrl || box.cloud.hostSeeded === true;
 }

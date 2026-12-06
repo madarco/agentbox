@@ -706,7 +706,7 @@ export const createBoxSchema = z.object({
   provider: z
     .string()
     .describe(
-      'Sandbox provider: docker (default), daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz (a Linux VM on the hub Mac), vz-macos (a macOS VM on the hub Mac), a registered plugin provider, or a `docker:<host>` spec.',
+      'Sandbox provider: docker (default), daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz (a Linux VM on the hub Mac), vz-macos (a macOS VM on the hub Mac), vz-omarchy (an Omarchy desktop VM on the hub Mac, preview), a registered plugin provider, or a `docker:<host>` spec.',
     )
     .meta({
       default: 'docker',
@@ -720,6 +720,7 @@ export const createBoxSchema = z.object({
         'remote-docker',
         'vz',
         'vz-macos',
+        'vz-omarchy',
       ],
     })
     .optional(),

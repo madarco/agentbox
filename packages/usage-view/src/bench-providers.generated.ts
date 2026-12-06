@@ -383,5 +383,35 @@ export const GENERATED_PROVIDERS = {
     ],
     "regions": [],
     "sizeAppliesAt": "create"
+  },
+  "vz-omarchy": {
+    "label": "Omarchy on Apple VZ (preview)",
+    "kind": "cloud",
+    "capabilities": {
+      "checkpoints": false,
+      "checkpointReboots": false,
+      "ssh": true,
+      "dind": true,
+      "vnc": true,
+      "pauseSemantics": "freeze",
+      "timeoutModel": null,
+      "inbound": false
+    },
+    "sizes": [
+      {
+        "key": "4x8",
+        "label": "4 vCPU / 8 GB (default)"
+      },
+      {
+        "key": "2x4",
+        "label": "2 vCPU / 4 GB"
+      },
+      {
+        "key": "8x16",
+        "label": "8 vCPU / 16 GB"
+      }
+    ],
+    "regions": [],
+    "sizeAppliesAt": "create"
   }
 } as const;

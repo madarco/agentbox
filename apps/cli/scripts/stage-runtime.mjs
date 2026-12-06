@@ -387,6 +387,12 @@ for (const [name, exec] of [
   copy(`${vzMacosRel}/${name}`, join(runtime, 'vz', 'macos', name), exec);
 }
 
+// vz-omarchy — the Omarchy guest scripts the bake copies in alongside hetzner's assets
+// (packages/sandbox-vz/src/omarchy/state.ts resolves runtime/vz/omarchy/).
+for (const name of ['install-box-arch.sh', 'agentbox-vnc-start', 'agentbox-seed']) {
+  copy(`packages/sandbox-vz/scripts/omarchy/${name}`, join(runtime, 'vz', 'omarchy', name), true);
+}
+
 // README — npm reads the published package's README only from the package
 // root (apps/cli/), and there's no package.json field to point elsewhere.
 // Mirror the repo-root README here so npmjs.com has a landing page, rewriting

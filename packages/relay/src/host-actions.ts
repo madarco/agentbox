@@ -390,6 +390,13 @@ export async function resolveCloudBackend(name: string): Promise<CloudBackend> {
       async () => ((await import(pkg)) as { vzMacosBackend: CloudBackend }).vzMacosBackend,
     );
   }
+  if (name === 'vz-omarchy') {
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    return loadCloudBackend(
+      pkg,
+      async () => ((await import(pkg)) as { vzOmarchyBackend: CloudBackend }).vzOmarchyBackend,
+    );
+  }
   // External provider plugins: not bundle-inlined, so resolve from the same
   // `~/.agentbox/plugins.json` registry the CLI writes and `import()` the
   // recorded entry with a TRUE variable specifier. The relay runs on the host

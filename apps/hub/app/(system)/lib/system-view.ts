@@ -19,7 +19,7 @@ import { describeHubBuild, isBaked, type ProviderBake } from './system-info';
 // Providers that bake a single base snapshot. remote-docker is excluded — it bakes
 // per host alias (no single base record), so it belongs on the settings page, not
 // the "is the base fresh?" table. vz runs only on a hub on an Apple silicon Mac,
-// so its rows (vz, vz-macos) show only once this hub has that base (OPTIONAL_BASE_PROVIDERS).
+// so its rows (vz, vz-macos, vz-omarchy) show only once this hub has that base (OPTIONAL_BASE_PROVIDERS).
 const BASE_PROVIDERS: readonly string[] = [
   'docker',
   'daytona',
@@ -28,7 +28,7 @@ const BASE_PROVIDERS: readonly string[] = [
   'e2b',
   'digitalocean',
 ];
-const OPTIONAL_BASE_PROVIDERS: readonly string[] = ['vz', 'vz-macos'];
+const OPTIONAL_BASE_PROVIDERS: readonly string[] = ['vz', 'vz-macos', 'vz-omarchy'];
 const PROVIDER_LABELS: Record<string, string> = {
   docker: 'Docker',
   daytona: 'Daytona',
@@ -38,6 +38,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   digitalocean: 'DigitalOcean',
   vz: 'Apple VZ',
   'vz-macos': 'Apple VZ macOS',
+  'vz-omarchy': 'Omarchy on Apple VZ',
 };
 
 type DeployRecordView = NonNullable<

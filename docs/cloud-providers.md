@@ -1610,6 +1610,41 @@ What differs:
 - **Not yet (Phase 6)**: agents, tmux, git shims, noVNC through the hub route,
   save/restore and checkpoints.
 
+### vz-omarchy (preview)
+
+The same backend with a different guest (`makeVzBackend({ flavor: omarchyFlavor() })`,
+`packages/sandbox-vz/src/omarchy/`): an Omarchy (Arch Linux ARM + Hyprland) desktop with
+a 1920x1080 virtio-gpu screen. A `VzFlavor` (`src/flavor.ts`) carries what differs: the
+provider name, the `vzo-` id prefix (so `vz` and `vz-omarchy` list only their own dirs in
+the shared `~/.agentbox/vz/boxes/`), the base record (`vz-omarchy-prepared.json`), the
+seed writer and the display.
+
+- **Seed**: Omarchy has no cloud-init. `seed.iso` is plain files (`instance-id`,
+  `hostname`, `box-name`, `authorized_keys`, `box.env`) on an ISO labelled `agentbox`,
+  read at boot by `agentbox-seed.service` (sysinit, before NetworkManager and sshd). On a
+  new instance-id it regenerates the SSH host keys and machine id when a previous instance
+  ran, sets the host name, installs the box key on `vscode`, writes `box.env` and the
+  `<box>.localhost` line.
+- **Bake** (`prepareVzOmarchy`), three boots of one 64 GB disk, each in its own sub-dir of
+  the bake dir so each gets fresh EFI variables: (1) the pinned 4.6.0 ISO on USB plus a
+  `cidata` drive: Omarchy's own autoinstall (`user_configuration.json`,
+  `user_credentials.json`, the bake key) with a random LUKS passphrase and a random user
+  password, neither kept. The bake logs into the live ISO's serial getty, starts sshd,
+  follows `/var/log/omarchy-install.log` to `installer child exited with status 0` and
+  stops the VM once `/mnt` is released, before the reboot reaches the LUKS prompt. (2) The
+  ISO again as the first virtio disk (the firmware boots an installed ESP before USB): a
+  64-byte keyfile in a preferred pbkdf2 slot, named in the initramfs (`FILES+=`) and on the
+  command line (`cryptkey=rootfs:`) through the same mkinitcpio / limine-entry-tool
+  drop-ins Omarchy's deferred provisioning uses, then `limine-update`. (3) The installed
+  disk alone, which must unlock unattended; `scripts/omarchy/install-box-arch.sh` runs as
+  root with hetzner's runtime assets (minus `install-box.sh` and the Xvnc launcher), then
+  the guest is generalised and powered off. The fingerprint is the asset context plus the
+  ISO hash plus `OMARCHY_BAKE_RECIPE`. About 70 s on an M3 Max once the ISO is cached.
+- **Screen**: `wayvnc` on 0.0.0.0:5900 (ufw: from `192.168.64.1` only) behind websockify +
+  noVNC on 127.0.0.1:6080; `agentbox-vnc-start` is the Omarchy one. noVNC and websockify
+  are not packaged for Arch Linux ARM, so they come from pinned releases. In the native
+  window VZ sends Command as HID Left GUI, which Hyprland reads as Super; no helper change.
+
 ## 4. Authentication
 
 `agentbox daytona login` is the supported path. There is **no browser sign-in** —

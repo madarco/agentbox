@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# agentbox-vnc-start for Omarchy vz boxes: the same contract as the Xvnc one
+# (packages/sandbox-docker/scripts/agentbox-vnc-start) -- noVNC on 127.0.0.1:6080, idempotent,
+# launched by `agentbox-ctl bootstrap` as the box user -- but the screen is the Hyprland session
+# greetd already logged in, served by wayvnc instead of a fresh Xvnc display.
+#
+# wayvnc speaks RFB with no authentication. It listens on the guest's NAT address on 5900 for a
+# VNC client on the Mac, and ufw lets only the Mac (192.168.64.1) reach it (install-box-arch.sh);
+# the web screen goes through websockify on loopback, reached over the box's SSH forward.
+# AGENTBOX_VNC_PASSWORD is accepted and ignored: there is nothing to put it in.
+set -euo pipefail
+
+RFB_PORT=5900
+WEB_PORT=6080
+LOG_DIR=/var/log/agentbox
+mkdir -p "$LOG_DIR" 2>/dev/null || true
+
+uid="$(id -u)"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$uid}"
+
+# Hyprland starts a few seconds after greetd; wait for its socket.
+socket=""
+for _ in $(seq 1 150); do
+  for s in "$XDG_RUNTIME_DIR"/wayland-[0-9]*; do
+    case "$s" in *.lock) continue ;; esac
+    if [ -S "$s" ]; then
+      socket="$s"
+      break 2
+    fi
+  done
+  sleep 0.2
+done
+if [ -z "$socket" ]; then
+  echo "agentbox-vnc-start: no Wayland session in $XDG_RUNTIME_DIR (is Hyprland running?)" >&2
+  exit 66
+fi
+export WAYLAND_DISPLAY="${socket##*/}"
+
+if ! pgrep -u "$uid" -x wayvnc >/dev/null; then
+  nohup wayvnc --log-level=warning 0.0.0.0 "$RFB_PORT" >"$LOG_DIR/wayvnc.log" 2>&1 &
+  for _ in $(seq 1 50); do
+    if (echo > "/dev/tcp/127.0.0.1/$RFB_PORT") 2>/dev/null; then break; fi
+    sleep 0.1
+  done
+fi
+
+if pgrep -u "$uid" -f "websockify.*:$WEB_PORT" >/dev/null; then
+  exit 0
+fi
+
+# Arch packages noVNC as a web app.
+NOVNC_WEB=""
+for d in /usr/share/webapps/novnc /usr/share/novnc /usr/local/share/novnc; do
+  if [ -f "$d/vnc.html" ]; then NOVNC_WEB="$d"; break; fi
+done
+if [ -z "$NOVNC_WEB" ]; then
+  echo "agentbox-vnc-start: noVNC assets not found" >&2
+  exit 65
+fi
+
+nohup websockify --web="$NOVNC_WEB" "127.0.0.1:$WEB_PORT" "127.0.0.1:$RFB_PORT" \
+  >"$LOG_DIR/websockify.log" 2>&1 &
+disown -a

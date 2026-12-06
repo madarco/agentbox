@@ -256,3 +256,51 @@ export {
   type StopOutcome,
   type SpawnHelperOptions,
 } from './helper-client.js';
+export {
+  vzOmarchyBackend,
+  vzOmarchyProvider,
+  omarchyProviderModule,
+  omarchyDoctorChecks,
+} from './omarchy/provider.js';
+export {
+  prepareVzOmarchy,
+  prepareVzOmarchyProvider,
+  cleanupVzOmarchyBakeResources,
+  vzOmarchyPreparedBaseExists,
+  KEYFILE_SCRIPT,
+  type PrepareVzOmarchyOptions,
+  type PrepareVzOmarchyResult,
+} from './omarchy/prepare.js';
+export {
+  OMARCHY_PROVIDER,
+  OMARCHY_BAKE_RECIPE,
+  omarchyPreparedStatePath,
+  readOmarchyPreparedState,
+  writeOmarchyPreparedState,
+  currentOmarchyBase,
+  resolveOmarchyAssets,
+  omarchyFingerprint,
+  omarchyManifest,
+  currentOmarchyFingerprintLive,
+  currentOmarchyFileHashes,
+  type PreparedOmarchyBase,
+  type PreparedOmarchyState,
+} from './omarchy/state.js';
+export {
+  OMARCHY_ISO,
+  ensureOmarchyIso,
+  omarchyIsoFile,
+  type OmarchyIsoPin,
+} from './omarchy/iso.js';
+export {
+  userConfiguration,
+  userCredentials,
+  cidataFiles,
+  randomAutoinstallSecrets,
+  type AutoinstallOptions,
+  type AutoinstallSecrets,
+} from './omarchy/autoinstall.js';
+export { BOX_SEED_LABEL, boxSeedFiles, writeLabelledIso, type WriteIso } from './omarchy/seed.js';
+export { sha512Crypt, randomSalt } from './omarchy/sha512-crypt.js';
+export { omarchyFlavor, OMARCHY_DISPLAY, type OmarchyFlavorOptions } from './omarchy/flavor.js';
+export { ubuntuFlavor, type VzFlavor, type VzSeedRequest } from './flavor.js';

@@ -22,7 +22,13 @@ import { setupPortlessHost } from './portless-prompt.js';
  * box web URL is an SSH-forwarded loopback port. Named in the optional prompt.
  */
 const ALIAS_CLOUDS = 'hetzner, DigitalOcean, remote-docker or vz';
-const ALIAS_CLOUD_PROVIDERS = new Set(['hetzner', 'digitalocean', 'remote-docker', 'vz']);
+const ALIAS_CLOUD_PROVIDERS = new Set([
+  'hetzner',
+  'digitalocean',
+  'remote-docker',
+  'vz',
+  'vz-omarchy',
+]);
 
 /**
  * `ask`: default-yes prompt. `ask-optional`: default-no prompt, because this

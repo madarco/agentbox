@@ -665,6 +665,46 @@ export const PROVIDERS = [
     imageDesc:
       'Per-provider override of `box.image` for vz-macos (the base name, e.g. `agentbox-base-vz-macos-<fingerprint>`). Written by `agentbox prepare --provider vz-macos`.',
   },
+  {
+    // The vz backend with an Omarchy (Arch + Hyprland) guest and a screen.
+    name: 'vz-omarchy',
+    kind: 'cloud',
+    label: 'Omarchy on Apple VZ (preview)',
+    loginHint: 'Apple silicon Mac; no login needed',
+    credentials: { envKeys: [], fields: [] },
+    bake: {
+      required: true,
+      approxMinutes: '2-5',
+      createProgressSteps: 41,
+      bakeProgressSteps: 700,
+    },
+    capabilities: {
+      checkpoints: false,
+      checkpointReboots: false,
+      ssh: true,
+      persistentSsh: true,
+      directBoxSsh: true,
+      inbound: false,
+      directGit: true,
+      resync: true,
+      prune: true,
+      vnc: true,
+      dind: true,
+      pauseSemantics: 'freeze',
+      hubRoutable: false,
+    },
+    sizes: [
+      { key: '4x8', label: '4 vCPU / 8 GB (default)' },
+      { key: '2x4', label: '2 vCPU / 4 GB' },
+      { key: '8x16', label: '8 vCPU / 16 GB' },
+    ],
+    sizeHint: 'cpus x memory GB, e.g. 6x12',
+    blurb: 'An Omarchy desktop per box, on this Mac',
+    sizeDesc:
+      'Per-provider override of `box.size` for vz-omarchy. `<cpus>x<memGB>` (e.g. `4x8`, the default). The disk is a 64 GB sparse file.',
+    imageDesc:
+      'Per-provider override of `box.image` for vz-omarchy (the base name, e.g. `agentbox-base-vz-omarchy-<fingerprint>`). Written by `agentbox prepare --provider vz-omarchy`.',
+  },
 ] as const satisfies readonly ProviderDescriptor[];
 
 /** Sandbox backend new boxes are created on. Derived from the `PROVIDERS` table. */

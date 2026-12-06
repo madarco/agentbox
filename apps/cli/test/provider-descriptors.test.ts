@@ -30,6 +30,8 @@ const IMPORTERS: Record<ProviderKind, () => Promise<{ providerModule: ProviderMo
   vz: () => import('@agentbox/sandbox-vz'),
   'vz-macos': () =>
     import('@agentbox/sandbox-vz').then((m) => ({ providerModule: m.vzMacosProviderModule })),
+  'vz-omarchy': () =>
+    import('@agentbox/sandbox-vz').then((m) => ({ providerModule: m.omarchyProviderModule })),
 };
 
 describe('built-in descriptors agree with their modules', () => {

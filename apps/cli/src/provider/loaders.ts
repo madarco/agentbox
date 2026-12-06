@@ -42,6 +42,8 @@ const IMPORTERS: Record<ProviderKind, () => Promise<{ providerModule: ProviderMo
   // Same package as vz; macOS guests are its second module.
   'vz-macos': () =>
     import('@agentbox/sandbox-vz').then((m) => ({ providerModule: m.vzMacosProviderModule })),
+  'vz-omarchy': () =>
+    import('@agentbox/sandbox-vz').then((m) => ({ providerModule: m.omarchyProviderModule })),
 };
 
 /**

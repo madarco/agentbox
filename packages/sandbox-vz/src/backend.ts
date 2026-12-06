@@ -40,6 +40,7 @@ import type {
 import { UserFacingError } from '@agentbox/core';
 import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import type { SshTargetArgs } from '@agentbox/sandbox-core';
+import { ubuntuFlavor, type VzFlavor } from './flavor.js';
 import { HelperError, readHelperLogTail, type HelperClient } from './helper-client.js';
 import {
   helperPaths,
@@ -50,13 +51,7 @@ import {
   vzCheckpointDir,
   vzCheckpointsDir,
 } from './paths.js';
-import {
-  BASE_DISK,
-  currentBase,
-  readPreparedState,
-  type PreparedVzBase,
-} from './prepared-state.js';
-import { boxUserData, metaData, networkConfig } from './seed.js';
+import { BASE_DISK, type PreparedVzBase } from './prepared-state.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { readVmConfig, writeVmConfig } from './vm-config.js';
 
@@ -107,7 +102,7 @@ export function parseVzSize(size: string | undefined): VzSize {
 }
 
 /** Linux boxes; vz-macos boxes use `vzm-` (macos-backend.ts), so neither lists the other's. */
-export const VZ_LINUX_ID_PREFIX = 'vz-';
+export const VZ_LINUX_ID_PREFIX = ubuntuFlavor.idPrefix;
 
 export function newSandboxId(prefix: string = VZ_LINUX_ID_PREFIX): string {
   // Short on purpose: <boxDir>/helper.sock must fit a 103-byte unix socket path.
@@ -160,8 +155,16 @@ export function resolveBase(
   req: Pick<CloudProvisionRequest, 'image' | 'snapshot' | 'onLog'>,
   base: PreparedVzBase | null,
   home?: string,
+  flavor: VzFlavor = ubuntuFlavor,
 ): VzBootSource {
+  const { name } = flavor;
   if (req.snapshot) {
+    if (!flavor.checkpoints) {
+      throw new UserFacingError(
+        `${name}: checkpoint '${req.snapshot}' cannot be restored: ${name} boxes have no checkpoints yet. ` +
+          `Create the box without --snapshot (or unset ${flavor.checkpointKey}).`,
+      );
+    }
     checkSnapshotName(req.snapshot);
     const disk = join(vzCheckpointDir(req.snapshot, home), BASE_DISK);
     if (!existsSync(disk)) {
@@ -178,10 +181,7 @@ export function resolveBase(
     };
   }
   if (!base) {
-    throw new UserFacingError(
-      'no vz base found on this Mac. Run `agentbox prepare --provider vz` first (it builds the ' +
-        'agentbox-vz helper and bakes an Ubuntu base, about 5-10 minutes).',
-    );
+    throw new UserFacingError(`no ${name} base found on this Mac. ${flavor.prepareHint}`);
   }
   const fromBase: VzBootSource = {
     kind: 'base',
@@ -194,8 +194,8 @@ export function resolveBase(
   if (looksLikeOwnBaseName(ref)) {
     req.onLog?.(
       staleBasePinWarning({
-        provider: 'vz',
-        configKey: 'box.imageVz',
+        provider: name,
+        configKey: flavor.imageKey,
         pinned: ref,
         current: base.description,
       }),
@@ -203,7 +203,7 @@ export function resolveBase(
     return fromBase;
   }
   throw new UserFacingError(
-    `vz: image '${ref}' is not a vz base. Unset box.imageVz / --image to boot the prepared base ` +
+    `${name}: image '${ref}' is not a ${name} base. Unset ${flavor.imageKey} / --image to boot the prepared base ` +
       `(${base.description}).`,
   );
 }
@@ -231,6 +231,8 @@ function gb(bytes: number): string {
 
 export interface VzBackendOptions {
   deps?: VzDeps;
+  /** The guest kind; default the Ubuntu `vz` boxes. */
+  flavor?: VzFlavor;
   /** This Mac's RAM in bytes. Default `os.totalmem()`. */
   hostMemoryBytes?: () => number;
   /** RAM never handed to boxes. Default `defaultMemoryReserveBytes`. */
@@ -240,12 +242,13 @@ export interface VzBackendOptions {
    * cold boot, a save that could not run). Default: stderr, which is the hub's log.
    */
   notify?: (sandboxId: string, line: string) => void;
-  /** The sandbox-id prefix this backend owns. Default `vz-`; the vz-macos backend passes `vzm-`. */
+  /** The sandbox-id prefix this backend owns. Default the flavor's; the vz-macos backend passes `vzm-`. */
   idPrefix?: string;
 }
 
 export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
   const deps = options.deps ?? defaultVzDeps();
+  const flavor = options.flavor ?? ubuntuFlavor;
   const hostMemoryBytes = options.hostMemoryBytes ?? totalmem;
   const memoryReserve = options.memoryReserveBytes ?? defaultMemoryReserveBytes;
   const notify =
@@ -253,7 +256,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     ((id: string, line: string) => {
       process.stderr.write(`agentbox vz ${id}: ${line}\n`);
     });
-  const prefix = options.idPrefix ?? VZ_LINUX_ID_PREFIX;
+  const prefix = options.idPrefix ?? flavor.idPrefix;
   const isOwnId = (id: string): boolean => isSandboxId(id, prefix);
   const boxDir = (id: string): string => vzBoxDir(id, deps.home());
   const sshDir = (id: string): string => join(boxDir(id), 'ssh');
@@ -496,7 +499,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
   }
 
   const backend: CloudBackend = {
-    name: 'vz',
+    name: flavor.name,
 
     // In-box Portless owns :80/:443 (startInBoxPortless), so the WebProxy takes 8080 as on hetzner.
     webProxyPort: 8080,
@@ -507,8 +510,13 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
 
     async provision(req: CloudProvisionRequest): Promise<CloudHandle> {
       const log = req.onLog ?? (() => {});
-      const source = resolveBase(req, currentBase(readPreparedState(deps.home())), deps.home());
+      const source = resolveBase(req, flavor.currentBase(deps.home()), deps.home(), flavor);
       const { cpus, memoryGB, diskGB } = parseVzSize(req.size);
+      if (!flavor.growsDisk && diskGB !== VZ_DISK_GB) {
+        throw new UserFacingError(
+          `${flavor.name}: size '${req.size ?? ''}' sets a disk, but ${flavor.name} boxes keep the base's ${String(VZ_DISK_GB)} GB disk; use <cpus>x<memGB>`,
+        );
+      }
       await admit('a new box', memoryGB * GIB);
       const id = newSandboxId(prefix);
       const dir = boxDir(id);
@@ -540,23 +548,25 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         // From a checkpoint the new instance-id is what makes cloud-init take the new key,
         // hostname and network config instead of the source box's.
         const instanceId = `${id}-${randomBytes(4).toString('hex')}`;
-        await deps.writeSeedIso(join(dir, 'seed.iso'), {
-          metaData: metaData({ instanceId, hostname: id }),
-          userData: boxUserData({
-            pubkey: key.publicKey,
-            boxName: req.name,
-            boxEnv: seedBoxEnv(req.env),
-          }),
-          networkConfig: networkConfig(),
+        const seedDisks = await flavor.writeSeed({
+          boxDir: dir,
+          sandboxId: id,
+          instanceId,
+          hostname: id,
+          boxName: req.name,
+          publicKey: key.publicKey,
+          boxEnv: seedBoxEnv(req.env),
+          deps,
         });
         await writeVmConfig(dir, {
           version: 1,
           kind: 'linux',
           cpus,
           memoryMiB: memoryGB * 1024,
-          disks: [{ path: BASE_DISK }, { path: 'seed.iso', readOnly: true }],
+          disks: [{ path: BASE_DISK }, ...seedDisks],
           hostname: id,
           console: true,
+          ...(flavor.display ? { display: flavor.display } : {}),
         });
         await note(
           id,
