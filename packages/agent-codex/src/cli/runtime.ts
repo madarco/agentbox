@@ -31,6 +31,7 @@ import {
 import { confirm, log, spinner } from '@agentbox/cli-kit';
 import { codexAccountIdentity } from './account-identity.js';
 import { codexLoginBinding } from './login-binding.js';
+import { signInToCodexBrowser } from './browser-login.js';
 import { codexAuthAvailable } from './host-creds.js';
 import { runGuidedLogin } from '@agentbox/cli-kit';
 import { loadPtyBackend } from '@agentbox/cli-kit';
@@ -71,8 +72,13 @@ async function runCodexLoginContainer(
 async function signInToCodex(
   image: string,
   extraArgs: string[],
-  opts: { passthrough?: boolean; volume?: string } = {},
+  opts: { passthrough?: boolean; volume?: string; loginMode?: 'browser' } = {},
 ): Promise<SignInResult> {
+  if (opts.loginMode === 'browser') {
+    if (!opts.volume)
+      return { ok: false, error: 'Codex browser login requires a named account volume.' };
+    return signInToCodexBrowser(image, opts.volume);
+  }
   const passthrough = async (): Promise<SignInResult> => {
     const exitCode = await runCodexLoginContainer(image, extraArgs, opts.volume);
     return exitCode === 0

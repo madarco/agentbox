@@ -120,6 +120,12 @@ export async function runAgentLogin(opts: RunAgentLoginOptions): Promise<RunAgen
   const { spec } = opts;
 
   const backend = await loadPtyBackend();
+  if (opts.signal?.aborted) {
+    const error = 'login aborted';
+    writeLog('aborted');
+    opts.onPhase('error', { error });
+    return { ok: false, error };
+  }
   if (!backend) {
     const error = 'pty-unavailable: the node-pty prebuild is not installed';
     opts.onPhase('error', { error });
@@ -176,11 +182,12 @@ export async function runAgentLogin(opts: RunAgentLoginOptions): Promise<RunAgen
         setPhase('error', { error });
         finish({ ok: false, error });
       };
-      if (opts.signal.aborted) onAbort();
-      else {
-        opts.signal.addEventListener('abort', onAbort, { once: true });
-        disposers.push(() => opts.signal?.removeEventListener('abort', onAbort));
+      if (opts.signal.aborted) {
+        onAbort();
+        return;
       }
+      opts.signal.addEventListener('abort', onAbort, { once: true });
+      disposers.push(() => opts.signal?.removeEventListener('abort', onAbort));
     }
 
     // Poll for the caller's input; only consume one while actually awaiting it.

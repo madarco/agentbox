@@ -215,6 +215,8 @@ export interface AgentRuntime {
     extraArgs: string[],
     o: {
       passthrough?: boolean;
+      /** Explicit browser OAuth for a supported named-account login. */
+      loginMode?: 'browser';
       /**
        * Sign in against this volume instead of `sharedVolume` — a named LLM
        * account's. The login must then leave the shared volume, the legacy

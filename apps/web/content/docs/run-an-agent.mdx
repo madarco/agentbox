@@ -148,6 +148,26 @@ It is never read from the command line, which would leave it in your shell
 history. A pipe that sends the token and never closes is fine: the read ends
 once a full line has arrived and the pipe goes quiet.
 
+For a named Codex account, `--browser` uses the normal browser OAuth flow and
+its localhost callback instead of device-code login:
+
+```bash
+agentbox credentials --local add codex work --login --browser
+agentbox credentials --local renew codex work --browser
+```
+
+Open the printed URL in a browser on the computer running AgentBox and leave
+the command running until sign-in completes. Docker is still required for the
+isolated login helper. The credential stays in the selected named account;
+these commands do not sign in the desktop/default account. Renewal signs in
+again and then pushes the result to boxes using that account. Use `--box <box>`
+to limit the push to selected boxes; repeat the option for more than one.
+
+Browser mode needs an available localhost callback port. If another process
+owns it, the command fails without interrupting that process or falling back
+to device-code login. `--browser` is only for named Codex logins and cannot be
+combined with `--headless`, `--code`, or `--skip-sign-in`.
+
 `default` is always the agent's own login, so a setup token or API key needs a
 name (`credentials add claude ci --setup-token`). To have new boxes use it, make
 it the default with `agentbox credentials use claude ci --global`.

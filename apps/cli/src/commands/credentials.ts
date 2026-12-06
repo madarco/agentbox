@@ -408,6 +408,7 @@ export const credentialsCommand = new Command('credentials')
       )
       .usage('[options] <agent> <name>')
       .option('--login', 'sign in with the browser (the OAuth login)')
+      .option('--browser', 'use browser OAuth with a localhost callback for a named Codex login')
       .option(
         '--setup-token',
         'store a long-lived setup token (never refreshes; fine for many boxes at once)',
@@ -442,6 +443,7 @@ export const credentialsCommand = new Command('credentials')
         'push only to this box (id or name; repeatable); the box must be on the account. For a setup token or API key, its agent restarts on it',
         (v: string, acc: string[] = []) => [...acc, v],
       )
+      .option('--browser', 'use browser OAuth with a localhost callback for a named Codex login')
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code, then push it')
       .action(
