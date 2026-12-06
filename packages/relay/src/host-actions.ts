@@ -21,6 +21,7 @@ import {
   repoNotInBoxMessage,
   resolveProjectWorktree,
   worktreeLabel,
+  toBoxWorkspacePath,
 } from './worktree.js';
 import { execa } from 'execa';
 import { toHttpsUrl } from './git-pat.js';
@@ -1919,7 +1920,7 @@ export function resolveCloudGitTarget(args: {
 }): CloudGitTarget {
   const top =
     args.probe && args.probe.exitCode === 0
-      ? posix.normalize(args.probe.top).replace(/(.)\/+$/, '$1')
+      ? toBoxWorkspacePath(posix.normalize(args.probe.top).replace(/(.)\/+$/, '$1'))
       : null;
   if (args.registered && args.registered.length > 0) {
     const trees = args.registered;
@@ -1992,7 +1993,7 @@ async function runGitRpc(
   // one, or its branch lands in the wrong repository (box-sources A10). The
   // path and the toplevel are the BOX's answers, so a nested repo is accepted
   // only when the host has it as a seeded repo (see resolveCloudGitTarget).
-  const requestedPath = params.path ?? '/workspace';
+  const requestedPath = toBoxWorkspacePath(params.path ?? '/workspace');
   const registered = listsEveryRepo(deps.worktrees) ? deps.worktrees : undefined;
   let probe: { exitCode: number; top: string } | null = null;
   // `/workspace` is the root repo, unless the box has none there (a folder of
