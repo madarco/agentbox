@@ -182,6 +182,11 @@ agentbox credentials renew claude default   # sign in again, then push the login
 agentbox credentials renew claude work --skip-sign-in   # the stored login is fine; only a box lost it
 ```
 
+With a [control box](/docs/deployed-hub) on another machine, `renew` pushes the login to the
+control box's boxes and, when this machine's hub has boxes on the account (a [vz](/docs/vz) VM, a
+docker box built here), to those through this machine's hub. `--box` sends each box to the hub that
+owns it.
+
 Without a terminal, `renew` (like `add --login`) prints the sign-in URL; finish
 with `agentbox credentials renew claude work --code <CODE>`, which then pushes
 the login out.
@@ -511,7 +516,9 @@ export const agentSpec = {
   install: { kind: 'npm', package: 'demo-cli' },
   dockerVolume: 'agentbox-demo-config',
   staticPaths: [{ hostHomeRel: ['.demo'], boxDir: '/home/vscode/.demo' }],
-  credential: {/* where its login lives, on the box and in the host backup */},
+  credential: {
+    /* where its login lives, on the box and in the host backup */
+  },
   forwardedEnvKeys: [],
   boxRunEnv: {},
   caps: { resume: false, teleport: 'stub', activitySource: [] },

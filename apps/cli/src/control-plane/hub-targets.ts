@@ -7,6 +7,7 @@
  */
 import { boxOwningHubIsLocal, type HubOwned } from '@agentbox/core';
 import type { HubTarget } from '../commands/hub.js';
+import type { HubApiClient } from './hub-api-client.js';
 
 /** `local` is the hub on this machine, `remote` a control box elsewhere. */
 export type HubName = 'local' | 'remote';
@@ -78,4 +79,52 @@ export async function resolveHubTargets(urlFlag?: string): Promise<HubTargetEntr
     localBoxCount(),
   ]);
   return hubTargetsFrom(primary, local, count);
+}
+
+/** How a hub is headed when a command shows more than one: `This Mac`, `Control box <host>`. */
+export function hubHeading(hub: { name: HubName; url: string }): string {
+  if (hub.name === 'local') return process.platform === 'darwin' ? 'This Mac' : 'This computer';
+  try {
+    return `Control box ${new URL(hub.url).host}`;
+  } catch {
+    return 'Control box';
+  }
+}
+
+/** One hub a command asks, with the client to ask it through (null: it could not be reached). */
+export interface HubClientEntry {
+  name: HubName;
+  url: string;
+  active: boolean;
+  /** This machine's hub owns boxes here (always false on the active entry). */
+  owns: boolean;
+  client: HubApiClient | null;
+}
+
+/**
+ * A client per hub of {@link resolveHubTargets}, for the commands that read or
+ * act on every hub (`hub approvals`, `credentials renew`). `urlFlag` pins one
+ * hub, as it always did. This machine's hub beside a control box is started
+ * only when it owns boxes here; otherwise its client is still returned, and a
+ * call to it failing means it has nothing to say.
+ */
+export async function resolveHubClients(urlFlag?: string): Promise<HubClientEntry[]> {
+  const { resolveHubApiTarget } = await import('../commands/control-plane.js');
+  const { HubApiClient } = await import('./hub-api-client.js');
+  const toClient = (t: { url: string; apiKey: string } | null): HubApiClient | null =>
+    t ? new HubApiClient(t) : null;
+  const entries = urlFlag
+    ? (await resolveHubTargets(urlFlag)).slice(0, 1)
+    : await resolveHubTargets();
+  return Promise.all(
+    entries.map(async (e): Promise<HubClientEntry> => {
+      const owns = !e.active && (e.localBoxes ?? 0) > 0;
+      const target = e.active
+        ? await resolveHubApiTarget(urlFlag)
+        : await resolveHubApiTarget(undefined, { preferLocal: true, quiet: !owns }).catch(
+            () => null,
+          );
+      return { name: e.name, url: e.url, active: e.active, owns, client: toClient(target) };
+    }),
+  );
 }

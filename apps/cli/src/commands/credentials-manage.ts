@@ -33,7 +33,12 @@ import type {
 } from '../control-plane/hub-api-client.js';
 import { agentLoginSpec, runAgentLogin } from '../agents/command/login.js';
 import { PASTED_KIND_NOUN, readPastedSecret } from '../lib/account-login.js';
-import { fanOutLogin } from '../lib/login-fanout.js';
+import {
+  fanOutLogin,
+  fanOutLoginTo,
+  localBoxesOnAccount,
+  renewTargets,
+} from '../lib/login-fanout.js';
 import {
   ACCOUNT_HEADERS,
   KIND_TEXT,
@@ -434,7 +439,16 @@ export async function renewCommand(
     // rewrites it into every running box on it); `--box` then restarts those
     // boxes' agents on it, and `--skip-sign-in` re-applies the stored token.
     // `--box` first: a typo must fail before the token is replaced.
-    const boxIds = opts.box?.length ? await boxIdsOf(opts.box) : undefined;
+    const boxes = opts.box?.length ? await boxRefsOf(opts.box) : undefined;
+    // The pasted token lands on the configured hub; this machine's hub holds
+    // its own copy, which only `--local` replaces.
+    const here = (await onRemoteHub()) ? boxes?.filter((b) => b.local) : undefined;
+    if (here?.length) {
+      throw new Error(
+        `${here.map((b) => b.ref).join(', ')} ${here.length === 1 ? 'runs' : 'run'} on this computer's hub, which keeps its own ${accountRefText(agent, id)}; renew it there with --local`,
+      );
+    }
+    const boxIds = boxes?.map((b) => b.id);
     if (!opts.skipSignIn && !(await addPasted(agent, id, account.kind, true))) {
       process.exitCode = 1;
       return;
@@ -485,16 +499,43 @@ export async function renewCommand(
       throw new Error(`the hub did not take the new login: ${mine.reason}`);
     }
   }
-  await fanOutLogin(agent, hubId, {
-    ...hubOpts(),
-    ...(opts.box?.length ? { boxIds: await boxIdsOf(opts.box) } : {}),
-  });
+  // Beside a control box, this machine's boxes are renewed through its own hub,
+  // under this PC's name for the account (decision 7 of the local-hub plan).
+  await fanOutLoginTo(
+    agent,
+    renewTargets({
+      remote,
+      preferLocal: localOnly,
+      hubId,
+      localId,
+      localBoxes: remote && !opts.box?.length ? await localBoxesOnAccount(agent, localId) : 0,
+      ...(opts.box?.length ? { boxes: await boxRefsOf(opts.box) } : {}),
+    }),
+  );
 }
 
-/** `--box` values (ids, names or unique prefixes) as box ids, from the hub's list. */
-async function boxIdsOf(refs: readonly string[]): Promise<string[]> {
-  const { withHubClient } = await import('../control-plane/with-hub.js');
-  const boxes = (await withHubClient(hubOpts(), (c) => c.listBoxes())) ?? [];
+/**
+ * `--box` values (ids, names or unique prefixes) as box ids, each with whether
+ * this machine's hub owns it: from every hub `ls` reads, or with `--local` from
+ * this machine's hub alone.
+ */
+async function boxRefsOf(
+  refs: readonly string[],
+): Promise<{ ref: string; id: string; local: boolean }[]> {
+  let boxes: { id: string; name?: string; local: boolean }[];
+  if (localOnly) {
+    const { withHubClient } = await import('../control-plane/with-hub.js');
+    const listed = (await withHubClient(hubOpts(), (c) => c.listBoxes())) ?? [];
+    boxes = listed.map((b) => ({ id: b.id, ...(b.name ? { name: b.name } : {}), local: true }));
+  } else {
+    const { fetchBoxListing } = await import('../control-plane/hub-list.js');
+    const listing = await fetchBoxListing({ live: true });
+    boxes = listing.boxes.map((b) => ({
+      id: b.id,
+      ...(b.name ? { name: b.name } : {}),
+      local: b.hub.name === 'local',
+    }));
+  }
   return refs.map((ref) => {
     const hits = boxes.filter(
       (b) => b.id === ref || b.name === ref || (ref.length >= 4 && b.id.startsWith(ref)),
@@ -506,7 +547,7 @@ async function boxIdsOf(refs: readonly string[]): Promise<string[]> {
           : `${ref} matches ${String(hits.length)} boxes; use its id`,
       );
     }
-    return hits[0]!.id;
+    return { ref, id: hits[0]!.id, local: hits[0]!.local };
   });
 }
 

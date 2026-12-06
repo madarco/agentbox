@@ -1,6 +1,6 @@
 # Local boxes beside a remote hub (the local-hub exception)
 
-Status: **ready to implement** (2026-12-06). Every open question is decided (see "Decisions").
+Status: **Phases 1-2 done** (2026-12-06; Phase 1 in #680). Every open question is decided (see "Decisions").
 Release-scoped: it ships with the multi-user hub now on `nightly`, so a user who configures a remote
 hub keeps their local docker boxes and Apple VZ VMs.
 
@@ -268,6 +268,13 @@ signature; multi-hub later swaps its body.
 | `apps/cli/src/commands/control-plane.ts:1955` (`hub approvals list`) and `:1989` (`answer`) | the configured hub only | Read both sources, one section per hub; `answer` goes to the hub the id came from (an id is looked up on each hub). |
 | `apps/cli/src/commands/credentials-manage.ts:497` (`boxIdsOf` for `--box`) | one hub's `listBoxes()` | Resolve refs from the merged listing; group ids by hub. |
 | `apps/cli/src/lib/login-fanout.ts:32` (`fanOutLogin`) | one hub, chosen by `preferLocal` | Decision 7: with a remote hub configured and `localBoxes > 0`, run the renew on the control box and on the local hub, each for its own boxes. `--box` ids go to the hub that owns each. |
+
+As built: `hub approvals` and `credentials renew` read the hubs through `resolveHubClients`
+(`apps/cli/src/control-plane/hub-targets.ts`); `--json` tags each approval with `hub` only when two
+hubs answered. A pasted kind (setup token, API key) renewed with `--box` naming a box on this
+machine's hub is refused with a pointer to `--local`: the pasted token lands on the control box,
+and this machine's hub keeps its own copy. A git op's own `not_found` (a branch git could not find)
+is not retried on the other hub (`onOwningHub` in `git.ts`).
 
 Intentionally single-hub, no change: `hub boxes list` (`control-plane.ts:1921`, has `--url`), `hub
 pull` / `hub adopt` (`resolveHubBox`, `hub.ts:529`, the control box by definition), and the hub-owned

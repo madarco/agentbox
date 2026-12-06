@@ -167,6 +167,8 @@ The PROJECT column of `agentbox ls` names each box's project the same way the hu
 
 With a [control box](/docs/deployed-hub) on another machine, `agentbox ls` also lists the boxes this machine's own hub runs (a [vz](/docs/vz) VM, a docker box built here) in a second section. The control box's boxes come first under `Control box <host>`, then this machine's under `This Mac`; each section has its own project grouping and its own offline note, so a control box that is down or refuses this computer shows its last known boxes (or the re-login hint) while the boxes here stay live. This machine's hub is asked only when it is running or owns a box here, and is started for the listing only in the second case. With no control box, or when the control box is this machine (`hub expose`), there is one hub and one list, as before. `ls --json` stays one flat array; every box carries `hub: {name, url}`, where `name` is `local` (this machine's hub) or `remote` (the control box). The last answer of each hub is cached for offline use in `~/.agentbox/hub-boxes-cache.<key>.json` (no token in it).
 
+Every command that acts on one box (`start`, `stop`, `destroy`, `agentbox git push|pull|checkout|branch`, …) goes to the hub that owns it: a box on this machine through this machine's hub, a cloud box through the control box. `agentbox assign` refuses a box on this machine's hub in one line, since owners exist only on a hub with users.
+
 `agentbox ls` also links each box's desktop: the URL column carries a `(VNC)` hyperlink next to the box's web URL. On docker and hetzner it points straight at the box; on the cloud providers it points at the hub, which mints a fresh signed URL when you click (their signed URLs expire, so a printed one would be dead by then).
 
 `url` and `screen` resolve the box's live endpoint through the hub, so they work the same against a local hub and a remote control box — on every provider. `--loopback` is the one exception: it means "the `127.0.0.1` URL on _this_ machine", which a remote control box can't answer, so it resolves locally against the provider. If the box is **paused or stopped**, they start it first (a stale preview URL would 404 and a stopped box serves nothing) and print a one-line notice to **stderr** — so `--print` output on stdout stays clean and pipeable while the side effect stays visible.
@@ -1128,8 +1130,8 @@ agentbox hub status
 # the top-level commands ARE the hub commands: `agentbox start|stop|pause|unpause`
 # and `agentbox destroy <box>` drive a hub box directly, no `hub boxes` subcommand.
 agentbox hub boxes list                 # the PC's admin view of the hub's registry
-agentbox hub approvals list
-agentbox hub approvals answer <id> y
+agentbox hub approvals list             # beside a control box: one section per hub
+agentbox hub approvals answer <id> y    # answered on the hub that holds the id
 
 # The hub's box-creation queue (where background `-i` cloud runs go)
 agentbox hub jobs list

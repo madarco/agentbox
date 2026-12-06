@@ -116,7 +116,7 @@ export function hubApiTargetFrom(
 }
 
 /** Print a hub failure and set the matching exit code. Never throws. */
-function reportHubError(err: unknown, url: string): void {
+export function reportHubError(err: unknown, url: string): void {
   if (err instanceof HubApiError) {
     log.error(err.message);
     const hint = hintForApiError(err);

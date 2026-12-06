@@ -1081,6 +1081,12 @@ agentbox hub jobs list                   # the control box's box-creation queue
 agentbox hub jobs show <jobId>
 ```
 
+With boxes on this machine too (a [vz](/docs/vz) VM, a docker box built here), `hub approvals list`
+also reads this machine's hub and prints one section per hub, `Control box <host>` then `This Mac`;
+`--json` stays one flat array and tags each approval with `hub` (`remote` or `local`). `answer` looks
+the id up on the control box, then on this machine's hub, and answers it where it is. `--url` asks
+one hub only.
+
 Lifecycle runs through the control box's `/api/v1` in both modes, so the **top-level** commands are
 the hub commands — there is no separate `hub boxes start|stop|…|rm`. `agentbox start|stop|pause|unpause`
 and `agentbox destroy` drive a control-box box directly, resolving it by name (adopting it first if
