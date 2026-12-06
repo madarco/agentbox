@@ -21,7 +21,8 @@
                 "e2b",
                 "digitalocean",
                 "remote-docker",
-                "vz"
+                "vz",
+                "vz-macos"
               ]
             },
             {
@@ -71,6 +72,10 @@
           "type": "string",
           "minLength": 1
         },
+        "defaultCheckpointVzMacos": {
+          "type": "string",
+          "minLength": 1
+        },
         "size": {
           "type": "string",
           "minLength": 1
@@ -104,6 +109,10 @@
           "minLength": 1
         },
         "sizeVz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sizeVzMacos": {
           "type": "string",
           "minLength": 1
         },
@@ -179,6 +188,10 @@
           "minLength": 1
         },
         "imageVz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "imageVzMacos": {
           "type": "string",
           "minLength": 1
         },
