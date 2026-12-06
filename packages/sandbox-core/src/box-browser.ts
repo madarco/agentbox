@@ -57,9 +57,12 @@ export function desktopOpenCommand(target: string): string {
  * A `bash -lc` command, run as the box's desktop user (`vscode`), that opens
  * `target` in the browser on the box's screen.
  *
- * - Hyprland: the guest's own Chromium, started by the compositor
- *   (`hyprctl dispatch exec`) so it lands on the screen and outlives this exec.
- *   Falls back to the xvnc launch when either is missing.
+ * - Hyprland: Omarchy's own `omarchy-launch-browser` (the default browser,
+ *   started as a session unit so it outlives this exec, then focused). It needs
+ *   the compositor's `HYPRLAND_INSTANCE_SIGNATURE`, which an SSH exec lacks.
+ *   A Chrome profile lock naming another host (bases baked before the bake
+ *   cleared it) makes Chrome refuse to start, so that lock is dropped first.
+ *   Falls back to the xvnc launch when there is no session or launcher.
  * - macOS: `open` in the logged-in console session (`launchctl asuser`, which
  *   needs root; plain `open` from an SSH session can fail to reach
  *   LaunchServices). The guest's default browser, Safari unless changed.
@@ -73,11 +76,14 @@ export function boxBrowserCommand(desktop: BoxDesktop, target: string): string {
     );
   }
   if (desktop === 'hyprland') {
-    // Hyprland hands the exec string to `sh -c`, so the URL is quoted twice.
-    const inner = shellQuote(`/usr/bin/chromium --new-window ${url}`);
     return (
-      `if command -v hyprctl >/dev/null 2>&1 && [ -x /usr/bin/chromium ]; then ` +
-      `hyprctl dispatch exec -- ${inner} >/dev/null && exit 0; fi; ` +
+      `export XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; ` +
+      `sig=$(ls -t "$XDG_RUNTIME_DIR/hypr" 2>/dev/null | head -1); ` +
+      `if [ -n "$sig" ] && command -v omarchy-launch-browser >/dev/null 2>&1; then ` +
+      `for d in "$HOME/.config/google-chrome" "$HOME/.config/chromium"; do ` +
+      `l=$(readlink "$d/SingletonLock" 2>/dev/null) || continue; ` +
+      `[ "\${l%-*}" = "$(hostname)" ] || rm -f "$d"/Singleton*; done; ` +
+      `HYPRLAND_INSTANCE_SIGNATURE="$sig" omarchy-launch-browser ${url} >/dev/null 2>&1 && exit 0; fi; ` +
       desktopOpenCommand(target)
     );
   }

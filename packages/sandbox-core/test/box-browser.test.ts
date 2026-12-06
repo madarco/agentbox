@@ -21,6 +21,9 @@ describe('boxBrowserCommand', () => {
   it('quotes the URL so a shell sees it as one word', () => {
     expect(boxBrowserCommand('xvnc', url)).toContain(`'https://idp.test/a?x=1&y='\\''q'\\'''`);
     expect(boxBrowserCommand('macos', url)).toContain('/usr/bin/open ');
-    expect(boxBrowserCommand('hyprland', url)).toContain('hyprctl dispatch exec -- ');
+    const hypr = boxBrowserCommand('hyprland', url);
+    expect(hypr).toContain(`omarchy-launch-browser 'https://idp.test/a?x=1&y='\\''q'\\''' `);
+    expect(hypr).toContain('HYPRLAND_INSTANCE_SIGNATURE="$sig"');
+    expect(hypr).not.toContain('xdg-open');
   });
 });

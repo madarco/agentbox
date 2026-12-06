@@ -258,6 +258,8 @@ const GENERALISE = [
   'sudo journalctl --rotate >/dev/null 2>&1; sudo journalctl --vacuum-time=1s >/dev/null 2>&1',
   'sudo rm -f /var/log/agentbox/*.log.prev',
   'rm -f ~/.bash_history',
+  // Chrome's lock names the bake host; on a box (another hostname) it refuses to start.
+  'rm -f ~/.config/google-chrome/Singleton* ~/.config/chromium/Singleton*',
   'sudo fstrim -av >/dev/null 2>&1 || true',
   'sync',
 ].join('; ');

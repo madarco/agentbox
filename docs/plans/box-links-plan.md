@@ -84,8 +84,16 @@ rewritten port fails the login.
   `sandbox-core/src/box-browser.ts`) prefers it and falls back to `agent-browser open
   --headed`. Runs as `vscode`. `box.vncEnabled` is the record's flag, on by default.
 - **vz-omarchy**: greetd logs `vscode` into Hyprland; `/etc/profile.d/agentbox.sh`
-  exports `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `DISPLAY=:0`. The guest's own Chromium is
-  `/usr/bin/chromium`; `hyprctl dispatch exec` starts it as a child of the compositor.
+  exports `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY`, `DISPLAY=:0`. The guest's browser is
+  Google Chrome (`google-chrome-stable`, the default `.desktop`), and there is no
+  `/usr/bin/chromium`. Hyprland's config is Lua, so `hyprctl dispatch exec -- "<cmd>"` is a
+  Lua syntax error; `hyprctl` also needs `HYPRLAND_INSTANCE_SIGNATURE` (the newest dir under
+  `$XDG_RUNTIME_DIR/hypr`), which an SSH exec lacks. What works (measured on a live box):
+  `HYPRLAND_INSTANCE_SIGNATURE=<sig> omarchy-launch-browser <url>`, Omarchy's own launcher,
+  which starts the default browser as a user unit and focuses it. Bases baked so far
+  carry Chrome's `SingletonLock` naming the bake host (`vzobake-…`), and Chrome on a box
+  (another hostname) refuses to start with it, so the launch drops a lock that names
+  another host, and the bake now removes it while generalising.
 - **vz-macos**: Screen Sharing with `vscode` auto-logged in. No agent-browser. `open
   <url>` in the console session (`launchctl asuser <uid>`) uses the guest's default
   browser (Safari).
