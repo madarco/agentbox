@@ -232,6 +232,9 @@ export interface Box {
   // True for a service bot (openclaw); absent for a coding-agent box, whose
   // backup would be a directory copy nobody asked for.
   supportsBackup?: boolean;
+  // The box opens in a native window on the hub's Mac (`POST /boxes/{id}/display`):
+  // vz-macos and vz-omarchy. Absent for everything else.
+  nativeScreen?: boolean;
   // Every reporting agent's activity + session title, keyed by agent id. THE
   // source; the five named fields below are its derived projection, kept because
   // the macOS tray decodes the three title keys BY NAME and a client older than

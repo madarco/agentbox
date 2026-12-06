@@ -127,6 +127,7 @@ import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-s
 import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
+import { handleScreenRequest, installScreenUpgrade } from './app/(boxes)/lib/screen-proxy';
 import { historyBoxes } from './app/(history)/lib/history-boxes';
 import {
   buildContribution,
@@ -985,6 +986,9 @@ async function main(): Promise<void> {
     logger: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
     // Next parses req.url itself when parsedUrl is omitted.
     uiHandler: (req, res) => {
+      // The box screen proxy authenticates by its own ticket and never reaches
+      // Next (lib/screen-proxy.ts).
+      if (handleScreenRequest(req, res)) return;
       // Stamp the loopback verdict for the peer-gated Next routes (custody
       // byte-read). We own the socket here, so req.socket.remoteAddress is the real
       // peer; STRIP any client-supplied copy first so a remote caller can't forge
@@ -1029,6 +1033,10 @@ async function main(): Promise<void> {
   // handle's in-process prompt map for approvals (block mode); the notifier drives
   // the /api/events SSE stream. __AGENTBOX_BOX_SOURCE (the Store) is kept for the
   // deferred poll-mode path only.
+  // The screen proxy's WebSocket (noVNC's RFB stream). Only `Upgrade: websocket`
+  // is taken; see installScreenUpgrade for what happens to the rest.
+  installScreenUpgrade(daemon.handle.server, { ownsUpgrades: !dev });
+
   globalThis.__AGENTBOX_BOX_SOURCE = daemon.handle.store;
   relayForMcp = daemon.handle;
   // Skill proposals from boxes (hub-skills Phase 7): one approval each, in the

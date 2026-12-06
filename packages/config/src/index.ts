@@ -43,6 +43,7 @@ export {
   CLOUD_PROVIDER_NAMES,
   HUB_ROUTABLE_PROVIDER_NAMES,
   isHubRoutableProvider,
+  hasNativeScreen,
   isProviderKind,
   providerMeta,
   providerKeyCap,

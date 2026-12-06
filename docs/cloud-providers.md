@@ -1636,9 +1636,12 @@ What differs:
   5 s (launchd job, VNC up); Screen Sharing answers VNC auth on 5900 with the
   per-box password; noVNC answers through `previewUrl(6080)`; stop 6-7 s, start
   7 s.
-- **Not yet**: noVNC through the hub route (Phase 4), save/restore and
-  checkpoints, Git LFS (not in the Command Line Tools), agents other than the
-  four above.
+- **Web screen**: noVNC 1.6 picks Apple's DH auth (type 30) from Screen Sharing's
+  `[30, 33, 36, 2, 35]` and stops at a credentials form, so every boot patches the
+  guest's `core/rfb.js` to take classic VNC auth (type 2) when no user name is given
+  (`macos-novnc.ts`); the hub route then works as for the other kinds.
+- **Not yet**: save/restore and checkpoints, Git LFS (not in the Command Line
+  Tools), agents other than the four above.
 
 ### vz-omarchy (preview)
 
@@ -1674,6 +1677,21 @@ seed writer and the display.
   noVNC on 127.0.0.1:6080; `agentbox-vnc-start` is the Omarchy one. noVNC and websockify
   are not packaged for Arch Linux ARM, so they come from pinned releases. In the native
   window VZ sends Command as HID Left GUI, which Hyprland reads as Super; no helper change.
+- **No lock**: Omarchy 4.6's own shell locks after 5 idle minutes (separately from
+  hypridle); `VzFlavor.bootCommand` sets its `stay-awake` state file on every boot and
+  restore.
+
+### The screen, every vz kind
+
+`nativeScreen` (a provider capability and a Box payload fact) marks the kinds with a
+native window: vz-macos and vz-omarchy (a `vz` Linux box has no `display`). `POST
+/api/v1/boxes/:id/display` (`show`/`hide`) and `GET /api/v1/boxes/:id/screenshot` drive the
+helper through `packages/sandbox-vz/src/display.ts`; `agentbox screen --native` and the tray's
+Show Screen call the route. Web VNC is the generic `/boxes/:id/vnc`; from another device the
+hub serves it through its screen proxy (`app/(boxes)/lib/screen-proxy.ts`: a ticket naming
+the box and the minting organization, the box's noVNC loopback port resolved again on each
+request, HTTP and the WebSocket spliced to it with the box's headers cut to an allowlist, the
+page CSP-sandboxed so it never shares the hub's origin). See the apple-vz plan, Phase 4.
 
 ## 4. Authentication
 

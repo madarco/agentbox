@@ -48,6 +48,7 @@ GET    /api/v1/boxes/:id/file                                     member
 GET    /api/v1/boxes/:id/git                                      member
 GET    /api/v1/boxes/:id/logs                                     member
 GET    /api/v1/boxes/:id/perf                                     member
+GET    /api/v1/boxes/:id/screenshot                               member
 GET    /api/v1/boxes/:id/services                                 member
 GET    /api/v1/boxes/:id/skills                                   member
 GET    /api/v1/boxes/:id/stream                                   member
@@ -163,6 +164,7 @@ POST   /api/v1/boxes/:id/attach                                   member
 POST   /api/v1/boxes/:id/backup                                   member
 POST   /api/v1/boxes/:id/checkpoint                               member
 POST   /api/v1/boxes/:id/clone                                    member
+POST   /api/v1/boxes/:id/display                                  member
 POST   /api/v1/boxes/:id/exec                                     member
 POST   /api/v1/boxes/:id/git/:op                                  member
 POST   /api/v1/boxes/:id/instructions/apply                       member

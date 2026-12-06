@@ -613,9 +613,74 @@ locked (above), so a captured image is still to be checked with the screen unloc
 window leaves the window server's list (while locked, closed windows stayed listed as on screen until the
 process exited, plain AppKit windows included).
 
-Left for Phase 4: the `POST /api/v1/boxes/:id/display` route in the hub (and a screenshot route), `agentbox
-screen --native`, the tray's "Show screen", and web VNC from another
-device (noVNC against each guest's VNC server, then the route a remote browser takes).
+Built, the rest (2026-12-06, `feat/vz-phase4`).
+
+- **Capability.** `ProviderCapabilities.nativeScreen` (vz-macos, vz-omarchy; a `vz` Linux box has no
+  `display` in its `vm.json`, so it is headless and gets no window). The Box payload carries `nativeScreen:
+  true` from `hasNativeScreen(provider)`, absent otherwise. The field is optional on an SDK-re-exported type,
+  so the published provider SDK needs no republish for it.
+- **Routes.** `POST /api/v1/boxes/:id/display` (`{action: show|hide}` → `{windowOpen, opened?}`, oRPC contract
+  in `packages/hub-api/src/boxes.ts`) and `GET /api/v1/boxes/:id/screenshot` (`image/png`, a plain route
+  documented in `openapi.ts`). Backend slice `app/(boxes)/lib/box-display.ts`, which calls
+  `showBoxWindow` / `hideBoxWindow` / `captureBoxWindow` in `packages/sandbox-vz/src/display.ts` (a
+  screenshot opens a closed window for 800 ms and closes it again). Any other box 409s with its reason (a `vz`
+  box: headless, use `agentbox screen`; another provider: no native window). Members may call both (the
+  `POST /boxes/:id/:action` access rule).
+- **CLI.** `agentbox screen <box> --native [--hide]` and `--screenshot <file>`, both through the owning hub
+  (`withOwningHub`), never the helper.
+- **Tray.** "Show Screen" in the box menu and the detail window, offered when the payload says
+  `nativeScreen` and the box runs (tray branch `feat/vz-screen`; its `CLAUDE.md` lists the route).
+- **Web VNC, every kind.** The existing `GET /boxes/:id/vnc` path already served all three kinds on this
+  Mac (a 302 to the box's loopback noVNC). Measured through it, the RFB greetings over the noVNC WebSocket
+  [T]: Linux Xvnc `RFB 003.008`, security types `[2]`; Omarchy wayvnc `RFB 003.008`, `[1]`; macOS Screen
+  Sharing `RFB 003.889`, `[30, 33, 36, 2, 35]`. noVNC 1.6 picks type 30 (Apple Diffie-Hellman, which wants a
+  macOS user name and password) from that list and stops at a credentials form, so `vz-macos` now patches
+  the guest's `core/rfb.js` at every boot to take type 2 (classic VNC auth, the box's VNC password) when no
+  user name is given (`macos-novnc.ts`, idempotent; fold it into the next macOS bake).
+- **Omarchy idle lock.** Omarchy 4.6's own shell locks the session after 5 idle minutes, apart from the
+  hypridle config the bake empties, and asks for a password nobody knows; there is no unlock over IPC.
+  `VzFlavor.bootCommand` (new: run as the box user after every boot and restore, best effort) sets Omarchy's
+  `stay-awake` state file. Fold it into the next Omarchy bake too.
+- **Remote web VNC: route (a), the PC hub reachable from the device.** Picked because it needs no new
+  channel. The noVNC address a vz box (or a docker/hetzner/DO forward) gives is the hub machine's loopback,
+  which a phone cannot open. When `/boxes/:id/vnc` sees a non-loopback peer and a host-local URL, it mints a
+  **screen ticket** (random 32-char token naming the box and the organization scope that minted it, never a
+  port; idle 15 min, at most 12 h, in the hub process's memory) and redirects to
+  `/screen/<ticket>/vnc.html?…&path=screen/<ticket>/websockify`. `server.ts` serves `/screen/*` before Next:
+  each request checks the box is still in that organization and resolves its current noVNC loopback port
+  again (cached 2 s for the page's burst of module loads; a WebSocket always asks afresh), so a port another
+  box's forward took over is never reached. Plain HTTP is proxied to `127.0.0.1:<port>`, and only
+  `Upgrade: websocket` requests are taken (`shouldUpgradeCallback`; an `h2c` upgrade stays an ordinary
+  request) and spliced onto it, after the box's handshake is rebuilt from an allowlist (a non-101 is
+  refused); an open viewer is closed when its ticket reaches 12 h (`app/(boxes)/lib/screen-proxy.ts`). The
+  ticket is the capability (minting it
+  needed a signed-in member), and the box's page cannot reach the hub: responses carry `Content-Security-Policy:
+  sandbox allow-scripts …` without `allow-same-origin`, so the page runs in an opaque origin; cookies,
+  `Authorization` and `x-agentbox-*` headers never reach the box, and only an allowlist of the box's response
+  headers reaches the browser (no `Set-Cookie`, no `Clear-Site-Data`, on the page or the WebSocket handshake). A sandboxed page has no `localStorage`, which noVNC 1.3 (Ubuntu's) dies on, so the proxy injects an
+  in-memory storage shim into the HTML. The local hub listens on all interfaces behind its token gate, so the
+  LAN works with the hub token; `agentbox hub expose --tunnel cloudflare` gives an internet address.
+  Measured [T] from a browser on another address (the LAN IP, a non-loopback peer): the Omarchy desktop
+  rendered and took clicks and typing (a todo added in the in-box browser); the Linux Xvnc desktop rendered;
+  macOS connected without a credentials form at 1920x1200, but the picture stayed black while the host's
+  screen was locked, so a macOS image over the proxy is still to be seen with the screen unlocked. The same
+  route fixes remote VNC for docker and hetzner boxes, untested there.
+- **Native window, live [T].** Creates through the scratch hub: `vz` 13.7 s, `vz-omarchy` 19 s, `vz-macos` 37.5
+  and 37.8 s (each including the hub queue). `screen --native` opened, focused and closed an Omarchy box's
+  window (CLI and REST); a `vz` box got the headless 409; a bad action a 400. The screenshot route was refused
+  with the locked-screen message on every try, because the Mac's screen stayed locked for the whole run: a
+  captured PNG is still unchecked.
+
+Follow-up, route (b): a control box showing a vz box's screen. A vz box exists only on the PC's hub, so a
+browser on the control box's address needs the PC to carry a noVNC WebSocket for it. Multi-PC host-reach is
+a long-poll request/response channel (the PC asks the control box for work and posts results), which cannot
+carry a long-lived duplex byte stream at VNC rates. Building it means: (1) a persistent outbound WebSocket from
+the PC hub to the control box (`/api/v1/devices/{id}/tunnel`, authenticated with the device's enrollment
+key), multiplexing streams by id; (2) the control box's `/boxes/:id/vnc` for a box owned by a PC device
+minting the same kind of ticket, bound to `(deviceId, boxId)` instead of a port; (3) its `/screen/<ticket>/*`
+handler opening a stream over that tunnel, and the PC side splicing it onto the box's loopback noVNC port with
+the same header and CSP rules as `screen-proxy.ts`. About the size of the host-reach work itself, so it was
+left out of Phase 4; route (a) through `hub expose` covers a device that can reach the PC.
 
 ### Phase 5: macOS base
 

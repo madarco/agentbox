@@ -88,6 +88,13 @@ export interface ProviderCapabilities {
   readonly hubRoutable: boolean;
   /** Session-lifetime model. Must match `backend.timeoutModel`. */
   readonly timeoutModel?: 'absolute' | 'inactivity';
+  /**
+   * The box has a graphics device the hub's Mac can open in a native window
+   * (`POST /api/v1/boxes/{id}/display`, `agentbox screen --native`). Only VMs the
+   * hub runs itself: vz-macos and vz-omarchy. A Linux `vz` box is headless (its
+   * desktop is Xvnc, reached through web VNC).
+   */
+  readonly nativeScreen?: boolean;
 }
 
 /** One entry of `ProviderDescriptor.regions`. */
@@ -652,6 +659,7 @@ export const PROVIDERS = [
       dind: false,
       pauseSemantics: 'freeze',
       hubRoutable: false,
+      nativeScreen: true,
     },
     sizes: [
       { key: '4x8', label: '4 vCPU / 8 GB (default)' },
@@ -692,6 +700,7 @@ export const PROVIDERS = [
       dind: true,
       pauseSemantics: 'freeze',
       hubRoutable: false,
+      nativeScreen: true,
     },
     sizes: [
       { key: '4x8', label: '4 vCPU / 8 GB (default)' },
@@ -733,6 +742,14 @@ export const HUB_ROUTABLE_PROVIDER_NAMES: readonly ProviderKind[] = PROVIDERS.fi
 /** True when `name`'s creates can be handed to a remote control box. */
 export function isHubRoutableProvider(name: string): boolean {
   return (HUB_ROUTABLE_PROVIDER_NAMES as readonly string[]).includes(name);
+}
+
+/** True when `name`'s boxes can open in a native window on the hub's Mac (`nativeScreen`). */
+export function hasNativeScreen(name: string): boolean {
+  const caps: ProviderCapabilities | undefined = PROVIDERS.find(
+    (p) => p.name === name,
+  )?.capabilities;
+  return caps?.nativeScreen === true;
 }
 
 export function isProviderKind(name: string): name is ProviderKind {

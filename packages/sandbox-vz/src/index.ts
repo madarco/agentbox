@@ -314,3 +314,11 @@ export { BOX_SEED_LABEL, boxSeedFiles, writeLabelledIso, type WriteIso } from '.
 export { sha512Crypt, randomSalt } from './omarchy/sha512-crypt.js';
 export { omarchyFlavor, OMARCHY_DISPLAY, type OmarchyFlavorOptions } from './omarchy/flavor.js';
 export { ubuntuFlavor, type VzFlavor, type VzSeedRequest } from './flavor.js';
+export {
+  showBoxWindow,
+  hideBoxWindow,
+  captureBoxWindow,
+  type BoxDisplayOptions,
+  type BoxDisplayResult,
+  type BoxScreenshot,
+} from './display.js';

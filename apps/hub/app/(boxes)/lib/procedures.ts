@@ -448,6 +448,22 @@ export const boxesRouter = hub.boxes.router({
     return { url: res.url, ...(res.ttl === undefined ? {} : { ttl: res.ttl }) };
   }),
 
+  display: write.boxes.display.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    refuseJobRow(id, 'it has no window yet');
+    const body = bodyOf(context, input.body) as { action?: unknown } | null;
+    const action = body?.action;
+    if (action !== 'show' && action !== 'hide') {
+      throw apiError('invalid_request', "expected {action: 'show' | 'hide'}");
+    }
+    const res = await (await backendForBox(context, id)).display(id, action);
+    if (!res.ok) throw refusal(res.error);
+    return {
+      windowOpen: res.windowOpen,
+      ...(res.opened === undefined ? {} : { opened: res.opened }),
+    };
+  }),
+
   web: read.boxes.web.handler(async ({ context, input }) => {
     const { id } = input.params;
     refuseJobRow(id, 'it has no URL yet');

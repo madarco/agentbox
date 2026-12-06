@@ -1,7 +1,7 @@
 // How a box is shown: a listed box, a Store registration or an in-flight create
 // job, as the `Box` every client reads.
 import path from 'node:path';
-import { hashProjectPath, repoKey } from '@agentbox/config';
+import { hasNativeScreen, hashProjectPath, repoKey } from '@agentbox/config';
 import {
   LEGACY_AGENT_STATUS_KEYS,
   normalizeLastAgent,
@@ -266,6 +266,7 @@ export function mapBox(
       findAgentSpec(b.lastAgent ?? b.agents?.[0] ?? '')?.stateBackup !== undefined
         ? true
         : undefined,
+    ...(hasNativeScreen(b.provider ?? 'docker') ? { nativeScreen: true } : {}),
     // The keyed map is the source; the five named fields below are its derived
     // projection, kept because the macOS tray decodes the three title keys BY
     // NAME (as optional strings, so dropping one would silently blank its box

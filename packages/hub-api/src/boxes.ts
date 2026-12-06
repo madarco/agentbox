@@ -254,6 +254,12 @@ export const boxSchema = z.object({
       'Does the box workspace have a git repo at all? `false` means there is no worktree and no branch, and a client should HIDE its git UI (pull/push/checkout would all fail). Derived host-side on read from the recorded worktrees, else a `.git` probe of the project root, so cloud boxes — which record no worktrees — answer correctly. ABSENT is not `false`: the hosted plane and synthetic creating/error rows say nothing, and silence must be read as "show".',
     )
     .optional(),
+  nativeScreen: z
+    .boolean()
+    .describe(
+      "The box can open in a native window on the hub's Mac (`POST /boxes/{id}/display`) and be captured (`GET /boxes/{id}/screenshot`): a vz-macos or vz-omarchy box. Absent for every other box, a Linux vz box included (it is headless; its desktop is web VNC).",
+    )
+    .optional(),
   supportsBackup: z
     .boolean()
     .describe(
@@ -1237,6 +1243,40 @@ export const boxesContract = {
       ),
     )
     .output(asReturned(z.object({ url: z.string(), ttl: z.int().optional() }))),
+  display: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/display',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: "Open or close the box's native window on the hub's Mac",
+      description:
+        "`show` opens the VM's window on the Mac that runs this hub (keyboard captured; a second `show` brings it to the front), `hide` closes it. The VM keeps running either way. Only boxes whose payload carries `nativeScreen` (vz-macos, vz-omarchy): any other box, and a box that is not running, is refused with 409. The window is local to the hub's Mac; to see the screen from another device use the web VNC (`GET /boxes/{id}/vnc`).",
+      successDescription: 'Whether the window is open now',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+    )
+    .input(
+      asReturned(
+        z.object({
+          params: z.object({ id: z.string() }),
+          body: z.object({ action: z.enum(['show', 'hide']) }),
+        }),
+        { check: z.object({ params: z.object({ id: z.string() }) }) },
+      ),
+    )
+    .output(
+      asReturned(
+        z.object({
+          windowOpen: z.boolean(),
+          opened: z
+            .boolean()
+            .describe('`show` opened a new window (false: the open one came to the front).')
+            .optional(),
+        }),
+      ),
+    ),
   web: hubContract
     .route({
       method: 'GET',

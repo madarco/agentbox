@@ -7,6 +7,16 @@ import { currentOmarchyBase, OMARCHY_PROVIDER, readOmarchyPreparedState } from '
 /** Hyprland's mode on virtio-gpu in Phase 0 (plan §3.5). */
 export const OMARCHY_DISPLAY: VmDisplay = { widthPixels: 1920, heightPixels: 1080 };
 
+/**
+ * Omarchy 4.6's own shell locks the session after 5 idle minutes (its idle service, not
+ * hypridle, whose config the bake already empties), and the lock asks for the box user's
+ * password, which nobody knows: the screen is then unusable over VNC and in the window [T].
+ * Omarchy's own "stay awake" toggle turns the idle lock and screensaver off; it is a state file,
+ * so setting it on every boot also covers boxes from bases baked before this.
+ */
+export const OMARCHY_STAY_AWAKE =
+  'mkdir -p "$HOME/.local/state/omarchy/indicators" && touch "$HOME/.local/state/omarchy/indicators/stay-awake"';
+
 export interface OmarchyFlavorOptions {
   /** Seed ISO writer; tests pass a fake so they need no hdiutil. */
   writeIso?: WriteIso;
@@ -42,5 +52,6 @@ export function omarchyFlavor(opts: OmarchyFlavorOptions = {}): VzFlavor {
       return [{ path: 'seed.iso', readOnly: true }];
     },
     display: OMARCHY_DISPLAY,
+    bootCommand: OMARCHY_STAY_AWAKE,
   };
 }
