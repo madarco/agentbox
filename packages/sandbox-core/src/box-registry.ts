@@ -33,3 +33,35 @@ export const BOX_IMAGE_REGISTRY = 'ghcr.io/madarco/agentbox/box';
 export function registryRefForSha(sha: string, registry: string = BOX_IMAGE_REGISTRY): string {
   return `${registry}:sha-${sha.slice(0, 16)}`;
 }
+
+/**
+ * The vz guest kinds whose bases are published (docs/plans/apple-vz-provider-plan.md, Phase 9).
+ * `vz-macos` is not one and never will be: Apple's licence lets a user run macOS in a VM on their
+ * own Mac, but it does not allow anyone to distribute a macOS disk. `vz-omarchy` is not one either:
+ * its LUKS disk does not compress below the ISO, and its local bake is quick (the plan's Phase 9 PoC).
+ */
+export const PUBLISHED_VZ_BASES = ['vz'] as const;
+export type PublishedVzBase = (typeof PUBLISHED_VZ_BASES)[number];
+
+export function isPublishedVzBase(provider: string): provider is PublishedVzBase {
+  return (PUBLISHED_VZ_BASES as readonly string[]).includes(provider);
+}
+
+/**
+ * The pull target of a vz base disk, an OCI artifact in the same repo as the box image under a
+ * tag of its own (`vz-<first 16 hex>`): one `box.imageRegistry` names every prebuilt base, and a
+ * mirror of that repo mirrors them all. Throws for a guest kind that is never published.
+ */
+export function vzBaseRefFor(
+  provider: string,
+  fingerprint: string,
+  registry: string = BOX_IMAGE_REGISTRY,
+): string {
+  if (!isPublishedVzBase(provider)) {
+    throw new Error(`${provider} bases are never published; they are baked on the Mac`);
+  }
+  if (!/^[0-9a-f]{16,}$/.test(fingerprint)) {
+    throw new Error(`vz: '${fingerprint}' is not a base fingerprint`);
+  }
+  return `${registry}:${provider}-${fingerprint.slice(0, 16)}`;
+}

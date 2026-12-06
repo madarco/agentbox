@@ -797,6 +797,112 @@ bake.
 **macOS bases stay local.** Apple's licence lets a user run macOS in a VM on their own Mac; it does not let
 AgentBox distribute a macOS disk image. `vz-macos` is always baked on the user's Mac from Apple's IPSW.
 
+PoC (2026-12-06), `vz` (Ubuntu): **passes** [T]. Built in a privileged `node:24-bookworm` arm64 container
+on Docker Desktop, which has no `/dev/kvm`, so no KVM and no VZ were involved; GitHub's `ubuntu-24.04-arm`
+runners have no KVM either, and the method needs only `sudo`, loop devices and a chroot. The method
+(`packages/sandbox-vz/scripts/ci/build-vz-base.sh`):
+- loop-mount Ubuntu's noble arm64 cloud image (checked against `SHA256SUMS`, converted to raw) by partition
+  offset, because a container has no udev for `losetup -P`;
+- grow it to 32 GB (`sfdisk --relocate gpt-bak-std`, grow partition 1, `resize2fs`);
+- mount `/boot` and `/boot/efi` by label, bind `/dev`, `/proc` and `/sys`, mount a tmpfs on `/run`, and run
+  the unchanged `install-box.sh` in a chroot. Shims stand in for `cloud-init status` and `sysctl`, a
+  `policy-rc.d` blocks service starts, and the host's `resolv.conf` is copied in;
+- generalise: `cloud-init clean --logs`, `/etc/machine-id` set to `uninitialized`, then remove the netplan
+  file, host keys and caches, run `fstrim` and `e2fsck -fn`.
+
+One trap: `cloud-init clean --machine-id` in a chroot deletes `/etc/machine-id` (it sees no systemd), and the
+guest then boots with no network and no SSH.
+
+Numbers, on an M3 Max:
+- Build: 97-102 s with the Ubuntu download. The local bake took 96 s in Phase 3.
+- Disk: 3.5 GB allocated of 32 GB. The local base is 3.0 GB.
+- Pack: 92 non-zero 64 MiB parts.
+
+| zstd level | Packed size | Pack time (4 workers) | Ratio on a disk part | Compress speed | Decompress speed |
+| --- | --- | --- | --- | --- | --- |
+| 19 (chosen) | 1002 MiB | 218 s | 0.176 | 8 MB/s | 2.9 GB/s |
+| 12 | 1105 MiB | 28 s | 0.190 | 79 MB/s | 2.9 GB/s |
+| 3 | about 1.2 GB | 9 s | 0.206 | 658 MB/s | 3.7 GB/s |
+
+For comparison, `gzip -9` reaches 0.221 at 35 MB/s.
+
+Pulled from a local `registry:2` by `prepareVz` into a scratch HOME in 11 s: about 3 s of download for 85
+unique parts and 8 s to write the sparse disk (3.5 GB allocated). A box from the pulled base was ready in
+6.3 s and passed the local bake's checks:
+- SSH as `vscode` with the box key, and that key alone in `authorized_keys`
+- the runtime assets byte-equal to the fingerprint manifest (`agentbox-ctl`, `install-box.sh`, ...)
+- node 24.23 with `cap_net_bind_service`, and the userns sysctl applied
+- `agentbox-ctl bootstrap` in 1.6 s
+- dockerd 29.1.3 on overlay2, and `docker run hello-world` worked
+- noVNC 200 (Xvnc on 5901)
+- `systemctl is-system-running` reported `running`
+- destroy in 0.3 s
+
+A box from a local bake of the same fingerprint passed the same checks (create 11.9 s).
+
+PoC, `vz-omarchy`: its installer **runs** without VZ, but publishing the base is **not worth it**, so
+Omarchy stays local-only [T]. The setup: a privileged arm64 container with qemu 7.2 under TCG (8 vCPU, 8 GB,
+AAVMF firmware) booted the pinned 4.6.0 ISO, APFS-cloned with `cp -c`, together with the bake's cidata seed.
+Omarchy's own installer exited with status 0, but it took **686 s**, against 22 s under VZ (31x slower). The
+ESP holds the removable-media fallback `EFI/BOOT/BOOTAA64.EFI`, so the disk would likely boot under VZ even
+though qemu's EFI variables stay behind. The remaining bake steps were not run under qemu: the LUKS keyfile
+from the live ISO, the first unattended boot and `install-box-arch.sh`. They would need the orchestration
+rewritten for qemu, and each boot is minutes under TCG. A CI build is estimated at 30-60 minutes on a
+4-vCPU runner. Why it stays local:
+- **The artifact would not be smaller than the ISO.** The disk is LUKS ciphertext, which does not compress:
+  a 64 MiB part at 2 GB gzips to 57% (holes and ciphertext), and 4.8 GB is allocated. So the artifact would
+  be about 4.5 GB, against the 6 GB ISO the local bake downloads once and caches.
+- **The local bake takes 70 s** after that download.
+- **Every user would share one LUKS master key and its keyfile.** A published encrypted disk with the key
+  inside offers nobody any protection.
+
+`PUBLISHED_VZ_BASES` is `['vz']`.
+
+Deviations from the text above:
+- **The fingerprint is the vz bake's own** (the hetzner runtime assets), so an artifact matches exactly the
+  base `prepare` would bake from the same CLI. The Ubuntu image is not in it, the same as the local bake,
+  which takes the current noble image. Its sha256 is recorded in the artifact's config instead.
+- **The tag lives in the box image's repo**: `<box.imageRegistry>:vz-<fp16>`, beside `sha-<fp16>`. One
+  `box.imageRegistry` then names every prebuilt base, and the package that is already public needs no new
+  visibility step.
+
+Built (2026-12-06). The pieces:
+- **Artifact** (`src/base-artifact.ts`). An OCI image manifest with artifactType
+  `application/vnd.agentbox.vz-base.v1`. The disk is cut into 64 MiB parts and all-zero parts are omitted.
+  Each remaining part is zstd-compressed (level 19) as one layer
+  (`application/vnd.agentbox.vz-disk.chunk.v1+zstd`), and identical parts share one blob. The config blob
+  (`application/vnd.agentbox.vz-base.config.v1+json`) holds the part map (offset, length, raw sha256,
+  digest) and the fingerprint with its file manifest.
+- **Why zstd at 19, and 64 MiB parts.** Level 19 is 10% smaller than level 12, and only CI pays its pack
+  time. Decompression runs at about 3 GB/s at every level, so the download remains the bottleneck. zstd
+  ships in `node:zlib`, which adds no dependency. 64 MiB is small enough that a dropped connection loses
+  little and the zero parts drop out, and large enough that a 32 GB disk is about 90 layers.
+- **Client** (`src/registry.ts`). A minimal OCI distribution client over `fetch`: the bearer and basic token
+  dance, Range reads, and monolithic upload. oras was not used, because it would add a Go binary to the CLI
+  and the hub, and the protocol surface needed is four endpoints.
+- **Pull** (`src/base-pull.ts`). It runs in the hub worker's prepare and in a create that finds no base
+  (`VzFlavor.fetchBase`, Ubuntu only). The steps:
+  - fetch each unique blob into `~/.agentbox/vz/pulls/<provider>-<fp16>/`; a partial `.part` is resumed with
+    Range, and a blob that fails its sha256 is fetched again;
+  - write every part at its offset, skipping all-zero 4 KiB blocks so the file stays sparse on APFS, and
+    check each part's raw sha256;
+  - write the disk into `<base>.pull/`, then rename it into place and record the base with `pulledFrom`.
+
+  A lock directory holding a pid serializes pulls across hub job processes. A missing tag, an anonymous
+  401/403, or a node without zstd (below 22.15) is a miss, and the bake follows. `--build` and
+  `box.imageRegistry=""` skip the pull.
+- **CI** (`.github/workflows/vz-base.yml`, `scripts/ci/vz-base.mjs`). It runs on `ubuntu-24.04-arm`, probes
+  whether the tag exists, and builds, packs and pushes only when it does not; like `box-image.yml`, it has
+  no path filter. It has never run: the first run, which publishes the first `vz-*` tag to GHCR, waits for
+  the owner.
+- **`vz-macos`** has no code path that pulls or publishes. `vzBaseRefFor` throws for any kind not in
+  `PUBLISHED_VZ_BASES` (`['vz']`), and only the Ubuntu flavor has `fetchBase`.
+
+Live [T]: the CI-built disk was packed, pushed to a local `registry:2`, pulled by `prepareVz` from a node
+script with a scratch HOME (the CLI and hub were not involved), and booted as a box. The resumable,
+checksum, fallback and `imageRegistry=""` paths are unit-tested against an in-memory registry. Not run: the
+workflow itself, a pull from GHCR, and a create through the CLI and hub that pulls.
+
 ## 11. Later, not in these phases
 
 - **`vz-macos` on macOS 26 hosts.** The offline Data-volume patch Lima and Lume use (§2, §6.2), for users who

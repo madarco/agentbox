@@ -1280,7 +1280,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     key: 'box.imageRegistry',
     type: 'string',
     description:
-      'Registry repo to pull the prebuilt docker base image from before building locally. Empty = always build. Docker only (advanced).',
+      'Registry repo to pull the prebuilt docker box image and vz base disk from before building or baking locally. Empty = always build. Docker and vz (advanced).',
     advanced: true,
   },
   {

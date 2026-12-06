@@ -25,6 +25,7 @@ import {
   type SshTargetArgs,
 } from '@agentbox/sandbox-core';
 import { findStagedCliRuntimeRoot, resolveRuntimeAssets } from '@agentbox/sandbox-hetzner';
+import { pullPublishedVzBase, vzPullRegistry } from './base-pull.js';
 import { HelperError, readHelperLogTail } from './helper-client.js';
 import { vzBakesDir, vzBaseDir, vzHome } from './paths.js';
 import {
@@ -61,13 +62,21 @@ export interface PrepareVzOptions {
   machineId?: string | null;
   /** Ubuntu image mirror override (tests). */
   imageBaseUrl?: string;
+  /** Try the published base before baking (default true; `--build` sets false). */
+  allowPull?: boolean;
+  /** Registry repo the published base is pulled from (`box.imageRegistry`); empty bakes locally. */
+  registry?: string;
+  /** fetch for the registry pull (tests). */
+  fetchImpl?: typeof fetch;
 }
 
 export interface PrepareVzResult {
   snapshotName: string;
   dir: string;
-  /** False when the current base already matched and nothing was baked. */
+  /** False when the current base already matched, or was pulled, and nothing was baked. */
   baked: boolean;
+  /** The published artifact the base came from, when it was pulled. */
+  pulledFrom?: string;
 }
 
 function shellQuote(s: string): string {
@@ -124,6 +133,44 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
   // The helper first: a missing Command Line Tools install fails here, before the download.
   progress('building the agentbox-vz helper (cached after the first build)');
   const binary = await deps.helperBinary(log);
+
+  // The published base for this fingerprint first, as docker pulls its box image before building.
+  const registry = vzPullRegistry(opts);
+  if (!registry) {
+    progress(
+      opts.allowPull === false
+        ? 'baking locally (--build)'
+        : 'box.imageRegistry is empty: baking locally',
+    );
+  } else {
+    try {
+      const pulled = await pullPublishedVzBase({
+        provider: 'vz',
+        fingerprint: fp,
+        registry,
+        home,
+        ...(opts.name ? { description: opts.name } : {}),
+        record: (base) => writePreparedState({ schema: 1, base }, home),
+        existing,
+        current: () => currentBase(readPreparedState(home)),
+        log: progress,
+        ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      });
+      if (pulled) {
+        progress(`base ${pulled.description} ready (${pulled.dir})`);
+        return {
+          snapshotName: pulled.description,
+          dir: pulled.dir,
+          baked: false,
+          ...(pulled.pulledFrom ? { pulledFrom: pulled.pulledFrom } : {}),
+        };
+      }
+    } catch (err) {
+      progress(
+        `pulling the published base failed (${(err as Error).message}); baking locally instead`,
+      );
+    }
+  }
 
   progress('fetching the Ubuntu 24.04 arm64 cloud image');
   const ubuntu = await ensureUbuntuRaw({
@@ -315,6 +362,8 @@ export const prepareVzProvider: NonNullable<Provider['prepare']> = async (req) =
     ...(req.agents ? { agents: req.agents } : {}),
     ...(req.onLog ? { onLog: req.onLog } : {}),
     ...(req.onResource ? { onResource: req.onResource } : {}),
+    ...(req.allowPull !== undefined ? { allowPull: req.allowPull } : {}),
+    ...(req.registry !== undefined ? { registry: req.registry } : {}),
   });
   return { snapshotName: r.snapshotName };
 };

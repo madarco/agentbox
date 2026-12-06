@@ -51,6 +51,7 @@ import {
   vzCheckpointDir,
   vzCheckpointsDir,
 } from './paths.js';
+import { vzPullRegistry } from './base-pull.js';
 import { BASE_DISK, type PreparedVzBase } from './prepared-state.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { readVmConfig, writeVmConfig } from './vm-config.js';
@@ -506,6 +507,34 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     return r.how;
   }
 
+  /**
+   * The current base; with none on this Mac, the published one for the current fingerprint
+   * (plan Phase 9), unless pulling is off (`--build`, `box.imageRegistry=""`).
+   */
+  async function baseForCreate(
+    req: CloudProvisionRequest,
+    log: (line: string) => void,
+  ): Promise<PreparedVzBase | null> {
+    const base = flavor.currentBase(deps.home());
+    if (base || req.snapshot || !flavor.fetchBase) return base;
+    const registry = vzPullRegistry({
+      ...(req.allowPull !== undefined ? { allowPull: req.allowPull } : {}),
+      ...(req.imageRegistry !== undefined ? { registry: req.imageRegistry } : {}),
+    });
+    if (!registry) return null;
+    log(`${flavor.name}: no base on this Mac; looking for a published one`);
+    try {
+      return await flavor.fetchBase({
+        home: deps.home(),
+        registry,
+        log: (l) => log(`${flavor.name}: ${l}`),
+      });
+    } catch (err) {
+      log(`${flavor.name}: pulling the published base failed: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
   const backend: CloudBackend = {
     name: flavor.name,
 
@@ -518,7 +547,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
 
     async provision(req: CloudProvisionRequest): Promise<CloudHandle> {
       const log = req.onLog ?? (() => {});
-      const source = resolveBase(req, flavor.currentBase(deps.home()), deps.home(), flavor);
+      const source = resolveBase(req, await baseForCreate(req, log), deps.home(), flavor);
       const { cpus, memoryGB, diskGB } = parseVzSize(req.size);
       if (!flavor.growsDisk && diskGB !== VZ_DISK_GB) {
         throw new UserFacingError(

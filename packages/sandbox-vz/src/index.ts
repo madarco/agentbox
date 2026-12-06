@@ -313,7 +313,12 @@ export {
 export { BOX_SEED_LABEL, boxSeedFiles, writeLabelledIso, type WriteIso } from './omarchy/seed.js';
 export { sha512Crypt, randomSalt } from './omarchy/sha512-crypt.js';
 export { omarchyFlavor, OMARCHY_DISPLAY, type OmarchyFlavorOptions } from './omarchy/flavor.js';
-export { ubuntuFlavor, type VzFlavor, type VzSeedRequest } from './flavor.js';
+export {
+  ubuntuFlavor,
+  type VzFetchBaseRequest,
+  type VzFlavor,
+  type VzSeedRequest,
+} from './flavor.js';
 export {
   showBoxWindow,
   hideBoxWindow,
@@ -322,3 +327,47 @@ export {
   type BoxDisplayResult,
   type BoxScreenshot,
 } from './display.js';
+
+// Published bases (plan Phase 9): the artifact format, the registry client and the pull.
+export {
+  VZ_BASE_ARTIFACT_TYPE,
+  VZ_BASE_CONFIG_TYPE,
+  VZ_DISK_CHUNK_TYPE,
+  VZ_CHUNK_BYTES,
+  canUnpackVzBase,
+  fetchBlobResumable,
+  manifestExists,
+  packVzBase,
+  pullVzBase,
+  pushOciLayout,
+  validateArtifact,
+  writeSparse,
+  type PackVzBaseOptions,
+  type PackVzBaseResult,
+  type PullVzBaseOptions,
+  type PullVzBaseResult,
+  type VzBaseArtifactConfig,
+  type VzBaseArtifactMeta,
+  type VzBaseChunk,
+} from './base-artifact.js';
+export {
+  pullPublishedVzBase,
+  vzBaseBuildContext,
+  vzPullRegistry,
+  vzPullsDir,
+  type PullPublishedVzBaseOptions,
+  type VzBaseBuildContext,
+} from './base-pull.js';
+export {
+  OCI_MANIFEST_TYPE,
+  RegistryClient,
+  RegistryError,
+  parseBearerChallenge,
+  parseRef,
+  registryBaseUrl,
+  type OciDescriptor,
+  type OciManifest,
+  type ParsedRef,
+  type RegistryAuth,
+} from './registry.js';
+export { PUBLISHED_VZ_BASES, isPublishedVzBase, vzBaseRefFor } from '@agentbox/sandbox-core';

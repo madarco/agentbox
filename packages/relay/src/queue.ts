@@ -291,7 +291,7 @@ export interface QueueJobCreateOpts {
   //    flag has a home; a dropped one is an invisible capability regression). ──
   /** `--build` / `--no-pull`: force a local docker base build (→ allowPull:false). */
   build?: boolean;
-  /** `box.imageRegistry`: GHCR ref the base is pulled from (docker + daytona). */
+  /** `box.imageRegistry`: GHCR ref the base is pulled from (docker, daytona, vz). */
   imageRegistry?: string;
   /** `--with-env` / wizard picks: gitignore-bypassing env/config files to copy in. */
   envFiles?: string[];

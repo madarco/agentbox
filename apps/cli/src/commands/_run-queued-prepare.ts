@@ -145,10 +145,13 @@ async function runPrepareJob(job: QueueJob, log: JobLog): Promise<void> {
   const cwd = job.createOpts?.workspace || process.cwd();
   const cfg = await loadEffectiveConfig(cwd).catch(() => null);
   const eff = cfg?.effective;
-  // Base-image registry override. Docker pulls from it; daytona's linux-vm bake
-  // MUST have it (a VM snapshot can only boot from a published image).
+  // Base-image registry override. Docker and vz pull from it (empty forces a local
+  // build or bake); daytona's linux-vm bake MUST have it (a VM snapshot can only
+  // boot from a published image).
   const registry =
-    providerName === 'docker' || providerName === 'daytona' ? eff?.box.imageRegistry : undefined;
+    providerName === 'docker' || providerName === 'daytona' || providerName === 'vz'
+      ? eff?.box.imageRegistry
+      : undefined;
   const agentSettings = job.prepare?.agentSettings ?? (eff ? allAgentSettings(eff) : {});
   // Bake INPUTS: the CLI's per-invocation flags (on job.prepare) win; when a flag
   // is absent they fall back to the hub's effective config, so a `box.sizeDaytona`

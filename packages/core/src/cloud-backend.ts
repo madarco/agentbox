@@ -145,6 +145,13 @@ export interface CloudProvisionRequest {
    * per-box firewall (hetzner / digitalocean). Absent ⇒ no extra sources.
    */
   extraInboundCidrs?: string[];
+  /**
+   * `false` when the caller forced a local base (`--build`). Only vz reads it: with no base on
+   * the Mac, a create pulls the published one unless this is false or `imageRegistry` is empty.
+   */
+  allowPull?: boolean;
+  /** `box.imageRegistry`, the repo published bases are pulled from; empty disables pulling. vz only. */
+  imageRegistry?: string;
   /** Env vars baked into the sandbox at provision time. */
   env?: Record<string, string>;
   /** Persistent volumes to attach. Backends without a volume API ignore this. */

@@ -189,6 +189,37 @@ public (repo → Packages → `box` → Package settings → Change visibility �
 Public), otherwise anonymous `docker pull` from end users fails and they fall
 back to building locally.
 
+### Publishing the prebuilt vz base
+
+`.github/workflows/vz-base.yml` builds the `vz` (Apple Virtualization, Ubuntu)
+base disk and pushes it to the same GHCR package as an OCI artifact tagged
+`vz-<first 16 hex of the base fingerprint>` (`vzBaseRefFor()` in
+`@agentbox/sandbox-core`). The fingerprint is the vz bake's own one, the
+hetzner runtime assets, so a CLI whose runtime matches a published build pulls
+it and any other bakes on the Mac. Same triggers and same skip-when-published
+probe as the box image.
+
+CI cannot run VZ guests (nor KVM on GitHub's arm64 runners), so the job builds
+the disk without a VM: `packages/sandbox-vz/scripts/ci/build-vz-base.sh`
+loop-mounts Ubuntu's arm64 cloud image, grows it to 32 GB and runs the same
+`install-box.sh` in a chroot. `scripts/ci/vz-base.mjs` stages the assets, packs
+the disk (64 MiB parts, all-zero parts omitted, each part zstd-compressed as one
+layer, the part map in the config blob) and pushes it. The pull side is
+`pullVzBase` in `packages/sandbox-vz/src/base-artifact.ts`, run by the hub
+worker's prepare and by a create that finds no base. Only `vz`: `vz-omarchy`
+is baked on the Mac, and `vz-macos` is never published (Apple's licence).
+
+To try the publish path without GHCR, run a local registry
+(`docker run -d -p 127.0.0.1:5005:5000 registry:2`), build and pack the disk in
+a privileged arm64 container with the two scripts above, push to
+`127.0.0.1:5005/agentbox/box:vz-<fp16>` (plain HTTP is allowed only for
+loopback) and `agentbox config set box.imageRegistry 127.0.0.1:5005/agentbox/box`
+in a scratch `HOME`.
+
+**Owner approval:** the first run of `vz-base.yml` publishes a new tag into the
+public `box` package; nothing else changes for users until a CLI with this code
+ships.
+
 ## Host environment assumed
 
 macOS (arm64 tested), Docker via OrbStack or Docker Desktop. Container needs
