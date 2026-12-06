@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createBox } from '../lib/box.js';
-import { browserAvailable, screenshot } from '../lib/browser.js';
+import { browserAvailable, screenshotAfter } from '../lib/browser.js';
 import { ab, run } from '../lib/exec.js';
 import { hubBox, hubJson, hubTarget, lanIp } from '../lib/hub.js';
 import { judge } from '../lib/judge.js';
@@ -224,7 +224,7 @@ export const s12: ScenarioDef = {
         const viewer = v(ctx).viewer;
         if (!viewer) throw new Error('no viewer URL from the previous step');
         const png = join(ctx.dir, 'web-vnc.png');
-        await screenshot(viewer, png, ctx.log);
+        await screenshotAfter(viewer, png, ctx.log, 15_000);
         await judge(
           ctx,
           png,

@@ -50,6 +50,10 @@ import { defaultBoxClaudeJson } from './claude-json-defaults.js';
 
 /** Workspace path inside every cloud sandbox — matches the Docker model. */
 const CLOUD_WORKSPACE = '/workspace';
+// A vz-macos box's /workspace is a synthetic.conf link to this folder, and claude keys
+// projects (trust included) by the resolved path. A key no Linux box ever opens.
+const MACOS_WORKSPACE_REALPATH = '/System/Volumes/Data/workspace';
+const BOX_WORKSPACE_KEYS = [CLOUD_WORKSPACE, MACOS_WORKSPACE_REALPATH];
 const CREDENTIALS_BACKUP_FILE = requireAgentCredential(resolveAgentSpec('claude')).hostBackup;
 
 // ---------- claude ----------
@@ -106,15 +110,15 @@ async function buildBoxClaudeJsonFromHost(opts: {
     }
   }
   if (working === undefined || working === null) {
-    working = defaultBoxClaudeJson(CLOUD_WORKSPACE);
+    working = defaultBoxClaudeJson(...BOX_WORKSPACE_KEYS);
   } else {
     working = filterHostHooks(working, hostHome).data;
     working = stripHubMcpServers(working, hubSecretsOnHost(hostHome)).data;
     working = setInstallMethodNative(working).data;
-    if (hostWorkspace) {
-      working = addProjectAlias(working, hostWorkspace, CLOUD_WORKSPACE).data;
+    for (const key of BOX_WORKSPACE_KEYS) {
+      if (hostWorkspace) working = addProjectAlias(working, hostWorkspace, key).data;
+      working = trustWorkspace(working, key).data;
     }
-    working = trustWorkspace(working, CLOUD_WORKSPACE).data;
     // Belt-and-suspenders for hosts that have ~/.claude.json but haven't
     // completed onboarding (e.g. a CI runner or a fresh dev machine that's
     // never opened Claude interactively).

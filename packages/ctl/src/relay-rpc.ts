@@ -2,6 +2,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { setTimeout as delay } from 'node:timers/promises';
 import { relayEnvFilePath, resolveRelayEnv } from './relay-env.js';
+import { toBoxWorkspacePath } from '@agentbox/relay';
 
 /**
  * Shared HTTP RPC poster for in-box ctl commands (git, checkpoint, cp,
@@ -126,7 +127,7 @@ export function postRpc<TParams>(
   const target = resolveRelayTarget(prefix, opts.quiet);
   if (!target) return Promise.resolve({ status: 0, parsed: null, raw: '', internalExitCode: 65 });
 
-  const body = JSON.stringify({ method, params });
+  const body = JSON.stringify({ method, params: boxPathParams(params) });
 
   return new Promise<PostRpcOutcome<RelayRpcResult>>((resolve) => {
     const req = target.transport(
@@ -281,4 +282,18 @@ async function pollParkedResult(raw202: string, prefix: string): Promise<RelayRp
       `approval prompt went unanswered. Operations like cp, download, and checkpoint need your PC\n` +
       `on even for an independent (git.pushMode=direct) box — only git push/pull run in the box.\n`,
   };
+}
+
+/**
+ * `path`, `cwd` and `toplevel` as the box's registration spells them: on a vz-macos
+ * box the cwd reads `/System/Volumes/Data/workspace`, the target of `/workspace`.
+ */
+function boxPathParams<T>(params: T): T {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return params;
+  const out = { ...(params as Record<string, unknown>) };
+  for (const k of ['path', 'cwd', 'toplevel']) {
+    const v = out[k];
+    if (typeof v === 'string') out[k] = toBoxWorkspacePath(v);
+  }
+  return out as T;
 }

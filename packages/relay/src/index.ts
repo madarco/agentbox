@@ -93,7 +93,7 @@ export {
 export { type Store, type PromptRow, type UnownedAssigned } from './store/store.js';
 export { MemoryStore, type MemoryStoreParts } from './store/memory-store.js';
 export { gateApproval, type ApprovalGate, type GateDeps, type PromptMode } from './permission.js';
-export { resolveWorktree } from './worktree.js';
+export { resolveWorktree, toBoxWorkspacePath } from './worktree.js';
 export {
   activeGitHubCredentials,
   ensureRepoTokenHelper,
