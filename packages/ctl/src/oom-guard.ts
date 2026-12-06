@@ -25,6 +25,13 @@ import { execFile } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
+/**
+ * `oom_score_adj` is Linux's. A macOS box (vz-macos) has no per-process kill
+ * priority the box user can set (jetsam's is entitlement-gated), so the guard
+ * does not run there.
+ */
+export const OOM_GUARD_SUPPORTED = process.platform === 'linux';
+
 /** tmux servers, ctl, the user's systemd and dbus. */
 export const OOM_ADJ_DAEMON = -900;
 /** The agent and its launch wrappers. Milder, so a leaking agent still loses to the daemons. */

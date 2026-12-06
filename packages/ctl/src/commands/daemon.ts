@@ -19,7 +19,7 @@ import {
 import { startServer } from '../socket.js';
 import { StatusReporter } from '../status-reporter.js';
 import { ResourceSampler } from '../resource-sampler.js';
-import { OomGuard } from '../oom-guard.js';
+import { OOM_GUARD_SUPPORTED, OomGuard } from '../oom-guard.js';
 import { CredentialsWatcher } from '../credentials-watcher.js';
 import { ToolLinksWatcher } from '../tool-links-watcher.js';
 import { startBoxRelayForwarder, type BoxRelayForwarderHandle } from '../box-relay-forwarder.js';
@@ -107,7 +107,7 @@ export const daemonCommand = new Command('daemon')
     // Keep the agent, its tmux server and ctl alive through an OOM: the kernel
     // must pick a build or test. AGENTBOX_OOM_GUARD=0 turns it off.
     const oomGuard =
-      process.env.AGENTBOX_OOM_GUARD === '0'
+      process.env.AGENTBOX_OOM_GUARD === '0' || !OOM_GUARD_SUPPORTED
         ? null
         : new OomGuard({
             agents: () => reporter.watchedSessions().map((w) => w.agent),

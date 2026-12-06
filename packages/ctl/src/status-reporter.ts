@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import type { RelayClient } from './relay-client.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +11,7 @@ import {
 import type { Supervisor } from './supervisor.js';
 import type { ResourceSampler, SampleContext } from './resource-sampler.js';
 import { probeAgentSession } from './tmux.js';
+import { discoverListeningPorts } from './ports.js';
 import {
   BOX_STATUS_EVENT,
   BOX_STATUS_SCHEMA,
@@ -526,41 +526,4 @@ export async function collectPorts(supervisor: Supervisor): Promise<BoxStatusPor
     port,
     service: portToService.get(port) ?? null,
   }));
-}
-
-function run(cmd: string, args: string[]): Promise<{ exitCode: number; stdout: string }> {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
-    let stdout = '';
-    child.stdout.on('data', (b: Buffer) => (stdout += b.toString('utf8')));
-    child.on('error', () => resolve({ exitCode: 127, stdout }));
-    child.on('close', (code) => resolve({ exitCode: code ?? -1, stdout }));
-  });
-}
-
-/**
- * Live-discover listening TCP ports inside the box. `ss -ltnH` (iproute2, in
- * the base image) prints headerless rows whose 4th column is the local
- * `addr:port`; we take the part after the last colon. Falls back to
- * `netstat -ltn` if `ss` is unavailable. Returns a sorted, de-duplicated list.
- */
-export async function discoverListeningPorts(): Promise<number[]> {
-  let out = await run('ss', ['-ltnH']);
-  let localCol = 3; // ss -H rows: State Recv-Q Send-Q Local Peer
-  if (out.exitCode !== 0) {
-    out = await run('netstat', ['-ltn']);
-    localCol = 3; // netstat rows: Proto Recv-Q Send-Q Local Foreign State
-    if (out.exitCode !== 0) return [];
-  }
-  const ports = new Set<number>();
-  for (const line of out.stdout.split('\n')) {
-    const cols = line.trim().split(/\s+/);
-    const local = cols[localCol];
-    if (!local) continue;
-    const colon = local.lastIndexOf(':');
-    if (colon === -1) continue;
-    const port = Number.parseInt(local.slice(colon + 1), 10);
-    if (Number.isInteger(port) && port > 0 && port <= 65535) ports.add(port);
-  }
-  return [...ports].sort((a, b) => a - b);
 }

@@ -384,10 +384,15 @@ AgentBox assumes a Linux box in many places. The counts today: `/home/vscode` 20
   `/etc/auto_master`), and `run` to `private/var/run`. `apfs.util -t` applies new entries with no reboot. So
   `/workspace`, `/home/vscode` and `/run/agentbox` resolve as on Linux, and Phase 6 does not have to touch the 69
   files first. Declaring the box user's home is still the lasting fix, but it is no longer on Phase 6's path.
-- **ctl on darwin.** The shared `ctl.cjs` already runs tasks, services, `status` and `reload` on a macOS guest
-  once `/run/agentbox` and `/var/log/agentbox` exist [T]. Still Linux-only: the PORTS view (it reads `/proc`),
-  `bootstrap`, the OOM guard, the resource sampler and VNC launch, which get darwin branches (`lsof`, launchd,
-  `vm_stat`, Screen Sharing).
+- **ctl on darwin (done, pulled forward from Phase 6).** `bootstrap` creates `/run/agentbox` and
+  `/var/log/agentbox`, skips dockerd, and starts the daemon as the launchd job `sh.agent-box.ctl`, loaded from
+  `/run/agentbox/sh.agent-box.ctl.plist` into the box user's GUI domain (`user/<uid>` without a GUI login). The
+  job sources bootstrap's env from a 0600 `/run/agentbox/ctl-daemon.env`, restarts the daemon after a crash
+  (launchd also kills the crashed daemon's services), and lasts one boot like the detached daemon on Linux; the
+  client's revive kickstarts it. PORTS comes from `lsof` (the box user's listeners), the resource sampler from
+  `os.cpus()`, `os.loadavg()`, `vm_stat` and `sysctl vm.swapusage`. The OOM guard is Linux-only (no
+  `oom_score_adj`). All verified in a 27.2.1 guest [T]. VNC launch still runs `agentbox-vnc-start`, which the
+  darwin bake has to provide (Screen Sharing + websockify).
 - **Agent install recipes per platform.** claude's native installer and codex, opencode and pi from npm all run
   on darwin, but every recipe has only ever run on the Linux base.
 - **Credentials.** Claude Code on a Mac keeps its OAuth login in the Keychain, but in a box it runs from an SSH
