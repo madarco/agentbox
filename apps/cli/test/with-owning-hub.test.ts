@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HubOwned } from '../src/control-plane/with-hub.js';
+import type { HubOwned } from '@agentbox/core';
 
 /**
  * Which hub a box op reaches, with both hubs up and BOTH holding a record of the

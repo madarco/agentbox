@@ -237,6 +237,10 @@ export interface Box {
   // True for a service bot (openclaw); absent for a coding-agent box, whose
   // backup would be a directory copy nobody asked for.
   supportsBackup?: boolean;
+  // This hub owns and runs the box itself (`boxOwningHubIsLocal`): docker or a vz
+  // VM it built. A PC reads it from its own hub to tell its boxes from adopted
+  // control-box copies. Absent on the hosted plane.
+  hostedHere?: boolean;
   // The box opens in a native window on the hub's Mac (`POST /boxes/{id}/display`):
   // vz-macos and vz-omarchy. Absent for everything else.
   nativeScreen?: boolean;

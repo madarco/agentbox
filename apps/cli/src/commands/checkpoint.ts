@@ -15,12 +15,8 @@ import type {
   HubApiCheckpointRemove,
   HubApiClient,
 } from '../control-plane/hub-api-client.js';
-import {
-  boxOwningHubIsLocal,
-  withHubClient,
-  withHubTargetQuiet,
-  withOwningHub,
-} from '../control-plane/with-hub.js';
+import { boxOwningHubIsLocal } from '@agentbox/core';
+import { withHubClient, withHubTargetQuiet, withOwningHub } from '../control-plane/with-hub.js';
 import { projectRepoRef } from '../control-plane/project-subdir.js';
 import { handleLifecycleError } from './_errors.js';
 import { listProviderDescriptors, resolveProviderDescriptor } from '@agentbox/sandbox-core';

@@ -786,7 +786,11 @@ URL (docker, hetzner), and is `null` on daytona/vercel/e2b because their signed
 preview URLs expire. Gate the affordance on `vncEnabled` and fetch the URL from
 `GET /boxes/{id}/vnc` when the user clicks. `nativeScreen: true` marks a box that
 also has a window of its own on the hub's Mac (vz-macos, vz-omarchy; absent
-otherwise), opened with `POST /boxes/{id}/display`. A running vz box (vz, vz-omarchy, vz-macos)
+otherwise), opened with `POST /boxes/{id}/display`. `hostedHere: true` marks a box this hub runs
+itself (a docker box it built, a vz VM on its Mac); it is `false` for a cloud box, a copy adopted from
+a control box and a box the hub knows only through its registration. A PC with a control box
+configured reads it from its **own** hub to tell its local boxes from those copies; it is absent on
+older hubs. A running vz box (vz, vz-omarchy, vz-macos)
 carries `memory: { usedMiB, sizeMiB }`: what its VM holds on the hub's Mac against its configured
 size, in MiB. `usedMiB` is the VM's footprint capped at the size plus 600 MiB of overhead, and a box
 restored from its saved memory counts as that cap. It is absent for every other box, a paused or stopped

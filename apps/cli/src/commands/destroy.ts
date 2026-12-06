@@ -14,7 +14,7 @@ import type { BoxRecord } from '@agentbox/core';
 import { Command } from 'commander';
 import { collect } from '../lib/collect.js';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { isDockerProvider } from '@agentbox/core';
 import { withOwningHub } from '../control-plane/with-hub.js';
 import { handleLifecycleError } from './_errors.js';
 

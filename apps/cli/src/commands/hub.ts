@@ -385,8 +385,22 @@ const targetSub = new Command('target')
     '--local',
     'the hub on THIS machine, even with a control box configured: where a manager process, and anything else that needs this filesystem, is driven',
   )
-  .action(async (opts: { url?: string; json?: boolean; local?: boolean }) => {
+  .option(
+    '--all',
+    "with --json: every hub, as [{ name, mode, url, token, onThisMachine, active, localBoxes? }]: the configured hub, plus this machine's hub when a control box elsewhere is configured",
+  )
+  .action(async (opts: { url?: string; json?: boolean; local?: boolean; all?: boolean }) => {
     try {
+      if (opts.all) {
+        if (!opts.json || opts.local) {
+          log.error('`--all` needs `--json` and cannot be combined with `--local`');
+          process.exitCode = 2;
+          return;
+        }
+        const { resolveHubTargets } = await import('../control-plane/hub-targets.js');
+        process.stdout.write(JSON.stringify(await resolveHubTargets(opts.url)) + '\n');
+        return;
+      }
       const t = await resolveHubTarget(opts.url, { preferLocal: Boolean(opts.local) });
       if (opts.json) {
         process.stdout.write(JSON.stringify(t) + '\n');

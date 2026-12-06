@@ -115,6 +115,11 @@ export interface HubApiBox {
   webUrl?: string | null;
   vncUrl?: string | null;
   vncEnabled?: boolean;
+  /**
+   * This hub runs the box itself (docker, a vz VM); `false` for a cloud box and
+   * an adopted control-box copy. Absent on older hubs. Read only from the local hub.
+   */
+  hostedHere?: boolean;
   /** The box opens in a native window on the hub's Mac (vz-macos, vz-omarchy). */
   nativeScreen?: boolean;
   /** A running vz box's memory on the hub's Mac: what the VM holds against its size, MiB. */

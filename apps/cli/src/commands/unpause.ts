@@ -3,7 +3,7 @@ import { autoWriteSshConfig } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import { restoreAgentSessions } from '../agent-sessions.js';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { isDockerProvider } from '@agentbox/core';
 import { reportBoxNotOnAnyHub, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';

@@ -123,9 +123,14 @@ function renderOtherAgents(i: InspectedBox): string[] {
  */
 export async function hubRowFor(box: Pick<BoxRecord, 'id'>): Promise<HubApiBox | null> {
   try {
-    const { boxes, stale } = await fetchBoxListing({ quiet: true });
-    if (stale) return null;
-    return boxes.find((b) => b.id === box.id) ?? null;
+    // Every hub's rows: a box this machine runs beside a control box is listed
+    // by this machine's hub. Only a live row is status.
+    const { sources } = await fetchBoxListing({ quiet: true });
+    for (const source of sources) {
+      const row = source.boxes.find((b) => b.id === box.id);
+      if (row) return source.stale ? null : row;
+    }
+    return null;
   } catch {
     return null;
   }
