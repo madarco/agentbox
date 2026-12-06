@@ -145,7 +145,8 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   JobListItem: ['owner', 'createdBy', 'triggeredBy'],
   Manager: ['owner', 'createdBy', 'access'],
   // Approvals come to the box's owner first (multi-user Phase 4).
-  Approval: ['owner', 'mine'],
+  // And where an open-link may open, plus its login callback (box-links plan).
+  Approval: ['owner', 'mine', 'targets', 'preferredTarget', 'callback'],
   // A device's owner (multi-user Phase 2).
   Device: ['user', 'ownerUnconfirmed'],
   // Whose list a task is on, and who added it (multi-user Phase 9).
@@ -220,6 +221,8 @@ const BODY_FIELDS_ADDED_SINCE: [string, string[], string[]][] = [
   ['post /workspaces/{id}/tasks/{taskId}', ['properties'], ['assigneeUserId', 'assigneeEmail']],
   // An admin adding an account for another member (multi-user Phase 6).
   ['post /accounts', ['properties'], ['ownerUserId']],
+  // Open an open-link in the box's own browser (box-links plan).
+  ['post /approvals/{id}/answer', ['properties'], ['openIn']],
 ];
 
 function deref(doc: Json, s: unknown): unknown {
