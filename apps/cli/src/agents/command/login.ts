@@ -17,7 +17,7 @@ import { handleLifecycleError } from '../../commands/_errors.js';
 import { syncAgentCredentialsIfChanged } from '../../commands/control-plane.js';
 import { intro, log, outro, spinner } from '@agentbox/cli-kit';
 import { imageProgress } from '@agentbox/cli-kit';
-import { accountConfigVolume, findAccount } from '@agentbox/core';
+import { accountConfigVolume, findAccount, isDefaultAccount } from '@agentbox/core';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { captureAccountLogin } from '../../lib/account-login.js';
 import {
@@ -29,6 +29,7 @@ import type { AgentCliSpec } from '@agentbox/cli-kit';
 
 export interface LoginOptions {
   interactive?: boolean;
+  loginMode?: 'browser';
 }
 
 /** A named login account to sign in instead of the default one. */
@@ -72,6 +73,12 @@ export async function runAgentLogin(
   args: string[],
   opts: LoginOptions & { account?: LoginAccountTarget; extra?: Record<string, unknown> },
 ): Promise<boolean> {
+  if (
+    opts.loginMode === 'browser' &&
+    (a.id !== 'codex' || !opts.account || isDefaultAccount(opts.account.id))
+  ) {
+    throw new Error('browser login requires a named Codex account');
+  }
   if (opts.account) {
     await signIn(a, args, opts);
     return false;
@@ -171,34 +178,26 @@ async function signIn(
   );
   s.stop('image ready');
 
-  // A first login that does not complete must not leave its volume behind.
-  const dropOrphan = async (): Promise<void> => {
-    if (account) await dropOrphanAccountVolume(a.id, account.id, volume);
-  };
-  const res = await a.runtime.signIn(image, args, {
-    passthrough: opts.interactive === true,
-    ...(account ? { volume } : {}),
-  });
-  if (res.cancelled) {
-    await dropOrphan();
-    throw new Error('sign-in cancelled');
-  }
-  if (!res.ok) {
-    await dropOrphan();
-    throw new Error(res.error ?? 'login failed');
-  }
-  if (account) {
-    try {
+  try {
+    const res = await a.runtime.signIn(image, args, {
+      passthrough: opts.interactive === true,
+      ...(opts.loginMode ? { loginMode: opts.loginMode } : {}),
+      ...(account ? { volume } : {}),
+    });
+    if (res.cancelled) throw new Error('sign-in cancelled');
+    if (!res.ok) throw new Error(res.error ?? 'login failed');
+    if (account) {
       await captureAccountLogin(a, {
         account: { id: account.id },
         volume,
         image,
       });
-    } catch (err) {
-      await dropOrphan();
-      throw err;
+      return;
     }
-    return;
+  } catch (err) {
+    // A first login that does not complete must not leave its volume behind.
+    if (account) await dropOrphanAccountVolume(a.id, account.id, volume);
+    throw err;
   }
   outro('signed in — credentials saved for future boxes');
 }

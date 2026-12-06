@@ -204,10 +204,25 @@ export async function listCommand(opts: { json?: boolean }): Promise<void> {
 export interface AddOpts {
   replace?: boolean;
   login?: boolean;
+  browser?: boolean;
   setupToken?: boolean;
   apiKey?: boolean;
   headless?: boolean;
   code?: string;
+}
+
+function requireBrowserLogin(
+  agent: string,
+  id: string,
+  opts: Pick<AddOpts, 'browser' | 'headless' | 'code'> & { skipSignIn?: boolean },
+): void {
+  if (!opts.browser) return;
+  if (agent !== 'codex' || isDefaultAccount(id)) {
+    throw new Error('--browser requires a named Codex login account');
+  }
+  if (opts.headless || opts.code !== undefined || opts.skipSignIn) {
+    throw new Error('--browser cannot be combined with --headless, --code, or --skip-sign-in');
+  }
 }
 
 function kindOf(opts: AddOpts): Kind | undefined {
@@ -284,15 +299,16 @@ async function addPasted(
 async function addLogin(
   agent: string,
   id: string,
-  opts: Pick<AddOpts, 'headless' | 'code'>,
+  opts: Pick<AddOpts, 'headless' | 'code' | 'browser'>,
 ): Promise<void> {
   const spec = agentLoginSpec(agent);
   if (!spec) throw new Error(`${agent} has no login`);
   await runAgentLogin(spec, [], {
     account: { id },
+    ...(opts.browser ? { loginMode: 'browser' } : {}),
     extra: loginExtra(opts),
   });
-  if (opts.code !== undefined || (!opts.headless && process.stdin.isTTY)) {
+  if (opts.browser || opts.code !== undefined || (!opts.headless && process.stdin.isTTY)) {
     if (await onRemoteHub()) await pushToRemoteHub(agent);
   }
 }
@@ -336,6 +352,10 @@ export async function addCommand(
 ): Promise<void> {
   const { agent: name, id: typed } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
+  requireBrowserLogin(agent, typed.trim(), opts);
+  if (opts.browser && (!opts.login || opts.setupToken || opts.apiKey || opts.replace)) {
+    throw new Error('--browser requires --login and cannot replace a pasted token');
+  }
   // The list decides whether the name is an existing one (kept as is) or a new
   // one (normalized); without it a '-' name would silently become another
   // account, so stop (the hub failure is already reported).
@@ -397,6 +417,7 @@ export interface RenewOpts {
   skipSignIn?: boolean;
   /** `--box`: push only to these boxes (their ids or names). */
   box?: string[];
+  browser?: boolean;
   headless?: boolean;
   code?: string;
 }
@@ -413,6 +434,7 @@ export async function renewCommand(
 ): Promise<void> {
   const { agent: name, id } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
+  requireBrowserLogin(agent, id, opts);
   const list = await loadList();
   if (!list) return;
   // On a hub with accounts, a person's `default` is their own default login,
@@ -430,6 +452,7 @@ export async function renewCommand(
   // list cannot tell apart here.
   const hubId = isDefaultAccount(id) ? id : account.id;
   if (account.kind !== 'login') {
+    if (opts.browser) throw new Error('--browser requires a named Codex login account');
     // A pasted kind is renewed by pasting its new token over it (the hub
     // rewrites it into every running box on it); `--box` then restarts those
     // boxes' agents on it, and `--skip-sign-in` re-applies the stored token.
@@ -450,6 +473,7 @@ export async function renewCommand(
   const { tryGetMachineId } = await import('@agentbox/config');
   const mine = tryGetMachineId();
   const localId = remote ? (account.importedFrom?.find((f) => f.machine === mine)?.id ?? id) : id;
+  requireBrowserLogin(agent, localId, opts);
   if (!opts.skipSignIn) {
     const spec = agentLoginSpec(agent);
     if (!spec) throw new Error(`${agent} has no login`);
@@ -462,6 +486,7 @@ export async function renewCommand(
       (opts.headless === true || !process.stdin.isTTY);
     await runAgentLogin(spec, [], {
       ...(isDefaultAccount(localId) ? {} : { account: { id: localId } }),
+      ...(opts.browser ? { loginMode: 'browser' } : {}),
       // Finishing through `renew` again is what pushes the new login out.
       extra: {
         ...loginExtra(opts),
