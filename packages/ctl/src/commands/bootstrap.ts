@@ -70,6 +70,8 @@ export interface BootstrapDeps {
   launchDockerd(): Promise<void>;
   waitDockerdReady(timeoutMs: number): Promise<boolean>;
   launchCtlDaemon(): void | Promise<void>;
+  /** How long to wait for the daemon's socket. Default 10 s. */
+  ctlReadyTimeoutMs?: number;
   waitCtlDaemonReady(timeoutMs: number): Promise<boolean>;
   launchVnc(password: string): Promise<void>;
   log: Logger;
@@ -141,7 +143,9 @@ export async function runBootstrap(
   } else {
     deps.log('launching ctl daemon');
     await deps.launchCtlDaemon();
-    ctl = (await deps.waitCtlDaemonReady(10_000)) ? 'up' : 'failed';
+    // A just-booted macOS guest runs at a load average of 75 for its first minute (measured
+    // on vz-macos restarts): its daemon can take longer than 10 s to bind the socket.
+    ctl = (await deps.waitCtlDaemonReady(deps.ctlReadyTimeoutMs ?? 10_000)) ? 'up' : 'failed';
   }
 
   // 4. VNC (best-effort). Default-on; disabled via AGENTBOX_VNC_ENABLED=0.
@@ -277,6 +281,7 @@ function realDeps(log: Logger): BootstrapDeps {
       return false;
     },
     dockerdSupported: process.platform !== 'darwin',
+    ctlReadyTimeoutMs: process.platform === 'darwin' ? 90_000 : 10_000,
     launchCtlDaemon: async () => {
       await launchCtlDaemon({
         logFile: ctlLog,
