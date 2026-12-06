@@ -127,7 +127,9 @@ export async function vzColdBoots(home?: string): Promise<VzColdBoot[]> {
 }
 
 /** The helper's last exit, when it failed: a box that will not start says why here. */
-export async function vzFailedExits(home?: string): Promise<{ sandboxId: string; error: string }[]> {
+export async function vzFailedExits(
+  home?: string,
+): Promise<{ sandboxId: string; error: string }[]> {
   const out: { sandboxId: string; error: string }[] = [];
   for (const dir of await entriesOf(vzBoxesDir(home))) {
     const rec = await readExitRecord(dir);

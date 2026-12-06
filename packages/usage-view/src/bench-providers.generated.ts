@@ -328,7 +328,7 @@ export const GENERATED_PROVIDERS = {
     "label": "Apple VZ (local Linux VM, preview)",
     "kind": "cloud",
     "capabilities": {
-      "checkpoints": false,
+      "checkpoints": true,
       "checkpointReboots": false,
       "ssh": true,
       "dind": true,

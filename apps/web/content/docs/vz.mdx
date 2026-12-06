@@ -4,8 +4,8 @@ description: Run your agents in Linux VMs on your own Mac, through Apple's Virtu
 ---
 
 <Callout title="PREVIEW">
-  The vz provider is in preview. Boxes stop and start with a full shutdown and cold boot, and
-  checkpoints are not supported yet. Both come in a later release.
+  The vz provider is in preview: Linux boxes work end to end, and the macOS and Omarchy guests come
+  in a later release.
 </Callout>
 
 Run each box in its own Linux virtual machine on your Mac, through Apple's Virtualization framework (the same one Docker Desktop and Apple's `container` use). Every box is a real VM with its own kernel, its own Docker engine, and full root, with no Docker Desktop, no account and no bill. A box boots in a few seconds from a base disk baked once.
@@ -49,7 +49,7 @@ agentbox create --provider vz --size 8x16   # 8 vCPUs, 16 GB of memory
 
 Or make it the default for a project with `box.provider: vz` in [`agentbox.yaml`](/docs/agentbox-yaml).
 
-Everything else works as for any box: `agentbox list`, `attach`, `agentbox git push` through the relay, `url`, `pause` and `resume`, `stop` and `start`, `destroy`.
+Everything else works as for any box: `agentbox list`, `attach`, `agentbox git push` through the relay, `url`, `pause` and `resume`, `stop` and `start`, checkpoints, `destroy`.
 
 ## How it works
 
@@ -59,21 +59,48 @@ The VMs sit on macOS's private NAT network. AgentBox reaches each one over a sin
 
 Every box boots with its own MAC address, machine id and cloud-init instance, so boxes never share an address or an identity.
 
-| Action           | What happens                                    | Typical time |
-| ---------------- | ----------------------------------------------- | ------------ |
-| create           | clone the base, boot, wait for SSH              | 6-8 s        |
-| `pause`/`resume` | the VM is frozen in memory (it keeps its RAM)   | instant      |
-| `stop`           | the guest syncs and shuts down; the disk stays  | 3-4 s        |
-| `start`          | cold boot from the box's disk                   | 6-7 s        |
-| `destroy`        | the VM is stopped and the box directory deleted | under 1 s    |
+| Action           | What happens                                                        | Typical time |
+| ---------------- | ------------------------------------------------------------------- | ------------ |
+| create           | clone the base, boot, wait for SSH                                  | 6-8 s        |
+| `pause`/`resume` | the VM is frozen in memory (it keeps its RAM)                       | instant      |
+| `stop`           | the guest flushes its disk, then the VM's memory is saved to a file | 1-2 s        |
+| `start`          | the saved memory is restored, so processes carry on where they were | about 1 s    |
+| `checkpoint`     | the guest flushes, pauses for an instant, its disk is cloned        | under 0.1 s  |
+| `destroy`        | the VM is stopped and the box directory deleted                     | under 1 s    |
+
+### Stop and start
+
+`agentbox stop` saves the box rather than shutting it down: its memory goes to a file in the box directory (about 200 MB for an idle box) and the VM's RAM is freed. `agentbox start` restores it, and the agent, its tmux session and anything you left running come back as they were.
+
+When macOS refuses the restore, the box cold boots from its disk instead (6-8 s): your files are there, running processes are not. macOS refuses it while the screen is locked, after a macOS update, and for another user. AgentBox notes it in the box's `lifecycle.log` and in the hub log, and `agentbox doctor` lists boxes whose last start came back cold. A box that cannot be saved (the guest did not answer over SSH) is shut down cleanly instead.
+
+### After a hub restart or a reboot
+
+The VMs outlive the hub: after a hub restart, `agentbox recover` (or the next command on the box) finds each running box by its helper's pid file and socket and reconnects, with no restart. A reboot of the Mac stops every VM; the boxes then read as stopped, and `agentbox start` (or `agentbox recover`, or the persistent-box loop for `--persistent` boxes) brings each one back, from its saved memory where it was stopped with `agentbox stop`.
+
+## Checkpoints
+
+```bash
+agentbox checkpoint create warm --set-default   # from inside the project
+agentbox vz claude                              # new boxes start from it
+```
+
+A checkpoint is an APFS clone of the box's disk under `~/.agentbox/vz/checkpoints/`, taken in milliseconds with the guest flushed and paused for an instant; the box keeps running. A stopped box is cloned as it is, without starting it. It shares blocks with the box, so it costs only what changes afterwards. A box created from a checkpoint (`--snapshot <name>`, or the default set with `--set-default` / `box.defaultCheckpointVz`) is a new machine: it gets its own MAC address, SSH key, host name and machine id. The checkpoint holds the disk only, not the memory: the new box cold boots. `agentbox checkpoint rm` deletes the clone.
 
 ## Sizes
 
-`--size <cpus>x<memory GB>` (or `box.sizeVz`). The default is `4x8`. The disk grows to 64 GB on demand; only what the box writes takes space.
+`--size <cpus>x<memory GB>[x<disk GB>]` (or `box.sizeVz`). The default is `4x8` with a 64 GB disk; `--size 8x16x128` gives a 128 GB disk. The disk is a sparse file, so only what the box writes takes space. CPU and memory are fixed while the box runs.
+
+Before a box starts, AgentBox checks that the Mac can hold it: its memory, minus what running vz boxes hold, minus 20% of RAM (at least 4 GB) kept for macOS. A start that does not fit is refused with the numbers rather than letting the Mac swap.
+
+## Disk and cleanup
+
+`agentbox doctor` shows what vz keeps on disk (bases, boxes and their save files, checkpoints, downloaded images) and how many of macOS's NAT addresses are in use. A clone's size counts the blocks it shares with its base, so the free space on the volume is the honest number.
+
+`agentbox prune --provider vz` lists box directories that no box record owns (left by a crash, or a half-made box) and deletes them on confirmation.
 
 ## Caveats
 
-- **Preview.** `stop` is a full shutdown: processes inside the box do not survive it (files do). Saving a running box's memory across a stop comes later.
-- **No checkpoints yet.** `agentbox checkpoint` and `--snapshot` refuse a vz box.
-- **The VMs live on your Mac.** They use its memory while they run (a paused box keeps it), and they stop when the Mac shuts down or reboots; the disk stays, and `agentbox start` boots the box again.
+- **The VMs live on your Mac.** They use its memory while they run (a paused box keeps it; a stopped one does not).
+- **A refused restore costs processes, not files.** See [Stop and start](#stop-and-start).
 - **Arm64 only.** The guest is arm64 Linux, so images and binaries must have an arm64 build. Google Chrome has none; the in-box browser is Chromium, fetched on first use.

@@ -4,7 +4,7 @@
  * vm.json, cleanup on a failed create).
  */
 import { existsSync } from 'node:fs';
-import { mkdir, open, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { UserFacingError } from '@agentbox/core';
@@ -283,7 +283,9 @@ describe('vz stop and start: save and restore', () => {
     expect(w.vms.get(dir)?.bootedFrom).toBe('cold');
     expect(existsSync(join(dir, 'state.vzvmsave'))).toBe(false);
     const log = await lifecycleLog(w, h.sandboxId);
-    expect(log).toMatch(/came back COLD: the restore failed \(VZErrorDomain 12: permission denied\)/);
+    expect(log).toMatch(
+      /came back COLD: the restore failed \(VZErrorDomain 12: permission denied\)/,
+    );
     expect(notes.join('\n')).toMatch(/came back COLD/);
     // No clock fix for a cold boot: the guest booted with the right time.
     expect(w.execs.some((e) => /sudo date -u -s/.test(e.cmd))).toBe(false);
@@ -439,6 +441,30 @@ describe('vz checkpoints', () => {
     expect(await backend.state(h)).toBe('running');
   });
 
+  it('re-pauses a paused box and leaves no partial dir when the sync fails', async () => {
+    const { w, backend } = await setup();
+    const h = await backend.provision({ name: 'src', image: '' });
+    await backend.pause(h);
+    w.execExit['sudo sync'] = 1;
+    await expect(backend.createSnapshot!(h, 'cp1')).rejects.toThrow(/sync/);
+    expect(await backend.state(h)).toBe('paused');
+    expect(await readdir(join(w.home, '.agentbox', 'vz', 'checkpoints'))).toEqual([]);
+  });
+
+  it('clones a stopped box without starting it', async () => {
+    const { w, backend } = await setup();
+    const h = await backend.provision({ name: 'src', image: '' });
+    await backend.stop(h);
+    const execs = w.execs.length;
+    await backend.createSnapshot!(h, 'cp1');
+    expect(await backend.state(h)).toBe('stopped');
+    expect(w.execs.length).toBe(execs);
+    const ckpt = join(w.home, '.agentbox', 'vz', 'checkpoints', 'cp1');
+    expect(await head(join(ckpt, 'disk.raw'))).toContain(
+      `clone-of:${join(vzBoxDir(h.sandboxId, w.home), 'disk.raw')}`,
+    );
+  });
+
   it('a Provider with this backend offers checkpoints', async () => {
     const { backend } = await setup();
     expect(typeof backend.createSnapshot).toBe('function');
@@ -488,9 +514,7 @@ describe('resolveBase', () => {
     expect(() => resolveBase({ image: '', snapshot: 'cp1' }, base, '/nonexistent')).toThrow(
       /not on this Mac/,
     );
-    expect(() => resolveBase({ image: '', snapshot: '../escape' }, base)).toThrow(
-      UserFacingError,
-    );
+    expect(() => resolveBase({ image: '', snapshot: '../escape' }, base)).toThrow(UserFacingError);
     expect(() => resolveBase({ image: 'ubuntu:24.04' }, base)).toThrow(/not a vz base/);
     expect(() => resolveBase({ image: '' }, null)).toThrow(/prepare --provider vz/);
   });

@@ -57,16 +57,36 @@ describe('vzColdBoots / vzFailedExits / natLeaseCount', () => {
       await mkdir(join(boxes, id), { recursive: true });
       await writeFile(join(boxes, id, 'lifecycle.log'), lines.map((l) => `T ${l}\n`).join(''));
     };
-    await write('vz-cold000001', ['saved 1 GB', 'came back COLD: the restore failed (x)', 'cold boot to ssh in 5 s']);
-    await write('vz-warm000001', ['came back COLD: old', 'cold boot to ssh in 5 s', 'saved 1 GB', 'restored from the save file in 1 s']);
-    await write('vz-plain00001', ['came back COLD: old', 'cold boot to ssh in 5 s', 'stopped by guest in 3 s', 'cold boot to ssh in 7 s']);
+    await write('vz-cold000001', [
+      'saved 1 GB',
+      'came back COLD: the restore failed (x)',
+      'cold boot to ssh in 5 s',
+    ]);
+    await write('vz-warm000001', [
+      'came back COLD: old',
+      'cold boot to ssh in 5 s',
+      'saved 1 GB',
+      'restored from the save file in 1 s',
+    ]);
+    await write('vz-plain00001', [
+      'came back COLD: old',
+      'cold boot to ssh in 5 s',
+      'stopped by guest in 3 s',
+      'cold boot to ssh in 7 s',
+    ]);
     await write('vz-stuck00001', ['saved 1 GB', 'came back COLD: the restore failed (y)']);
     const cold = (await vzColdBoots(h)).map((c) => c.sandboxId).sort();
     expect(cold).toEqual(['vz-cold000001', 'vz-stuck00001']);
 
     await writeFile(
       join(boxes, 'vz-stuck00001', 'helper.exit.json'),
-      JSON.stringify({ pid: 1, reason: 'error', error: { code: 'vm_limit_exceeded', message: 'two' }, at: 'x', helperVersion: 'h' }),
+      JSON.stringify({
+        pid: 1,
+        reason: 'error',
+        error: { code: 'vm_limit_exceeded', message: 'two' },
+        at: 'x',
+        helperVersion: 'h',
+      }),
     );
     expect(await vzFailedExits(h)).toEqual([
       { sandboxId: 'vz-stuck00001', error: 'vm_limit_exceeded: two' },

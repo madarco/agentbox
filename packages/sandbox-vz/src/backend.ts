@@ -89,7 +89,8 @@ export interface VzSize {
  */
 export function parseVzSize(size: string | undefined): VzSize {
   const s = size?.trim() ?? '';
-  if (s === '') return { cpus: VZ_DEFAULT_CPUS, memoryGB: VZ_DEFAULT_MEMORY_GB, diskGB: VZ_DISK_GB };
+  if (s === '')
+    return { cpus: VZ_DEFAULT_CPUS, memoryGB: VZ_DEFAULT_MEMORY_GB, diskGB: VZ_DISK_GB };
   const m = /^(\d+)\s*x\s*(\d+)(?:\s*x\s*(\d+))?$/i.exec(s);
   const cpus = m ? Number(m[1]) : NaN;
   const memoryGB = m ? Number(m[2]) : NaN;
@@ -166,7 +167,12 @@ export function resolveBase(
           'Remove it with `agentbox checkpoint rm` and create the box from the base.',
       );
     }
-    return { kind: 'checkpoint', snapshot: req.snapshot, disk, label: `checkpoint ${req.snapshot}` };
+    return {
+      kind: 'checkpoint',
+      snapshot: req.snapshot,
+      disk,
+      label: `checkpoint ${req.snapshot}`,
+    };
   }
   if (!base) {
     throw new UserFacingError(
@@ -346,9 +352,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     const free = host - reserve - used;
     if (memoryBytes <= free) return;
     const holders =
-      running.length > 0
-        ? ` (${running.map((r) => `${r.id} ${gb(r.bytes)}`).join(', ')})`
-        : '';
+      running.length > 0 ? ` (${running.map((r) => `${r.id} ${gb(r.bytes)}`).join(', ')})` : '';
     throw new UserFacingError(
       `vz: not enough memory to start ${what} with ${gb(memoryBytes)}: this Mac has ${gb(host)}, ` +
         `running vz VMs hold ${gb(used)}${holders} and ${gb(reserve)} stays free for macOS, ` +
@@ -423,6 +427,44 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
       } catch {
         // already gone
       }
+    }
+  }
+
+  /** Clone a running box's disk with the guest synced and paused; leaves it as it found it. */
+  async function cloneRunningDisk(
+    id: string,
+    client: HelperClient,
+    wasPaused: boolean,
+    out: string,
+  ): Promise<void> {
+    const disk = join(boxDir(id), BASE_DISK);
+    if (wasPaused) await client.resume();
+    try {
+      const sync = await deps.ssh.exec(await liveTarget(id), bashScript('sudo sync'), {
+        timeoutMs: GUEST_SYNC_MS,
+      });
+      if (sync.exitCode !== 0) {
+        throw new Error(
+          `vz: the guest sync before the checkpoint failed (exit ${String(sync.exitCode)})`,
+        );
+      }
+      await client.pause();
+      try {
+        // The guest's flushes reach the file through its fsync mode; this covers what the host
+        // still buffers for the paused VM before the clone reads the file.
+        const fh = await open(disk, 'r');
+        try {
+          await fh.sync();
+        } finally {
+          await fh.close();
+        }
+        await deps.cloneFile(disk, out);
+      } finally {
+        if (!wasPaused) await client.resume();
+      }
+    } catch (err) {
+      if (wasPaused) await client.pause().catch(() => undefined);
+      throw err;
     }
   }
 
@@ -509,7 +551,10 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
           hostname: id,
           console: true,
         });
-        await note(id, `created from ${source.label} (${String(cpus)}x${String(memoryGB)}, ${String(diskGB)} GB disk)`);
+        await note(
+          id,
+          `created from ${source.label} (${String(cpus)}x${String(memoryGB)}, ${String(diskGB)} GB disk)`,
+        );
         await bootAndConnect(id, log);
         if (source.kind === 'checkpoint') {
           // cloud-init appends the new key; the source box's key must not log in here. The
@@ -647,8 +692,14 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
           }
         }
         if (!saved) {
-          const how = await shutdown(id, p.client, target);
-          await note(id, `stopped by ${how} in ${secs(t0)}`);
+          try {
+            const how = await shutdown(id, p.client, target);
+            await note(id, `stopped by ${how} in ${secs(t0)}`);
+          } catch (err) {
+            // A save that failed half-way can leave the helper unable to take a stop request.
+            await forceStop(id);
+            await note(id, `shutdown failed (${String(err)}); force stopped`, { warn: true });
+          }
         }
       } else if (p.status === 'unresponsive') {
         await forceStop(id);
@@ -746,63 +797,57 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     },
 
     /**
-     * Sync the guest, pause it, clone its disk (milliseconds on APFS) and resume. The clone
-     * shares blocks with the box, so a checkpoint costs only what the box changes afterwards.
+     * Sync the guest, pause it, clone its disk (milliseconds on APFS) and resume; a stopped box's
+     * disk is cloned as it is. The clone shares blocks with the box, so a checkpoint costs only
+     * what the box changes afterwards.
      */
     async createSnapshot(h: CloudHandle, snapshotName: string): Promise<void> {
       checkSnapshotName(snapshotName);
       const id = h.sandboxId;
+      checkId(id);
+      const disk = join(boxDir(id), BASE_DISK);
+      if (!existsSync(disk)) throw new Error(`vz: box ${id} no longer exists`);
       const dest = vzCheckpointDir(snapshotName, deps.home());
       if (existsSync(dest)) {
         throw new UserFacingError(`vz: a checkpoint named '${snapshotName}' already exists`);
       }
-      const { client, paused } = await runningClient(id);
-      if (paused) await client.resume();
-      const t0 = Date.now();
-      const sync = await deps.ssh.exec(await liveTarget(id), bashScript('sudo sync'), {
-        timeoutMs: GUEST_SYNC_MS,
-      });
-      if (sync.exitCode !== 0) {
-        if (paused) await client.pause().catch(() => undefined);
-        throw new Error(`vz: the guest sync before the checkpoint failed (exit ${String(sync.exitCode)})`);
+      const p = await deps.probeHelper(boxDir(id));
+      if (p.status === 'unresponsive') {
+        throw new Error(
+          `vz: the helper of box ${id} (pid ${String(p.pid)}) does not answer: ${p.error.message}`,
+        );
       }
+      const t0 = Date.now();
       const tmp = `${dest}.tmp-${randomBytes(3).toString('hex')}`;
       await mkdir(vzCheckpointsDir(deps.home()), { recursive: true, mode: 0o700 });
-      const disk = join(boxDir(id), BASE_DISK);
-      await client.pause();
       try {
         await mkdir(tmp, { mode: 0o700 });
-        // The guest's flushes reach the file through its fsync mode; this covers what the host
-        // still buffers for the paused VM before the clone reads the file.
-        const fh = await open(disk, 'r');
-        try {
-          await fh.sync();
-        } finally {
-          await fh.close();
+        if (p.status === 'running') {
+          await cloneRunningDisk(id, p.client, p.state.phase === 'paused', join(tmp, BASE_DISK));
+        } else {
+          // Stopped: the disk was synced at stop and nothing writes it now.
+          await deps.cloneFile(disk, join(tmp, BASE_DISK));
         }
-        await deps.cloneFile(disk, join(tmp, BASE_DISK));
+        const meta = await readFile(join(boxDir(id), BOX_META), 'utf8')
+          .then((t) => JSON.parse(t) as { name?: string; base?: string; checkpoint?: string })
+          .catch(() => ({}) as { name?: string; base?: string; checkpoint?: string });
+        await writeFile(
+          join(tmp, CHECKPOINT_META),
+          `${JSON.stringify({
+            snapshotName,
+            sourceSandboxId: id,
+            ...(meta.name ? { sourceName: meta.name } : {}),
+            ...(meta.base ? { base: meta.base } : {}),
+            ...(meta.checkpoint ? { fromCheckpoint: meta.checkpoint } : {}),
+            createdAt: new Date().toISOString(),
+          })}\n`,
+          { mode: 0o600 },
+        );
+        await rename(tmp, dest);
       } catch (err) {
         await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
         throw err;
-      } finally {
-        if (!paused) await client.resume();
       }
-      const meta = await readFile(join(boxDir(id), BOX_META), 'utf8')
-        .then((t) => JSON.parse(t) as { name?: string; base?: string; checkpoint?: string })
-        .catch(() => ({}) as { name?: string; base?: string; checkpoint?: string });
-      await writeFile(
-        join(tmp, CHECKPOINT_META),
-        `${JSON.stringify({
-          snapshotName,
-          sourceSandboxId: id,
-          ...(meta.name ? { sourceName: meta.name } : {}),
-          ...(meta.base ? { base: meta.base } : {}),
-          ...(meta.checkpoint ? { fromCheckpoint: meta.checkpoint } : {}),
-          createdAt: new Date().toISOString(),
-        })}\n`,
-        { mode: 0o600 },
-      );
-      await rename(tmp, dest);
       await note(id, `checkpoint ${snapshotName} in ${secs(t0)}`);
     },
 

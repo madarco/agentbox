@@ -480,10 +480,7 @@ export interface ProbeOptions {
  * `unresponsive` is a live helper process whose socket does not answer (wedged). A live pid
  * that is not this box's helper (recycled after a reboot or a crash) reads as `exited`.
  */
-export async function probeHelper(
-  boxDir: string,
-  opts: ProbeOptions = {},
-): Promise<HelperProbe> {
+export async function probeHelper(boxDir: string, opts: ProbeOptions = {}): Promise<HelperProbe> {
   const timeoutMs = opts.timeoutMs ?? 3_000;
   const isHelperPid = opts.isHelperPid ?? isHelperPidFor;
   const pid = await readHelperPid(boxDir);
