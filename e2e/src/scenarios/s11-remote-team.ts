@@ -13,7 +13,7 @@ import {
 import { basename, join } from 'node:path';
 import { stringify } from 'yaml';
 import { E2E_HUB_PORT, E2E_ROOT, REAL_HOME, REPO_ROOT, killStaleHub } from '../lib/env.js';
-import { ab, poll, run, sleep, type RunOptions as ExecOptions } from '../lib/exec.js';
+import { ab, poll, run, sleep, stripAnsi, type RunOptions as ExecOptions } from '../lib/exec.js';
 import { readSecretsEnv } from '../lib/home.js';
 import { VM_KEY, vmIp } from '../lib/linux.js';
 import { latestTarball } from '../lib/pack.js';
@@ -80,6 +80,8 @@ interface S11Vars {
   boxId: string;
   /** `<the VM's GitHub account>/agentbox-hubtest`. */
   repo: string;
+  /** A's docker box, built by the Mac's own hub beside the control box. */
+  localBox: string;
   /** True once the final step tore everything down; the teardown then has nothing to do. */
   tornDown: boolean;
 }
@@ -535,6 +537,17 @@ async function tearDown(ctx: Ctx): Promise<string[]> {
     });
   }
   stopLocalProcesses(ctx);
+  if (vars.localBox && vars.a) {
+    await attempt('destroy the local docker box', async () => {
+      await as(vars.a, ['destroy', vars.localBox, '-y', '--force'], {
+        log: ctx.log,
+        allowFail: true,
+        timeoutMs: 180_000,
+      });
+      await run('docker', ['rm', '-f', `agentbox-${vars.localBox}`], { allowFail: true });
+      vars.localBox = '';
+    });
+  }
   if (vars.a) {
     await as(vars.a, ['hub', 'stop'], { log: ctx.log, allowFail: true, timeoutMs: 60_000 });
     killStaleHub(vars.a.port, vars.a.home);
@@ -563,8 +576,8 @@ async function leftovers(ctx: Ctx): Promise<{ ours: string[]; others: string[] }
 export const s11: ScenarioDef = {
   id: 's11',
   title: 'Two people, two machines, a deployed control box',
-  covers: ['TEAM-010', 'TEAM-011', 'TEAM-012', 'TEAM-013', 'TEAM-014'],
-  boxes: 1,
+  covers: ['TEAM-010', 'TEAM-011', 'TEAM-012', 'TEAM-013', 'TEAM-014', 'TEAM-015'],
+  boxes: 2,
   skipOn: (t) =>
     t.id === 'team@hetzner' ? undefined : 'runs only on the opt-in team@hetzner target',
   steps: [
@@ -931,6 +944,123 @@ export const s11: ScenarioDef = {
           { timeoutMs: 8 * 60_000, intervalMs: 5000 },
         );
         ctx.note(`box after removal: state ${String(box.state ?? box.status)}, no owner`);
+      },
+    },
+    {
+      name: 'A builds a docker box on the Mac beside the control box: listed under This Mac, pushed, an approval answered there, destroyed',
+      covers: ['TEAM-015'],
+      fn: async (ctx) => {
+        const { a, root } = v(ctx);
+        const name = ctx.box('-local');
+        // A plain repo with a local bare origin: the push lands on disk, no GitHub.
+        const origin = join(root, 'local-origin.git');
+        const repo = join(root, 'local-repo');
+        mkdirSync(repo, { recursive: true });
+        await run('git', ['init', '-q', '--bare', origin]);
+        await run('git', ['init', '-q', '-b', 'main'], { cwd: repo });
+        writeFileSync(join(repo, 'README.md'), '# s11 local box\n');
+        const git = (args: string[]) =>
+          run(
+            'git',
+            [
+              '-c',
+              'user.name=e2e',
+              '-c',
+              'user.email=e2e@example.com',
+              '-c',
+              'commit.gpgsign=false',
+              ...args,
+            ],
+            { cwd: repo },
+          );
+        await git(['add', '.']);
+        await git(['commit', '-qm', 'init']);
+        await git(['remote', 'add', 'origin', origin]);
+        await git(['push', '-q', 'origin', 'main']);
+
+        v(ctx).localBox = name;
+        const created = await as(a, ['create', '-y', '-n', name, '--provider', 'docker'], {
+          cwd: repo,
+          log: ctx.log,
+          timeoutMs: 20 * 60_000,
+          env: { AGENTBOX_CARRY: 'skip' },
+        });
+        const said = stripAnsi(`${created.stdout}\n${created.stderr}`);
+        expect(
+          said.includes('Built on this Mac: it stops when this Mac sleeps'),
+          'the create did not print the one-line notice',
+        );
+        expect(
+          !/not supported|is refused|inactive/i.test(said),
+          `the create warned about local docker: ${said.trim().slice(-300)}`,
+        );
+
+        // `ls`: a section per hub, the box under This Mac, no inactive tag.
+        const ls = stripAnsi((await as(a, ['ls'], { cwd: repo, timeoutMs: 120_000 })).stdout);
+        const mac = ls.indexOf('This Mac');
+        expect(ls.includes('Control box ') && mac !== -1, `ls has no per-hub sections:\n${ls}`);
+        expect(ls.indexOf(name) > mac, `the box is not listed under This Mac:\n${ls}`);
+        expect(!ls.includes('(inactive)'), `ls tags the box inactive:\n${ls}`);
+        const listed = JSON.parse(
+          (await as(a, ['ls', '--json'], { cwd: repo, timeoutMs: 120_000 })).stdout,
+        ) as { name?: string; task?: string; hub?: { name?: string } }[];
+        const row = listed.find((b) => (b.name ?? b.task) === name);
+        expect(row?.hub?.name === 'local', `ls --json: ${JSON.stringify(row?.hub)}, want local`);
+
+        // A box op reaches the hub that owns it: the push goes through this Mac's hub.
+        await as(a, ['git', 'push', name], { cwd: repo, log: ctx.log, timeoutMs: 180_000 });
+        const refs = await run('git', ['--git-dir', origin, 'for-each-ref', '--format=%(refname)']);
+        expect(
+          refs.stdout.includes(`refs/heads/agentbox/${name}`),
+          `the push did not reach the origin: ${refs.stdout.trim()}`,
+        );
+
+        // An approval raised by the box waits on this Mac's hub and is answered there.
+        const outside = join(root, 'outside-the-workspace.md');
+        const copy = run(
+          'docker',
+          [
+            'exec',
+            '-u',
+            'vscode',
+            `agentbox-${name}`,
+            'bash',
+            '-lc',
+            `agentbox-ctl cp toHost /workspace/README.md ${JSON.stringify(outside)}`,
+          ],
+          { allowFail: true, timeoutMs: 300_000 },
+        );
+        const pending = await poll(
+          'the approval on this Mac’s hub',
+          async () => {
+            const r = await as(a, ['hub', 'approvals', 'list', '--json'], {
+              cwd: repo,
+              allowFail: true,
+              timeoutMs: 60_000,
+            });
+            if (r.exitCode !== 0) return undefined;
+            const all = JSON.parse(r.stdout) as { id: string; hub?: string }[];
+            return all.find((x) => x.hub === 'local');
+          },
+          { timeoutMs: 3 * 60_000, intervalMs: 3000 },
+        );
+        await as(a, ['hub', 'approvals', 'answer', pending.id, 'n'], {
+          cwd: repo,
+          log: ctx.log,
+          timeoutMs: 60_000,
+        });
+        const denied = await copy;
+        expect(denied.exitCode !== 0, 'the copy went through after a "no"');
+        expect(!existsSync(outside), 'the denied copy wrote the file');
+
+        await as(a, ['destroy', name, '-y', '--force'], {
+          cwd: repo,
+          log: ctx.log,
+          timeoutMs: 180_000,
+        });
+        const left = await run('docker', ['ps', '-a', '--format', '{{.Names}}']);
+        expect(!left.stdout.includes(`agentbox-${name}`), 'the container outlived destroy');
+        v(ctx).localBox = '';
       },
     },
     {
