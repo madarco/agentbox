@@ -382,6 +382,14 @@ export async function resolveCloudBackend(name: string): Promise<CloudBackend> {
       async () => ((await import(pkg)) as { vzBackend: CloudBackend }).vzBackend,
     );
   }
+  if (name === 'vz-macos') {
+    // macOS guests ship in the vz package.
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    return loadCloudBackend(
+      pkg,
+      async () => ((await import(pkg)) as { vzMacosBackend: CloudBackend }).vzMacosBackend,
+    );
+  }
   if (name === 'vz-omarchy') {
     const pkg = '@agentbox/sandbox-' + 'vz';
     return loadCloudBackend(

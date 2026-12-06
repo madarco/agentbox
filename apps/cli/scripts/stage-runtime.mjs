@@ -376,6 +376,16 @@ if (existsSync(join(repoRoot, vzHelperRel))) {
   console.warn(`[stage-runtime] WARN missing source (skipped): ${vzHelperRel}`);
   missing++;
 }
+// vz-macos bake scripts (packages/sandbox-vz/src/macos-assets.ts resolves runtime/vz/macos/).
+const vzMacosRel = 'packages/sandbox-vz/scripts/macos';
+for (const [name, exec] of [
+  ['install-macos.sh', true],
+  ['agentbox-vnc-start', true],
+  ['agentbox-seed', true],
+  ['sh.agent-box.seed.plist', false],
+]) {
+  copy(`${vzMacosRel}/${name}`, join(runtime, 'vz', 'macos', name), exec);
+}
 
 // vz-omarchy — the Omarchy guest scripts the bake copies in alongside hetzner's assets
 // (packages/sandbox-vz/src/omarchy/state.ts resolves runtime/vz/omarchy/).

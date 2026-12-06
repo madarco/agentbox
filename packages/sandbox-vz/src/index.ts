@@ -33,9 +33,72 @@ export const providerModule: ProviderModule = {
   doctorChecks,
 };
 
+// vz-macos: the same package with macOS guests. Loaders pick `vzMacosProviderModule`.
+export {
+  vzMacosBackend,
+  vzMacosProvider,
+  vzMacosProviderModule,
+  vzMacosDoctorChecks,
+} from './macos-provider-module.js';
+export {
+  makeVzMacosBackend,
+  macosSlotsInUse,
+  parseVzMacosSize,
+  resolveMacosBase,
+  VZ_MACOS_DEFAULT_CPUS,
+  VZ_MACOS_DEFAULT_MEMORY_GB,
+  VZ_MACOS_DISK_GB,
+  type VzMacosBackendOptions,
+} from './macos-backend.js';
+export {
+  prepareVzMacos,
+  prepareVzMacosProvider,
+  assertVzMacosHost,
+  opensshPasswordExec,
+  type PasswordSshExec,
+  type PrepareVzMacosOptions,
+  type PrepareVzMacosResult,
+} from './macos-prepare.js';
+export {
+  readMacosPreparedState,
+  writeMacosPreparedState,
+  macosPreparedStatePath,
+  currentMacosBase,
+  macosBaseComplete,
+  currentVzMacosBaseFingerprintLive,
+  currentVzMacosBaseFileHashes,
+  vzMacosPreparedBaseExists,
+  MACOS_BASE_FILES,
+  type PreparedVzMacosBase,
+  type PreparedVzMacosState,
+} from './macos-prepared-state.js';
+export {
+  macosSlotHolders,
+  slotsFullMessage,
+  vmLimitMessage,
+  withMacosSlot,
+  macosSlotLockDir,
+  VZ_MACOS_ID_PREFIX,
+  type MacosSlotHolder,
+  type SlotLockOptions,
+} from './macos-slots.js';
+export {
+  macosSeedContents,
+  writeMacosSeedIso,
+  MACOS_SEED_VOLUME,
+  type MacosSeedFiles,
+} from './macos-seed.js';
+export {
+  resolveMacosAssets,
+  resolveMacosScriptsDir,
+  macosContextManifest,
+  type MacosAsset,
+} from './macos-assets.js';
 export {
   makeVzBackend,
   parseVzSize,
+  isSandboxId,
+  VZ_LINUX_ID_PREFIX,
   resolveBase,
   seedBoxEnv,
   newSandboxId,
@@ -43,8 +106,23 @@ export {
   VZ_DEFAULT_CPUS,
   VZ_DEFAULT_MEMORY_GB,
   VZ_DISK_GB,
+  CHECKPOINT_META,
+  defaultMemoryReserveBytes,
   type VzBackendOptions,
+  type VzBootSource,
+  type VzSize,
 } from './backend.js';
+export {
+  vzDiskUsage,
+  vzColdBoots,
+  vzFailedExits,
+  natLeaseCount,
+  orphanCheckpoints,
+  allocatedBytes,
+  type VzDiskUsage,
+  type VzUsageEntry,
+  type VzColdBoot,
+} from './usage.js';
 export {
   prepareVz,
   prepareVzProvider,
@@ -95,6 +173,9 @@ export {
   vzBaseDir,
   vzImagesDir,
   vzBakesDir,
+  vzCheckpointsDir,
+  vzCheckpointDir,
+  LIFECYCLE_LOG,
   helperBinaryPath,
   helperPaths,
   MAX_SOCKET_PATH_BYTES,
@@ -104,6 +185,7 @@ export {
   VM_CONFIG_VERSION,
   DEFAULT_IP_REPORT_PORT,
   writeVmConfig,
+  readVmConfig,
   type VmConfig,
   type VmDisk,
   type VmShare,
@@ -148,6 +230,7 @@ export {
   spawnHelper,
   connectHelper,
   probeHelper,
+  isHelperPidFor,
   isProcessAlive,
   readHelperPid,
   readExitRecord,
@@ -167,6 +250,7 @@ export {
   type ScreenshotResult,
   type HelperExitRecord,
   type HelperProbe,
+  type ProbeOptions,
   type RequestOptions,
   type StopOptions,
   type StopOutcome,

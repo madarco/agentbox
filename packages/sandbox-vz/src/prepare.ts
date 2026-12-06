@@ -210,13 +210,13 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
     progress('install script complete; generalising the guest');
 
     // Each box then boots as a new cloud-init instance: fresh host keys, machine id and DHCP
-    // identity, its own user-data. The bake key goes, so the base holds no login. The guest must
-    // sync before power-off: the disk is the artifact.
+    // identity, its own user-data. The guest must sync before power-off: the disk is the
+    // artifact. The bake key stays until the power-off command below, which needs a login.
     const generalise = await deps.ssh.exec(
       target,
       [
         'cloud-init clean --logs --machine-id',
-        'rm -f /root/.ssh/authorized_keys /etc/netplan/50-cloud-init.yaml',
+        'rm -f /etc/netplan/50-cloud-init.yaml',
         'rm -rf /var/lib/cloud/instances /var/lib/cloud/instance',
         'journalctl --rotate >/dev/null 2>&1; journalctl --vacuum-time=1s >/dev/null 2>&1',
         'fstrim -av >/dev/null 2>&1 || true',
@@ -230,14 +230,30 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
       );
     }
 
+    // One session removes the bake key and powers off, so the base holds no login. Removing the
+    // key in the step above made this a new connection that could not log in, and the builder
+    // waited 60 s for VZ's stop request instead.
     progress('powering the builder VM off');
+    const poweroffStarted = Date.now();
     const stopped = await client.stop({
-      guestShutdown: () => deps.ssh.exec(target, 'sync; systemctl poweroff', { timeoutMs: 15_000 }),
+      guestShutdown: () =>
+        deps.ssh.exec(target, 'rm -f /root/.ssh/authorized_keys && sync && poweroff', {
+          timeoutMs: 15_000,
+        }),
       guestShutdownTimeoutMs: 60_000,
     });
     if (stopped.how === 'force') {
       throw new Error('vz: the builder VM did not shut down cleanly; refusing to keep its disk');
     }
+    if (stopped.how !== 'guest') {
+      // Clean, but not through the command above, so the bake key may still be on the disk.
+      throw new Error(
+        `vz: the builder VM did not power off over ssh (stopped by ${stopped.how}); refusing to keep a disk that may still hold the bake key`,
+      );
+    }
+    progress(
+      `builder VM off (${stopped.how}) after ${String(Math.round((Date.now() - poweroffStarted) / 1000))} s`,
+    );
 
     const baseDir = vzBaseDir('vz', fp.slice(0, 16), home);
     const aside = existsSync(baseDir) ? `${baseDir}.old-${stamp}` : null;

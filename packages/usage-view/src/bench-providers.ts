@@ -71,6 +71,7 @@ export const BENCH_PROVIDER_IDS: readonly BenchProviderId[] = [
   'e2b',
   'vercel',
   'vz',
+  'vz-macos',
   'vz-omarchy',
   ...BENCH_PLUGIN_IDS,
 ];
@@ -363,6 +364,35 @@ export const BENCH_PROVIDER_OVERLAY: Record<BenchProviderId, BenchProviderOverla
       root: { value: 'Full root', source: docs('vz', 'how-it-works') },
     },
     billing: { model: OWN_MACHINE, priced: false, source: docs('vz') },
+  },
+  'vz-macos': {
+    name: 'Apple VZ macOS',
+    tagline: 'A local macOS VM per box, on your own Apple silicon Mac.',
+    description: [
+      "Apple VZ macOS runs each box as a macOS VM on your own Mac, through Apple's Virtualization framework. macOS allows two macOS VMs running at once, and only on your own Mac.",
+      "AgentBox installs macOS from Apple's restore image once with agentbox prepare and clones the result per box with an APFS copy-on-write clone. All traffic goes over one SSH connection per box.",
+    ],
+    facts: {
+      bake: {
+        value: "Base installed once from Apple's restore image by agentbox prepare",
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+      preview: {
+        value: 'SSH port forward on your machine only',
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+      ports: { value: 'Any, over SSH', source: docs('vz', 'macos-boxes-vz-macos') },
+      session: { value: 'None', source: docs('vz', 'macos-boxes-vz-macos') },
+      storage: {
+        value: 'A sparse disk file on your Mac, kept across stop and start',
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+      root: {
+        value: 'Admin user with passwordless sudo',
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+    },
+    billing: { model: OWN_MACHINE, priced: false, source: docs('vz', 'macos-boxes-vz-macos') },
   },
   'vz-omarchy': {
     name: 'Omarchy on Apple VZ',

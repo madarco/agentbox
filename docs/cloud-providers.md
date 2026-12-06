@@ -1514,21 +1514,101 @@ a cloud API:
 - **Comms** are hetzner's: one ControlMaster per box (`SshTunnelManager('vz')`),
   exec as `vscode` under `bash -lc`, scp, `ssh -O forward` for `previewUrl`,
   `attachArgv` = ssh. The address comes from the helper (`ip` op).
-- **Lifecycle**: `pause`/`resume` freeze the VM (RAM kept); `stop` resumes if
-  paused, then `sudo sync; sudo systemctl poweroff` over ssh (the helper falls
-  back to VZ's stop request, then force); `start` is a cold boot; `destroy`
-  force-stops and deletes the dir. Save/restore and checkpoints are Phase 3, so
-  `--snapshot` is refused.
+- **Lifecycle**: `pause`/`resume` freeze the VM (RAM kept). `stop` is a
+  **save**: resume if paused, `sudo sync` over ssh (load-bearing: a save without
+  it can cold boot from a disk that lost the guest's recent writes, sshd
+  included), then the helper's `save` op (pause, `state.vzvmsave`, exit). A failed
+  sync, `saveSupported: false` or a failed save falls back to the guest shutdown
+  (`sudo systemctl poweroff`, then VZ's stop request, then force). `start`
+  spawns the helper without `--cold`: it restores the save file, or cold boots
+  when VZ refuses (screen locked: VZErrorDomain 12; a macOS update; another
+  user), deleting the file only once a guest runs. A restored guest gets its
+  clock set from the host (`date -u -s @<epoch>`). Every save, restore and cold
+  boot is a line in `<boxDir>/lifecycle.log`; a cold boot after a refused restore
+  is also written to stderr (the hub log) and listed by `doctor`. `destroy`
+  force-stops and deletes the dir.
+- **Reconnect / recover.** Helpers are detached (`setsid`), so a hub restart
+  leaves them running and `state` finds them by pid file + socket (`probeHelper`);
+  the ControlMaster is reused or reopened. A pid file whose live pid is not
+  `agentbox-vz run <boxDir>` (checked with `ps`; a recycled pid after a reboot)
+  reads as exited, never as a wedged helper to SIGKILL. After a host reboot every
+  box reads `stopped`, and the scaffold's `reconnect` -> `start` restores it.
+- **Admission** (`admit`): before a create or start, host RAM minus the running
+  vz VMs' memory (box and bake dirs, from the helper's `state` or `vm.json`)
+  minus a reserve (20% of RAM, at least 4 GB) must hold the VM, else a
+  `UserFacingError` with the numbers. Racy across parallel creates by design.
+- **Size**: `<cpus>x<memGB>[x<diskGB>]` (`parseVzSize`); the disk rides the size
+  string, so there is no separate `box.diskVz` key.
+- **Checkpoints** (`createSnapshot`): `sudo sync`, helper `pause`, `fsync` of
+  `disk.raw`, `cp -c` into `~/.agentbox/vz/checkpoints/<snapshotName>/disk.raw`
+  with a `checkpoint.json`, `resume` (about 50 ms live). A stopped box's disk is
+  cloned as it is, without starting it (10 ms live). The scaffold keeps the
+  manifest as for every cloud. `provision({snapshot})` clones the checkpoint
+  instead of the base (never shrinking it), with the usual fresh MAC, machine
+  identifier and instance-id, then over ssh rewrites `authorized_keys` to the
+  new box's key alone and renews `/etc/machine-id` (only the base is
+  generalised). Disk only: a box from a checkpoint cold boots.
+- **Prune**: `list()` names every dir under `boxes/` (a half-made one by its id),
+  so `prune --provider vz` offers it. `doctor` adds disk usage per kind (bases,
+  boxes and save files, checkpoints, images, bake dirs; allocated bytes, which
+  count blocks a clone shares), checkpoint dirs no manifest names, boxes whose
+  last start came back cold or whose helper last exited on an error, and the NAT
+  lease count.
 - **Bake** (`prepareVz`): Ubuntu 24.04 arm64 cloud image, checked against
   `SHA256SUMS`, converted qcow2 -> raw in-process (`qcow2.ts`; macOS has no
   `qemu-img`), cloned into a builder VM seeded root-only so `install-box.sh` gives
-  UID 1000 to `vscode`; then `cloud-init clean --logs --machine-id`, the bake key
-  removed, `sync`, power off. The disk moves to
+  UID 1000 to `vscode`; then `cloud-init clean --logs --machine-id`, `sync`, and
+  one ssh session that removes the bake key and runs `poweroff` (the bake fails
+  unless the guest stopped that way). The disk moves to
   `~/.agentbox/vz/bases/vz/<fp16>/disk.raw`; `<fp>` is the same runtime-asset
   fingerprint hetzner uses, so a re-run with nothing changed returns at once.
   The base is agentless and holds no host agent config
   (`seedsAgentStaticAtCreate`). A bake killed mid-way leaves a `vm` resource
   (the bake dir) that `cleanupVzBakeResources` stops and deletes.
+
+### vz-macos (preview)
+
+`vz-macos` is the same package and the same backend for macOS guests
+(`makeVzMacosBackend` wraps `makeVzBackend({ idPrefix: 'vzm-' })`; each backend
+owns only its own id prefix, so the Linux `list`/prune never sees a macOS box).
+What differs:
+
+- **Host gate**: macOS 27 or later (the guest provisioning API); `doctor`,
+  `prepare` and the helper (`unsupported_host`) refuse older hosts.
+- **Bake** (`prepareVzMacos`, `macos-prepare.ts`): `latestSupportedIpsw` ->
+  `downloadIpsw` into `~/.agentbox/vz/ipsw/` (kept) -> `installMacOS` -> first
+  boot with a provisioned `vscode` admin (password in a 0600 file) -> over
+  password SSH (`SSH_ASKPASS`) the bake key and passwordless sudo -> the darwin
+  scripts (`packages/sandbox-vz/scripts/macos/`, staged to `runtime/vz/macos/`)
+  run `install-macos.sh`: headless CLT, Node 24, `synthetic.conf`
+  (`/workspace`, `/home`, `/run`), `/var/lib/agentbox`, time zone, Screen
+  Sharing + legacy VNC, websockify + noVNC, `agentbox-ctl`, the
+  `sh.agent-box.seed` LaunchDaemon. A reboot checks the paths, Screen Sharing
+  and ctl, then the generalise step (SSH host keys, the bake key, logs) and
+  `shutdown -h` in one exec. `disk.raw`, `aux.img` and `hardware-model` move to
+  `~/.agentbox/vz/bases/vz-macos/<fp16>/`; the record is
+  `~/.agentbox/vz-macos-prepared.json`. Never shared with or adopted from a
+  control box (licence).
+- **Box identity**: the clone keeps `hardware-model`, gets its own `aux.img`
+  clone, and has no `machine-id`/`mac`, so the helper mints new ones. The box
+  key and host name ride a read-only `seed.iso` (volume `AGENTBOXSEED`) the
+  seed LaunchDaemon reads at boot (`authorized_keys`, `scutil` names, instance
+  id); sshd regenerates host keys at the first connection. `vm.json` has no
+  `hostname`, so the helper finds the address by the box's MAC.
+- **Slots**: every boot runs under `withMacosSlot` (mkdir lock
+  `~/.agentbox/vz/macos-slots.lock`, pid inside, stale takeover); `vzm-*` boxes
+  and macOS bakes whose helper is not exited count; a third is refused naming
+  the holders, and the helper's `vm_limit_exceeded` maps to the same message.
+- **Lifecycle**: `stop` is `sudo shutdown -h now` over SSH (VZ's stop request
+  does nothing to a macOS guest); no in-box Portless (`startInBoxPortless` is
+  absent), no DinD, no checkpoints; `listFiles` uses BSD `find`.
+- **Live (27.2.1, 26B131)**: bake 486 s with the IPSW cached (install 204 s,
+  tools 225 s), base 33 GB on disk; create 22-24 s; `agentbox-ctl bootstrap`
+  5 s (launchd job, VNC up); Screen Sharing answers VNC auth on 5900 with the
+  per-box password; noVNC answers through `previewUrl(6080)`; stop 6-7 s, start
+  7 s.
+- **Not yet (Phase 6)**: agents, tmux, git shims, noVNC through the hub route,
+  save/restore and checkpoints.
 
 ### vz-omarchy (preview)
 

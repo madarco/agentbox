@@ -170,6 +170,7 @@ describe('provider eligibility from capabilities', () => {
       'digitalocean',
       'remote-docker',
       'vz',
+      'vz-macos',
       'vz-omarchy',
     ]);
   });
@@ -185,6 +186,7 @@ describe('provider eligibility from capabilities', () => {
       'digitalocean',
       'remote-docker',
       'vz',
+      'vz-macos',
       'vz-omarchy',
     ]);
   });

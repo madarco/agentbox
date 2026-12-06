@@ -10,7 +10,7 @@
  * Each request opens its own connection. The helper outlives every client: a hub restart only
  * drops connections, and the next request reconnects.
  */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
@@ -449,33 +449,60 @@ export type HelperProbe =
   | { status: 'exited'; exit: HelperExitRecord | null };
 
 /**
+ * Whether `pid` is the helper of `boxDir`: its command line is `agentbox-vz run <boxDir> ...`.
+ * After a host reboot the pid file outlives the helper and the number can belong to anything,
+ * which must never be taken for a wedged helper and killed. When `ps` cannot answer, the pid is
+ * assumed to be the helper (the conservative reading: unresponsive, not gone).
+ */
+export function isHelperPidFor(pid: number, boxDir: string): Promise<boolean> {
+  return new Promise((resolvePromise) => {
+    execFile('ps', ['-ww', '-o', 'args=', '-p', String(pid)], (err, stdout) => {
+      if (err) {
+        // ps exits 1 when the pid is gone; any other failure says nothing about the pid.
+        resolvePromise((err as { code?: unknown }).code !== 1);
+        return;
+      }
+      const args = String(stdout).trim();
+      resolvePromise(args.includes(` run ${boxDir} `) || args.endsWith(` run ${boxDir}`));
+    });
+  });
+}
+
+export interface ProbeOptions {
+  timeoutMs?: number;
+  /** Injectable for tests; default `isHelperPidFor`. */
+  isHelperPid?: (pid: number, boxDir: string) => Promise<boolean>;
+}
+
+/**
  * What is running for this box dir. `running` needs a live pid from the pid file AND a socket
  * that answers `state` with that pid, so a recycled pid is never taken for the helper.
- * `unresponsive` is a live pid whose socket does not answer (wedged, or a recycled pid).
+ * `unresponsive` is a live helper process whose socket does not answer (wedged). A live pid
+ * that is not this box's helper (recycled after a reboot or a crash) reads as `exited`.
  */
-export async function probeHelper(boxDir: string, timeoutMs = 3_000): Promise<HelperProbe> {
+export async function probeHelper(boxDir: string, opts: ProbeOptions = {}): Promise<HelperProbe> {
+  const timeoutMs = opts.timeoutMs ?? 3_000;
+  const isHelperPid = opts.isHelperPid ?? isHelperPidFor;
   const pid = await readHelperPid(boxDir);
   if (pid === null || !isProcessAlive(pid)) {
     return { status: 'exited', exit: await readExitRecord(boxDir) };
   }
   const client = new HelperClient(boxDir, pid);
+  let error: HelperError;
   try {
     const state = await client.request<HelperState>('state', {}, { timeoutMs });
-    if (state.pid !== pid) {
-      return {
-        status: 'unresponsive',
-        pid,
-        error: new HelperError(
-          'bad_response',
-          `helper.sock answered for pid ${String(state.pid)}, pid file says ${String(pid)}`,
-        ),
-      };
-    }
-    return { status: 'running', client, state };
+    if (state.pid === pid) return { status: 'running', client, state };
+    error = new HelperError(
+      'bad_response',
+      `helper.sock answered for pid ${String(state.pid)}, pid file says ${String(pid)}`,
+    );
   } catch (err) {
-    const e = err instanceof HelperError ? err : new HelperError('error', String(err));
-    return { status: 'unresponsive', pid, error: e };
+    error = err instanceof HelperError ? err : new HelperError('error', String(err));
   }
+  if (!(await isHelperPid(pid, boxDir))) {
+    return { status: 'exited', exit: await readExitRecord(boxDir) };
+  }
+  return { status: 'unresponsive', pid, error };
 }
 
 /** Reconnect to a running helper (after a hub restart), or null when none runs for the box. */

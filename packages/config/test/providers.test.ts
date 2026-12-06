@@ -79,7 +79,9 @@ describe('provider table is the single source of truth', () => {
     expect(HUB_ROUTABLE_PROVIDER_NAMES).not.toContain('vz');
     expect(HUB_ROUTABLE_PROVIDER_NAMES).not.toContain('vz-omarchy');
     expect([...HUB_ROUTABLE_PROVIDER_NAMES].sort()).toEqual(
-      CLOUD_PROVIDER_NAMES.filter((n) => n !== 'remote-docker' && n !== 'vz' && n !== 'vz-omarchy')
+      CLOUD_PROVIDER_NAMES.filter(
+        (n) => n !== 'remote-docker' && n !== 'vz' && n !== 'vz-macos' && n !== 'vz-omarchy',
+      )
         .slice()
         .sort(),
     );
@@ -88,6 +90,7 @@ describe('provider table is the single source of truth', () => {
     expect(isHubRoutableProvider('docker')).toBe(false);
     expect(isHubRoutableProvider('remote-docker')).toBe(false);
     expect(isHubRoutableProvider('vz')).toBe(false);
+    expect(isHubRoutableProvider('vz-macos')).toBe(false);
     expect(isHubRoutableProvider('vz-omarchy')).toBe(false);
     expect(isHubRoutableProvider('nonsense')).toBe(false);
   });

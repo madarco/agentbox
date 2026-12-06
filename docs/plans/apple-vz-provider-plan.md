@@ -572,6 +572,25 @@ bundle clone. Not yet run: the CLI/hub/relay path (`agentbox claude --provider v
 host reboot, checkpoints (§5.5) with `set-default`, `prune` and orphan listing, sizing and the memory admission
 check, disk usage in `doctor`. First, the one Phase 0 check that was not run: restore after a host reboot.
 
+Built, backend (2026-12-06), `docs/cloud-providers.md` §3f. `stop` runs `sudo sync` over SSH and then the
+helper's save; a failed sync or save shuts the guest down instead. `start` spawns without `--cold`, so the helper
+restores or falls back to a cold boot; the outcome (and the helper's `restoreError`) lands in the box's
+`lifecycle.log`, on stderr (the hub log) and in `doctor`'s "boxes" check. A restore resets the guest clock.
+Checkpoints are APFS clones under `~/.agentbox/vz/checkpoints/<name>/` (sync, pause, fsync, clone, resume), in
+the cloud-checkpoint manifest shape; a box from one gets a fresh MAC, SSH key (its `authorized_keys` is rewritten
+to that key only), host name and machine id. Admission: host RAM minus running vz VMs minus max(4 GiB, 20%).
+The bake's power-off is now `poweroff` over SSH (the bake key is removed in the same command). Deviations: the
+disk size rides `--size <cpus>x<memGB>[x<diskGB>]`, no separate disk key; `restoreError` is not in the box
+payload (log, stderr, `doctor`); a stale pid file naming a live process that is not the helper reads as
+stopped, not unresponsive (checked with `ps`). Live on the M3 Max, scratch home, screen locked [T]: stop (save,
+0.2 GB) 1.1-2.1 s; start 6.8 s because VZ refused the restore while locked (VZErrorDomain 12, "permission
+denied") and the fallback cold booted with files kept; reconnect after the driving process was SIGKILLed 0.8 s
+with no guest restart; helper killed (reboot stand-in) then start 6.8 s cold; checkpoint 0.05 s with the
+source running, 0.01 s of a stopped box (cloned without starting it); box from it 5.8-7.5 s; admission refused a 4x8 on a pretended 36 GB host and admitted 2x4; prune
+listed and removed a half-made box dir; bake 96 s with the power-off at 1 s. Not verified: a successful restore
+(needs an unlocked screen) and save/restore across a real host reboot; the CLI/hub path is scripted for the
+coordinator, not run here.
+
 ### Phase 4: screen
 
 The native window route, `agentbox screen --native`, the tray's "Show screen", VNC through the existing route. Web VNC must work remotely (from another device, through the hub web UI), for every guest kind including macOS (§8).
@@ -623,6 +642,21 @@ box restored while the screen is locked could lose its saved state and still not
 slots taken failed the restore (code 12), then the cold boot (code 6), and kept its 1.4 GB save file
 byte-identical, exiting with `vm_limit_exceeded`; with a slot freed the next start failed the restore again,
 cold booted, and only then removed the file.
+
+Built, the provider half (2026-12-06). A `vz-macos` PROVIDERS row (cloud, not hub-routable, no DinD, no
+checkpoints, sizes `4x8`/`8x16`/`6x12`) with `box.imageVzMacos`, `box.sizeVzMacos` and
+`box.defaultCheckpointVzMacos`, loaded from `@agentbox/sandbox-vz` (`vzMacosProviderModule`). The bake is
+`macos-prepare.ts` (§6.2 flow, darwin scripts in `packages/sandbox-vz/scripts/macos/`); create is
+`macos-backend.ts` (clonefile disk + `aux.img`, copy `hardware-model`, no `machine-id`/`mac`, a seed ISO the
+`sh.agent-box.seed` LaunchDaemon reads for the key, host names and instance id); slots are `macos-slots.ts` (a
+mkdir lock, `vzm-*` boxes plus macOS bakes counted, "N of 2 macOS slots in use (...)"). `doctor` refuses a host
+older than 27. The first create logs the licence note once. Live on 27.2.1 [T]: bake 486 s with the IPSW
+cached (install 204 s, provisioned boot to SSH 22 s, `install-macos.sh` 225 s, reboot check 26 s), base 33 GB on
+disk; create 22-24 s; ctl bootstrap 5 s (launchd job, `vnc=up`); `/workspace`, `/home/vscode`, `/run` and
+`/var/lib/agentbox` present and writable; CLT, Node 24.23, git; Screen Sharing passes VNC auth on 5900 with
+the per-box password (1920x1200); noVNC 200 through `previewUrl(6080)`; LocalHostName and the instance id from
+the seed; fresh SSH host keys; stop 6-7 s, start 7 s; with one real box and a second running holder, a third
+create refused in 50 ms and left no box dir.
 
 ### Phase 6: macOS box runtime
 

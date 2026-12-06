@@ -592,8 +592,8 @@ export const PROVIDERS = [
       bakeProgressSteps: 900,
     },
     capabilities: {
-      // Disk-clone checkpoints and save/restore come with the next phase.
-      checkpoints: false,
+      // APFS clones of the box disk, taken with the guest synced and paused for milliseconds.
+      checkpoints: true,
       checkpointReboots: false,
       ssh: true,
       persistentSsh: true,
@@ -609,18 +609,61 @@ export const PROVIDERS = [
       // The VM lives in a helper process on this Mac: only the local hub can own it.
       hubRoutable: false,
     },
-    // `<cpus>x<memGB>` (parseVzSize). The first entry is the default.
+    // `<cpus>x<memGB>[x<diskGB>]` (parseVzSize). The first entry is the default.
     sizes: [
       { key: '4x8', label: '4 vCPU / 8 GB (default)' },
       { key: '2x4', label: '2 vCPU / 4 GB' },
       { key: '8x16', label: '8 vCPU / 16 GB' },
     ],
-    sizeHint: 'cpus x memory GB, e.g. 6x12',
+    sizeHint: 'cpus x memory GB [x disk GB], e.g. 6x12 or 8x16x128',
     blurb: 'Linux VMs on this Mac (Apple Virtualization)',
     sizeDesc:
-      'Per-provider override of `box.size` for vz. `<cpus>x<memGB>` (e.g. `4x8`, the default). The disk is a 64 GB sparse file.',
+      'Per-provider override of `box.size` for vz. `<cpus>x<memGB>[x<diskGB>]` (e.g. `4x8`, the default, or `8x16x128`). The disk is a sparse file, 64 GB unless the third part says otherwise.',
     imageDesc:
       'Per-provider override of `box.image` for vz (the base name, e.g. `agentbox-base-vz-<fingerprint>`). Written by `agentbox prepare --provider vz`.',
+  },
+  {
+    // macOS guests of the vz provider. The module lives in @agentbox/sandbox-vz
+    // (`vzMacosProviderModule`), not in a sandbox-vz-macos package.
+    name: 'vz-macos',
+    kind: 'cloud',
+    label: 'Apple VZ macOS (local macOS VM, preview)',
+    loginHint: 'macOS 27+ Mac; 2 run at once',
+    credentials: { envKeys: [], fields: [] },
+    bake: {
+      required: true,
+      // The IPSW download (about 26 GB) comes on top, once per macOS build.
+      approxMinutes: '15-20',
+      createProgressSteps: 41,
+      bakeProgressSteps: 1500,
+    },
+    capabilities: {
+      checkpoints: false,
+      checkpointReboots: false,
+      ssh: true,
+      persistentSsh: true,
+      directBoxSsh: true,
+      inbound: false,
+      directGit: true,
+      resync: true,
+      prune: true,
+      vnc: true,
+      // No nested virtualization in a macOS guest.
+      dind: false,
+      pauseSemantics: 'freeze',
+      hubRoutable: false,
+    },
+    sizes: [
+      { key: '4x8', label: '4 vCPU / 8 GB (default)' },
+      { key: '8x16', label: '8 vCPU / 16 GB' },
+      { key: '6x12', label: '6 vCPU / 12 GB' },
+    ],
+    sizeHint: 'cpus x memory GB, at least 2x4, e.g. 6x12',
+    blurb: 'macOS VMs on this Mac (Apple Virtualization, macOS 27+ host, 2 at once)',
+    sizeDesc:
+      'Per-provider override of `box.size` for vz-macos. `<cpus>x<memGB>` (e.g. `4x8`, the default; at least `2x4`). The disk is the 64 GB sparse disk of the base.',
+    imageDesc:
+      'Per-provider override of `box.image` for vz-macos (the base name, e.g. `agentbox-base-vz-macos-<fingerprint>`). Written by `agentbox prepare --provider vz-macos`.',
   },
   {
     // The vz backend with an Omarchy (Arch + Hyprland) guest and a screen.

@@ -22,6 +22,7 @@
                 "digitalocean",
                 "remote-docker",
                 "vz",
+                "vz-macos",
                 "vz-omarchy"
               ]
             },
@@ -72,6 +73,10 @@
           "type": "string",
           "minLength": 1
         },
+        "defaultCheckpointVzMacos": {
+          "type": "string",
+          "minLength": 1
+        },
         "defaultCheckpointVzOmarchy": {
           "type": "string",
           "minLength": 1
@@ -109,6 +114,10 @@
           "minLength": 1
         },
         "sizeVz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sizeVzMacos": {
           "type": "string",
           "minLength": 1
         },
@@ -188,6 +197,10 @@
           "minLength": 1
         },
         "imageVz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "imageVzMacos": {
           "type": "string",
           "minLength": 1
         },
@@ -543,8 +556,12 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "name": { "type": "string" },
-            "email": { "type": "string" }
+            "name": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            }
           }
         }
       }

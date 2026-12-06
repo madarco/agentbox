@@ -328,7 +328,7 @@ export const GENERATED_PROVIDERS = {
     "label": "Apple VZ (local Linux VM, preview)",
     "kind": "cloud",
     "capabilities": {
-      "checkpoints": false,
+      "checkpoints": true,
       "checkpointReboots": false,
       "ssh": true,
       "dind": true,
@@ -349,6 +349,36 @@ export const GENERATED_PROVIDERS = {
       {
         "key": "8x16",
         "label": "8 vCPU / 16 GB"
+      }
+    ],
+    "regions": [],
+    "sizeAppliesAt": "create"
+  },
+  "vz-macos": {
+    "label": "Apple VZ macOS (local macOS VM, preview)",
+    "kind": "cloud",
+    "capabilities": {
+      "checkpoints": false,
+      "checkpointReboots": false,
+      "ssh": true,
+      "dind": false,
+      "vnc": true,
+      "pauseSemantics": "freeze",
+      "timeoutModel": null,
+      "inbound": false
+    },
+    "sizes": [
+      {
+        "key": "4x8",
+        "label": "4 vCPU / 8 GB (default)"
+      },
+      {
+        "key": "8x16",
+        "label": "8 vCPU / 16 GB"
+      },
+      {
+        "key": "6x12",
+        "label": "6 vCPU / 12 GB"
       }
     ],
     "regions": [],

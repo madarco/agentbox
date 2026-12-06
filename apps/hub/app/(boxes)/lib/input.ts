@@ -33,6 +33,7 @@ const PROVIDERS = [
   'digitalocean',
   'remote-docker',
   'vz',
+  'vz-macos',
   'vz-omarchy',
 ] as const;
 // `screen` isn't lifecycle strictly speaking — it's the open-VNC prep step

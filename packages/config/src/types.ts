@@ -160,6 +160,7 @@ export interface UserConfig {
     defaultCheckpointDigitalocean?: string;
     defaultCheckpointRemoteDocker?: string;
     defaultCheckpointVz?: string;
+    defaultCheckpointVzMacos?: string;
     defaultCheckpointVzOmarchy?: string;
     /**
      * Generic VM-size fallback for cloud providers. Provider-interpreted:
@@ -178,6 +179,7 @@ export interface UserConfig {
     sizeDigitalocean?: string;
     sizeRemoteDocker?: string;
     sizeVz?: string;
+    sizeVzMacos?: string;
     sizeVzOmarchy?: string;
     withPlaywright?: boolean;
     withEnv?: boolean;
@@ -206,6 +208,7 @@ export interface UserConfig {
     imageDigitalocean?: string;
     imageRemoteDocker?: string;
     imageVz?: string;
+    imageVzMacos?: string;
     imageVzOmarchy?: string;
     imageRegistry?: string;
     dockerCacheShared?: boolean;
@@ -496,6 +499,7 @@ export interface EffectiveConfig {
     defaultCheckpointDigitalocean: string;
     defaultCheckpointRemoteDocker: string;
     defaultCheckpointVz: string;
+    defaultCheckpointVzMacos: string;
     defaultCheckpointVzOmarchy: string;
     size: string;
     sizeDocker: string;
@@ -506,6 +510,7 @@ export interface EffectiveConfig {
     sizeDigitalocean: string;
     sizeRemoteDocker: string;
     sizeVz: string;
+    sizeVzMacos: string;
     sizeVzOmarchy: string;
     withPlaywright: boolean;
     withEnv: boolean;
@@ -529,6 +534,7 @@ export interface EffectiveConfig {
     imageDigitalocean: string;
     imageRemoteDocker: string;
     imageVz: string;
+    imageVzMacos: string;
     imageVzOmarchy: string;
     imageRegistry: string;
     dockerCacheShared: boolean;
@@ -745,6 +751,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     defaultCheckpointDigitalocean: '',
     defaultCheckpointRemoteDocker: '',
     defaultCheckpointVz: '',
+    defaultCheckpointVzMacos: '',
     defaultCheckpointVzOmarchy: '',
     size: '',
     sizeDocker: '',
@@ -755,6 +762,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     sizeDigitalocean: '',
     sizeRemoteDocker: '',
     sizeVz: '',
+    sizeVzMacos: '',
     sizeVzOmarchy: '',
     withPlaywright: false,
     withEnv: false,
@@ -776,6 +784,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     // it on the remote engine; set only to pin a hand-built image there.
     imageRemoteDocker: '',
     imageVz: '',
+    imageVzMacos: '',
     imageVzOmarchy: '',
     // Mirrors BOX_IMAGE_REGISTRY in @agentbox/sandbox-docker. Empty disables the
     // registry pull (always build the docker base image locally).

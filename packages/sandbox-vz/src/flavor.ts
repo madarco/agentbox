@@ -27,8 +27,12 @@ export interface VzSeedRequest {
 export interface VzFlavor {
   /** Provider and backend name. */
   name: string;
-  /** Sandbox ids are `<idPrefix>-<hex>`; the prefix keeps each kind's boxes apart in one dir. */
+  /** Sandbox ids are `<idPrefix><hex>` (`vz-`, `vzo-`); the prefix keeps each kind's boxes apart in one dir. */
   idPrefix: string;
+  /** APFS checkpoints (`checkpoint create`, `--snapshot`). */
+  checkpoints: boolean;
+  /** The guest grows its root filesystem to a bigger disk at boot (cloud-init growpart). */
+  growsDisk: boolean;
   /** Config keys named in messages. */
   imageKey: string;
   checkpointKey: string;
@@ -44,7 +48,9 @@ export interface VzFlavor {
 
 export const ubuntuFlavor: VzFlavor = {
   name: 'vz',
-  idPrefix: 'vz',
+  idPrefix: 'vz-',
+  checkpoints: true,
+  growsDisk: true,
   imageKey: 'box.imageVz',
   checkpointKey: 'box.defaultCheckpointVz',
   prepareHint:

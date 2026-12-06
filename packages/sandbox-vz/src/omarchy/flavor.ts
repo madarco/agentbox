@@ -17,7 +17,10 @@ export function omarchyFlavor(opts: OmarchyFlavorOptions = {}): VzFlavor {
   const writeIso = opts.writeIso ?? writeLabelledIso;
   return {
     name: OMARCHY_PROVIDER,
-    idPrefix: 'vzo',
+    idPrefix: 'vzo-',
+    // No cloud-init to grow the LUKS root, and no checkpoint support tested yet.
+    checkpoints: false,
+    growsDisk: false,
     imageKey: 'box.imageVzOmarchy',
     checkpointKey: 'box.defaultCheckpointVzOmarchy',
     prepareHint:

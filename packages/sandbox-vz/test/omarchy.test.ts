@@ -191,6 +191,16 @@ describe('vz-omarchy provision', () => {
     expect(w.seeds.size).toBe(0);
   });
 
+  it('refuses a disk size and a checkpoint, which an Omarchy box cannot use', async () => {
+    const { backend } = await omarchyWorld();
+    await expect(backend.provision({ name: 'd', image: '', size: '4x8x128' })).rejects.toThrow(
+      /keep the base's 64 GB disk/,
+    );
+    await expect(backend.provision({ name: 'c', image: '', snapshot: 'cp1' })).rejects.toThrow(
+      /vz-omarchy boxes have no checkpoints yet/,
+    );
+  });
+
   it('keeps its boxes apart from vz boxes in the shared boxes dir', async () => {
     const { backend, ubuntu } = await omarchyWorld();
     const o = await backend.provision({ name: 'o', image: '' });

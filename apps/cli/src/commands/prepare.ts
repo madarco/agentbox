@@ -334,6 +334,31 @@ async function renderVz(kind: 'vz' | 'vz-omarchy'): Promise<string[]> {
   return out;
 }
 
+/** `onlyRecorded`: say nothing on a Mac that never baked one (most never will). */
+async function renderVzMacos(onlyRecorded: boolean): Promise<string[]> {
+  const out: string[] = ['vz-macos:'];
+  try {
+    const mod = await import('@agentbox/sandbox-vz');
+    const state = mod.readMacosPreparedState();
+    const base = mod.currentMacosBase(state);
+    if (!base) {
+      if (onlyRecorded && !state.base) return [];
+      out.push(
+        state.base
+          ? `  ${state.base.description}: its files are gone — run \`agentbox prepare --provider vz-macos\``
+          : '  no base — run `agentbox prepare --provider vz-macos`',
+      );
+      return out;
+    }
+    out.push(
+      `  base   ${pad(base.description, 40)} ${pad(base.macosVersion ?? '—', 10)}  ${humanAge(base.createdAt)}`,
+    );
+  } catch (err) {
+    out.push(`  ${err instanceof Error ? (err.message.split('\n')[0] ?? '') : String(err)}`);
+  }
+  return out;
+}
+
 interface HetznerStatusUnknown {
   configured: false;
   reason?: string;
@@ -661,6 +686,11 @@ async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
       lines.push(...(await renderVz(kind)));
     }
   }
+  if (opts.onlyProvider === 'vz-macos' || (!opts.onlyProvider && vzHost)) {
+    const macos = await renderVzMacos(opts.onlyProvider !== 'vz-macos');
+    if (macos.length > 0 && lines.length > 0) lines.push('');
+    lines.push(...macos);
+  }
   if (pinned) {
     lines.push('');
     lines.push(`project pin:  box.image = ${pinned}`);
@@ -761,10 +791,10 @@ export function resolvePrepareTargetKind(input: {
   if (
     input.providerName === 'docker' ||
     input.providerName === 'vz' ||
+    input.providerName === 'vz-macos' ||
     input.providerName === 'vz-omarchy'
-  ) {
+  )
     return { local: true };
-  }
   if (input.providerName === 'remote-docker' && input.remoteHost && !input.controlBoxKnowsHost) {
     return {
       local: true,
@@ -1017,7 +1047,7 @@ export const prepareCommand = new Command('prepare')
   )
   .option(
     '-p, --provider <name>',
-    'provider to prepare (docker | daytona | hetzner | vercel | e2b | digitalocean | vz | vz-omarchy). Omit for status-only.',
+    'provider to prepare (docker | daytona | hetzner | vercel | e2b | digitalocean | vz | vz-macos | vz-omarchy). Omit for status-only.',
   )
   .option('-n, --name <name>', 'snapshot name (Daytona only; default: agentbox-base-<timestamp>)')
   .option('-f, --force', 'rebuild even if the image / snapshot already exists')

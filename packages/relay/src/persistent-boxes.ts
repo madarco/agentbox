@@ -239,6 +239,16 @@ async function defaultResolveProvider(name: string): Promise<Provider | null> {
     'remote-docker',
     'vz',
   ];
+  if (name === 'vz-macos') {
+    // macOS guests ship in the vz package.
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    try {
+      const mod = (await import(pkg)) as { vzMacosProviderModule?: { provider?: Provider } };
+      return mod.vzMacosProviderModule?.provider ?? null;
+    } catch {
+      return null;
+    }
+  }
   if (builtIn.includes(name)) {
     const pkg = '@agentbox/sandbox-' + name;
     try {
