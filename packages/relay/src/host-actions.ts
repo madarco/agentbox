@@ -375,6 +375,13 @@ export async function resolveCloudBackend(name: string): Promise<CloudBackend> {
         ((await import(pkg)) as { remoteDockerBackend: CloudBackend }).remoteDockerBackend,
     );
   }
+  if (name === 'vz') {
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    return loadCloudBackend(
+      pkg,
+      async () => ((await import(pkg)) as { vzBackend: CloudBackend }).vzBackend,
+    );
+  }
   // External provider plugins: not bundle-inlined, so resolve from the same
   // `~/.agentbox/plugins.json` registry the CLI writes and `import()` the
   // recorded entry with a TRUE variable specifier. The relay runs on the host

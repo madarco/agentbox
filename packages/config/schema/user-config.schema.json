@@ -20,7 +20,8 @@
                 "vercel",
                 "e2b",
                 "digitalocean",
-                "remote-docker"
+                "remote-docker",
+                "vz"
               ]
             },
             {
@@ -66,6 +67,10 @@
           "type": "string",
           "minLength": 1
         },
+        "defaultCheckpointVz": {
+          "type": "string",
+          "minLength": 1
+        },
         "size": {
           "type": "string",
           "minLength": 1
@@ -95,6 +100,10 @@
           "minLength": 1
         },
         "sizeRemoteDocker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sizeVz": {
           "type": "string",
           "minLength": 1
         },
@@ -166,6 +175,10 @@
           "minLength": 1
         },
         "imageRemoteDocker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "imageVz": {
           "type": "string",
           "minLength": 1
         },

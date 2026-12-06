@@ -35,6 +35,7 @@
     "@agentbox/sandbox-hetzner": "workspace:*",
     "@agentbox/sandbox-remote-docker": "workspace:*",
     "@agentbox/sandbox-vercel": "workspace:*",
+    "@agentbox/sandbox-vz": "workspace:*",
     "@agentbox/usage-view": "workspace:*",
     "@better-auth/passkey": "1.7.27",
     "@daytona/sdk": "^0.196.0",

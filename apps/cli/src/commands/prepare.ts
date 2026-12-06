@@ -311,6 +311,29 @@ function renderVercel(status: VercelStatusResult): string[] {
   return out;
 }
 
+async function renderVz(): Promise<string[]> {
+  const out: string[] = ['vz:'];
+  try {
+    const mod = await import('@agentbox/sandbox-vz');
+    const state = mod.readPreparedState();
+    const base = mod.currentBase(state);
+    if (!base) {
+      out.push(
+        state.base
+          ? `  ${state.base.description}: its disk is gone — run \`agentbox prepare --provider vz\``
+          : '  no base — run `agentbox prepare --provider vz`',
+      );
+      return out;
+    }
+    out.push(
+      `  base   ${pad(base.description, 40)} ${pad(base.cliVersion ?? '—', 10)}  ${humanAge(base.createdAt)}`,
+    );
+  } catch (err) {
+    out.push(`  ${err instanceof Error ? (err.message.split('\n')[0] ?? '') : String(err)}`);
+  }
+  return out;
+}
+
 interface HetznerStatusUnknown {
   configured: false;
   reason?: string;
@@ -630,6 +653,12 @@ async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
     lines.push(...renderVercel(await vercelStatus()));
     lines.push(...(await goneBaseLines('vercel', goneDeps)));
   }
+  // vz runs only on an Apple silicon Mac; elsewhere its row would only say so.
+  const vzHost = process.platform === 'darwin' && process.arch === 'arm64';
+  if (opts.onlyProvider === 'vz' || (!opts.onlyProvider && vzHost)) {
+    if (lines.length > 0) lines.push('');
+    lines.push(...(await renderVz()));
+  }
   if (pinned) {
     lines.push('');
     lines.push(`project pin:  box.image = ${pinned}`);
@@ -706,7 +735,8 @@ async function hubIsCoLocated(): Promise<boolean> {
  *     a control plane configured (the config KEY survives; only the `--local` /
  *     `--via-hub` flags were dropped);
  *   - `docker`, whose base is an image on THIS machine — baking it on the control
- *     box would produce an image on the wrong host;
+ *     box would produce an image on the wrong host (and `vz`, whose base is a disk
+ *     on this Mac that only this Mac boots);
  *   - `remote-docker` whose host alias the control box doesn't know, but the local
  *     hub (this machine's `~/.ssh`) does.
  * Otherwise the control box is the target (the default for cloud bakes).
@@ -726,7 +756,7 @@ export function resolvePrepareTargetKind(input: {
   if (input.coLocated) return { local: true };
   if (!input.controlPlaneUrl) return { local: true };
   if (!input.viaHub) return { local: true, reason: 'cloud.viaHub is off — baking on this machine' };
-  if (input.providerName === 'docker') return { local: true };
+  if (input.providerName === 'docker' || input.providerName === 'vz') return { local: true };
   if (input.providerName === 'remote-docker' && input.remoteHost && !input.controlBoxKnowsHost) {
     return {
       local: true,
@@ -979,7 +1009,7 @@ export const prepareCommand = new Command('prepare')
   )
   .option(
     '-p, --provider <name>',
-    'provider to prepare (docker | daytona | hetzner | vercel | e2b | digitalocean). Omit for status-only.',
+    'provider to prepare (docker | daytona | hetzner | vercel | e2b | digitalocean | vz). Omit for status-only.',
   )
   .option('-n, --name <name>', 'snapshot name (Daytona only; default: agentbox-base-<timestamp>)')
   .option('-f, --force', 'rebuild even if the image / snapshot already exists')

@@ -104,6 +104,7 @@
     "@agentbox/sandbox-hetzner": "workspace:*",
     "@agentbox/sandbox-remote-docker": "workspace:*",
     "@agentbox/sandbox-vercel": "workspace:*",
+    "@agentbox/sandbox-vz": "workspace:*",
     "@agentbox/usage-view": "workspace:*",
     "@orpc/client": "1.16.4",
     "@orpc/contract": "1.16.4",

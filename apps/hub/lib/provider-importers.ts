@@ -29,6 +29,7 @@ export const IMPORTERS: Record<ProviderKind, () => Promise<{ providerModule: Pro
   e2b: () => import('@agentbox/sandbox-e2b'),
   digitalocean: () => import('@agentbox/sandbox-digitalocean'),
   'remote-docker': () => import('@agentbox/sandbox-remote-docker'),
+  vz: () => import('@agentbox/sandbox-vz'),
 };
 
 /** Marker the build-time wiring check greps for in the standalone bundle. */

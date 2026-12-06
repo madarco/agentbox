@@ -1492,6 +1492,44 @@ boxes share the machine with no arbitration beyond `--size`. The engine is
 trusted — this is a "your own machine" provider, not an isolation boundary
 against that machine's owner.
 
+## 3f. The vz shape (preview)
+
+`vz` runs each box as a Linux VM on the user's own Mac (Apple Virtualization
+framework, plan: `docs/plans/apple-vz-provider-plan.md`). It is hetzner run
+locally, with the VM owned by a detached `agentbox-vz` helper per box instead of
+a cloud API:
+
+- **Kind `cloud`**, `hubRoutable: false`. The workspace is synced like any cloud
+  box (bundle + stash + untracked); creates, bakes and lifecycle always go to the
+  local hub (`resolvePrepareTargetKind`, `hubCanRunEngine`, `boxOwningHubIsLocal`),
+  and a vz base is never shared with or adopted from a control box
+  (`isShareablePreparedProvider`).
+- **Box = dir** `~/.agentbox/vz/boxes/<sandboxId>/` (`vz-<10 hex>`, short so
+  `helper.sock` fits the 103-byte socket limit): `disk.raw` (an APFS `cp -c`
+  clone of the base, truncated to 64 GB sparse), `seed.iso` (NoCloud: fresh
+  instance-id, the box's key on `vscode`, `<box>.localhost`, `box.env` minus the
+  relay/bridge secrets), `vm.json`, the helper's pid/socket/log/exit files,
+  `box.json` (name for `list`), `ssh/`. The helper mints a fresh MAC and machine
+  identifier per dir, so clones never share an address.
+- **Comms** are hetzner's: one ControlMaster per box (`SshTunnelManager('vz')`),
+  exec as `vscode` under `bash -lc`, scp, `ssh -O forward` for `previewUrl`,
+  `attachArgv` = ssh. The address comes from the helper (`ip` op).
+- **Lifecycle**: `pause`/`resume` freeze the VM (RAM kept); `stop` resumes if
+  paused, then `sudo sync; sudo systemctl poweroff` over ssh (the helper falls
+  back to VZ's stop request, then force); `start` is a cold boot; `destroy`
+  force-stops and deletes the dir. Save/restore and checkpoints are Phase 3, so
+  `--snapshot` is refused.
+- **Bake** (`prepareVz`): Ubuntu 24.04 arm64 cloud image, checked against
+  `SHA256SUMS`, converted qcow2 -> raw in-process (`qcow2.ts`; macOS has no
+  `qemu-img`), cloned into a builder VM seeded root-only so `install-box.sh` gives
+  UID 1000 to `vscode`; then `cloud-init clean --logs --machine-id`, the bake key
+  removed, `sync`, power off. The disk moves to
+  `~/.agentbox/vz/bases/vz/<fp16>/disk.raw`; `<fp>` is the same runtime-asset
+  fingerprint hetzner uses, so a re-run with nothing changed returns at once.
+  The base is agentless and holds no host agent config
+  (`seedsAgentStaticAtCreate`). A bake killed mid-way leaves a `vm` resource
+  (the bake dir) that `cleanupVzBakeResources` stops and deletes.
+
 ## 4. Authentication
 
 `agentbox daytona login` is the supported path. There is **no browser sign-in** —

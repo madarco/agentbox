@@ -18,8 +18,17 @@ import { describeHubBuild, isBaked, type ProviderBake } from './system-info';
 
 // Providers that bake a single base snapshot. remote-docker is excluded — it bakes
 // per host alias (no single base record), so it belongs on the settings page, not
-// the "is the base fresh?" table.
-const BASE_PROVIDERS = ['docker', 'daytona', 'hetzner', 'vercel', 'e2b', 'digitalocean'] as const;
+// the "is the base fresh?" table. vz runs only on a hub on an Apple silicon Mac,
+// so its row shows only once this hub has a vz base (see OPTIONAL_BASE_PROVIDERS).
+const BASE_PROVIDERS: readonly string[] = [
+  'docker',
+  'daytona',
+  'hetzner',
+  'vercel',
+  'e2b',
+  'digitalocean',
+];
+const OPTIONAL_BASE_PROVIDERS: readonly string[] = ['vz'];
 const PROVIDER_LABELS: Record<string, string> = {
   docker: 'Docker',
   daytona: 'Daytona',
@@ -27,6 +36,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   vercel: 'Vercel',
   e2b: 'E2B',
   digitalocean: 'DigitalOcean',
+  vz: 'Apple VZ',
 };
 
 type DeployRecordView = NonNullable<
@@ -67,7 +77,13 @@ export async function systemView(backend: HubBackend | null) {
     }
   }
 
-  const providers: ProviderBake[] = BASE_PROVIDERS.map((id) => {
+  const rows = [
+    ...BASE_PROVIDERS,
+    ...OPTIONAL_BASE_PROVIDERS.filter((id) =>
+      isBaked(freshness.get(id)?.baseStatus, (sys?.preparedBase(id) ?? null) !== null),
+    ),
+  ];
+  const providers: ProviderBake[] = rows.map((id) => {
     const prepared = sys?.preparedBase(id) ?? null;
     const f = freshness.get(id);
     // Freshness (when the in-process backend computed it) is authoritative about

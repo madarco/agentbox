@@ -2,7 +2,7 @@
   "name": "@agentbox/sandbox-vz",
   "version": "0.0.0",
   "private": true,
-  "description": "Apple Virtualization (vz) sandbox provider: the agentbox-vz helper build and its control-socket client",
+  "description": "Apple Virtualization (vz) sandbox provider: Linux VMs on this Mac, driven by the agentbox-vz helper",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -25,7 +25,11 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
+    "@agentbox/config": "workspace:*",
+    "@agentbox/core": "workspace:*",
+    "@agentbox/sandbox-cloud": "workspace:*",
     "@agentbox/sandbox-core": "workspace:*",
+    "@agentbox/sandbox-hetzner": "workspace:*",
     "execa": "^9.5.2"
   },
   "devDependencies": {
