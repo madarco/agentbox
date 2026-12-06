@@ -1,0 +1,79 @@
+---
+title: Apple VZ (preview)
+description: Run your agents in Linux VMs on your own Mac, through Apple's Virtualization framework
+---
+
+<Callout title="PREVIEW">
+  The vz provider is in preview. Boxes stop and start with a full shutdown and cold boot, and
+  checkpoints are not supported yet. Both come in a later release.
+</Callout>
+
+Run each box in its own Linux virtual machine on your Mac, through Apple's Virtualization framework (the same one Docker Desktop and Apple's `container` use). Every box is a real VM with its own kernel, its own Docker engine, and full root, with no Docker Desktop, no account and no bill. A box boots in a few seconds from a base disk baked once.
+
+```bash
+agentbox prepare --provider vz   # once: bake the base (about 3-5 minutes)
+agentbox vz claude               # a box with Claude in it
+```
+
+Pick vz when you want a VM's isolation without a cloud: an agent that runs `docker`, changes kernel settings, or should simply not share a kernel with your Mac. Comparing options? See [local-docker](/docs/local-docker), [remote-docker](/docs/remote-docker) and [hetzner](/docs/hetzner).
+
+## Requirements
+
+- A Mac with Apple silicon, on macOS 14 or later.
+- The Xcode Command Line Tools (`xcode-select --install`). AgentBox compiles its small VM helper, `agentbox-vz`, from source on your Mac the first time it is needed.
+- Free disk for the base (about 3 GB) and for each box. Boxes are copy-on-write clones of the base, so a new box costs almost nothing until it writes.
+
+`agentbox doctor` checks all three.
+
+## Set up
+
+There is no login. Bake the base once:
+
+```bash
+agentbox prepare --provider vz
+```
+
+The bake downloads Ubuntu 24.04's arm64 cloud image (checked against Ubuntu's published checksums, then cached under `~/.agentbox/vz/images/`), boots it in a builder VM, installs the AgentBox runtime with the same script the Hetzner provider uses (`agentbox-ctl`, tmux, Docker, Node, the browser stack), and powers it off. The disk becomes the base under `~/.agentbox/vz/bases/`. Running `prepare` again is instant when nothing changed; after an AgentBox upgrade that changes the runtime it re-bakes and removes the old base.
+
+The base carries no agent. Each box installs its agent when it is created (Claude takes about 10 seconds), and your agent settings, skills and login are copied in the same way as for the other providers.
+
+The bake always runs on **this Mac's** hub, even when a [control box](/docs/deployed-hub) is configured: a vz base is a file on this Mac, and only this Mac can run its boxes. For the same reason vz boxes are always created here, never on a control box.
+
+## Use it
+
+```bash
+agentbox vz claude                    # create a box and attach Claude
+agentbox create --provider vz         # just the box
+agentbox create --provider vz --size 8x16   # 8 vCPUs, 16 GB of memory
+```
+
+Or make it the default for a project with `box.provider: vz` in [`agentbox.yaml`](/docs/agentbox-yaml).
+
+Everything else works as for any box: `agentbox list`, `attach`, `agentbox git push` through the relay, `url`, `pause` and `resume`, `stop` and `start`, `destroy`.
+
+## How it works
+
+Each box is a directory under `~/.agentbox/vz/boxes/<id>/` holding the VM's disk (an APFS clone of the base), its cloud-init seed, its configuration, and an SSH key minted for that box. One `agentbox-vz` helper process per box owns the VM; it outlives the CLI and the hub, so a hub restart leaves your boxes running.
+
+The VMs sit on macOS's private NAT network. AgentBox reaches each one over a single SSH connection (the same model as [Hetzner](/docs/hetzner)), which carries every command, file copy and port forward. Box web apps get a local forward and, with [Portless](/docs/web-apps-and-tunnels#same-url-inside--out), the same `https://<box>.localhost` address inside and outside the box.
+
+Every box boots with its own MAC address, machine id and cloud-init instance, so boxes never share an address or an identity.
+
+| Action           | What happens                                    | Typical time |
+| ---------------- | ----------------------------------------------- | ------------ |
+| create           | clone the base, boot, wait for SSH              | 6-8 s        |
+| `pause`/`resume` | the VM is frozen in memory (it keeps its RAM)   | instant      |
+| `stop`           | the guest syncs and shuts down; the disk stays  | 3-4 s        |
+| `start`          | cold boot from the box's disk                   | 6-7 s        |
+| `destroy`        | the VM is stopped and the box directory deleted | under 1 s    |
+
+## Sizes
+
+`--size <cpus>x<memory GB>` (or `box.sizeVz`). The default is `4x8`. The disk grows to 64 GB on demand; only what the box writes takes space.
+
+## Caveats
+
+- **Preview.** `stop` is a full shutdown: processes inside the box do not survive it (files do). Saving a running box's memory across a stop comes later.
+- **No checkpoints yet.** `agentbox checkpoint` and `--snapshot` refuse a vz box.
+- **The VMs live on your Mac.** They use its memory while they run (a paused box keeps it), and they stop when the Mac shuts down or reboots; the disk stays, and `agentbox start` boots the box again.
+- **Arm64 only.** The guest is arm64 Linux, so images and binaries must have an arm64 build. Google Chrome has none; the in-box browser is Chromium, fetched on first use.

@@ -26,7 +26,12 @@ import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-clo
 import type { SshTargetArgs } from '@agentbox/sandbox-core';
 import { HelperError, readHelperLogTail, type HelperClient } from './helper-client.js';
 import { helperPaths, vzBoxDir, vzBoxesDir } from './paths.js';
-import { BASE_DISK, currentBase, readPreparedState, type PreparedVzBase } from './prepared-state.js';
+import {
+  BASE_DISK,
+  currentBase,
+  readPreparedState,
+  type PreparedVzBase,
+} from './prepared-state.js';
 import { boxUserData, metaData, networkConfig } from './seed.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { writeVmConfig } from './vm-config.js';
@@ -350,7 +355,8 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
     async start(h: CloudHandle): Promise<void> {
       checkId(h.sandboxId);
       const dir = boxDir(h.sandboxId);
-      if (!existsSync(join(dir, BASE_DISK))) throw new Error(`vz: box ${h.sandboxId} no longer exists`);
+      if (!existsSync(join(dir, BASE_DISK)))
+        throw new Error(`vz: box ${h.sandboxId} no longer exists`);
       const p = await deps.probeHelper(dir);
       if (p.status === 'running') {
         if (p.state.phase === 'paused') await p.client.resume();
@@ -419,10 +425,14 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
 
     async exec(h, cmd, opts): Promise<CloudExecResult> {
       const target = await liveTarget(h.sandboxId);
-      return deps.ssh.exec(target, bashScript(opts?.cwd ? `cd ${shellQuote(opts.cwd)} && ${cmd}` : cmd), {
-        timeoutMs: opts?.attemptTimeoutMs ?? 120_000,
-        ...(opts?.env ? { env: opts.env } : {}),
-      });
+      return deps.ssh.exec(
+        target,
+        bashScript(opts?.cwd ? `cd ${shellQuote(opts.cwd)} && ${cmd}` : cmd),
+        {
+          timeoutMs: opts?.attemptTimeoutMs ?? 120_000,
+          ...(opts?.env ? { env: opts.env } : {}),
+        },
+      );
     },
 
     async uploadFile(h, localPath, remotePath): Promise<void> {
@@ -476,10 +486,17 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
 
     async startInBoxPortless(h, opts): Promise<void> {
       // Same as hetzner: both portless commands run as root so they share /root/.portless.
-      const startCmd = ['sudo portless proxy start', opts.tls ? '' : '--no-tls', `-p ${String(opts.proxyPort)}`]
+      const startCmd = [
+        'sudo portless proxy start',
+        opts.tls ? '' : '--no-tls',
+        `-p ${String(opts.proxyPort)}`,
+      ]
         .filter(Boolean)
         .join(' ');
-      const cmds = [startCmd, `sudo portless alias ${shellQuote(opts.boxName)} ${String(opts.webPort)}`];
+      const cmds = [
+        startCmd,
+        `sudo portless alias ${shellQuote(opts.boxName)} ${String(opts.webPort)}`,
+      ];
       if (opts.tls) {
         cmds.push(
           `sudo sh -c 'for ca in /root/.portless/ca.pem /home/${VZ_USER}/.portless/ca.pem; do if [ -r "$ca" ]; then agentbox-portless-trust "$ca" >/dev/null 2>&1; break; fi; done' || true`,

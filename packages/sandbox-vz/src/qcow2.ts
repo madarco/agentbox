@@ -23,7 +23,8 @@ export function parseQcow2Header(h: Buffer): Qcow2Header {
   if (version !== 2 && version !== 3) throw new Error(`vz: qcow2 version ${String(version)}`);
   if (h.readBigUInt64BE(8) !== 0n) throw new Error('vz: qcow2 images with a backing file');
   const clusterBits = h.readUInt32BE(20);
-  if (clusterBits < 9 || clusterBits > 21) throw new Error(`vz: qcow2 cluster bits ${String(clusterBits)}`);
+  if (clusterBits < 9 || clusterBits > 21)
+    throw new Error(`vz: qcow2 cluster bits ${String(clusterBits)}`);
   if (h.readUInt32BE(32) !== 0) throw new Error('vz: encrypted qcow2 images');
   if (version >= 3) {
     // Bit 0 (dirty) leaves the data readable; the others change the on-disk format.

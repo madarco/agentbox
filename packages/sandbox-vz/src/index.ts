@@ -73,7 +73,12 @@ export {
   type SeedFiles,
 } from './seed.js';
 export { parseQcow2Header, qcow2ToRaw, type Qcow2Header } from './qcow2.js';
-export { ensureUbuntuRaw, shaFromSums, UBUNTU_IMAGE_BASE_URL, UBUNTU_IMAGE_FILE } from './ubuntu-image.js';
+export {
+  ensureUbuntuRaw,
+  shaFromSums,
+  UBUNTU_IMAGE_BASE_URL,
+  UBUNTU_IMAGE_FILE,
+} from './ubuntu-image.js';
 export {
   defaultVzDeps,
   cloneFileApfs,

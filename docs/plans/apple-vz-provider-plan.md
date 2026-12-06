@@ -555,6 +555,16 @@ findings for Phase 3 [T]:
 mock-backend contract suite. Done when `agentbox claude --provider vz` gives a logged-in claude that pushes a
 branch through the relay.
 
+Built, backend and bake (2026-12-06), `docs/cloud-providers.md` §3f. Deviations: the row is `kind: 'cloud'`
+(the cloud kind is what drives workspace sync and SSH comms; `docker` stays the only local kind) with
+`hubRoutable: false`, and `capabilities.checkpoints: false` until Phase 3. Live on the M3 Max, driven through
+`makeVzBackend` with every path under a scratch home [T]: bake 182 s (Ubuntu download 33 s, qcow2 -> raw 4.5 s,
+`install-box.sh` 65 s, power-off 60 s because the builder ignored `systemctl poweroff` and fell back to VZ's stop
+request), base 3.0 GB allocated; create to SSH-ready 6.4-7.5 s (two in parallel: distinct IPs and machine ids);
+exec 0.2 s; pause/resume instant; stop 3.4 s (guest shutdown); cold start 6.6 s with files kept; destroy 0.3 s;
+in-box `docker run` (after `agentbox-dockerd-start`) arm64, Claude's native installer 9 s, in-box Portless, a git
+bundle clone. Not yet run: the CLI/hub/relay path (`agentbox claude --provider vz` with a turn that pushes).
+
 ### Phase 3: lifecycle depth
 
 `stop` as save, `start` as restore with the cold-boot fallback, `reconnect` / `recover` after a hub restart and a

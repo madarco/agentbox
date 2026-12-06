@@ -124,7 +124,9 @@ describe('vz CloudBackend contract', () => {
     expect(await backend.state(ghost)).toBe('missing');
     await expect(backend.exec(ghost, 'true')).rejects.toThrow(/no longer exists/);
     await expect(backend.start(ghost)).rejects.toThrow(/no longer exists/);
-    await expect(backend.exec({ sandboxId: '../etc' }, 'true')).rejects.toThrow(/invalid sandbox id/);
+    await expect(backend.exec({ sandboxId: '../etc' }, 'true')).rejects.toThrow(
+      /invalid sandbox id/,
+    );
     expect(await backend.get('../etc')).toBeNull();
 
     const h = await backend.provision({ name: 'b1', image: '' });

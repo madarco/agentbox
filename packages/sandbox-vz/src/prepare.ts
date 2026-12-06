@@ -265,7 +265,11 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
 
     // Boxes are independent clones, so the superseded base can go as soon as the record moved.
     if (aside) await rm(aside, { recursive: true, force: true });
-    if (existing && resolve(existing.dir) !== resolve(baseDir) && isUnderVzHome(existing.dir, home)) {
+    if (
+      existing &&
+      resolve(existing.dir) !== resolve(baseDir) &&
+      isUnderVzHome(existing.dir, home)
+    ) {
       await rm(existing.dir, { recursive: true, force: true });
       progress(`removed the superseded base ${existing.description}`);
     }

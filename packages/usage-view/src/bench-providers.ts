@@ -70,6 +70,7 @@ export const BENCH_PROVIDER_IDS: readonly BenchProviderId[] = [
   'daytona',
   'e2b',
   'vercel',
+  'vz',
   ...BENCH_PLUGIN_IDS,
 ];
 
@@ -335,6 +336,32 @@ export const BENCH_PROVIDER_OVERLAY: Record<BenchProviderId, BenchProviderOverla
         url: 'https://www.digitalocean.com/pricing/droplets',
       },
     },
+  },
+  vz: {
+    name: 'Apple VZ',
+    tagline: 'A local Linux VM per box, on your own Apple silicon Mac.',
+    description: [
+      "Apple VZ runs each box as an Ubuntu VM on your own Mac, through Apple's Virtualization framework. Each box has its own kernel, full root and Docker inside, and nothing leaves the machine.",
+      'AgentBox bakes a base disk once with agentbox prepare and clones it per box with an APFS copy-on-write clone, then seeds the workspace from a git bundle the way it does for the clouds. All traffic goes over one SSH connection per box.',
+    ],
+    facts: {
+      bake: {
+        value: 'Base disk baked once by agentbox prepare (no Dockerfile)',
+        source: docs('vz', 'how-it-works'),
+      },
+      preview: {
+        value: 'SSH port forward to https://<box>.localhost, on your machine only',
+        source: docs('vz', 'how-it-works'),
+      },
+      ports: { value: 'Any, over SSH', source: docs('vz', 'how-it-works') },
+      session: { value: 'None', source: docs('vz') },
+      storage: {
+        value: 'A sparse disk file on your Mac, kept across stop and start',
+        source: docs('vz', 'how-it-works'),
+      },
+      root: { value: 'Full root', source: docs('vz', 'how-it-works') },
+    },
+    billing: { model: OWN_MACHINE, priced: false, source: docs('vz') },
   },
   daytona: {
     name: 'Daytona',

@@ -106,7 +106,9 @@ export async function ensureUbuntuRaw(opts: EnsureUbuntuRawOptions = {}): Promis
       throw new Error(`vz: ${UBUNTU_IMAGE_FILE} checksum mismatch (got ${digest}, want ${sha})`);
     }
     await rename(part, img);
-    log(`downloaded ${mb(got)} in ${String(Math.round((Date.now() - started) / 1000))} s, sha256 ok`);
+    log(
+      `downloaded ${mb(got)} in ${String(Math.round((Date.now() - started) / 1000))} s, sha256 ok`,
+    );
   }
 
   log(`converting ${img} to raw`);
