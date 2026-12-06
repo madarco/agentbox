@@ -28,6 +28,8 @@ const IMPORTERS: Record<ProviderKind, () => Promise<{ providerModule: ProviderMo
   digitalocean: () => import('@agentbox/sandbox-digitalocean'),
   'remote-docker': () => import('@agentbox/sandbox-remote-docker'),
   vz: () => import('@agentbox/sandbox-vz'),
+  'vz-omarchy': () =>
+    import('@agentbox/sandbox-vz').then((m) => ({ providerModule: m.omarchyProviderModule })),
 };
 
 describe('built-in descriptors agree with their modules', () => {

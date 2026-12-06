@@ -71,6 +71,7 @@ export const BENCH_PROVIDER_IDS: readonly BenchProviderId[] = [
   'e2b',
   'vercel',
   'vz',
+  'vz-omarchy',
   ...BENCH_PLUGIN_IDS,
 ];
 
@@ -362,6 +363,32 @@ export const BENCH_PROVIDER_OVERLAY: Record<BenchProviderId, BenchProviderOverla
       root: { value: 'Full root', source: docs('vz', 'how-it-works') },
     },
     billing: { model: OWN_MACHINE, priced: false, source: docs('vz') },
+  },
+  'vz-omarchy': {
+    name: 'Omarchy on Apple VZ',
+    tagline: 'A local Omarchy desktop VM per box, on your own Apple silicon Mac.',
+    description: [
+      "Omarchy on Apple VZ runs each box as an Omarchy VM (Arch Linux with the Hyprland desktop) on your own Mac, through Apple's Virtualization framework. Each box has its own kernel, full root, Docker inside and a desktop you can open in a native window or over VNC.",
+      'AgentBox installs Omarchy once from its pinned ISO with agentbox prepare and clones that disk per box with an APFS copy-on-write clone, then seeds the workspace from a git bundle. All traffic goes over one SSH connection per box.',
+    ],
+    facts: {
+      bake: {
+        value: 'Omarchy installed once from its ISO by agentbox prepare (no Dockerfile)',
+        source: docs('vz', 'omarchy-boxes'),
+      },
+      preview: {
+        value: 'SSH port forward to https://<box>.localhost, on your machine only',
+        source: docs('vz', 'how-it-works'),
+      },
+      ports: { value: 'Any, over SSH', source: docs('vz', 'how-it-works') },
+      session: { value: 'None', source: docs('vz') },
+      storage: {
+        value: 'A sparse disk file on your Mac, encrypted with LUKS, kept across stop and start',
+        source: docs('vz', 'omarchy-boxes'),
+      },
+      root: { value: 'Full root', source: docs('vz', 'omarchy-boxes') },
+    },
+    billing: { model: OWN_MACHINE, priced: false, source: docs('vz', 'omarchy-boxes') },
   },
   daytona: {
     name: 'Daytona',

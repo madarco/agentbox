@@ -219,6 +219,16 @@ async function defaultResolveProvider(name: string): Promise<Provider | null> {
   }
   // Legacy fallback: computed specifier so esbuild leaves it alone (the relay
   // bundle carries no provider packages).
+  // vz-omarchy lives in the vz package, as its second module.
+  if (name === 'vz-omarchy') {
+    try {
+      const pkg = '@agentbox/sandbox-' + 'vz';
+      const mod = (await import(pkg)) as { omarchyProviderModule?: { provider?: Provider } };
+      return mod.omarchyProviderModule?.provider ?? null;
+    } catch {
+      return null;
+    }
+  }
   const builtIn = [
     'docker',
     'daytona',

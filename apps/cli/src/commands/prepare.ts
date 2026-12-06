@@ -311,17 +311,17 @@ function renderVercel(status: VercelStatusResult): string[] {
   return out;
 }
 
-async function renderVz(): Promise<string[]> {
-  const out: string[] = ['vz:'];
+async function renderVz(kind: 'vz' | 'vz-omarchy'): Promise<string[]> {
+  const out: string[] = [`${kind}:`];
   try {
     const mod = await import('@agentbox/sandbox-vz');
-    const state = mod.readPreparedState();
-    const base = mod.currentBase(state);
+    const state = kind === 'vz' ? mod.readPreparedState() : mod.readOmarchyPreparedState();
+    const base = kind === 'vz' ? mod.currentBase(state) : mod.currentOmarchyBase(state);
     if (!base) {
       out.push(
         state.base
-          ? `  ${state.base.description}: its disk is gone — run \`agentbox prepare --provider vz\``
-          : '  no base — run `agentbox prepare --provider vz`',
+          ? `  ${state.base.description}: its disk is gone — run \`agentbox prepare --provider ${kind}\``
+          : `  no base — run \`agentbox prepare --provider ${kind}\``,
       );
       return out;
     }
@@ -655,9 +655,11 @@ async function showStatus(opts: { onlyProvider?: string }): Promise<void> {
   }
   // vz runs only on an Apple silicon Mac; elsewhere its row would only say so.
   const vzHost = process.platform === 'darwin' && process.arch === 'arm64';
-  if (opts.onlyProvider === 'vz' || (!opts.onlyProvider && vzHost)) {
-    if (lines.length > 0) lines.push('');
-    lines.push(...(await renderVz()));
+  for (const kind of ['vz', 'vz-omarchy'] as const) {
+    if (opts.onlyProvider === kind || (!opts.onlyProvider && vzHost)) {
+      if (lines.length > 0) lines.push('');
+      lines.push(...(await renderVz(kind)));
+    }
   }
   if (pinned) {
     lines.push('');
@@ -756,7 +758,13 @@ export function resolvePrepareTargetKind(input: {
   if (input.coLocated) return { local: true };
   if (!input.controlPlaneUrl) return { local: true };
   if (!input.viaHub) return { local: true, reason: 'cloud.viaHub is off — baking on this machine' };
-  if (input.providerName === 'docker' || input.providerName === 'vz') return { local: true };
+  if (
+    input.providerName === 'docker' ||
+    input.providerName === 'vz' ||
+    input.providerName === 'vz-omarchy'
+  ) {
+    return { local: true };
+  }
   if (input.providerName === 'remote-docker' && input.remoteHost && !input.controlBoxKnowsHost) {
     return {
       local: true,
@@ -1009,7 +1017,7 @@ export const prepareCommand = new Command('prepare')
   )
   .option(
     '-p, --provider <name>',
-    'provider to prepare (docker | daytona | hetzner | vercel | e2b | digitalocean | vz). Omit for status-only.',
+    'provider to prepare (docker | daytona | hetzner | vercel | e2b | digitalocean | vz | vz-omarchy). Omit for status-only.',
   )
   .option('-n, --name <name>', 'snapshot name (Daytona only; default: agentbox-base-<timestamp>)')
   .option('-f, --force', 'rebuild even if the image / snapshot already exists')

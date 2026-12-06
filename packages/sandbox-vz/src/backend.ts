@@ -24,15 +24,10 @@ import type {
 import { UserFacingError } from '@agentbox/core';
 import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import type { SshTargetArgs } from '@agentbox/sandbox-core';
+import { ubuntuFlavor, type VzFlavor } from './flavor.js';
 import { HelperError, readHelperLogTail, type HelperClient } from './helper-client.js';
 import { helperPaths, vzBoxDir, vzBoxesDir } from './paths.js';
-import {
-  BASE_DISK,
-  currentBase,
-  readPreparedState,
-  type PreparedVzBase,
-} from './prepared-state.js';
-import { boxUserData, metaData, networkConfig } from './seed.js';
+import { BASE_DISK, type PreparedVzBase } from './prepared-state.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { writeVmConfig } from './vm-config.js';
 
@@ -66,13 +61,13 @@ export function parseVzSize(size: string | undefined): { cpus: number; memoryGB:
   return { cpus, memoryGB };
 }
 
-export function newSandboxId(): string {
+export function newSandboxId(prefix = ubuntuFlavor.idPrefix): string {
   // Short on purpose: <boxDir>/helper.sock must fit a 103-byte unix socket path.
-  return `vz-${randomBytes(5).toString('hex')}`;
+  return `${prefix}-${randomBytes(5).toString('hex')}`;
 }
 
-function isSandboxId(id: string): boolean {
-  return /^vz-[a-z0-9]{6,32}$/.test(id);
+function isOwnSandboxId(id: string, prefix = ubuntuFlavor.idPrefix): boolean {
+  return id.startsWith(`${prefix}-`) && /^[a-z]+-[a-z0-9]{6,32}$/.test(id);
 }
 
 /** Box-env passthrough for the seed, minus the secrets that travel by 0600 files instead. */
@@ -103,26 +98,25 @@ function bashScript(s: string): string {
 export function resolveBase(
   req: Pick<CloudProvisionRequest, 'image' | 'snapshot' | 'onLog'>,
   base: PreparedVzBase | null,
+  flavor: VzFlavor = ubuntuFlavor,
 ): PreparedVzBase {
+  const { name } = flavor;
   if (req.snapshot) {
     throw new UserFacingError(
-      `vz: checkpoint '${req.snapshot}' cannot be restored: vz boxes have no checkpoints yet. ` +
-        'Create the box without --snapshot (or unset box.defaultCheckpointVz).',
+      `${name}: checkpoint '${req.snapshot}' cannot be restored: ${name} boxes have no checkpoints yet. ` +
+        `Create the box without --snapshot (or unset ${flavor.checkpointKey}).`,
     );
   }
   if (!base) {
-    throw new UserFacingError(
-      'no vz base found on this Mac. Run `agentbox prepare --provider vz` first (it builds the ' +
-        'agentbox-vz helper and bakes an Ubuntu base, about 5-10 minutes).',
-    );
+    throw new UserFacingError(`no ${name} base found on this Mac. ${flavor.prepareHint}`);
   }
   const ref = req.image?.trim() ?? '';
   if (ref === '' || ref === SCAFFOLDING_FALLBACK_IMAGE || ref === base.description) return base;
   if (looksLikeOwnBaseName(ref)) {
     req.onLog?.(
       staleBasePinWarning({
-        provider: 'vz',
-        configKey: 'box.imageVz',
+        provider: name,
+        configKey: flavor.imageKey,
         pinned: ref,
         current: base.description,
       }),
@@ -130,7 +124,7 @@ export function resolveBase(
     return base;
   }
   throw new UserFacingError(
-    `vz: image '${ref}' is not a vz base. Unset box.imageVz / --image to boot the prepared base ` +
+    `${name}: image '${ref}' is not a ${name} base. Unset ${flavor.imageKey} / --image to boot the prepared base ` +
       `(${base.description}).`,
   );
 }
@@ -148,10 +142,14 @@ function mapState(probe: Awaited<ReturnType<VzDeps['probeHelper']>>, hasDisk: bo
 
 export interface VzBackendOptions {
   deps?: VzDeps;
+  /** The guest kind; default the Ubuntu `vz` boxes. */
+  flavor?: VzFlavor;
 }
 
 export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
   const deps = options.deps ?? defaultVzDeps();
+  const flavor = options.flavor ?? ubuntuFlavor;
+  const isSandboxId = (id: string): boolean => isOwnSandboxId(id, flavor.idPrefix);
   const boxDir = (id: string): string => vzBoxDir(id, deps.home());
   const sshDir = (id: string): string => join(boxDir(id), 'ssh');
   const identity = (id: string): string => join(sshDir(id), 'id_ed25519');
@@ -259,7 +257,7 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
   }
 
   const backend: CloudBackend = {
-    name: 'vz',
+    name: flavor.name,
 
     // In-box Portless owns :80/:443 (startInBoxPortless), so the WebProxy takes 8080 as on hetzner.
     webProxyPort: 8080,
@@ -270,9 +268,9 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
 
     async provision(req: CloudProvisionRequest): Promise<CloudHandle> {
       const log = req.onLog ?? (() => {});
-      const base = resolveBase(req, currentBase(readPreparedState(deps.home())));
+      const base = resolveBase(req, flavor.currentBase(deps.home()), flavor);
       const { cpus, memoryGB } = parseVzSize(req.size);
-      const id = newSandboxId();
+      const id = newSandboxId(flavor.idPrefix);
       const dir = boxDir(id);
       const t0 = Date.now();
       await mkdir(vzBoxesDir(deps.home()), { recursive: true, mode: 0o700 });
@@ -292,23 +290,25 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         const key = await deps.mintKey(sshDir(id), `agentbox-vz-${id}`);
         // A fresh instance-id with the fresh MAC and machine id the helper mints (plan §3.1).
         const instanceId = `${id}-${randomBytes(4).toString('hex')}`;
-        await deps.writeSeedIso(join(dir, 'seed.iso'), {
-          metaData: metaData({ instanceId, hostname: id }),
-          userData: boxUserData({
-            pubkey: key.publicKey,
-            boxName: req.name,
-            boxEnv: seedBoxEnv(req.env),
-          }),
-          networkConfig: networkConfig(),
+        const seedDisks = await flavor.writeSeed({
+          boxDir: dir,
+          sandboxId: id,
+          instanceId,
+          hostname: id,
+          boxName: req.name,
+          publicKey: key.publicKey,
+          boxEnv: seedBoxEnv(req.env),
+          deps,
         });
         await writeVmConfig(dir, {
           version: 1,
           kind: 'linux',
           cpus,
           memoryMiB: memoryGB * 1024,
-          disks: [{ path: BASE_DISK }, { path: 'seed.iso', readOnly: true }],
+          disks: [{ path: BASE_DISK }, ...seedDisks],
           hostname: id,
           console: true,
+          ...(flavor.display ? { display: flavor.display } : {}),
         });
         await bootAndConnect(id, log);
         log(`vz: box ${id} ready in ${secs(t0)}`);

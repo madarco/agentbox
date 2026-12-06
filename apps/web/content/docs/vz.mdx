@@ -77,3 +77,27 @@ Every box boots with its own MAC address, machine id and cloud-init instance, so
 - **No checkpoints yet.** `agentbox checkpoint` and `--snapshot` refuse a vz box.
 - **The VMs live on your Mac.** They use its memory while they run (a paused box keeps it), and they stop when the Mac shuts down or reboots; the disk stays, and `agentbox start` boots the box again.
 - **Arm64 only.** The guest is arm64 Linux, so images and binaries must have an arm64 build. Google Chrome has none; the in-box browser is Chromium, fetched on first use.
+
+## Omarchy boxes
+
+<Callout title="PREVIEW">
+  `vz-omarchy` is a preview on top of the vz preview, while Omarchy itself calls its aarch64 build
+  experimental.
+</Callout>
+
+`vz-omarchy` runs each box as an [Omarchy](https://omarchy.org) desktop (Arch Linux with the Hyprland compositor) instead of a headless Ubuntu. Everything above applies: the same helper, the same SSH connection, the same sizes and lifecycle. What it adds is a screen your agent can use and you can watch.
+
+```bash
+agentbox prepare --provider vz-omarchy   # once: install Omarchy and bake the base (a few minutes)
+agentbox vz-omarchy claude               # an Omarchy box with Claude in it
+```
+
+The bake downloads Omarchy's pinned 4.6.0 aarch64 ISO (about 6 GB, checked against a pinned SHA-256, cached under `~/.agentbox/vz/images/`) and installs it unattended with Omarchy's own installer. The disk is encrypted with LUKS, as every Omarchy install is; the base unlocks itself at boot with a keyfile inside the encrypted disk, so a box never stops at a password prompt and no passphrase is kept anywhere. The bake then adds the AgentBox runtime (`vscode` with passwordless sudo, `agentbox-ctl`, Docker, Node, the browser tools) and a VNC server. Its other config keys are `box.sizeVzOmarchy`, `box.imageVzOmarchy` and `box.defaultCheckpointVzOmarchy`.
+
+**The screen.** Hyprland runs logged in as `vscode` from the first boot. The box's VNC screen is `wayvnc`, behind noVNC on the box's loopback, reached over the box's SSH connection like any vz box's screen. The native window of the `agentbox-vz` helper shows it too, with your keyboard captured: the Command key arrives in the guest as Super, so Omarchy's own shortcuts (Command-Return opens a terminal) work as on an Omarchy machine.
+
+**Caveats.**
+
+- **No idle lock.** The screen is reached through the VM window or your own VNC session, and the box user has a random password nobody knows, so the bake turns Omarchy's idle lock off.
+- **Omarchy's own shortcuts.** Omarchy's tmux configuration binds some keys (for example Alt-Return) at the top level, which an agent's TUI under tmux may expect for itself.
+- **Pinned packages.** The base keeps the ISO's packages. A few tools Omarchy does not ship (npm, git-lfs, wayvnc) come from the Arch Linux ARM mirror at bake time, and noVNC and websockify from their pinned releases.

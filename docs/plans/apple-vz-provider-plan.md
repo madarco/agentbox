@@ -638,6 +638,18 @@ of the literal is later cleanup. Done when `agentbox claude --provider vz-macos`
 keyfile step from the live ISO (§7), the Arch install script, the first-boot seed unit, wayvnc with its ufw
 rule, Command as Super in the native window. Ships labelled "preview" while Omarchy calls aarch64 experimental.
 
+Built (2026-12-06). `packages/sandbox-vz/src/omarchy/` plus a `VzFlavor` seam in the shared backend
+(`src/flavor.ts`); the shape is in `docs/cloud-providers.md` (vz-omarchy). Live on 27.2.1, M3 Max [T]: a bake
+from the cached ISO takes about 70 s (install 22 s, keyfile 25 s, first unattended boot to SSH 4 s, install
+script 16 s); a box is ready in 4.3 s; stop and start keep its identity and unlock with nobody at the keyboard
+(start 4 s); in the box `vscode` with sudo, `agentbox-ctl bootstrap` brings dockerd, ctl and the VNC stack up,
+`docker run hello-world` works, `wayvnc` answers RFB 003.008 from the host and noVNC serves on 6080, Hyprland
+runs. Command as Super needs no helper change: VZ maps a Command `flagsChanged` carrying the left-command device
+bit (as a real keyboard sends) to `KEY_LEFTMETA`, and a Command-Return synthesized into the window opened
+Omarchy's terminal [T]. Not checked: a screenshot of the window (the screen was locked), the web VNC route from
+the hub, a full `agentbox vz-omarchy claude` through the CLI and hub. Omarchy's first-boot LUKS re-key
+("Deferring LUKS Argon2id keyslot") leaves our keyfile slot and drop-ins in place.
+
 ### Phase 8: release gate
 
 An e2e scenario for `vz` on the owner's Mac (CI runners cannot run VZ guests), the public provider page, the
