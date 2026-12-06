@@ -3,7 +3,11 @@ name: CLA
 on:
   issue_comment:
     types: [created]
-  pull_request_target:
+  # `pull_request`, not `pull_request_target`: since 2026-12-04 every `pull_request_target` run of
+  # this workflow ends in `startup_failure` (no jobs, no annotations), while the identical file
+  # under `pull_request` starts and runs fine. A fork PR's token is read-only under this event;
+  # signing still works because the `issue_comment` run uses the default branch's write token.
+  pull_request:
     # `reopened` matters: CLA is a required check, and a check that never reports is
     # indistinguishable from one that is still pending — it would block the merge forever.
     types: [opened, reopened, synchronize, closed]
@@ -28,7 +32,7 @@ jobs:
     # check blocks the PR forever with no feedback to the contributor. This bit PR #296.
     # The bot's own "please sign" comment quotes the phrase, hence the author guard.
     if: >-
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'pull_request' ||
       (github.event.issue.pull_request &&
        github.event.comment.user.login != 'github-actions[bot]' &&
        contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA'))
