@@ -105,7 +105,13 @@ export function resolveMacosBase(
 export function parseVzMacosSize(size: string | undefined): { cpus: number; memoryGB: number } {
   const s = size?.trim() ?? '';
   if (s === '') return { cpus: VZ_MACOS_DEFAULT_CPUS, memoryGB: VZ_MACOS_DEFAULT_MEMORY_GB };
-  const r = parseVzSize(s);
+  if (/x.*x/i.test(s)) {
+    throw new UserFacingError(
+      `vz-macos: size '${s}' is <cpus>x<memGB>; the disk is the prepared base's (${String(VZ_MACOS_DISK_GB)} GB)`,
+    );
+  }
+  const { cpus, memoryGB } = parseVzSize(s);
+  const r = { cpus, memoryGB };
   if (r.cpus < MIN_CPUS || r.memoryGB < MIN_MEMORY_GB) {
     throw new UserFacingError(
       `vz-macos: size '${s}' is below what macOS needs (${String(MIN_CPUS)} vCPUs, ${String(MIN_MEMORY_GB)} GB)`,

@@ -6,8 +6,15 @@ import { homedir } from 'node:os';
 import { statfs } from 'node:fs/promises';
 import { execa } from 'execa';
 import { errSummary, type CheckResult, type CredStatusSummary } from '@agentbox/sandbox-core';
-import { portlessDoctorCheck } from '@agentbox/sandbox-cloud';
+import { listAllCloudCheckpoints, portlessDoctorCheck } from '@agentbox/sandbox-cloud';
 import { currentBase, readPreparedState } from './prepared-state.js';
+import {
+  natLeaseCount,
+  orphanCheckpoints,
+  vzColdBoots,
+  vzDiskUsage,
+  vzFailedExits,
+} from './usage.js';
 
 /** A bake needs about 10 GB; each box grows from a clone of the base. */
 const MIN_FREE_GB = 20;
@@ -69,6 +76,60 @@ function baseCheck(): CheckResult {
   };
 }
 
+function gb(bytes: number): string {
+  const v = bytes / 1024 ** 3;
+  return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)} GB`;
+}
+
+/** What vz holds on disk, and checkpoint dirs no manifest names any more. */
+async function usageCheck(home?: string): Promise<CheckResult> {
+  const u = await vzDiskUsage(home);
+  const referenced = new Set<string>();
+  for (const group of await listAllCloudCheckpoints('vz')) {
+    for (const item of group.items) referenced.add(item.manifest.snapshotName);
+  }
+  const orphans = orphanCheckpoints(u.checkpointNames, referenced);
+  const parts = [
+    `bases ${gb(u.bases.bytes)}`,
+    `${String(u.boxes.count)} box${u.boxes.count === 1 ? '' : 'es'} ${gb(u.boxes.bytes)}` +
+      (u.saves.count > 0 ? ` (${String(u.saves.count)} saved, ${gb(u.saves.bytes)})` : ''),
+    `${String(u.checkpoints.count)} checkpoint${u.checkpoints.count === 1 ? '' : 's'} ${gb(u.checkpoints.bytes)}`,
+    ...(u.images.count > 0 ? [`images ${gb(u.images.bytes)}`] : []),
+    ...(u.bakes.count > 0 ? [`${String(u.bakes.count)} bake dir(s) ${gb(u.bakes.bytes)}`] : []),
+  ];
+  const detail = `${parts.join(', ')} (allocated; clones share blocks with their base)`;
+  if (orphans.length > 0) {
+    return {
+      label: 'disk usage',
+      status: 'warn',
+      detail,
+      hint: `no checkpoint refers to ${orphans.join(', ')} under ~/.agentbox/vz/checkpoints; safe to delete`,
+    };
+  }
+  return { label: 'disk usage', status: 'ok', detail };
+}
+
+/** Boxes that came back cold after a refused restore, or whose helper last exited on an error. */
+async function boxesCheck(home?: string): Promise<CheckResult> {
+  const cold = await vzColdBoots(home);
+  const failed = await vzFailedExits(home);
+  const leases = await natLeaseCount();
+  const leaseNote = leases === null ? '' : `; ${String(leases)} of about 250 NAT leases in use`;
+  if (cold.length === 0 && failed.length === 0) {
+    return { label: 'boxes', status: 'ok', detail: `no failed restores${leaseNote}` };
+  }
+  const lines = [
+    ...cold.map((c) => `${c.sandboxId}: ${c.line.replace(/^\S+ /, '')}`),
+    ...failed.map((f) => `${f.sandboxId}: last start failed: ${f.error}`),
+  ];
+  return {
+    label: 'boxes',
+    status: 'warn',
+    detail: `${lines.join('; ')}${leaseNote}`,
+    hint: 'a refused restore (screen locked, macOS updated) cold boots the box: files are kept, processes are not',
+  };
+}
+
 async function guarded(label: string, probe: () => Promise<CheckResult>): Promise<CheckResult> {
   try {
     return await probe();
@@ -85,6 +146,8 @@ export async function doctorChecks(): Promise<CheckResult[]> {
     await guarded('command line tools', toolsCheck),
     await guarded('free disk', diskCheck),
     baseCheck(),
+    await guarded('disk usage', () => usageCheck()),
+    await guarded('boxes', () => boxesCheck()),
     // Host Portless mints the <box>.localhost alias for the SSH-forwarded port.
     await portlessDoctorCheck(),
   ];

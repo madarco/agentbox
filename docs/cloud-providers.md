@@ -1514,16 +1514,52 @@ a cloud API:
 - **Comms** are hetzner's: one ControlMaster per box (`SshTunnelManager('vz')`),
   exec as `vscode` under `bash -lc`, scp, `ssh -O forward` for `previewUrl`,
   `attachArgv` = ssh. The address comes from the helper (`ip` op).
-- **Lifecycle**: `pause`/`resume` freeze the VM (RAM kept); `stop` resumes if
-  paused, then `sudo sync; sudo systemctl poweroff` over ssh (the helper falls
-  back to VZ's stop request, then force); `start` is a cold boot; `destroy`
-  force-stops and deletes the dir. Save/restore and checkpoints are Phase 3, so
-  `--snapshot` is refused.
+- **Lifecycle**: `pause`/`resume` freeze the VM (RAM kept). `stop` is a
+  **save**: resume if paused, `sudo sync` over ssh (load-bearing: a save without
+  it can cold boot from a disk that lost the guest's recent writes, sshd
+  included), then the helper's `save` op (pause, `state.vzvmsave`, exit). A failed
+  sync, `saveSupported: false` or a failed save falls back to the guest shutdown
+  (`sudo systemctl poweroff`, then VZ's stop request, then force). `start`
+  spawns the helper without `--cold`: it restores the save file, or cold boots
+  when VZ refuses (screen locked: VZErrorDomain 12; a macOS update; another
+  user), deleting the file only once a guest runs. A restored guest gets its
+  clock set from the host (`date -u -s @<epoch>`). Every save, restore and cold
+  boot is a line in `<boxDir>/lifecycle.log`; a cold boot after a refused restore
+  is also written to stderr (the hub log) and listed by `doctor`. `destroy`
+  force-stops and deletes the dir.
+- **Reconnect / recover.** Helpers are detached (`setsid`), so a hub restart
+  leaves them running and `state` finds them by pid file + socket (`probeHelper`);
+  the ControlMaster is reused or reopened. A pid file whose live pid is not
+  `agentbox-vz run <boxDir>` (checked with `ps`; a recycled pid after a reboot)
+  reads as exited, never as a wedged helper to SIGKILL. After a host reboot every
+  box reads `stopped`, and the scaffold's `reconnect` -> `start` restores it.
+- **Admission** (`admit`): before a create or start, host RAM minus the running
+  vz VMs' memory (box and bake dirs, from the helper's `state` or `vm.json`)
+  minus a reserve (20% of RAM, at least 4 GB) must hold the VM, else a
+  `UserFacingError` with the numbers. Racy across parallel creates by design.
+- **Size**: `<cpus>x<memGB>[x<diskGB>]` (`parseVzSize`); the disk rides the size
+  string, so there is no separate `box.diskVz` key.
+- **Checkpoints** (`createSnapshot`): `sudo sync`, helper `pause`, `fsync` of
+  `disk.raw`, `cp -c` into `~/.agentbox/vz/checkpoints/<snapshotName>/disk.raw`
+  with a `checkpoint.json`, `resume` (about 50 ms live). A stopped box's disk is
+  cloned as it is, without starting it (10 ms live). The scaffold keeps the
+  manifest as for every cloud. `provision({snapshot})` clones the checkpoint
+  instead of the base (never shrinking it), with the usual fresh MAC, machine
+  identifier and instance-id, then over ssh rewrites `authorized_keys` to the
+  new box's key alone and renews `/etc/machine-id` (only the base is
+  generalised). Disk only: a box from a checkpoint cold boots.
+- **Prune**: `list()` names every dir under `boxes/` (a half-made one by its id),
+  so `prune --provider vz` offers it. `doctor` adds disk usage per kind (bases,
+  boxes and save files, checkpoints, images, bake dirs; allocated bytes, which
+  count blocks a clone shares), checkpoint dirs no manifest names, boxes whose
+  last start came back cold or whose helper last exited on an error, and the NAT
+  lease count.
 - **Bake** (`prepareVz`): Ubuntu 24.04 arm64 cloud image, checked against
   `SHA256SUMS`, converted qcow2 -> raw in-process (`qcow2.ts`; macOS has no
   `qemu-img`), cloned into a builder VM seeded root-only so `install-box.sh` gives
-  UID 1000 to `vscode`; then `cloud-init clean --logs --machine-id`, the bake key
-  removed, `sync`, power off. The disk moves to
+  UID 1000 to `vscode`; then `cloud-init clean --logs --machine-id`, `sync`, and
+  one ssh session that removes the bake key and runs `poweroff` (the bake fails
+  unless the guest stopped that way). The disk moves to
   `~/.agentbox/vz/bases/vz/<fp16>/disk.raw`; `<fp>` is the same runtime-asset
   fingerprint hetzner uses, so a re-run with nothing changed returns at once.
   The base is agentless and holds no host agent config

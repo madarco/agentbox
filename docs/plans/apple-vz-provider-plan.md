@@ -572,6 +572,25 @@ bundle clone. Not yet run: the CLI/hub/relay path (`agentbox claude --provider v
 host reboot, checkpoints (§5.5) with `set-default`, `prune` and orphan listing, sizing and the memory admission
 check, disk usage in `doctor`. First, the one Phase 0 check that was not run: restore after a host reboot.
 
+Built, backend (2026-12-06), `docs/cloud-providers.md` §3f. `stop` runs `sudo sync` over SSH and then the
+helper's save; a failed sync or save shuts the guest down instead. `start` spawns without `--cold`, so the helper
+restores or falls back to a cold boot; the outcome (and the helper's `restoreError`) lands in the box's
+`lifecycle.log`, on stderr (the hub log) and in `doctor`'s "boxes" check. A restore resets the guest clock.
+Checkpoints are APFS clones under `~/.agentbox/vz/checkpoints/<name>/` (sync, pause, fsync, clone, resume), in
+the cloud-checkpoint manifest shape; a box from one gets a fresh MAC, SSH key (its `authorized_keys` is rewritten
+to that key only), host name and machine id. Admission: host RAM minus running vz VMs minus max(4 GiB, 20%).
+The bake's power-off is now `poweroff` over SSH (the bake key is removed in the same command). Deviations: the
+disk size rides `--size <cpus>x<memGB>[x<diskGB>]`, no separate disk key; `restoreError` is not in the box
+payload (log, stderr, `doctor`); a stale pid file naming a live process that is not the helper reads as
+stopped, not unresponsive (checked with `ps`). Live on the M3 Max, scratch home, screen locked [T]: stop (save,
+0.2 GB) 1.1-2.1 s; start 6.8 s because VZ refused the restore while locked (VZErrorDomain 12, "permission
+denied") and the fallback cold booted with files kept; reconnect after the driving process was SIGKILLed 0.8 s
+with no guest restart; helper killed (reboot stand-in) then start 6.8 s cold; checkpoint 0.05 s with the
+source running, 0.01 s of a stopped box (cloned without starting it); box from it 5.8-7.5 s; admission refused a 4x8 on a pretended 36 GB host and admitted 2x4; prune
+listed and removed a half-made box dir; bake 96 s with the power-off at 1 s. Not verified: a successful restore
+(needs an unlocked screen) and save/restore across a real host reboot; the CLI/hub path is scripted for the
+coordinator, not run here.
+
 ### Phase 4: screen
 
 The native window route, `agentbox screen --native`, the tray's "Show screen", VNC through the existing route. Web VNC must work remotely (from another device, through the hub web UI), for every guest kind including macOS (§8).
