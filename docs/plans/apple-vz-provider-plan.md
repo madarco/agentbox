@@ -572,6 +572,22 @@ provisioning API, the darwin install script (headless CLT, Node, `synthetic.conf
 `/run`, time zone, Screen Sharing), the slot allocator and its messages. `doctor` and the descriptor refuse
 `vz-macos` on a host older than 27 and say why; the 26 offline patch is not in this phase (§11).
 
+Built, the helper half (2026-12-06). `vm.json` takes `kind: "macos"` with an optional `provision` block (user,
+password file) and `display`; the box dir holds `hardware-model`, `aux.img` and `machine-id`
+(`native/vz-helper/MacGuest.swift`). `agentbox-vz install-macos <ipsw> <boxDir>` and `agentbox-vz ipsw-latest`
+print JSON event lines (`MacInstall.swift`), driven by `installMacOS` / `latestSupportedIpsw` in
+`packages/sandbox-vz/src/macos.ts`, which also has the resumable `downloadIpsw`. Provisioning is applied on the
+first cold start only (`<boxDir>/provisioned` marks it), the helper skips `requestStop` for macOS (straight to
+force after the caller's SSH shutdown), `slots` reports `holdsMacOSSlot`, VZ code 6 at start or restore is
+`vm_limit_exceeded` (a refused restore keeps its save file), and a host older than 27 gets `unsupported_host`.
+Live on 27.2.1 [T]: install 194 s (27.0 GB allocated of 64), provisioned first boot to SSH 18.7 s (`vscode`
+admin, console auto-login, no Setup Assistant), address from the MAC lease, pause 2.1 s, save 4.6 s / 2.8 GB,
+stop by guest shutdown 6.9 s, forced stop 2.7 s, a third macOS VM refused through both the cold-boot and the
+restore path. Restore failed again with the screen locked (VZErrorDomain 12, with a slot free); the fallback
+consumed the save file and cold booted, and with both slots taken that cold boot then failed on the limit, so a
+box restored while the screen is locked can lose its saved state and still not start. Phase 3 should keep the
+save file when the cold boot is refused.
+
 ### Phase 6: macOS box runtime
 
 ctl on darwin (`bootstrap`, PORTS through `lsof`, the resource sampler, a launchd job), platform-aware agent

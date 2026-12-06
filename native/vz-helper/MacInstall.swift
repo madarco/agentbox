@@ -12,7 +12,7 @@ import Virtualization
 enum Events {
     static func emit(_ obj: [String: Any]) {
         guard JSONSerialization.isValidJSONObject(obj),
-              var d = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]) else { return }
+              var d = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes]) else { return }
         d.append(0x0A)
         FileHandle.standardOutput.write(d)
     }

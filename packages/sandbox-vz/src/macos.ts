@@ -132,7 +132,8 @@ function runHelperCommand(
     const onAbort = (): void => {
       child.kill('SIGTERM');
     };
-    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (d: string) => {
       stderr = (stderr + d).slice(-8000);
@@ -157,7 +158,9 @@ function runHelperCommand(
 }
 
 function failureFrom(r: RunResult, what: string): HelperError {
-  const err = r.events.find((e): e is Extract<InstallEvent, { event: 'error' }> => e.event === 'error');
+  const err = r.events.find(
+    (e): e is Extract<InstallEvent, { event: 'error' }> => e.event === 'error',
+  );
   if (err) return new HelperError(err.code, `vz: ${what}: ${err.message}`);
   const tail = r.stderr.trim().split('\n').slice(-10).join('\n');
   return new HelperError(
@@ -169,10 +172,18 @@ function failureFrom(r: RunResult, what: string): HelperError {
 /** The newest IPSW this Mac can install, from Apple's catalog (`agentbox-vz ipsw-latest`). */
 export async function latestSupportedIpsw(binary: string): Promise<IpswInfo> {
   const r = await runHelperCommand(binary, ['ipsw-latest'], () => {});
-  const found = r.events.find((e): e is Extract<InstallEvent, { event: 'ipsw' }> => e.event === 'ipsw');
+  const found = r.events.find(
+    (e): e is Extract<InstallEvent, { event: 'ipsw' }> => e.event === 'ipsw',
+  );
   if (r.exitCode !== 0 || !found) throw failureFrom(r, 'ipsw-latest');
-  const { event: _event, ...info } = found;
-  return info;
+  return {
+    url: found.url,
+    build: found.build,
+    osVersion: found.osVersion,
+    supported: found.supported,
+    ...(found.minimumCPUs !== undefined ? { minimumCPUs: found.minimumCPUs } : {}),
+    ...(found.minimumMemoryMiB !== undefined ? { minimumMemoryMiB: found.minimumMemoryMiB } : {}),
+  };
 }
 
 export interface InstallMacOSOptions {
