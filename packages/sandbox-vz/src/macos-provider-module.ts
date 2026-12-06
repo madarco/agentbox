@@ -4,8 +4,14 @@
  */
 import { statfs } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import type { Provider } from '@agentbox/core';
-import { errSummary, type CheckResult, type ProviderModule } from '@agentbox/sandbox-core';
+import type { CreateBoxRequest, Provider } from '@agentbox/core';
+import { UserFacingError } from '@agentbox/core';
+import {
+  errSummary,
+  resolveAgentSpec,
+  type CheckResult,
+  type ProviderModule,
+} from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
 import {
   makeVzMacosBackend,
@@ -31,14 +37,49 @@ const MIN_FREE_GB = 70;
 
 export const vzMacosBackend = makeVzMacosBackend();
 
+/**
+ * The agents whose install recipe and launch have run in a macOS box (Phase 6): claude's native
+ * installer has a darwin-arm64 build, and codex, opencode and pi come from npm with darwin
+ * binaries. Any other agent (openclaw, a plugin agent) is refused at create rather than left to
+ * fail halfway through an install recipe written for Linux.
+ */
+export const VZ_MACOS_AGENTS: readonly string[] = ['claude', 'codex', 'opencode', 'pi'];
+
+function canonicalAgent(id: string): string {
+  try {
+    return resolveAgentSpec(id).id;
+  } catch {
+    return id;
+  }
+}
+
+/** Refuse a create for an agent that does not run in a macOS box. */
+export function assertVzMacosAgents(req: Pick<CreateBoxRequest, 'agent' | 'agents'>): void {
+  const wanted = [...(req.agent ? [req.agent] : []), ...(req.agents ?? [])].map(canonicalAgent);
+  const refused = [...new Set(wanted.filter((a) => !VZ_MACOS_AGENTS.includes(a)))];
+  if (refused.length === 0) return;
+  throw new UserFacingError(
+    `vz-macos: ${refused.join(', ')} ${refused.length === 1 ? 'does' : 'do'} not run in a macOS box yet ` +
+      `(supported: ${VZ_MACOS_AGENTS.join(', ')}). Use a Linux provider for ${refused.length === 1 ? 'it' : 'them'}, e.g. --provider vz.`,
+  );
+}
+
+const vzMacosCloudProvider = createCloudProvider(vzMacosBackend, {
+  defaultResources: {
+    cpu: VZ_MACOS_DEFAULT_CPUS,
+    memory: VZ_MACOS_DEFAULT_MEMORY_GB,
+    disk: VZ_MACOS_DISK_GB,
+  },
+  // No nested virtualization in a macOS guest, so no in-box dockerd.
+  launchDockerd: false,
+});
+
 export const vzMacosProvider: Provider = {
-  ...createCloudProvider(vzMacosBackend, {
-    defaultResources: {
-      cpu: VZ_MACOS_DEFAULT_CPUS,
-      memory: VZ_MACOS_DEFAULT_MEMORY_GB,
-      disk: VZ_MACOS_DISK_GB,
-    },
-  }),
+  ...vzMacosCloudProvider,
+  create: async (req) => {
+    assertVzMacosAgents(req);
+    return vzMacosCloudProvider.create(req);
+  },
   prepare: prepareVzMacosProvider,
   cleanupBakeResources: (resources, opts) => cleanupVzBakeResources(resources, opts),
   baseFingerprint: () => currentVzMacosBaseFingerprintLive(),

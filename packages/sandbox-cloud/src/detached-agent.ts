@@ -268,8 +268,9 @@ export async function verifyAgentSessionStaysUp(
   const q = tmuxTarget(sessionName);
   // One round-trip per tick: bail (exit 7) if the session is gone, else echo the
   // pane so we can sniff for an auth dead-end, then what the agent last reported
-  // to ctl (an older ctl prints no `agents`, and the check is skipped).
-  const probe = `tmux has-session -t ${q} 2>/dev/null || exit 7; tmux capture-pane -p -t ${q} 2>/dev/null; printf '\\n%s %s\\n' '${STATUS_MARKER}' "$(date +%s%3N)"; agentbox-ctl status --json 2>/dev/null || true`;
+  // to ctl (an older ctl prints no `agents`, and the check is skipped). BSD `date` (a macOS box)
+  // has no `%N` and prints it literally, so there the clock falls back to whole seconds.
+  const probe = `tmux has-session -t ${q} 2>/dev/null || exit 7; tmux capture-pane -p -t ${q} 2>/dev/null; printf '\\n%s %s\\n' '${STATUS_MARKER}' "$(t=$(date +%s%3N); case $t in *N) echo "$(date +%s)000" ;; *) echo "$t" ;; esac)"; agentbox-ctl status --json 2>/dev/null || true`;
   const deadline = Date.now() + windowMs;
   // On the BOX's clock (the probe prints it), since ctl stamps `updatedAt` with
   // that clock and a resumed microVM's can be well off the host's. The first

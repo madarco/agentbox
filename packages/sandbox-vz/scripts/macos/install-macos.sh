@@ -8,18 +8,31 @@
 #   agentbox-vnc-start        Screen Sharing + websockify, which `agentbox-ctl bootstrap` runs
 #   agentbox-seed             the first-boot identity script (per-box SSH key, host names)
 #   sh.agent-box.seed.plist   its LaunchDaemon
+#   git-shim, gh-shim, agentbox-tool-shim
+#                             the box->host shims every Linux base bakes (packages/sandbox-docker/scripts)
+#   custom-system-CLAUDE.md, claude-managed-settings.json, agentbox-codex-hooks.json,
+#   agentbox-setup-skill.md, agentbox-identity-skill.md
+#                             the agent config files every Linux base bakes
 #   password                  the box user's password (0600), only for `sysadminctl`; removed here
 #
 # Env: AGENTBOX_BOX_USER (default vscode), AGENTBOX_TZ (an IANA zone, e.g. Europe/Rome).
 #
-# Agents, tmux and the git shims are not baked here (Phase 6). Exit 72: the Command Line Tools
-# could not be installed.
+# Like the Linux bases this one is agentless: an agent's install recipe runs in the box at create.
+# Exit 72: the Command Line Tools could not be installed.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
 BOX_USER="${AGENTBOX_BOX_USER:-vscode}"
 NODE_MAJOR=24
 NOVNC_TAG=v1.6.0
+# tmux is built from source: macOS ships none and the base has no package manager. Pinned with
+# the release tarballs' sha256 (the same values Homebrew's formulae check).
+LIBEVENT_VERSION=2.1.12-stable
+LIBEVENT_SHA256=92e6de1be9ec176428fd2367677e61ceffc2ee1cb119035037a27d346b0403bb
+UTF8PROC_VERSION=2.10.0
+UTF8PROC_SHA256=6f4f1b639daa6dca9f80bc5db1233e9cbaa31a67790887106160b33ef743f136
+TMUX_VERSION=3.5a
+TMUX_SHA256=16216bd0877170dfcc64157085ba9013610b12b082548c7c9542cc0103198951
 
 step() { echo "==> $*"; }
 done_() { echo "<== $*"; }
@@ -154,6 +167,162 @@ step "agentbox-ctl"
 install -m 0755 "$SRC/agentbox-ctl" /usr/local/bin/agentbox-ctl
 sudo -u "$BOX_USER" -H /bin/bash -lc 'agentbox-ctl --version' || true
 done_ "agentbox-ctl"
+
+step "box user group"
+# Agent install recipes and credential steps are shared with the Linux bases and say
+# `chown vscode:vscode` / `install -g vscode`; on macOS the user's primary group is `staff` and no
+# group of its name exists. A group of that name (the user a member) makes them work unchanged.
+if ! dscl . -read "/Groups/$BOX_USER" >/dev/null 2>&1; then
+  dseditgroup -o create -r "$BOX_USER" "$BOX_USER"
+fi
+dseditgroup -o edit -a "$BOX_USER" -t user "$BOX_USER"
+id "$BOX_USER"
+done_ "box user group"
+
+step "tmux $TMUX_VERSION (from source)"
+build="$(mktemp -d /tmp/agentbox-tmux.XXXXXX)"
+prefix="$build/prefix"
+fetch() { # <file> <url> <sha256>
+  curl -fsSL --retry 3 -o "$build/$1" "$2"
+  echo "$1: $(shasum -a 256 "$build/$1" | cut -d' ' -f1)"
+  echo "$3  $build/$1" | shasum -a 256 -c -
+}
+fetch libevent.tar.gz \
+  "https://github.com/libevent/libevent/releases/download/release-$LIBEVENT_VERSION/libevent-$LIBEVENT_VERSION.tar.gz" \
+  "$LIBEVENT_SHA256"
+fetch utf8proc.tar.gz \
+  "https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v$UTF8PROC_VERSION.tar.gz" \
+  "$UTF8PROC_SHA256"
+fetch tmux.tar.gz \
+  "https://github.com/tmux/tmux/releases/download/$TMUX_VERSION/tmux-$TMUX_VERSION.tar.gz" \
+  "$TMUX_SHA256"
+jobs="$(sysctl -n hw.ncpu)"
+mkdir -p "$prefix/include" "$prefix/lib"
+# Both libraries static (libevent without OpenSSL), so tmux is one self-contained binary.
+# tmux's configure insists on utf8proc on macOS: the system wcwidth is out of date.
+(
+  cd "$build" && tar -xzf libevent.tar.gz && cd "libevent-$LIBEVENT_VERSION"
+  ./configure --prefix="$prefix" --disable-shared --enable-static --disable-openssl \
+    --disable-samples --disable-libevent-regress --disable-debug-mode >/dev/null
+  make -j"$jobs" >/dev/null 2>&1
+  make install >/dev/null
+)
+(
+  cd "$build" && tar -xzf utf8proc.tar.gz && cd "utf8proc-$UTF8PROC_VERSION"
+  make -j"$jobs" libutf8proc.a >/dev/null 2>&1
+  install -m 0644 utf8proc.h "$prefix/include/"
+  install -m 0644 libutf8proc.a "$prefix/lib/"
+)
+(
+  cd "$build" && tar -xzf tmux.tar.gz && cd "tmux-$TMUX_VERSION"
+  CPPFLAGS="-I$prefix/include" CFLAGS="-I$prefix/include" LDFLAGS="-L$prefix/lib" \
+    LIBEVENT_CORE_CFLAGS="-I$prefix/include" LIBEVENT_CORE_LIBS="-L$prefix/lib -levent_core" \
+    LIBUTF8PROC_CFLAGS="-I$prefix/include" LIBUTF8PROC_LIBS="-L$prefix/lib -lutf8proc" \
+    ./configure --prefix=/usr/local --enable-utf8proc >/dev/null
+  make -j"$jobs" >/dev/null 2>&1
+  make install >/dev/null
+)
+rm -rf "$build"
+/usr/local/bin/tmux -V
+# Same settings as the Linux bases (install-box.sh); macOS ships the tmux-256color terminfo.
+cat > /etc/tmux.conf <<'TMUX'
+set -g default-terminal "tmux-256color"
+set -as terminal-overrides ",*:Tc"
+set -as terminal-overrides ",*:RGB"
+set -as terminal-features ",*:hyperlinks"
+set -as terminal-features ",*:RGB"
+set -g allow-passthrough on
+set -g set-clipboard on
+set -g extended-keys on
+set -as terminal-features ",*:extkeys"
+set -g mouse on
+bind -T copy-mode    WheelUpPane   send -N2 -X scroll-up
+bind -T copy-mode    WheelDownPane send -N2 -X scroll-down
+bind -T copy-mode-vi WheelUpPane   send -N2 -X scroll-up
+bind -T copy-mode-vi WheelDownPane send -N2 -X scroll-down
+set -g history-limit 50000
+set -g escape-time 0
+TMUX
+done_ "tmux $TMUX_VERSION (from source)"
+
+step "corepack (pnpm + yarn shims)"
+/usr/local/bin/corepack enable --install-directory /usr/local/bin pnpm yarn
+done_ "corepack (pnpm + yarn shims)"
+
+step "git system config"
+git config --system --add safe.directory '*'
+done_ "git system config"
+
+step "shims (git, gh, host tools)"
+# /usr/local/bin precedes /usr/bin on every PATH the box sets up (below), so `git push|pull|
+# fetch|clone` and `gh` go through the host relay as on the Linux bases; everything else execs
+# /usr/bin/git (the Command Line Tools' git).
+install -m 0755 "$SRC/git-shim" /usr/local/bin/git
+install -m 0755 "$SRC/gh-shim" /usr/local/bin/gh
+install -m 0755 "$SRC/agentbox-tool-shim" /usr/local/bin/agentbox-tool-shim
+done_ "shims (git, gh, host tools)"
+
+step "agent config files"
+mkdir -p /etc/agentbox /etc/claude-code /usr/local/share/agentbox
+install -m 0644 "$SRC/custom-system-CLAUDE.md" /etc/claude-code/CLAUDE.md
+install -m 0644 "$SRC/claude-managed-settings.json" /etc/claude-code/managed-settings.json
+install -m 0644 "$SRC/agentbox-codex-hooks.json" /usr/local/share/agentbox/codex-hooks.json
+install -m 0644 "$SRC/agentbox-setup-skill.md" /usr/local/share/agentbox/setup-guide.md
+install -m 0644 "$SRC/agentbox-identity-skill.md" /usr/local/share/agentbox/identity-skill.md
+# Claude Code on macOS reads its managed settings, managed CLAUDE.md and managed skills from
+# /Library/Application Support/ClaudeCode, not /etc/claude-code. Everything AgentBox writes
+# there at create (box facts, box instructions, the hub's skills) targets /etc/claude-code, so
+# the macOS path points at it.
+rm -rf "/Library/Application Support/ClaudeCode"
+ln -s /etc/claude-code "/Library/Application Support/ClaudeCode"
+done_ "agent config files"
+
+step "login environment (profile, PATH, sshd)"
+# The Linux bases put this in /etc/profile.d/agentbox.sh; macOS's /etc/profile and /etc/zprofile
+# do not read profile.d, so both source it explicitly. box.env is written at create.
+mkdir -p /etc/profile.d
+cat > /etc/profile.d/agentbox.sh <<PROFILE
+# Auto-loaded by login shells (bash -l, zsh -l); box.env is written at create time.
+if [ -r /etc/agentbox/box.env ]; then
+  set -a
+  . /etc/agentbox/box.env
+  set +a
+fi
+case ":\$PATH:" in
+  :/home/$BOX_USER/.local/bin:*) : ;;
+  *) PATH=/home/$BOX_USER/.local/bin:\$PATH ;;
+esac
+export PATH
+export COLORTERM=\${COLORTERM:-truecolor}
+export DISABLE_AUTOUPDATER=\${DISABLE_AUTOUPDATER:-1}
+export LANG=\${LANG:-en_US.UTF-8}
+export LC_ALL=\${LC_ALL:-en_US.UTF-8}
+# Interactive login shells land in the workspace (as on the Linux bases), only when still at \$HOME.
+case \$- in
+  *i*)
+    if [ "\$PWD" = "\$HOME" ] && [ -d /workspace ]; then
+      cd /workspace
+    fi
+    ;;
+esac
+PROFILE
+chmod 0644 /etc/profile.d/agentbox.sh
+for rc in /etc/profile /etc/zprofile; do
+  touch "$rc"
+  if ! grep -q '/etc/profile.d/agentbox.sh' "$rc"; then
+    printf '\n# AgentBox\n[ -r /etc/profile.d/agentbox.sh ] && . /etc/profile.d/agentbox.sh\n' >> "$rc"
+  fi
+done
+# A command over SSH (`ssh box tmux ...`, the attach) runs in a non-login shell, where sshd's
+# default PATH has no /usr/local/bin: no tmux, no shims, no agentbox-ctl. sshd sets this one.
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/100-agentbox.conf <<SSHD
+# Written by AgentBox install-macos.sh.
+SetEnv PATH=/home/$BOX_USER/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+SSHD
+chmod 0644 /etc/ssh/sshd_config.d/100-agentbox.conf
+grep -qE '^Include /etc/ssh/sshd_config.d/' /etc/ssh/sshd_config || echo "warning: sshd_config does not include sshd_config.d"
+done_ "login environment (profile, PATH, sshd)"
 
 step "Screen Sharing"
 # kickstart turns on Remote Management headlessly; the legacy VNC password is what noVNC

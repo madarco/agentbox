@@ -383,6 +383,7 @@ for (const [name, exec] of [
   ['agentbox-vnc-start', true],
   ['agentbox-seed', true],
   ['sh.agent-box.seed.plist', false],
+  ['custom-system-CLAUDE.md', false],
 ]) {
   copy(`${vzMacosRel}/${name}`, join(runtime, 'vz', 'macos', name), exec);
 }

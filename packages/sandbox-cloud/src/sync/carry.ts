@@ -17,6 +17,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
+import { BOX_USER } from '@agentbox/core';
 import type { CloudBackend, CloudHandle, ResolvedCarryEntry } from '@agentbox/core';
 import { BOX_HOME, dirnameUnix, planCarryEntry } from '@agentbox/sandbox-core';
 
@@ -94,8 +95,14 @@ async function uploadOneEntry(args: UploadOneArgs): Promise<void> {
   const plan = planCarryEntry(entry);
   if (!plan) return; // missing (optional + absent on host)
   const { boxDest, isDir, parentDir, exclude, chownArgs, mode, fileBase, renameNeeded } = plan;
-  // Pre-joined for the command string; holds no shell metacharacters by contract.
-  const chownTarget = chownArgs.join(' ');
+  // Pre-joined for the command string; holds no shell metacharacters by contract. The default
+  // (the box user's home owner) becomes `<box user>:`: GNU sets the user and its login group, BSD
+  // (a macOS box, which has no `chown --reference`) sets the user and keeps the group. Either way
+  // the box user owns the files. No substitution, which a vercel exec would mangle (see the test).
+  const chownTarget =
+    chownArgs.length === 1 && chownArgs[0] === `--reference=${BOX_HOME}`
+      ? `${BOX_USER}:`
+      : chownArgs.join(' ');
 
   // 1. Tar the host source on disk so backend.uploadFile (which takes a path,
   //    not a stream) has something to send.
@@ -165,8 +172,7 @@ async function uploadOneEntry(args: UploadOneArgs): Promise<void> {
   // Backends that declare `stageFilesAsRoot` (vercel, e2b, and any plugin whose
   // exec user is unprivileged) run the whole chain as root — see that field's
   // doc for why each one needs it. Ownership stays correct because the chown
-  // resolves the box user from `--reference=/home/vscode` (see
-  // CarryPlan.chownArgs) rather than a hardcoded number, so the files land on
+  // names the box user (`vscode:`, see chownTarget) rather than a hardcoded number, so the files land on
   // the real vscode uid whatever `useradd` picked. Backends that leave it unset
   // (hetzner, daytona) keep their existing, working non-root path.
   const execOpts = args.backend.stageFilesAsRoot ? { user: 'root' as const } : undefined;
