@@ -1554,15 +1554,18 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'relay.port',
+    globalOnly: true,
     type: 'int',
-    description: 'Host relay TCP port (advanced).',
+    description:
+      'Host relay TCP port (advanced). Machine-wide: read from the GLOBAL config only, so a project config or `agentbox.yaml` cannot point the CLI at another port.',
     advanced: true,
   },
   {
     key: 'relay.controlPlaneUrl',
+    globalOnly: true,
     type: 'string',
     description:
-      'Public HTTPS URL of a deployed control plane (hosted Next.js + Postgres app). When set, new cloud boxes point at it for git-token leasing, permission state, and the box registry/events, and push to GitHub directly with a leased token so they keep working with the laptop off. Set via `agentbox hub set-url`.',
+      'Public HTTPS URL of a deployed control plane (hosted Next.js + Postgres app). When set, new cloud boxes point at it for git-token leasing, permission state, and the box registry/events, and push to GitHub directly with a leased token so they keep working with the laptop off. Set via `agentbox hub set-url`. Read from the GLOBAL config only: a project config or a repo `agentbox.yaml` cannot choose the hub your boxes, seed material and credentials go to.',
   },
   {
     key: 'relay.custodyMaxBodyBytes',
@@ -1620,6 +1623,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'llm.proxyPort',
+    globalOnly: true,
     type: 'int',
     description:
       "Port of the hub relay's CONNECT proxy for `llm.proxy: forward` (default 8790). Docker boxes reach it at `host.docker.internal:<port>`. Read from the GLOBAL config only (it is this machine's port, never a project's), when the relay or hub starts - restart it after changing it.",
@@ -1627,6 +1631,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'llm.proxyUrl',
+    globalOnly: true,
     type: 'string',
     description:
       "`host:port` a CLOUD box dials to reach the hub's CONNECT proxy (`llm.proxyPort` published on an address the internet can reach). Required for `llm.proxy: forward` on a cloud box - a laptop relay is not reachable from a cloud sandbox by itself, and a Cloudflare tunnel carries no raw TCP. Docker boxes ignore it. Read from the GLOBAL config only; setting it also turns the hub's proxy listener on.",
@@ -1803,9 +1808,10 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'update.registry',
+    globalOnly: true,
     type: 'string',
     description:
-      'npm registry base URL used when resolving provider-plugin updates during `agentbox self-update` / `agentbox plugin update`. Defaults to https://registry.npmjs.org. Point it at a mirror or a private registry when your plugins are not on the public one.',
+      'npm registry base URL used when resolving provider-plugin updates during `agentbox self-update` / `agentbox plugin update`. Defaults to https://registry.npmjs.org. Point it at a mirror or a private registry when your plugins are not on the public one. Read from the GLOBAL config only: a project config or `agentbox.yaml` cannot choose where plugin code is installed from.',
   },
   {
     key: 'tools.gh.enabled',
@@ -1833,12 +1839,14 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'share.endpoint',
+    globalOnly: true,
     type: 'string',
     description:
       "Where the hub posts a public usage share (`agentbox usage share`, the Usage page's Share button). Default `https://agent-box.sh/api/share`; point it at a preview deployment's `/api/share` to test. Must be https (http only for localhost). Read by the hub from the GLOBAL config of the machine it runs on.",
   },
   {
     key: 'bench.share',
+    globalOnly: true,
     type: 'enum',
     enumValues: ['off', 'on'] as const,
     description:
@@ -1846,6 +1854,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.endpoint',
+    globalOnly: true,
     type: 'string',
     advanced: true,
     description:
@@ -1907,6 +1916,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.endpoint',
+    globalOnly: true,
     hidden: true,
     type: 'string',
     advanced: true,

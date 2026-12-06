@@ -54,13 +54,17 @@ export {
 } from './hub-expose.js';
 export {
   applyDeviceCredentialEnv,
+  controlPlaneEnvFilePath,
   deviceCredentialPath,
   deviceTokenFor,
+  HUB_KEY_ISSUER_KEY,
   hubBearerFor,
   isDeviceToken,
   normalizeHubUrl,
   readDeviceCredential,
   removeDeviceCredential,
+  sharedKeyIssuer,
+  sharedKeyMayGoTo,
   writeDeviceCredential,
   type DeviceCredential,
 } from './hub-device.js';

@@ -11,7 +11,11 @@
  * load it without importing a command.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { applyDeviceCredentialEnv } from '@agentbox/sandbox-core';
+import {
+  applyDeviceCredentialEnv,
+  HUB_KEY_ISSUER_KEY,
+  normalizeHubUrl,
+} from '@agentbox/sandbox-core';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -40,10 +44,35 @@ export function loadControlPlaneEnv(path: string = CONTROL_PLANE_ENV_PATH): void
   const hubUrl = process.env.AGENTBOX_CONTROL_PLANE_URL;
   if (path === CONTROL_PLANE_ENV_PATH && hubUrl) applyDeviceCredentialEnv(process.env, hubUrl);
   if (!existsSync(path)) return;
+  // The shared keys stay out of the env when they were issued for another hub
+  // than the configured one: every reader of the env would send them there.
+  const withheld = sharedKeysWithheldFrom(hubUrl, path);
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     const m = /^([A-Z_]+)=(.*)$/.exec(line.trim());
-    if (m && !process.env[m[1]!]) process.env[m[1]!] = m[2];
+    if (!m || process.env[m[1]!]) continue;
+    if (withheld && SHARED_KEYS.includes(m[1]!)) continue;
+    process.env[m[1]!] = m[2];
   }
+}
+
+const SHARED_KEYS: readonly string[] = ['AGENTBOX_HUB_API_KEY', 'AGENTBOX_RELAY_ADMIN_TOKEN'];
+
+function sharedKeysWithheldFrom(hubUrl: string | undefined, path: string): boolean {
+  if (!hubUrl) return false;
+  const issuer = readControlPlaneEnvMap(path)[HUB_KEY_ISSUER_KEY]?.trim();
+  return !!issuer && normalizeHubUrl(issuer) !== normalizeHubUrl(hubUrl);
+}
+
+/**
+ * Record `url` as the hub the shared keys in `control-plane.env` were issued for,
+ * so they are only ever presented to it. Called by the flows that deploy or
+ * expose the hub those keys belong to; a no-op when the file holds no shared key.
+ */
+export function recordHubKeyIssuer(url: string, path: string = CONTROL_PLANE_ENV_PATH): void {
+  if (!existsSync(path)) return;
+  const map = readControlPlaneEnvMap(path);
+  if (!SHARED_KEYS.some((k) => map[k])) return;
+  setControlPlaneEnvKey(HUB_KEY_ISSUER_KEY, normalizeHubUrl(url), path);
 }
 
 /**

@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { loadEffectiveConfig } from '@agentbox/config';
-import { applyDeviceCredentialEnv } from '@agentbox/sandbox-core';
+import { applyDeviceCredentialEnv, sharedKeyMayGoTo } from '@agentbox/sandbox-core';
 import { readControlPlaneEnvMap } from './control-plane/env-file.js';
 
 /**
@@ -42,7 +42,13 @@ export async function applyHostReachEnvAtStartup(): Promise<void> {
         'AGENTBOX_RELAY_ADMIN_TOKEN',
       ]);
     }
-    if (!process.env.AGENTBOX_RELAY_ADMIN_TOKEN) {
+    const hubUrl = process.env.AGENTBOX_CONTROL_PLANE_URL;
+    // The relay presents this token to the configured control box, so with one
+    // configured it is copied only when that is the hub it was issued for.
+    if (
+      !process.env.AGENTBOX_RELAY_ADMIN_TOKEN &&
+      (!hubUrl || sharedKeyMayGoTo(hubUrl, { legacyUrl: hubUrl, home: homedir() }))
+    ) {
       // Path resolved HERE, not at module load: `homedir()` is read once at
       // import time by the module-level default, which pins the file for the
       // life of the process even when HOME changes under it.

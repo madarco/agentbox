@@ -24,8 +24,11 @@ import {
   CP_WORKER_CLONE_PREFIX,
   projectSlugAtEdge,
   repoKeyAtEdge,
+  hubBearerFor,
   readPreparedStateRaw,
   relayPort,
+  sharedKeyIssuer,
+  sharedKeyMayGoTo,
 } from '@agentbox/sandbox-core';
 import {
   applyProjectSeedForRepo,
@@ -137,7 +140,7 @@ import {
 } from '../control-plane/credential-import.js';
 import { hubApiTargetFrom, withHubClient, withHubClientQuiet } from '../control-plane/with-hub.js';
 import { basesLostByUpdate, freshBases, lostBasesLine } from '../control-plane/update-bases.js';
-import { loadControlPlaneEnv } from '../control-plane/env-file.js';
+import { loadControlPlaneEnv, recordHubKeyIssuer } from '../control-plane/env-file.js';
 import { AGENT_SYNC_SPECS } from '@agentbox/sandbox-core';
 /**
  * Valid `--agent` values, FROM THE REGISTRY rather than a literal tuple.
@@ -750,6 +753,7 @@ const setupSub = new Command('setup')
 
       if (deployedUrl) {
         const url = await applyControlPlaneUrl(deployedUrl);
+        recordHubKeyIssuer(url);
         log.success(`Pointed the CLI at ${url} (relay.controlPlaneUrl).`);
         const ok = await waitForHealthz(url, 60_000);
         // Terse on success; the failure branch stays informative (names the URL).
@@ -955,6 +959,13 @@ const setUrlSub = new Command('set-url')
     try {
       const trimmed = await applyControlPlaneUrl(url);
       log.success(`Set relay.controlPlaneUrl = ${trimmed}`);
+      const issuer = sharedKeyIssuer();
+      if (issuer && !sharedKeyMayGoTo(trimmed)) {
+        log.warn(
+          `The hub keys in ${ENV_PATH} were issued for ${issuer} and are not sent to ${trimmed}. ` +
+            'Run `agentbox hub login` to enroll this computer there.',
+        );
+      }
       // No ssh key to that box necessarily — but if IT knows its own engine, the
       // default can still move there, because the create is routed over the API.
       const { ensureHubDockerTarget } = await import('../control-plane/hub-docker-target.js');
@@ -1258,7 +1269,11 @@ export async function resolveCustodyTarget(
     return null;
   }
   loadControlPlaneEnv();
-  const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN ?? '';
+  // Resolved for the hub's own URL (an exposed hub is reached over loopback), so
+  // the shared admin key only goes to the hub that issued it.
+  const adminToken = hubBearerFor(configured, 'admin', {
+    configuredUrl: cfg.effective.relay.controlPlaneUrl ?? undefined,
+  });
   if (!adminToken) {
     if (!opts.quiet)
       log.error(
@@ -2237,6 +2252,7 @@ const deployHetznerSub = new Command('hetzner')
         return;
       }
       const url = await applyControlPlaneUrl(deployedUrl);
+      recordHubKeyIssuer(url);
       log.success(`Pointed the CLI at ${url} (relay.controlPlaneUrl).`);
       const ok = await waitForHealthz(url, 60_000);
       log[ok ? 'success' : 'warn'](
@@ -2374,6 +2390,7 @@ const deployDigitalOceanSub = new Command('digitalocean')
         return;
       }
       const url = await applyControlPlaneUrl(deployedUrl);
+      recordHubKeyIssuer(url);
       log.success(`Pointed the CLI at ${url} (relay.controlPlaneUrl).`);
       const ok = await waitForHealthz(url, 60_000);
       log[ok ? 'success' : 'warn'](
