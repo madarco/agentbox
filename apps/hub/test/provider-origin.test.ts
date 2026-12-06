@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  hostRunsProvider,
   mergeRemoteProviders,
   withDefaultProvider,
   withoutLocalDocker,
@@ -142,5 +143,22 @@ describe('withDefaultProvider', () => {
   it("drops a control box's own mark", () => {
     const rows = [row('docker'), row('hetzner', { default: true, origin: 'hub' })];
     expect(marked(withDefaultProvider(rows, { provider: 'docker' }))).toEqual(['docker']);
+  });
+});
+
+describe('hostRunsProvider', () => {
+  const mac = { platform: 'darwin', arch: 'arm64' };
+  const linux = { platform: 'linux', arch: 'x64' };
+  it('lists the vz providers only on an Apple silicon Mac', () => {
+    for (const id of ['vz', 'vz-macos', 'vz-omarchy']) {
+      expect(hostRunsProvider(id, mac)).toBe(true);
+      expect(hostRunsProvider(id, linux)).toBe(false);
+      expect(hostRunsProvider(id, { platform: 'darwin', arch: 'x64' })).toBe(false);
+    }
+  });
+  it('keeps every other provider on any host', () => {
+    for (const id of ['docker', 'remote-docker', 'hetzner', 'e2b', 'some-plugin']) {
+      expect(hostRunsProvider(id, linux)).toBe(true);
+    }
   });
 });
