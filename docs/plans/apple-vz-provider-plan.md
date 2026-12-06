@@ -535,6 +535,18 @@ the backend's SSH first, then `requestStop`, then force), `slots`. Build-at-prep
 cache (or the prebuild, per D2). A TypeScript client in `packages/sandbox-vz/src/helper-client.ts` with unit
 tests against a fake socket. `CLAUDE.md` names the native exception.
 
+Built (2026-12-05). The socket protocol is documented at the top of `native/vz-helper/ControlServer.swift`
+and typed in `helper-client.ts`; `vm.json` is `VmConfig` in `packages/sandbox-vz/src/vm-config.ts`. Two live
+findings for Phase 3 [T]:
+
+- **Restore failed while the screen was locked**: `permission denied` (VZErrorDomain 12) from both the new
+  helper and the PoC's `vzh`, after an evening of lock; save still worked. This contradicts §3.3, where a fresh
+  lock did not block restore. The cold-boot fallback took over as designed, so a successful restore through the
+  new helper is still to be measured with the screen unlocked.
+- **The guest `sync` before a save is load-bearing.** A cold boot from the disk of a box saved 17 s after first
+  boot, without a guest `sync`, came up with no sshd (cloud-init's writes were lost with the memory image). With
+  `sync` first, the same fallback answered SSH in 5 s.
+
 ### Phase 2: `vz` Linux boxes end to end
 
 `PROVIDERS` row, loaders, `CloudBackend` (provision, state, lifecycle, exec and files over `SshTunnelManager`,

@@ -362,6 +362,21 @@ for (const [srcRel, destRel, exec] of e2bFiles) {
   copy(srcRel, join(e2bCtx, destRel), exec);
 }
 
+// vz provider — the agentbox-vz helper ships as Swift source and is compiled on the
+// user's Mac at `prepare` (packages/sandbox-vz/src/helper-build.ts resolves
+// runtime/vz/vz-helper/). Only the files the source hash covers are staged.
+const vzHelperRel = 'native/vz-helper';
+if (existsSync(join(repoRoot, vzHelperRel))) {
+  for (const name of readdirSync(join(repoRoot, vzHelperRel))) {
+    if (name.endsWith('.swift') || name === 'vz.entitlements') {
+      copy(`${vzHelperRel}/${name}`, join(runtime, 'vz', 'vz-helper', name));
+    }
+  }
+} else {
+  console.warn(`[stage-runtime] WARN missing source (skipped): ${vzHelperRel}`);
+  missing++;
+}
+
 // README — npm reads the published package's README only from the package
 // root (apps/cli/), and there's no package.json field to point elsewhere.
 // Mirror the repo-root README here so npmjs.com has a landing page, rewriting
@@ -395,6 +410,6 @@ if (missing > 0) {
   );
 } else {
   console.log(
-    '[stage-runtime] staged runtime/ (relay bin + docker build context + hetzner install assets + digitalocean install assets + daytona overlay + vercel assets + e2b assets)',
+    '[stage-runtime] staged runtime/ (relay bin + docker build context + hetzner install assets + digitalocean install assets + daytona overlay + vercel assets + e2b assets + vz helper sources)',
   );
 }

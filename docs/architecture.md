@@ -145,6 +145,10 @@ packages/config/            @agentbox/config — host-side layered config (globa
   src/load.ts               loadEffectiveConfig (merge global+project+workspace+cli with per-leaf source map)
   src/write.ts              setConfigValue / unsetConfigValue (atomic write + meta.json) + listProjectsConfigured
   schema/user-config.schema.json   JSON schema mirrored by `packages/config/test/schema-drift.test.ts`
+packages/sandbox-vz/        @agentbox/sandbox-vz — Apple Virtualization provider (in progress, docs/plans/apple-vz-provider-plan.md)
+  src/helper-build.ts       ensureHelperBinary: swiftc + ad-hoc codesign into ~/.agentbox/vz/bin/agentbox-vz-<sourcehash>
+  src/helper-client.ts      spawnHelper (detached) / connectHelper (pid file + socket) / typed requests on <boxDir>/helper.sock
+native/vz-helper/           agentbox-vz (Swift): one process per VM, owns it for its whole life; shipped as source, built at prepare
 docs/architecture.md        the design doc — source of truth for *why*
 ```
 
