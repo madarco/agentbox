@@ -417,7 +417,6 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             reply(.success(["kind": config.kind, "holdsMacOSSlot": config.kind == "macos", "macOSSlotLimit": macOSSlotLimit]))
         case "console": console(args["data"] as? String, reply)
         case "memory": reply(.success(memoryJSON()))
-        case "balloon": balloon(args["targetMiB"], reply)
         case "show": show(title: args["title"] as? String, reply)
         case "hide": reply(.success(window.hide()))
         case "screenshot":
@@ -526,7 +525,9 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
     }
 
     /// What the VM really holds: the service process's `phys_footprint` (compressed pages count at
-    /// their compressed size), its resident size, and the balloon's target.
+    /// their compressed size) and resident size. The ledger matches the memory a stop frees for a
+    /// cold-booted VM; after a restore it reads up to 1.5 GB high (docs/plans/vz-memory-plan.md).
+    /// The balloon's target is reported but nothing sets it: VZ keeps ballooned pages resident.
     private func memoryJSON() -> [String: Any] {
         var m: [String: Any] = ["configuredMiB": config.memoryMiB]
         if let t = balloonDevice?.targetVirtualMachineMemorySize { m["balloonTargetMiB"] = Int(t >> 20) }
@@ -538,25 +539,6 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         }
         if let u = VMProcess.usage(getpid()) { m["helperFootprintMiB"] = Int(u.ri_phys_footprint >> 20) }
         return m
-    }
-
-    /// Set the balloon's target: the guest gives back everything above it. Clamped to what VZ
-    /// allows and to the configured size; a policy floor is the caller's.
-    private func balloon(_ arg: Any?, _ reply: @escaping ControlServer.Reply) {
-        guard let n = arg as? NSNumber, n.intValue > 0 else {
-            reply(.failure(HelperError("bad_request", "balloon needs a positive number \"targetMiB\"")))
-            return
-        }
-        guard phase == .running || phase == .paused else { reply(.failure(busy("set the balloon"))); return }
-        guard let dev = balloonDevice else {
-            reply(.failure(HelperError("unsupported", "this VM has no memory balloon device")))
-            return
-        }
-        let minMiB = Int(VZVirtualMachineConfiguration.minimumAllowedMemorySize >> 20)
-        let mib = min(max(n.intValue, minMiB), config.memoryMiB)
-        dev.targetVirtualMachineMemorySize = UInt64(mib) << 20
-        Log.line("balloon target \(mib) MiB of \(config.memoryMiB)")
-        reply(.success(memoryJSON()))
     }
 
     private func busy(_ what: String) -> HelperError {

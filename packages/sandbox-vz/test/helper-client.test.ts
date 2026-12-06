@@ -330,26 +330,17 @@ describe('writeVmConfig', () => {
   });
 });
 
-describe('memory and balloon', () => {
-  it('reads the VM footprint and sets the balloon target over the socket', async () => {
+describe('memory', () => {
+  it('reads the VM footprint over the socket', async () => {
     let seen: Record<string, unknown> | undefined;
-    let target = 8192;
-    const state = () => ({
-      ok: true,
-      result: { configuredMiB: 8192, balloonTargetMiB: target, vmPid: 42, footprintMiB: 2900 },
-    });
     server = await fakeSocket(helperPaths(box).socket, {
-      memory: state,
-      balloon: (req) => {
+      memory: (req) => {
         seen = req;
-        target = req.targetMiB as number;
-        return state();
+        return { ok: true, result: { configuredMiB: 8192, vmPid: 42, footprintMiB: 2900 } };
       },
     });
     const c = new HelperClient(box, process.pid);
-    expect(await c.memory()).toMatchObject({ configuredMiB: 8192, footprintMiB: 2900 });
-    const r = await c.balloon(3072);
-    expect(seen).toMatchObject({ op: 'balloon', targetMiB: 3072 });
-    expect(r.balloonTargetMiB).toBe(3072);
+    expect(await c.memory()).toMatchObject({ configuredMiB: 8192, vmPid: 42, footprintMiB: 2900 });
+    expect(seen).toMatchObject({ op: 'memory' });
   });
 });

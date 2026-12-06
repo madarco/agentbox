@@ -1,8 +1,11 @@
 # vz memory: admit by real use, balloon idle boxes
 
-Status: plan, Phase 0 not started. Target guests: **vz-macos and vz-omarchy** first (the desktop boxes,
-which are the big ones); Ubuntu `vz` comes along for free where the Linux path covers it. Open items as
-they come: [`vz-memory-backlog.md`](./vz-memory-backlog.md).
+Status: **Phase 0 done (2026-12-06): the balloon does not give memory back, so Phase 3 is off.** What
+remains is honest accounting (Phase 1, reduced) and, only after M7 runs, admission by real use
+(Phase 2). Findings and the go / no-go per phase are in [Phase 0 results](#phase-0-results-2026-12-06).
+Target guests: **vz-macos and vz-omarchy** first (the desktop boxes, which are the big ones); Ubuntu `vz`
+comes along for free where the Linux path covers it. Open items as they come:
+[`vz-memory-backlog.md`](./vz-memory-backlog.md).
 
 ## The problem
 
@@ -59,23 +62,142 @@ Record each result with the date, macOS version, guest version and the exact num
 guests, stop: the plan becomes "admit by footprint with a conservative cap" (Phase 2 alone) and the rest
 moves to the backlog.
 
+## Phase 0 results (2026-12-06)
+
+Host: Mac15,10 (Apple M3 Max, 96 GB), macOS 27.2.1 (26B131), Docker Desktop and the owner's own vz box
+running alongside. Guests, 4 CPUs / 8 GB each, booted from `cp -c` clones of the owner's current bases
+under a scratch `HOME` (no hub; the `makeVzBackend` / `makeVzMacosBackend` backends driven by a script):
+**vz-omarchy** Omarchy 4.6.0, kernel `7.3.6-29-omarchy`; **vz-macos** macOS 27.2.1 (26B131). Ubuntu `vz` was
+not run: every failure below is on the host side of VZ, which Ubuntu shares with Omarchy. Helper built from
+this branch (the `memory` op below). MiB throughout.
+
+### Where the memory is, and how to read it
+
+- **The guest's memory is not in the helper.** VZ runs each VM in its own XPC service process,
+  `com.apple.Virtualization.VirtualMachine`, a child of launchd. The helper's own footprint is 22 MiB
+  whatever the guest does. `footprint <helper pid>` (what this plan first proposed) measures nothing useful.
+- The helper finds its service process by the box disk it holds open (same device and inode; the
+  `responsible pid` of the service is whoever spawned the helper, so it cannot tell two boxes apart) and
+  reads `proc_pid_rusage` (`ri_phys_footprint`, no entitlement needed for a process of the same user).
+  This is the `memory` op on `helper.sock` (`HelperClient.memory()`), kept from this phase.
+- **The ledger is honest for a cold-booted VM and high after a restore.** Checked against the host:
+  read `phys_footprint`, force-stop the VM, and see how much `vm_stat` free memory comes back.
+
+  | VM | `phys_footprint` | Freed by a force stop |
+  |---|---|---|
+  | Omarchy, cold boot, idle 40 s | 3710 | 3741 |
+  | macOS, cold boot, 15 s | 8340 | 8408 |
+  | Omarchy, restored from a save, no balloon | 10097 | 8595 |
+  | Omarchy, restored, after balloon cycles | 15834 | 8330 |
+
+  `footprint <pid>`'s own total (dirty regions) stayed near the real number (8327 for the last row);
+  the kernel ledger is what drifts. Admission must cap what it counts at the configured size plus overhead.
+
+### M1: what a box costs
+
+- **Omarchy** costs 3.4 to 3.8 GB after boot (3380 at 20 s, 3770 at 40 s; the guest uses about 2.2 GB:
+  `MemTotal` 7910, `MemAvailable` 5690). A `pnpm install` (11 s) and full `pnpm build` of this repo
+  (63 s, 29 turbo tasks) in `/workspace` took it to 8129 within 30 s of the job starting and 8251 at the
+  end, and it was **still 8251 nine minutes later** with 5926 MiB available in the guest. So one build
+  leaves a box at its full size (8192 + about 60) for good. A browser on the desktop was not measured
+  separately: the box was already at its ceiling.
+- **macOS** fills its whole size on its own within about 15 s of boot (5350, 7906, 8210 at 3, 9 and 15 s;
+  guest `vm_stat`: free 64, active 3.6 GB, inactive 3.5 GB, wired 0.8 GB, nothing compressed). An idle
+  vz-macos box costs its configured size from the moment it boots.
+- **A restore commits the full size at once.** The same Omarchy box held 6202 after a 4 GB job; after
+  `stop` (save, 805 MB file in 1.96 s) and `start` (restore, 1.45 s) it held 8595 real, before the guest did
+  anything. A cold boot is the only way back to 3.5 GB.
+
+### M2: does inflating the balloon lower what the Mac holds? No.
+
+- **Omarchy, cold-booted:** target 3584 of 8192. The guest inflated all of it (`nr_balloon_pages`
+  1179648 = 4608 MiB, in 1.4 s), and the host footprint **rose** from 3770 to 7678 and stayed there for
+  60 s: the guest zeroes each page before handing it over (`CONFIG_INIT_ON_ALLOC_DEFAULT_ON=y`), which
+  commits it on the host, and VZ never takes it back. Deflating and inflating again over pages already
+  committed: 7682, unchanged for 100 s. `footprint` shows the guest region (`App-Specific Tag 1`) with
+  0 B reclaimable.
+- **Omarchy, restored from a save:** here the ledger follows the balloon (9255 to 4080 at target 3072;
+  8712 to 7076 at 6144), but **host free memory does not move** (16890 to 16871 MiB) and a force stop
+  right after still frees 8212. The pages stay resident; only the ledger stops counting them, and when the
+  guest touches them again the ledger counts them twice (the 15834 row above). Whether macOS can reclaim
+  those pages cheaply under pressure is part of M7 and was not measured.
+- **macOS, cold-booted:** ledger 8210 to 8216, no change (and see M3).
+
+### M3: do the guests honour the balloon?
+
+- **Omarchy:** yes. `virtio_balloon` is built in (`CONFIG_VIRTIO_BALLOON=y`), bound as `virtio7`; it
+  negotiates `MUST_TELL_HOST` and `DEFLATE_ON_OOM`. VZ offers no free page reporting (feature bit 5 off),
+  though the kernel has `CONFIG_PAGE_REPORTING=y`. Nothing to change in the bake.
+- **macOS:** the driver exists (`AppleVirtIOBalloon` in `com.apple.driver.AppleVirtIO`, matched at boot)
+  but is unusable. It takes **four times** what it is asked (target 7936, that is -256 MiB: guest wired
+  memory 815 to 1915; -1 GB: wired 828 to 5195), which looks like 4 KiB balloon page numbers read as the
+  guest's 16 KiB pages. It **never gives memory back** (wired stayed 1912 for 25 s after the target went
+  back to 8192, and further targets did nothing). A -4 GB target **hung the guest** within 15 s: no
+  network, 0.3% CPU, no panic report, the unified log stops, until a force stop.
+
+### M4: how fast does it give memory back? (Omarchy)
+
+Inflating 4 GB took 1.4 s, starting 0.4 s after the op; deflating 4 GB took 4.1 s (about 1 GB/s), starting
+0.36 s after. Fast enough for "deflate when a turn starts", had M2 passed.
+
+### M5: what does squeezing too far do? (Omarchy)
+
+At target 2048 the guest is left with 165 MiB available. Omarchy's swap is a 7.7 GB **zram** device (no
+disk swap), so a compressible 4 GB allocation still succeeded, all in zram. An incompressible one
+**stalled**: 500 MiB allocated in 25 s, `kswapd` page-allocation failures, **no OOM kill**, and
+`DEFLATE_ON_OOM` released 14 MiB. Hyprland survived. Squeezing below the working set stalls the box rather
+than killing anything, so a stuck box is the failure, not a dead agent. macOS: the hang in M3.
+
+### M6: does a target survive save/restore and pause/resume? (Omarchy)
+
+- **pause/resume** (7 ms / 20 ms): target and the guest's inflated balloon both kept.
+- **save/restore:** the host side forgets the target (the device reads 8192 after the restore) while the
+  guest keeps its balloon inflated (524288 pages) until the host sets a target again, even the same value.
+  A controller would have to re-assert its target after every restore.
+- vz-macos boxes do not save: their `stop` is a guest shutdown, so M6 does not apply.
+
+### M7: macOS under pressure with several big VMs
+
+**Not run.** It needs real host memory pressure (configured sizes about 1.5x RAM, all touched), and this
+Mac is in daily use with the hub on it. Kept in the backlog with a protocol; Phase 2 with an overcommit
+above 1 waits for it.
+
+### Go / no-go
+
+| Phase | Decision | Why |
+|---|---|---|
+| 1. Helper ops + client | **Go, reduced.** The `memory` op and `HelperClient.memory()` are in (this PR); `doctor` showing real use per box is what is left. No `balloon` op: it was built to measure, then removed, because nothing should set a target (and a macOS target can hang the guest). | The footprint is the one number worth surfacing. |
+| 2. Admission by real use | **No-go until M7 runs.** With an overcommit of 1 it changes nothing; above 1 it admits boxes that later grow to their full size with no way to take memory back but `stop`, and what macOS then does (compress, swap) is exactly M7. The win is also small: vz-macos boxes are full from boot, and an Omarchy box is full after its first build. | M1, M2 |
+| 3. Balloon controller | **No-go.** VZ never releases ballooned pages on a cold-booted VM (it even commits them), only hides them from the ledger after a restore, and the macOS guest driver over-inflates 4x and hangs. | M2, M3 |
+| 4. Surfaces + docs | **Fold into Phase 1:** *used / size* in `status`, the hub and the tray, from `memory`. No "squeezed" state. | |
+
+### Design changes
+
+- The `memory` op reads the VM's XPC service, not the helper; the design section below is updated.
+- Anything that counts real use (doctor, a future admission) counts
+  `min(footprintMiB, configuredMiB + 600)` for a cold-booted box and `configuredMiB + 600` for a box whose
+  helper reports `bootedFrom: "restore"` (it committed everything, and its ledger reads high). 600 MiB
+  covers the largest overhead seen (8723 - 8192 on a restored box).
+- Ways to really get memory back, for a later plan if they matter: a guest shutdown and a **cold** start
+  (an idle Omarchy box drops from 8.2 to about 3.5 GB, at the cost of its session), or smaller default
+  sizes for desktop boxes. A save/restore does not help: it commits the full size again.
+- Re-run M2 and M3 on each new macOS: free page reporting in VZ, or a fixed macOS guest driver, would
+  reopen Phase 3.
+
 ## Design (provisional, confirmed or changed by Phase 0)
 
-### Helper: two new ops
+### Helper: the `memory` op (done in Phase 0)
 
-On `helper.sock` (`packages/sandbox-vz/src/helper-client.ts` is the only caller):
+On `helper.sock` (`packages/sandbox-vz/src/helper-client.ts` is the only caller), `memory` returns
+`{ configuredMiB, balloonTargetMiB, vmPid, footprintMiB, residentMiB, peakFootprintMiB,
+helperFootprintMiB }`. The VM fields come from VZ's per-VM XPC service process, found by the box disk it
+holds open (`native/vz-helper/Memory.swift`), and are absent until the VM has started. Cheap enough to call
+every few seconds. A `balloon` op was built for Phase 0 and removed (M2, M3). The balloon device itself
+stays in every VM's configuration: it is part of the device set a save file records.
 
-- `memory` returns `{ configuredMiB, footprintMiB, balloonTargetMiB }`: the helper's own
-  `phys_footprint` (it is the VM's memory owner, so no `ps` or `footprint` spawn is needed) and the
-  balloon device's current target.
-- `balloon { targetMiB }` sets `targetVirtualMachineMemorySize` on the main queue, clamped to
-  `[floor, configured]`, and returns the new state.
+### Guest signal (dropped with Phase 3)
 
-Both are cheap and safe to call every few seconds.
-
-### Guest signal
-
-The controller needs to know what the guest really uses, so it never squeezes below it.
+The controller needed to know what the guest really uses, so it never squeezes below it.
 
 - Linux (Omarchy, Ubuntu): `MemTotal - MemAvailable` from `/proc/meminfo` over the box's existing SSH
   ControlMaster.
@@ -84,20 +206,21 @@ The controller needs to know what the guest really uses, so it never squeezes be
 One SSH read per box per controller tick (Phase 0 picks the interval; 15-30 s is the starting guess).
 No new in-guest daemon unless the SSH read proves too slow.
 
-### Admission (Phase 2)
+### Admission (Phase 2, waits for M7)
 
-`runningVms()` counts `max(footprint, balloon target if squeezed) + per-box headroom` instead of the
-configured size, and a new config key caps oversubscription:
+`runningVms()` counts real use instead of the configured size (`min(footprint, configured + 600 MiB)` for a
+cold-booted box, `configured + 600 MiB` for a restored one, see the Phase 0 design changes), and a new
+config key caps oversubscription:
 
-- `vz.memoryOvercommit` (number, default decided by Phase 0, starting guess `1.5`): the configured sizes
+- `vz.memoryOvercommit` (number, default `1` until M7 says otherwise): the configured sizes
   of all running vz VMs may add up to this many times the RAM left after the reserve. `1` keeps today's
   behaviour exactly.
 
 The refusal message keeps naming the numbers (real use, configured, cap) so the user knows what to stop.
 
-### Balloon controller (Phase 3)
+### Balloon controller (Phase 3, dropped: M2 and M3 failed)
 
-A loop in the hub's vz backend, one tick per running vz box:
+Kept for the record, should a later macOS make the balloon work. A loop in the hub's vz backend, one tick per running vz box:
 
 - **Squeeze when idle.** A box whose agent has been idle (the hub's `agentStatus`) for N minutes, whose
   screen window is not open, with no exec running: target = guest used + margin, floored per kind.
@@ -112,32 +235,34 @@ a browser), 4 GB for macOS.
 
 ### Surfaces (Phase 4)
 
-`agentbox status` / `ls --json`, the hub's box page and the tray show *used / size* for vz boxes (and
-"squeezed" when the balloon holds memory back), and `doctor` reports the overcommit and the reserve.
+`agentbox status` / `ls --json`, the hub's box page and the tray show *used / size* for vz boxes, and
+`doctor` reports the reserve (and the overcommit, if Phase 2 lands). Now part of Phase 1.
 Public docs: `apps/web/content/docs/vz.mdx` gets a "Memory" section.
 
 ## Phases
 
 Each phase is one session and one PR into `feat/vz-memory`.
 
-0. **Measure.** The M1-M7 table above, filled in with numbers, using a test-only helper op for the
-   balloon. Output: this doc updated with the findings and a go / no-go for each later phase; no product
-   code merged except what the measurement needed (the test op may stay if it is the Phase 1 op).
-1. **Helper ops + client.** `memory` and `balloon` on `helper.sock`, `helper-client.ts` methods, unit
-   tests with the fake helper, `doctor` showing real use per box.
-2. **Admission by real use.** `runningVms()` on footprints, `vz.memoryOvercommit` (schema, docs), the
-   refusal message, tests.
-3. **Balloon controller.** The loop, idle/active signals, guest reads, floors and margin from Phase 0,
-   the opt-out, live check with three desktop boxes on one Mac.
-4. **Surfaces + docs.** CLI, hub web, tray (`../agentbox-tray`), `vz.mdx`.
+0. **Measure.** Done 2026-12-06 ([results](#phase-0-results-2026-12-06)); the `memory` op and
+   `HelperClient.memory()` landed with it.
+1. **Real use, shown.** `doctor`, `status` / `ls --json`, the hub's box page and the tray show
+   *used / size* per vz box from `memory` (counted as in the Phase 0 design changes); `vz.mdx` gets a
+   "Memory" section saying what a box really costs (macOS: its size from boot; Omarchy: about 3.5 GB until
+   its first build, then its size; a restore commits the full size).
+2. **Admission by real use.** Only after M7, and only if it shows macOS copes. `runningVms()` on real
+   use, `vz.memoryOvercommit` (schema, docs), the refusal message, tests.
+3. ~~Balloon controller.~~ Dropped (M2, M3).
+4. ~~Surfaces + docs.~~ Folded into Phase 1.
 
 ## Risks
 
-- **M2 fails** (VZ keeps ballooned pages mapped): the balloon brings nothing; fall back to footprint
-  admission with a cap and rely on `stop` for real reclaim.
-- **macOS guests ignore the balloon** (M3): Omarchy and Ubuntu get the controller, macOS boxes only the
-  footprint admission.
+- **M2 fails** (VZ keeps ballooned pages mapped): **happened.** The balloon brings nothing; fall back to
+  footprint admission with a cap and rely on `stop` for real reclaim.
+- **macOS guests ignore the balloon** (M3): **worse, they over-inflate 4x and can hang.** Nothing may set a
+  balloon target on a macOS guest.
 - **Squeezing stalls the next turn**: if M4 shows a slow deflate, the controller squeezes only boxes idle
   much longer, or deflates on the first keystroke of an attach.
 - **Footprint lies under compression**: `phys_footprint` counts compressed pages at their compressed
-  size; admission must not mistake a compressed box for a small one. Phase 0 checks this under M7.
+  size; admission must not mistake a compressed box for a small one. Still open, with M7.
+- **Footprint lies after a restore**: it reads up to 1.5 GB high, and double counts after balloon cycles
+  (Phase 0). Count a restored box at its configured size.
