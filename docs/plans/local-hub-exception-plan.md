@@ -36,8 +36,11 @@ the combination supported.
 3. **The tray shows local VMs only.** It merges the local hub but lists only `vz`, `vz-macos` and
    `vz-omarchy` boxes from it. Local docker boxes appear in `agentbox ls` and the dashboard, not in
    the tray. The tray's structure is the multi-hub one, so multi-hub later only widens that filter.
-4. **No tray create of local boxes.** Local boxes are created from the CLI; the tray's create panel
-   keeps using the configured hub.
+4. **The tray creates local VMs.** (Reversed on 2026-12-06; first decided as "no tray create of
+   local boxes".) The tray's Create Box panel lists this Mac's VM providers under a "Local" divider,
+   below the control box's providers. A VM bake or create goes to this Mac's hub, with the control
+   box's project matched to the local folder project by its git origin, or sent as `repoUrl`. Local
+   docker boxes are still created from the CLI.
 5. **Delete the `hub.mode` config key** entirely (`auto`, `thin`, `local`), with no alias,
    deprecation or migration (the project is unreleased). Nothing in config gates docker any more.
 6. **`docker:hub` stays the default provider after a hub deploy** (`ensureHubDockerTarget`,
@@ -74,7 +77,7 @@ With a remote hub configured, on the PC:
   or server over a reverse channel. Stretch goal, in the multi-hub appendix.
 - Showing local boxes in the **control box's** web UI or box list, or answering their approvals from
   another device (decision 2).
-- Local docker boxes in the tray, and creating any local box from the tray (decisions 3 and 4).
+- Local docker boxes in the tray, listed or created (decisions 3 and 4).
 - Any change on the control box. Every phase here is PC-side (CLI, the PC's own hub, the tray), so an
   existing control box works unchanged.
 
