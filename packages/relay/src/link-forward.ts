@@ -106,13 +106,12 @@ export async function openCallbackForward(opts: OpenForwardOptions): Promise<Ope
   const closed = new Promise<void>((r) => {
     resolveClosed = r;
   });
-  let ttl: NodeJS.Timeout | undefined;
   let linger: NodeJS.Timeout | undefined;
 
   const close = (): void => {
     if (closing) return;
     closing = true;
-    if (ttl) clearTimeout(ttl);
+    clearTimeout(ttl);
     if (linger) clearTimeout(linger);
     let pending = servers.length;
     if (pending === 0) resolveClosed();
@@ -190,7 +189,7 @@ export async function openCallbackForward(opts: OpenForwardOptions): Promise<Ope
   // [::1]:<port>, still has the IPv4 listener a browser falls back to.
   if ((await listen(v6, opts.port, '::1')) === null) servers.push(v6);
 
-  ttl = setTimeout(close, opts.ttlMs ?? CALLBACK_FORWARD_TTL_MS);
+  const ttl = setTimeout(close, opts.ttlMs ?? CALLBACK_FORWARD_TTL_MS);
   ttl.unref?.();
   return { ok: true, forward: { port: opts.port, closed, close } };
 }
@@ -200,10 +199,7 @@ export async function openCallbackForward(opts: OpenForwardOptions): Promise<Ope
  * the TCP stream (`ssh -W host:port`, `docker exec -i … <pipe>`). Its stderr is
  * drained so a chatty transport can never block.
  */
-export function childProcessStream(
-  argv: string[],
-  env?: Record<string, string>,
-): Promise<Duplex> {
+export function childProcessStream(argv: string[], env?: Record<string, string>): Promise<Duplex> {
   const [cmd, ...args] = argv;
   if (!cmd) return Promise.reject(new Error('empty argv'));
   return new Promise((resolve, reject) => {

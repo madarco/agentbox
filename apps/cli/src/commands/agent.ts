@@ -503,7 +503,8 @@ const agentApproveCommand = new Command('approve')
 async function approveRelay(id: string, opts: ApproveOpts): Promise<void> {
   const cancelled = opts.cancel === true;
   const answer: 'y' | 'n' = opts.deny === true || cancelled ? 'n' : 'y';
-  const label = answer === 'y' ? (opts.inBox === true ? 'opened in the box' : 'approved') : 'denied';
+  const label =
+    answer === 'y' ? (opts.inBox === true ? 'opened in the box' : 'approved') : 'denied';
   const openIn = opts.inBox === true ? ('box' as const) : undefined;
 
   // Track whether we actually reached a hub: a `not_found` from a hub we DID
@@ -541,12 +542,7 @@ async function approveRelay(id: string, opts: ApproveOpts): Promise<void> {
     try {
       // Open a link HERE rather than on the control box, which has no human
       // (and no browser) — answering it with a plain `y` would drop it.
-      const opened = await remoteClient.answerApprovalOpeningLinks(
-        id,
-        answer,
-        cancelled,
-        openIn,
-      );
+      const opened = await remoteClient.answerApprovalOpeningLinks(id, answer, cancelled, openIn);
       log.success(
         opened
           ? `approval ${id}: opened ${opened}`

@@ -1015,8 +1015,7 @@ export class Compositor {
       // 'b'/'B': open the link in the box's own browser.
       answer = 'y';
       inBox = true;
-    }
-    else if (b === 0x6e || b === 0x4e)
+    } else if (b === 0x6e || b === 0x4e)
       answer = 'n'; // 'n'/'N'
     else if (b === 0x1b || b === 0x03) {
       answer = 'n';

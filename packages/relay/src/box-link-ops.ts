@@ -104,7 +104,16 @@ export function defaultBoxLinkOps(opts: DefaultBoxLinkOpsOptions = {}): BoxLinkO
         const container = box.container;
         if (!container) return null;
         return () =>
-          childProcessStream(['docker', 'exec', '-i', container, 'node', '-e', NODE_PIPE, String(port)]);
+          childProcessStream([
+            'docker',
+            'exec',
+            '-i',
+            container,
+            'node',
+            '-e',
+            NODE_PIPE,
+            String(port),
+          ]);
       }
       const sandboxId = box.cloud?.sandboxId;
       if (!sandboxId) return null;

@@ -40,11 +40,11 @@ The link opens on **your** machine, not on whatever machine the relay runs on. W
 
 A box with a desktop (VNC on, the default for Linux boxes, or a vz-macos / vz-omarchy screen) can open the link in its own browser instead, the one you see with `agentbox screen`. `box.openLinksIn` picks where a link goes when nobody chooses:
 
-| Value | What happens |
-|---|---|
-| `host` (default) | Opens on your machine, no card. |
-| `box` | Opens in the box's desktop browser, no card. |
-| `ask` | Every link shows a card with **Open here** and **Open in box**. |
+| Value            | What happens                                                    |
+| ---------------- | --------------------------------------------------------------- |
+| `host` (default) | Opens on your machine, no card.                                 |
+| `box`            | Opens in the box's desktop browser, no card.                    |
+| `ask`            | Every link shows a card with **Open here** and **Open in box**. |
 
 ```bash
 agentbox config set box.openLinksIn ask

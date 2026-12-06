@@ -25,15 +25,7 @@ import type { Approval } from '@/lib/boxes/types';
 // whether "open here" can complete it (`callback.forwarded`).
 type LinkFacts = Pick<Approval, 'targets' | 'preferredTarget' | 'callback'>;
 
-export function ApprovalActions({
-  id,
-  url,
-  link,
-}: {
-  id: string;
-  url?: string;
-  link?: LinkFacts;
-}) {
+export function ApprovalActions({ id, url, link }: { id: string; url?: string; link?: LinkFacts }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const denied = useDenied('answerApprovals');
@@ -147,7 +139,9 @@ function callbackHint(
   if (!cb) return null;
   const port = `localhost:${String(cb.port)}`;
   if (cb.forwarded) {
-    return remoteBrowser ? `Login callback (${port}) is forwarded on the hub's machine only.` : null;
+    return remoteBrowser
+      ? `Login callback (${port}) is forwarded on the hub's machine only.`
+      : null;
   }
   const why =
     cb.reason === 'port-in-use'
