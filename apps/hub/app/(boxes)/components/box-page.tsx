@@ -211,7 +211,7 @@ function MemoryRow({ memory }: { memory: NonNullable<Box['memory']> }) {
       k="Memory"
       v={
         <div className="ml-auto w-full max-w-[200px] max-sm:ml-0">
-          <div className="font-mono text-xs">{value}</div>
+          <div className="whitespace-nowrap font-mono text-xs">{value}</div>
           <div
             className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary"
             role="img"

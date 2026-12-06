@@ -161,7 +161,7 @@ async function memoryChecks(home?: string): Promise<CheckResult[]> {
     label: 'memory',
     status: used > forBoxes ? 'warn' : 'ok',
     detail:
-      `${String(count)} VM${count === 1 ? '' : 's'} hold ${gb(used)} (${gb(configured)} configured) ` +
+      `${String(count)} VM${count === 1 ? ' holds' : 's hold'} ${gb(used)} (${gb(configured)} configured) ` +
       `of ${gb(forBoxes)} for boxes: ${gb(r.hostBytes)} RAM, ${gb(r.reserveBytes)} kept for macOS`,
     ...(used > forBoxes
       ? { hint: 'the Mac is short of memory; `agentbox stop` a box to give its memory back' }
