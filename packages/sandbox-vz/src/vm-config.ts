@@ -1,4 +1,4 @@
-import { rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { helperPaths } from './paths.js';
 
 /** `<boxDir>/vm.json`, read by the helper at every start. Mirrors native/vz-helper/VMConfig.swift. */
@@ -84,4 +84,13 @@ export async function writeVmConfig(boxDir: string, config: VmConfig): Promise<v
   const tmp = `${path}.${String(process.pid)}.tmp`;
   await writeFile(tmp, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   await rename(tmp, path);
+}
+
+/** The box's vm.json, or null when it is missing or unreadable. */
+export async function readVmConfig(boxDir: string): Promise<VmConfig | null> {
+  try {
+    return JSON.parse(await readFile(helperPaths(boxDir).config, 'utf8')) as VmConfig;
+  } catch {
+    return null;
+  }
 }

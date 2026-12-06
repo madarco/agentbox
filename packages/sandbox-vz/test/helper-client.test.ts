@@ -9,6 +9,7 @@ import {
   connectHelper,
   helperPaths,
   helperRequest,
+  isHelperPidFor,
   isProcessAlive,
   probeHelper,
   spawnHelper,
@@ -119,18 +120,28 @@ describe('probeHelper / connectHelper', () => {
     expect(c?.pid).toBe(process.pid);
   });
 
+  const isHelper = { isHelperPid: () => Promise.resolve(true) };
+
   it('is unresponsive when the socket answers for another pid (recycled pid)', async () => {
     await writeFile(helperPaths(box).pid, `${String(process.pid)}\n`);
     server = await fakeSocket(helperPaths(box).socket, { state: ok({ pid: 1, phase: 'running' }) });
-    const p = await probeHelper(box);
+    const p = await probeHelper(box, isHelper);
     expect(p.status).toBe('unresponsive');
   });
 
-  it('is unresponsive when the pid lives but nothing listens', async () => {
+  it('is unresponsive when the helper process lives but nothing listens', async () => {
     await writeFile(helperPaths(box).pid, `${String(process.pid)}\n`);
-    const p = await probeHelper(box);
+    const p = await probeHelper(box, isHelper);
     expect(p.status).toBe('unresponsive');
     expect(p.status === 'unresponsive' && p.error.code).toBe('not_running');
+  });
+
+  it('is exited when the pid file names a live process that is not this box helper', async () => {
+    // After a host reboot the pid file survives and its number can be anything: here, vitest.
+    await writeFile(helperPaths(box).pid, `${String(process.pid)}\n`);
+    const p = await probeHelper(box);
+    expect(p.status).toBe('exited');
+    expect(await isHelperPidFor(process.pid, box)).toBe(false);
   });
 });
 
@@ -143,6 +154,8 @@ describe('spawnHelper and the process contract (fake binary, no VM)', () => {
     expect(st.phase).toBe('running');
     expect(st.pid).toBe(c.pid);
     expect(isProcessAlive(c.pid)).toBe(true);
+    // Its command line names the box dir, which is how a stale pid file is told apart.
+    expect(await isHelperPidFor(c.pid, box)).toBe(true);
     expect(existsSync(helperPaths(box).log)).toBe(true);
     expect((await stat(helperPaths(box).log)).mode & 0o777).toBe(0o600);
 

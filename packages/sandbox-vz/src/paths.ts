@@ -34,6 +34,18 @@ export function vzImagesDir(home?: string): string {
   return join(vzHome(home), 'images');
 }
 
+/** Checkpoints, `checkpoints/<snapshotName>/disk.raw`: APFS clones of a box disk (plan §5.5). */
+export function vzCheckpointsDir(home?: string): string {
+  return join(vzHome(home), 'checkpoints');
+}
+
+export function vzCheckpointDir(snapshotName: string, home?: string): string {
+  return join(vzCheckpointsDir(home), snapshotName);
+}
+
+/** Per-box record of saves, restores and cold boots, so a box that came back cold says so. */
+export const LIFECYCLE_LOG = 'lifecycle.log';
+
 /** Builder VMs of in-flight bakes. */
 export function vzBakesDir(home?: string): string {
   return join(vzHome(home), 'bakes');
