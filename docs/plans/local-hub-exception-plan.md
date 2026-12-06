@@ -1,6 +1,7 @@
 # Local boxes beside a remote hub (the local-hub exception)
 
-Status: **Phases 1-3 done** (2026-12-06; Phase 1 in #680, Phase 2 in #681). Every open question is decided (see "Decisions").
+Status: **Phases 1-3 done, Phase 5 docs done** (2026-12-06; Phase 1 in #680, Phase 2 in #681, Phase 3
+in #682). Open: Phase 4 (tray), the root `CLAUDE.md` lines, and the sign-off on the owner's Mac. Every open question is decided (see "Decisions").
 Release-scoped: it ships with the multi-user hub now on `nightly`, so a user who configures a remote
 hub keeps their local docker boxes and Apple VZ VMs.
 

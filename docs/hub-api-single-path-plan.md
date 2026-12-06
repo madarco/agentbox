@@ -1279,6 +1279,12 @@ temporarily-reintroduced `/admin/store` call, then reverted. `hub-backend.ts`'s
 
 ## Step 12 — Docker off under a remote hub ✅ done
 
+> **Superseded 2026-12-06** by [`plans/local-hub-exception-plan.md`](./plans/local-hub-exception-plan.md):
+> the gate, `dockerProvidersHidden` and the `hub.mode` key are deleted (its Phase 3). A docker or vz
+> box beside a control box is built and owned by this machine's hub, listed under `This Mac`, and
+> every box op reaches it. The text below is the record of what Step 12 built. The hub-module moves
+> and the credentials-backup split it lists still stand.
+
 - When `relay.controlPlaneUrl` is set: drop `docker` / `remote-docker` from provider pickers,
   `doctor`, `prepare` and `create`; filter docker boxes out of `ls`, with one clear message
   naming the config key that re-enables them. Add `hub.mode: 'auto' | 'thin' | 'local'` to

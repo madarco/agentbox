@@ -261,8 +261,8 @@ with the current config must **fail**, not report success.
 
 ### The control box's own engine (`docker:hub`)
 
-A control box turns local docker off on your PC (a box built on the laptop dies with the laptop),
-so setup hands you the VPS's own engine instead: the deploy registers it hub-side as the
+A docker box built on your PC stops when the PC sleeps, so setup hands you the VPS's own engine
+as the always-on docker: the deploy registers it hub-side as the
 remote-docker host `hub`, the PC registers `hub` -> the `agentbox-hub` ssh alias, and a
 `box.provider` that was still plain `docker` (or unset) moves to `docker:hub` — which is stored
 as the PAIR `box.provider: remote-docker` + `box.remoteDockerHost: hub`, so that is what you
