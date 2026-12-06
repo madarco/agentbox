@@ -1,10 +1,11 @@
 /**
- * Build the agentbox-vz helper from source at prepare time (plan D2): `swiftc -O`, an ad-hoc
- * signature carrying the virtualization entitlement, cached at
- * `~/.agentbox/vz/bin/agentbox-vz-<sourcehash>`. Nothing native ships prebuilt; the npm package
- * carries the Swift sources under `runtime/vz/vz-helper/` (apps/cli/scripts/stage-runtime.mjs).
+ * Build the agentbox-vz helper from source at prepare time (plan D2): `swiftc -O` into a minimal
+ * app bundle (Info.plist + the AgentBox icon, so the box window shows as "AgentBox Screen" in the
+ * Dock), an ad-hoc signature carrying the virtualization entitlement, cached at
+ * `~/.agentbox/vz/bin/agentbox-vz-<sourcehash>.app`. Nothing native ships prebuilt; the npm package
+ * carries the sources under `runtime/vz/vz-helper/` (apps/cli/scripts/stage-runtime.mjs).
  *
- * Old binaries are kept: a running box keeps the helper version it was started with.
+ * Old bundles are kept: a running box keeps the helper version it was started with.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -14,13 +15,17 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execa } from 'execa';
 import { resolveStagedRuntimeRoot } from '@agentbox/sandbox-core';
-import { helperBinaryPath, vzBinDir, vzHome } from './paths.js';
+import { helperBinaryPath, helperBundlePath, vzBinDir, vzHome } from './paths.js';
 
 const SELF = dirname(fileURLToPath(import.meta.url));
 
 /** Written into the build dir only, so the binary can report the hash it was built from. */
 export const GENERATED_BUILD_INFO = 'BuildInfo.generated.swift';
 export const ENTITLEMENTS_FILE = 'vz.entitlements';
+export const INFO_PLIST_FILE = 'Info.plist';
+export const ICON_FILE = 'AppIcon.icns';
+/** Files besides the `.swift` sources that the hash covers and the build needs. */
+const BUNDLE_FILES = [ENTITLEMENTS_FILE, INFO_PLIST_FILE, ICON_FILE];
 
 /** Deployment target: save/restore and NVMe need macOS 14. */
 const SWIFT_TARGET = 'arm64-apple-macos14.0';
@@ -47,13 +52,17 @@ export function resolveHelperSourceDir(): string {
   );
 }
 
-/** The files that make up the helper: every `.swift` plus the entitlements, sorted by name. */
+/**
+ * The files that make up the helper: every `.swift` plus the entitlements, the bundle's
+ * Info.plist and its icon, sorted by name.
+ */
 export function helperSourceFiles(sourceDir: string): string[] {
   const names = readdirSync(sourceDir)
-    .filter((n) => (n.endsWith('.swift') && n !== GENERATED_BUILD_INFO) || n === ENTITLEMENTS_FILE)
+    .filter((n) => (n.endsWith('.swift') && n !== GENERATED_BUILD_INFO) || BUNDLE_FILES.includes(n))
     .sort();
-  if (!names.includes('main.swift') || !names.includes(ENTITLEMENTS_FILE)) {
-    throw new Error(`vz: ${sourceDir} is missing main.swift or ${ENTITLEMENTS_FILE}`);
+  const missing = ['main.swift', ...BUNDLE_FILES].filter((n) => !names.includes(n));
+  if (missing.length > 0) {
+    throw new Error(`vz: ${sourceDir} is missing ${missing.join(', ')}`);
   }
   return names;
 }
@@ -104,6 +113,7 @@ export async function ensureHelperBinary(opts: EnsureHelperOptions = {}): Promis
   const sourceDir = opts.sourceDir ?? resolveHelperSourceDir();
   const hash = helperSourceHash(sourceDir);
   const finalPath = helperBinaryPath(hash, opts.home);
+  const finalBundle = helperBundlePath(hash, opts.home);
 
   if (!opts.force && (await reportsHash(finalPath, hash))) {
     return { path: finalPath, hash, built: false, ms: Date.now() - started };
@@ -119,20 +129,35 @@ export async function ensureHelperBinary(opts: EnsureHelperOptions = {}): Promis
     for (const n of names) await copyFile(join(sourceDir, n), join(work, n));
     await writeFile(join(work, GENERATED_BUILD_INFO), `let helperSourceHash = "${hash}"\n`);
     const swiftFiles = [...names.filter((n) => n.endsWith('.swift')), GENERATED_BUILD_INFO];
-    const out = join(work, 'agentbox-vz');
+    const bundle = join(work, 'agentbox-vz.app');
+    const macos = join(bundle, 'Contents', 'MacOS');
+    const resources = join(bundle, 'Contents', 'Resources');
+    await mkdir(macos, { recursive: true });
+    await mkdir(resources, { recursive: true });
+    await copyFile(join(work, INFO_PLIST_FILE), join(bundle, 'Contents', INFO_PLIST_FILE));
+    await copyFile(join(work, ICON_FILE), join(resources, ICON_FILE));
+    const out = join(macos, 'agentbox-vz');
 
     await runTool(
       'swiftc',
       ['-O', '-swift-version', '5', '-target', SWIFT_TARGET, '-o', out, ...swiftFiles],
       work,
     );
-    await runTool('codesign', ['-s', '-', '-f', '--entitlements', ENTITLEMENTS_FILE, out], work);
     await chmod(out, 0o755);
+    // Signing the bundle seals Info.plist and the icon with the binary; the entitlement lands on
+    // the main executable.
+    await runTool('codesign', ['-s', '-', '-f', '--entitlements', ENTITLEMENTS_FILE, bundle], work);
     if (!(await reportsHash(out, hash))) {
       throw new Error(`vz: the freshly built helper does not report hash ${hash}`);
     }
-    // rename is atomic on the same volume, so a concurrent build of the same hash is harmless.
-    await rename(out, finalPath);
+    if (opts.force) await rm(finalBundle, { recursive: true, force: true });
+    try {
+      // rename is atomic on the same volume. A directory cannot replace a non-empty one, so a
+      // concurrent build of the same hash that landed first wins and this copy is dropped.
+      await rename(bundle, finalBundle);
+    } catch (err) {
+      if (!(await reportsHash(finalPath, hash))) throw err;
+    }
   } finally {
     await rm(work, { recursive: true, force: true });
   }

@@ -187,6 +187,7 @@ export {
   vzCheckpointDir,
   LIFECYCLE_LOG,
   helperBinaryPath,
+  helperBundlePath,
   helperPaths,
   MAX_SOCKET_PATH_BYTES,
   type HelperPaths,

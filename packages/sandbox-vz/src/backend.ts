@@ -605,7 +605,8 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
           disks: [{ path: BASE_DISK }, ...seedDisks],
           hostname: id,
           console: true,
-          ...(flavor.display ? { display: flavor.display } : {}),
+          // A screen gets clipboard sharing with it: the guest's spice-vdagent answers the port.
+          ...(flavor.display ? { display: flavor.display, clipboard: true } : {}),
         });
         await note(
           id,

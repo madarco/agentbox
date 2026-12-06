@@ -3,7 +3,7 @@
  * the bake's cleanup and the guest scripts' syntax.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -274,6 +274,15 @@ describe('Omarchy guest scripts', () => {
       execFileSync('bash', ['-n', join(SCRIPTS, name)]);
     }
     execFileSync('bash', ['-n'], { input: KEYFILE_SCRIPT });
+  });
+
+  it('the clipboard bridge parses as python and the bake installs and enables it', () => {
+    const bridge = join(SCRIPTS, 'agentbox-clipboard-bridge');
+    execFileSync('python3', ['-c', 'import ast, sys; ast.parse(open(sys.argv[1]).read())', bridge]);
+    const install = readFileSync(join(SCRIPTS, 'install-box-arch.sh'), 'utf8');
+    expect(install).toMatch(/wayvnc spice-vdagent xclip/);
+    expect(install).toContain('/tmp/agentbox-clipboard-bridge');
+    expect(install).toContain('systemctl --global enable agentbox-clipboard-bridge.service');
   });
 
   it('the keyfile step adds a preferred pbkdf2 slot and names it on the kernel command line', () => {

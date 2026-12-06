@@ -368,7 +368,10 @@ for (const [srcRel, destRel, exec] of e2bFiles) {
 const vzHelperRel = 'native/vz-helper';
 if (existsSync(join(repoRoot, vzHelperRel))) {
   for (const name of readdirSync(join(repoRoot, vzHelperRel))) {
-    if (name.endsWith('.swift') || name === 'vz.entitlements') {
+    if (
+      name.endsWith('.swift') ||
+      ['vz.entitlements', 'Info.plist', 'AppIcon.icns'].includes(name)
+    ) {
       copy(`${vzHelperRel}/${name}`, join(runtime, 'vz', 'vz-helper', name));
     }
   }
@@ -390,7 +393,12 @@ for (const [name, exec] of [
 
 // vz-omarchy — the Omarchy guest scripts the bake copies in alongside hetzner's assets
 // (packages/sandbox-vz/src/omarchy/state.ts resolves runtime/vz/omarchy/).
-for (const name of ['install-box-arch.sh', 'agentbox-vnc-start', 'agentbox-seed']) {
+for (const name of [
+  'install-box-arch.sh',
+  'agentbox-vnc-start',
+  'agentbox-seed',
+  'agentbox-clipboard-bridge',
+]) {
   copy(`packages/sandbox-vz/scripts/omarchy/${name}`, join(runtime, 'vz', 'omarchy', name), true);
 }
 

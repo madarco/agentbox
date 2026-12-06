@@ -8,7 +8,12 @@ final class VMWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var view: VZVirtualMachineView?
 
+    /// Called with true when the window becomes the key window, false when it stops being key or
+    /// closes. Clipboard sharing follows it.
+    var onKeyChange: ((Bool) -> Void)?
+
     var isOpen: Bool { window != nil }
+    var isKey: Bool { window?.isKeyWindow ?? false }
     var windowNumber: Int? { window?.windowNumber }
 
     /// The VM object can be replaced (a cold boot after a failed restore); an open window follows it.
@@ -98,8 +103,19 @@ final class VMWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard notification.object as? NSWindow === window else { return }
+        onKeyChange?(true)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        guard notification.object as? NSWindow === window else { return }
+        onKeyChange?(false)
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let w = notification.object as? NSWindow, w === window else { return }
+        onKeyChange?(false)
         Log.line("window \(w.windowNumber) closed; the VM keeps running")
         view?.virtualMachine = nil
         window = nil

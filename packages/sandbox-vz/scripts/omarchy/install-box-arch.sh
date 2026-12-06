@@ -17,6 +17,7 @@
 #   agentbox-checkpoint-cleanup agentbox-open agentbox-chromium-resolver agentbox-gh-shim
 #   agentbox-git-shim agentbox-tool-shim agentbox-custom-CLAUDE.md agentbox-managed-settings.json
 #   agentbox-codex-hooks.json agentbox-setup-skill.md agentbox-identity-skill.md agentbox-seed
+#   agentbox-clipboard-bridge
 
 set -euo pipefail
 
@@ -39,7 +40,7 @@ step "extra packages (pacman)"
 # Only leaf tools Omarchy lacks. No -u: the base keeps the pinned ISO's packages.
 for attempt in 1 2 3; do
   if pacman -Sy --needed --noconfirm \
-      npm git-lfs lsof python-pip fuse-overlayfs wayvnc; then
+      npm git-lfs lsof python-pip fuse-overlayfs wayvnc spice-vdagent xclip; then
     break
   fi
   if [ "$attempt" -eq 3 ]; then
@@ -247,6 +248,30 @@ step "wayvnc firewall rule"
 # the NAT gateway, so no other VM on the shared VZ subnet reaches the unauthenticated RFB port.
 ufw allow from 192.168.64.1 to any port 5900 proto tcp comment 'agentbox wayvnc'
 done_ "wayvnc firewall rule"
+
+step "clipboard sharing with the Mac"
+# The helper plugs a SPICE agent port in while the box's window is focused. spice-vdagentd
+# starts from its udev rule and the session agent from graphical-session.target (both shipped
+# by the package); the agent speaks X11 only, so a user unit bridges the Xwayland clipboard and
+# the Wayland one (Hyprland copies between them only while an X11 window has focus).
+install -m 0755 /tmp/agentbox-clipboard-bridge /usr/local/bin/agentbox-clipboard-bridge
+rm -f /tmp/agentbox-clipboard-bridge
+cat > /usr/lib/systemd/user/agentbox-clipboard-bridge.service <<'UNIT'
+[Unit]
+Description=AgentBox: X11 <-> Wayland clipboard for spice-vdagent
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/agentbox-clipboard-bridge
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
+UNIT
+systemctl --global enable agentbox-clipboard-bridge.service
+done_ "clipboard sharing with the Mac"
 
 step "per-box seed unit"
 install -m 0755 /tmp/agentbox-seed /usr/local/sbin/agentbox-seed

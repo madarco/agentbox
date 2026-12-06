@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   GENERATED_BUILD_INFO,
   helperBinaryPath,
+  helperBundlePath,
   helperSourceFiles,
   helperSourceHash,
   resolveHelperSourceDir,
@@ -49,14 +50,28 @@ describe('helper sources', () => {
     expect(helperSourceHash(dir)).not.toBe(h2);
   });
 
-  it('requires main.swift and the entitlements', async () => {
-    await writeFile(join(dir, 'main.swift'), '');
-    expect(() => helperSourceFiles(dir)).toThrow(/vz.entitlements/);
+  it('changes when the bundle Info.plist or icon change', async () => {
+    const src = resolveHelperSourceDir();
+    cpSync(src, dir, { recursive: true });
+    const h = helperSourceHash(dir);
+    await writeFile(join(dir, 'Info.plist'), '<plist/>');
+    const h2 = helperSourceHash(dir);
+    expect(h2).not.toBe(h);
+    await writeFile(join(dir, 'AppIcon.icns'), 'icns');
+    expect(helperSourceHash(dir)).not.toBe(h2);
   });
 
-  it('keys the binary path by hash under the given HOME', () => {
+  it('requires main.swift, the entitlements and the bundle files', async () => {
+    await writeFile(join(dir, 'main.swift'), '');
+    expect(() => helperSourceFiles(dir)).toThrow(/vz.entitlements, Info.plist, AppIcon.icns/);
+  });
+
+  it('keys the bundle by hash under the given HOME', () => {
+    expect(helperBundlePath('0123456789abcdef', '/h')).toBe(
+      '/h/.agentbox/vz/bin/agentbox-vz-0123456789abcdef.app',
+    );
     expect(helperBinaryPath('0123456789abcdef', '/h')).toBe(
-      '/h/.agentbox/vz/bin/agentbox-vz-0123456789abcdef',
+      '/h/.agentbox/vz/bin/agentbox-vz-0123456789abcdef.app/Contents/MacOS/agentbox-vz',
     );
   });
 });

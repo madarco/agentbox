@@ -6,13 +6,22 @@ export function vzHome(home: string = homedir()): string {
   return join(home, '.agentbox', 'vz');
 }
 
-/** Where built helper binaries live, one per source hash. */
+/** Where built helpers live, one app bundle per source hash. */
 export function vzBinDir(home?: string): string {
   return join(vzHome(home), 'bin');
 }
 
+/**
+ * The helper's app bundle. A bundle, not a bare binary, so its window has a name and the AgentBox
+ * icon in the Dock and the app switcher.
+ */
+export function helperBundlePath(sourceHash: string, home?: string): string {
+  return join(vzBinDir(home), `agentbox-vz-${sourceHash}.app`);
+}
+
+/** The executable inside the bundle: what spawns and `version` checks run. */
 export function helperBinaryPath(sourceHash: string, home?: string): string {
-  return join(vzBinDir(home), `agentbox-vz-${sourceHash}`);
+  return join(helperBundlePath(sourceHash, home), 'Contents', 'MacOS', 'agentbox-vz');
 }
 
 /** One dir per box: the helper's files, the box disk, and its SSH key under `ssh/`. */

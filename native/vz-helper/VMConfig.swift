@@ -40,6 +40,9 @@ struct VMConfig: Codable {
     /// headless; set it to add a virtio-gpu display (plus USB keyboard and pointer) for `show`.
     /// pixelsPerInch is macOS only.
     var display: DisplaySpec?
+    /// A SPICE agent port with clipboard sharing, for a guest running spice-vdagent. Absent means
+    /// off: it is part of the device set a save file records, so a box keeps what it was created with.
+    var clipboard: Bool?
 
     static let currentVersion = 1
     static let defaultIpReportPort: UInt32 = 7700
