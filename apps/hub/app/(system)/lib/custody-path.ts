@@ -60,10 +60,21 @@ export function namedAccountOf(
  * The role reading `path`'s bytes needs. Members read their own logins (a
  * named account's owner check is the route's), the box keys every member uses
  * to reach any box (D1: everyone works on every box), bake records and the
- * skills library. Project secrets are an admin's.
+ * skills library. Project secrets are an admin's, and so is the whole MCP
+ * library: `mcp/secrets/` and `mcp/oauth/` hold server credentials, and the
+ * definitions are read through `/api/v1/mcp/servers`, never as custody bytes.
  */
 export function custodyReadLevel(path: string): 'member' | 'admin' {
   const [scope] = custodySegments(path);
-  if (scope === 'projects' || scope === 'orgs') return 'admin';
+  if (scope === 'projects' || scope === 'orgs' || scope === 'mcp') return 'admin';
   return 'member';
+}
+
+/**
+ * Whether a listing may show a member this entry's metadata. An MCP secret's
+ * sha256 would let a member confirm a guessed value, so the scope is not listed
+ * to them at all.
+ */
+export function custodyListableByMember(path: string): boolean {
+  return custodySegments(path)[0] !== 'mcp';
 }

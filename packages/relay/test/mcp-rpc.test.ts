@@ -43,6 +43,30 @@ describe('runMcpRpc', () => {
     expect(parse(note.stdout).message).toBeNull();
   });
 
+  it('routes the agentbox server as before and refuses a library server it cannot reach', async () => {
+    const handler = async () => ({ jsonrpc: '2.0', id: 3, result: {} });
+    const own = await runMcpRpc(handler, async () => scope, 'mcp.message', {
+      server: 'agentbox',
+      message: { jsonrpc: '2.0', id: 3, method: 'ping' },
+    });
+    expect(parse(own.stdout).message).toEqual({ jsonrpc: '2.0', id: 3, result: {} });
+    let called = false;
+    const other = await runMcpRpc(
+      async () => {
+        called = true;
+        return null;
+      },
+      async () => scope,
+      'mcp.message',
+      { server: 'linear', message: { jsonrpc: '2.0', id: 4, method: 'tools/list' } },
+    );
+    expect(called).toBe(false);
+    expect(parse(other.stdout).message).toMatchObject({
+      id: 4,
+      error: { code: -32601, message: expect.stringContaining("'linear'") as string },
+    });
+  });
+
   it('turns a handler failure into an internal error and refuses other methods', async () => {
     const r = await runMcpRpc(
       async () => {

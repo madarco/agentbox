@@ -27,6 +27,7 @@ export const CUSTODY_SCOPES = [
   'boxes',
   'prepared',
   'skills',
+  'mcp',
   'users',
   'orgs',
 ] as const;

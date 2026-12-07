@@ -7,8 +7,11 @@
 // Pure over the same structural custody slice as the library (`SkillsStore`).
 import { repoKey } from '@agentbox/config';
 import {
-  SKILL_BINDINGS_PATH,
   SKILL_BINDING_SCOPES,
+  bindingsPath,
+  mcpServerNameProblem,
+  type BindingsKind,
+  withBindingsLock,
   applyBindingChanges,
   bindingsAt,
   readBindings,
@@ -44,8 +47,18 @@ export function parseBindingTarget(scope: string | null, scopeId: string | null)
   return { scope: s, ...(id ? { scopeId: id } : {}) };
 }
 
+/** Validate `?kind`: skills unless it says mcp. Throws `invalid_request`. */
+export function parseBindingsKind(kind: string | null | undefined): BindingsKind {
+  if (kind === undefined || kind === null || kind === '' || kind === 'skill') return 'skill';
+  if (kind === 'mcp') return 'mcp';
+  throw new SkillsError('invalid_request', 'kind must be skill or mcp');
+}
+
 /** Validate a PUT body: `{ bindings: { <name>: 'include' | 'exclude' | null } }`. */
-export function parseBindingChanges(raw: unknown): Record<string, SkillBindingMode | null> {
+export function parseBindingChanges(
+  raw: unknown,
+  kind: BindingsKind = 'skill',
+): Record<string, SkillBindingMode | null> {
   const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
   const b = body?.bindings;
   if (!b || typeof b !== 'object' || Array.isArray(b)) {
@@ -56,7 +69,7 @@ export function parseBindingChanges(raw: unknown): Record<string, SkillBindingMo
   }
   const out: Record<string, SkillBindingMode | null> = {};
   for (const [name, mode] of Object.entries(b as Record<string, unknown>)) {
-    const problem = skillNameProblem(name);
+    const problem = kind === 'mcp' ? mcpServerNameProblem(name) : skillNameProblem(name);
     if (problem) throw new SkillsError('invalid_request', problem);
     if (mode !== 'include' && mode !== 'exclude' && mode !== null) {
       throw new SkillsError(
@@ -72,23 +85,24 @@ export function parseBindingChanges(raw: unknown): Record<string, SkillBindingMo
   return out;
 }
 
-export async function getSkillBindings(store: SkillsStore): Promise<SkillBindingsDoc> {
-  return readBindings(store);
+export async function getSkillBindings(
+  store: SkillsStore,
+  kind: BindingsKind = 'skill',
+): Promise<SkillBindingsDoc> {
+  return readBindings(store, { kind });
 }
 
-// One writer at a time per hub process: every write is read-modify-write of one
-// file. Kept on globalThis because Next can load this module more than once.
-const g = globalThis as { __AGENTBOX_SKILL_BINDINGS_CHAIN?: Promise<unknown> };
+// One writer at a time per hub process: every write is a read-modify-write of
+// one file, and an MCP server delete rewrites the MCP bindings too, so all of
+// them share core's one bindings queue.
+const serialized = withBindingsLock;
 
-function serialized<T>(fn: () => Promise<T>): Promise<T> {
-  const prev = g.__AGENTBOX_SKILL_BINDINGS_CHAIN ?? Promise.resolve();
-  const run = prev.then(fn, fn);
-  g.__AGENTBOX_SKILL_BINDINGS_CHAIN = run.catch(() => undefined);
-  return run;
-}
-
-async function writeBindings(store: SkillsStore, doc: SkillBindingsDoc): Promise<void> {
-  await store.put(SKILL_BINDINGS_PATH, Buffer.from(JSON.stringify(doc, null, 2), 'utf8'));
+async function writeBindings(
+  store: SkillsStore,
+  doc: SkillBindingsDoc,
+  kind: BindingsKind = 'skill',
+): Promise<void> {
+  await store.put(bindingsPath(kind), Buffer.from(JSON.stringify(doc, null, 2), 'utf8'));
 }
 
 /** Merge changes into one scope; returns that scope's map after the write. */
@@ -96,15 +110,16 @@ export function putSkillBindings(
   store: SkillsStore,
   target: BindingTarget,
   changes: Record<string, SkillBindingMode | null>,
+  kind: BindingsKind = 'skill',
 ): Promise<SkillBindingMap> {
   return serialized(async () => {
     const next = applyBindingChanges(
-      await readBindings(store, { strict: true }),
+      await readBindings(store, { strict: true, kind }),
       target.scope,
       target.scopeId,
       changes,
     );
-    await writeBindings(store, next);
+    await writeBindings(store, next, kind);
     return bindingsAt(next, target.scope, target.scopeId);
   });
 }

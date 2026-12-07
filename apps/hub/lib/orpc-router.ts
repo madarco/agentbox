@@ -9,6 +9,7 @@ import { accountsRouter } from '@/app/(subscriptions)/lib/procedures';
 import { historyRouter } from '@/app/(history)/lib/procedures';
 import { usageRouter } from '@/app/(usage)/lib/procedures';
 import { skillsRouter } from '@/app/(skills)/lib/procedures';
+import { mcpRouter } from '@/app/(mcp)/lib/procedures';
 import { projectsRouter } from '@/app/(projects)/lib/procedures';
 import { systemRouter } from '@/app/(system)/lib/procedures';
 import { managersRouter, tasksRouter, workspacesRouter } from '@/app/(workspaces)/lib/procedures';
@@ -26,6 +27,7 @@ export const hubRouter = hub.router({
   history: historyRouter,
   usage: usageRouter,
   skills: skillsRouter,
+  mcp: mcpRouter,
   projects: projectsRouter,
   system: systemRouter,
   workspaces: workspacesRouter,

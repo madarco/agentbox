@@ -219,9 +219,12 @@ export {
 } from './skill-skips.js';
 export type { SkillSkip, SkillSkipsDoc } from './skill-skips.js';
 export {
+  BINDINGS_KINDS,
+  MCP_BINDINGS_PATH,
   SKILL_BINDINGS_PATH,
   SKILL_BINDING_SCOPES,
   applyBindingChanges,
+  bindingsPath,
   bindingsAt,
   emptyBindings,
   hasWorkspaceBindings,
@@ -231,9 +234,11 @@ export {
   resolveSkillDecisions,
   resolveSkillNames,
   scopeIdProblem,
+  withBindingsLock,
   withoutSkill,
 } from './skill-bindings.js';
 export type {
+  BindingsKind,
   BindingsStore,
   ResolvedSkill,
   SkillBindingContext,

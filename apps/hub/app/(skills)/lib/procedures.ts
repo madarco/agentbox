@@ -35,6 +35,7 @@ import {
   getSkillBindings,
   parseBindingChanges,
   parseBindingTarget,
+  parseBindingsKind,
   previewSkillSet,
   putSkillBindings,
 } from './skill-bindings';
@@ -328,7 +329,7 @@ export const skillsRouter = hub.skills.router({
 
   bindings: s.bindings.use(withStore).handler(({ context, input }) =>
     skillsCall('skill bindings read failed', async () => {
-      const doc = await getSkillBindings(context.store);
+      const doc = await getSkillBindings(context.store, parseBindingsKind(input.kind));
       if (!input.scope) return doc;
       const target = parseBindingTarget(input.scope, input.scopeId ?? null);
       return { ...target, bindings: bindingsAt(doc, target.scope, target.scopeId) };
@@ -339,9 +340,13 @@ export const skillsRouter = hub.skills.router({
     // An empty or unparseable body reaches the handler as undefined.
     if (input.body === undefined) throw apiError('invalid_request', 'body must be JSON');
     return skillsCall('skill bindings write failed', async () => {
+      const kind = parseBindingsKind(input.query.kind);
       const target = parseBindingTarget(input.query.scope ?? null, input.query.scopeId ?? null);
-      const changes = parseBindingChanges(input.body);
-      return { ...target, bindings: await putSkillBindings(context.store, target, changes) };
+      const changes = parseBindingChanges(input.body, kind);
+      return {
+        ...target,
+        bindings: await putSkillBindings(context.store, target, changes, kind),
+      };
     });
   }),
 

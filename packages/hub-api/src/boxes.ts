@@ -20,6 +20,7 @@ import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
 import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
+import { boxMcpServerSchema } from './mcp.js';
 import { accessSchema, ownerFields, triggeredByField, userRefSchema } from './owners.js';
 
 const isoDate = z.iso.datetime();
@@ -469,6 +470,12 @@ export const boxSchema = z.object({
       "The box's account switches, newest last, at most 10. `how`: `env` (the agent restarted with the token) or `file` (the login was written into the box's own credential file). `reason`: `manual` or `limit` (`accounts.onLimit`).",
     )
     .optional(),
+  mcpServers: z
+    .array(boxMcpServerSchema)
+    .describe(
+      'The library MCP servers resolved for the box at create (or its last MCP sync), with their placement. Absent on a box created before MCP servers, or when the library holds none for it.',
+    )
+    .optional(),
   subscriptions: z
     .record(z.string(), z.string())
     .describe(
@@ -725,7 +732,7 @@ export const createBoxSchema = z.object({
         .optional(),
     })
     .describe(
-      "Box-shaping knobs the caller already resolved (image, snapshot, limits, size/location, carry, credential-sync, ...), so a hub-routed create builds the same box an inline one would. Absent keys fall back to the hub's own config.",
+      "Box-shaping knobs the caller already resolved (image, snapshot, limits, size/location, carry, credential-sync, ...), so a hub-routed create builds the same box an inline one would. Absent keys fall back to the hub's own config. `mcp` (`{include?, exclude?, none?}`, the `--mcp` / `--skip-mcp` / `--no-mcp` flags) picks the library MCP servers on top of the box's bindings, as `skills` does for skills.",
     )
     .optional(),
   provider: z

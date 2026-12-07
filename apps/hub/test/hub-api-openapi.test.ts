@@ -53,7 +53,7 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
 };
 
 /** Contract domains that never had a hand-written route: nothing to compare against. */
-const BORN_ON_CONTRACT = new Set(['iam', 'user']);
+const BORN_ON_CONTRACT = new Set(['iam', 'user', 'mcp']);
 
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
 const ADDED_SINCE: readonly string[] = [
@@ -132,6 +132,9 @@ const PARAMS_ADDED_SINCE: Record<string, Json[]> = {
   'get /tasks': [{ in: 'query', name: 'assigneeUserId' }],
   // The box owner whose own skills join the team ones (multi-user Phase 8).
   'get /skill-bindings/resolve': [{ in: 'query', name: 'ownerUserId' }],
+  // MCP server bindings share the skill bindings routes (mcp-servers plan Phase 1).
+  'get /skill-bindings': [{ in: 'query', name: 'kind' }],
+  'put /skill-bindings': [{ in: 'query', name: 'kind' }],
   // One person's sessions, for their member page (multi-user Phase 11b).
   'get /history/sessions': [{ in: 'query', name: 'user' }],
 };
@@ -149,7 +152,16 @@ const GENERATED_FIELDS_ADDED_SINCE: Record<string, string[]> = {
   CreateBox: ['repos', 'config', 'ownerUserId', 'ownerEmail', 'tasks'],
   // Owners (multi-user): whose it is, who asked, what the caller may do, and a
   // reassign that did not finish.
-  Box: ['owner', 'createdBy', 'triggeredBy', 'access', 'loginMismatch', 'assignIncomplete'],
+  Box: [
+    'owner',
+    'createdBy',
+    'triggeredBy',
+    'access',
+    'loginMismatch',
+    'assignIncomplete',
+    // The box's library MCP servers (mcp-servers plan Phase 1).
+    'mcpServers',
+  ],
   Job: ['owner', 'createdBy', 'triggeredBy'],
   JobListItem: ['owner', 'createdBy', 'triggeredBy'],
   Manager: ['owner', 'createdBy', 'access'],

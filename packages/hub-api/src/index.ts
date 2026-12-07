@@ -12,6 +12,7 @@ import { historyContract } from './history.js';
 import { usageContract } from './usage.js';
 import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
+import { mcpContract } from './mcp.js';
 import { systemContract } from './system.js';
 import { managersContract, tasksContract, workspacesContract } from './workspaces.js';
 
@@ -24,6 +25,7 @@ export const hubApiContract = {
   history: historyContract,
   usage: usageContract,
   skills: skillsContract,
+  mcp: mcpContract,
   projects: projectsContract,
   iam: iamContract,
   user: userContract,
@@ -105,6 +107,7 @@ export {
   type ApprovalView,
 } from './approvals.js';
 export * from './skills.js';
+export * from './mcp.js';
 export {
   branchListSchema,
   checkoutsContract,
