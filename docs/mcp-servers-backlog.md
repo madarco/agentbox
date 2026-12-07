@@ -32,9 +32,13 @@
   the definition (keys set, a command the image has); starting it is
   `agentbox-ctl mcp test <name>` in a box. `hub` servers are started from the
   hub (Phase 2).
-- **`agentbox status <box>` has no MCP section yet.** `Box.mcpServers` carries
-  the data; the CLI view, the web box detail and the tray lines are Phases 1b
-  and 5.
+- **A box's last call is in memory only** (Phase 5). `GET /boxes/{id}/mcp`
+  reads `lastCall` from the hub's audit ring (200 calls per server, since the
+  hub started); the durable `mcp-call` events are on the box's event stream,
+  but `Store.listEvents` has no type filter or limit to read them cheaply.
+- **`behind` cannot see a box with no registration on this hub** (Phase 5): it
+  falls back to comparing versions, so a binding change there shows only after
+  the box syncs.
 - **A box's served set is recorded only when ctl reads it** (daemon start,
   `mcp sync`, an agent starting `servers`), not at the create itself.
 - **Per-user library writes.** See Phase 1a above: owner fields from context.

@@ -200,7 +200,8 @@ agentbox ls
 agentbox ls -g
 
 # Service + task status from the box's supervisor
-# (a cloud box also shows its size and location: hetzner cx33 / hel1, ...)
+# (a cloud box also shows its size and location: hetzner cx33 / hel1, ...;
+#  every box ends with its library MCP servers, from the hub that owns it)
 agentbox status 1
 agentbox status 1 --inspect
 
@@ -479,6 +480,14 @@ agentbox mcp test fake             # a box-placement server: its definition is c
 ```
 
 Both take `--local` (this machine's hub when a control box is configured) and `--url <hub>`. For a `pc` server, `mcp test` starts it on this PC instead, as a box would (grant check included).
+
+### A box's library servers (`mcp sync`)
+
+```bash
+agentbox mcp sync my-box           # the box re-reads its servers; running agents refresh their tools
+```
+
+It goes to the hub that owns the box and runs `agentbox-ctl mcp sync` in it, the same as **Sync now** on the box page. A box that is not running is not started; it syncs when it starts. See [a box's servers](/docs/mcp-servers#a-boxs-servers).
 
 ### MCP servers on this PC (`mcp grant`, `mcp revoke`, `mcp grants`)
 

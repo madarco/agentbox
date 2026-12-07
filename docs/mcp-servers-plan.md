@@ -5,9 +5,12 @@
 > Phase 1 (library, seed, `box` placement, the leak closed) done: see "Phase 1
 > implementation notes". Phase 2 (`hub` placement) done: see [Phase 2 implementation notes](#phase-2-implementation-notes).
 > Phase 3 (`pc` placement) done: [Phase 3 implementation notes](#phase-3-implementation-notes).
-> Phase 1b (Settings > MCP servers, machine compare / pull / send) in review:
+> Phase 1b (Settings > MCP servers, machine compare / pull / send) done:
 > [Phase 1b implementation notes](#phase-1b-implementation-notes); the tray's
-> Environment row is the tray repo's change. Phases 4-6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
+> Environment row is the tray repo's change.
+> Phase 5 (web and API: box detail, create picker, box routes, `mcp-status.boxes`) in review:
+> [Phase 5 implementation notes](#phase-5-implementation-notes); its tray half is done separately.
+> Phases 4 and 6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
 
 ## Goal
 
