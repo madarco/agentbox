@@ -330,6 +330,12 @@ export function buildLoginSubcommand(a: AgentCliSpec): Command {
   // (claude's headless print-URL / `--code` pair) declares those flags first,
   // which is the order `--help` has always printed them in.
   a.runtime.loginCommand?.options?.(cmd);
+  if (a.runtime.browserLogin === true) {
+    cmd.option(
+      '--browser',
+      `sign in with ${a.shortName}'s own browser login on this computer (its localhost callback is forwarded into the login container) instead of a device code`,
+    );
+  }
   cmd.option('--interactive', a.text.loginInteractiveHelp);
   return cmd;
 }

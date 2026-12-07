@@ -22,21 +22,18 @@ import { connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import type { BoxRecord } from '@agentbox/core';
 import { hasNativeScreen, loadEffectiveConfig, OPEN_LINKS_IN } from '@agentbox/config';
-import { boxBrowserCommand, boxDesktopFor, findBox, readState } from '@agentbox/sandbox-core';
+import {
+  boxBrowserCommand,
+  boxDesktopFor,
+  childProcessStream,
+  dockerPortPipeArgv,
+  findBox,
+  readState,
+  type BoxPortDial,
+} from '@agentbox/sandbox-core';
 import { resolveCloudBackend } from './host-actions.js';
-import { childProcessStream, type BoxPortDial } from './link-forward.js';
 import type { BoxLinkOps, OpenLinksIn } from './open-link.js';
 import { defaultResolveProvider } from './persistent-boxes.js';
-
-/**
- * In-box pipe: stdin/stdout <-> localhost:<port>. `autoSelectFamily` tries
- * 127.0.0.1 and ::1, since a CLI that listens on `localhost` may have bound
- * either.
- */
-const NODE_PIPE =
-  "const s=require('net').connect({port:+process.argv[1],host:'localhost',autoSelectFamily:true});" +
-  's.on("error",()=>process.exit(1));s.on("connect",()=>{process.stdin.pipe(s);s.pipe(process.stdout);});' +
-  's.on("end",()=>process.stdout.end());process.stdin.on("end",()=>s.end());';
 
 const LOOPBACK_URL = /^http:\/\/127\.0\.0\.1:(\d+)\/?$/;
 
@@ -103,17 +100,7 @@ export function defaultBoxLinkOps(opts: DefaultBoxLinkOpsOptions = {}): BoxLinkO
       if (name === 'docker') {
         const container = box.container;
         if (!container) return null;
-        return () =>
-          childProcessStream([
-            'docker',
-            'exec',
-            '-i',
-            container,
-            'node',
-            '-e',
-            NODE_PIPE,
-            String(port),
-          ]);
+        return () => childProcessStream(dockerPortPipeArgv(container, port));
       }
       const sandboxId = box.cloud?.sandboxId;
       if (!sandboxId) return null;
