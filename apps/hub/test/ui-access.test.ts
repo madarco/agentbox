@@ -56,6 +56,16 @@ const CONTROLS: Partial<Record<Permission, readonly string[]>> = {
   createBoxes: ['POST /boxes', 'POST /boxes/b/clone', 'POST /projects/p/restore'],
   switchBoxAccounts: ['POST /boxes/b/account'],
   manageProjects: ['POST /projects', 'DELETE /projects/p', 'GET /folders'],
+  manageMcp: [
+    'PUT /mcp/servers/x',
+    'PATCH /mcp/servers/x',
+    'DELETE /mcp/servers/x',
+    'PUT /mcp/servers/x/secrets',
+    'POST /mcp/servers/x/test',
+    'POST /mcp/servers/x/oauth/start',
+    'DELETE /mcp/servers/x/oauth',
+    'PUT /skill-bindings',
+  ],
   manageSkills: [
     'POST /skills',
     'PATCH /skills/x',

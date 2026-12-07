@@ -44,8 +44,14 @@ function plainFields(def: McpShapeDef): Record<(typeof PLAIN_FIELDS)[number], st
  */
 export function mcpShape(def: McpShapeDef): string {
   const values = (m: Record<string, McpValue> | undefined) =>
-    Object.fromEntries(Object.entries(m ?? {}).map(([k, v]) => [k, 'literal' in v ? v.literal : '*']));
-  return canonicalMcpJson({ ...plainFields(def), env: values(def.env), headers: values(def.headers) });
+    Object.fromEntries(
+      Object.entries(m ?? {}).map(([k, v]) => [k, 'literal' in v ? v.literal : '*']),
+    );
+  return canonicalMcpJson({
+    ...plainFields(def),
+    env: values(def.env),
+    headers: values(def.headers),
+  });
 }
 
 export function sha256Hex(value: string): string {
@@ -85,11 +91,7 @@ export interface McpCompareRow<P extends McpCompareSide, H extends McpCompareSid
   hub?: H;
 }
 
-function valuesDiffer(
-  field: 'env' | 'headers',
-  pc: McpCompareSide,
-  hub: McpCompareSide,
-): boolean {
+function valuesDiffer(field: 'env' | 'headers', pc: McpCompareSide, hub: McpCompareSide): boolean {
   const a = pc.def[field] ?? {};
   const b = hub.def[field] ?? {};
   const ka = Object.keys(a).sort();
@@ -155,7 +157,8 @@ export function valueDigests(
   for (const field of ['env', 'headers'] as const) {
     for (const [k, v] of Object.entries(def[field] ?? {})) {
       const value = 'literal' in v ? v.literal : secrets[v.secret];
-      if (value !== undefined) out[mcpValueDigestKey(field, k)] = mcpSecretDigest(nonce, sha256Hex(value));
+      if (value !== undefined)
+        out[mcpValueDigestKey(field, k)] = mcpSecretDigest(nonce, sha256Hex(value));
     }
   }
   return out;

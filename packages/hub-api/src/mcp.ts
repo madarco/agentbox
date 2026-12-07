@@ -258,7 +258,9 @@ export const mcpCompareRowSchema = z
       .describe(
         '`differs` only: what differs. env and header values (secret or not) are compared by a one-time digest',
       ),
-    agents: z.array(z.string()).describe('The agents whose machine config holds it (or the hub record says it came from)'),
+    agents: z
+      .array(z.string())
+      .describe('The agents whose machine config holds it (or the hub record says it came from)'),
     hub: z
       .object({
         placement: mcpPlacementSchema,
@@ -289,6 +291,22 @@ export const mcpCompareSchema = z.object({
   skipped: z
     .array(z.object({ name: z.string(), file: z.string(), reason: z.string() }))
     .describe("The machine's entries that can not be pulled as written, with why"),
+  grants: z
+    .array(
+      z.object({
+        name: z.string(),
+        state: z.enum(['granted', 'changed', 'none']),
+        differences: z
+          .array(z.string())
+          .optional()
+          .describe('`changed`: what differs from what was granted (names, never values)'),
+      }),
+    )
+    .optional()
+    .describe(
+      "pc-placement library servers: whether this machine's global grant (`agentbox mcp grant <name> --global`) covers the current definition. A project grant is per checkout and not seen here.",
+    ),
+  grantsError: z.string().optional().describe("The machine's global grants file is broken"),
 });
 export type McpCompareView = z.infer<typeof mcpCompareSchema>;
 

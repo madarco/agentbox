@@ -16,7 +16,12 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 import { canonicalMcpJson, type McpServerInput } from '@agentbox/core';
-import { libraryMcpName, scanPcMcpServers, type McpScanOptions, type ScannedMcpServer } from './scan.js';
+import {
+  libraryMcpName,
+  scanPcMcpServers,
+  type McpScanOptions,
+  type ScannedMcpServer,
+} from './scan.js';
 
 export type PcMcpReadResult =
   | { kind: 'found'; server: ScannedMcpServer }
@@ -252,7 +257,8 @@ async function prepareCodex(
     plan: { target: 'codex', file, action: 'refused', reason },
   });
   if (typeof entry === 'string') return refuse(entry);
-  if (!(await exists(dirname(path)))) return refuse(`${tilde(dirname(path), home)} does not exist (start codex once)`);
+  if (!(await exists(dirname(path))))
+    return refuse(`${tilde(dirname(path), home)} does not exist (start codex once)`);
   const base = await readText(path);
   let doc: Json = {};
   if (base !== null) {
@@ -268,9 +274,12 @@ async function prepareCodex(
   }
   const have = servers ? existingKey(servers, name) : undefined;
   if (have !== undefined) {
-    if (same(servers![have], entry)) return { plan: { target: 'codex', file, action: 'unchanged' } };
+    if (same(servers![have], entry))
+      return { plan: { target: 'codex', file, action: 'unchanged' } };
     // Rewriting a TOML table in place would lose the file's comments and layout.
-    return refuse(`${file} already has a different [mcp_servers.${have}]: edit or remove it by hand`);
+    return refuse(
+      `${file} already has a different [mcp_servers.${have}]: edit or remove it by hand`,
+    );
   }
   const block = stringifyToml({ mcp_servers: { [name]: entry } });
   const text = base ?? '';
@@ -281,7 +290,9 @@ async function prepareCodex(
   try {
     check = parseToml(next) as Json;
   } catch {
-    return refuse(`${file} can not take a new table at its end (an inline mcp_servers?): add it by hand`);
+    return refuse(
+      `${file} can not take a new table at its end (an inline mcp_servers?): add it by hand`,
+    );
   }
   const expected = { ...doc, mcp_servers: { ...(servers ?? {}), [name]: entry } };
   if (!same(check, expected)) {
@@ -343,7 +354,8 @@ export async function prepareMcpInstall(
             ? await prepareJson(target, path, home, name, claudeEntry(server), {
                 overwrite,
                 createIfMissing: true,
-                serversKey: (d) => (!('mcpServers' in d) && isRecord(d.servers) ? 'servers' : 'mcpServers'),
+                serversKey: (d) =>
+                  !('mcpServers' in d) && isRecord(d.servers) ? 'servers' : 'mcpServers',
               })
             : target === 'opencode'
               ? await prepareJson(target, path, home, name, opencodeEntry(server), {

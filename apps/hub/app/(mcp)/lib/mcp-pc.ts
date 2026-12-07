@@ -28,6 +28,7 @@ import {
   type McpCompareSide,
   type McpInstallTarget,
 } from '@agentbox/sandbox-core';
+import { mcpGrantPin, mcpPinDifferences, type McpGrantPin } from '@agentbox/config';
 import type {
   McpCompareRowView,
   McpCompareView,
@@ -100,7 +101,9 @@ const strArray = (v: unknown): string[] | null =>
   Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : null;
 
 /** What the Server column shows: the command line or the url, never a value of env. */
-export function mcpTarget(def: Pick<McpServerInput, 'transport' | 'command' | 'args' | 'url'>): string {
+export function mcpTarget(
+  def: Pick<McpServerInput, 'transport' | 'command' | 'args' | 'url'>,
+): string {
   if (def.transport !== 'stdio') return def.url ?? '';
   return [def.command ?? '', ...(def.args ?? [])].join(' ').slice(0, 200);
 }
@@ -116,6 +119,8 @@ interface PcSide extends McpCompareSide {
 export function parseInventory(v: unknown): {
   servers: PcSide[];
   skipped: { name: string; file: string; reason: string }[];
+  grants: { name: string; pin: McpGrantPin }[] | null;
+  grantsError?: string;
 } {
   if (!isRecord(v) || !Array.isArray(v.servers)) throw new Error('not an inventory');
   const servers: PcSide[] = [];
@@ -138,15 +143,47 @@ export function parseInventory(v: unknown): {
     });
   }
   const skipped = Array.isArray(v.skipped)
-    ? v.skipped
-        .filter(isRecord)
-        .map((x) => ({
-          name: String(x.name ?? '?'),
-          file: String(x.file ?? ''),
-          reason: String(x.reason ?? ''),
-        }))
+    ? v.skipped.filter(isRecord).map((x) => ({
+        name: String(x.name ?? '?'),
+        file: String(x.file ?? ''),
+        reason: String(x.reason ?? ''),
+      }))
     : [];
-  return { servers, skipped };
+  // An older PC sends no grants: unknown, not "none".
+  const grants = Array.isArray(v.grants)
+    ? v.grants
+        .filter(isRecord)
+        .filter((g) => typeof g.name === 'string' && isRecord(g.pin))
+        .map((g) => ({ name: g.name as string, pin: g.pin as unknown as McpGrantPin }))
+    : null;
+  return {
+    servers,
+    skipped,
+    grants,
+    ...(typeof v.grantsError === 'string' ? { grantsError: v.grantsError.slice(0, 200) } : {}),
+  };
+}
+
+/** Each pc-placement server's grant state on the machine that answered. */
+function grantStates(
+  defs: readonly McpServerDef[],
+  grants: readonly { name: string; pin: McpGrantPin }[],
+): NonNullable<McpCompareView['grants']> {
+  return defs
+    .filter((d) => d.placement === 'pc')
+    .map((d) => {
+      const g = grants.find((x) => x.name === d.name);
+      if (!g) return { name: d.name, state: 'none' as const };
+      let differences: string[];
+      try {
+        differences = mcpPinDifferences(g.pin, mcpGrantPin(d));
+      } catch {
+        differences = ['definition'];
+      }
+      return differences.length === 0
+        ? { name: d.name, state: 'granted' as const }
+        : { name: d.name, state: 'changed' as const, differences };
+    });
 }
 
 /** Stored secret key -> custody sha256 for one server. */
@@ -281,6 +318,15 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
         rows,
         outOfSync: rows.filter((x) => x.status !== 'same').length,
         skipped: inv.skipped,
+        ...(inv.grants && !inv.grantsError
+          ? {
+              grants: grantStates(
+                listing.servers.map((x) => x.def),
+                inv.grants,
+              ),
+            }
+          : {}),
+        ...(inv.grantsError ? { grantsError: inv.grantsError } : {}),
       };
     },
 
@@ -317,7 +363,9 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
                 ...(existing.def.pcHostId ? { pcHostId: existing.def.pcHostId } : {}),
                 ...(existing.def.tools ? { tools: existing.def.tools } : {}),
                 ...(existing.def.enabled === false ? { enabled: false } : {}),
-                ...(existing.def.timeoutMs !== undefined ? { timeoutMs: existing.def.timeoutMs } : {}),
+                ...(existing.def.timeoutMs !== undefined
+                  ? { timeoutMs: existing.def.timeoutMs }
+                  : {}),
               }
             : {};
           const def: Record<string, unknown> = {
@@ -386,7 +434,11 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
           out.push({ name, status: 'failed', reason: gaveUp(machine) });
           continue;
         }
-        const { version: _version, userId: _u, teamId: _t, ...def } = rec.def;
+        // What the PC writes needs the definition only, not the hub's bookkeeping.
+        const def: Record<string, unknown> = { ...rec.def };
+        delete def.version;
+        delete def.userId;
+        delete def.teamId;
         const r = await act(machine, 'pcmcp.install', {
           name,
           def,
@@ -414,7 +466,11 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
             })),
           });
         } catch {
-          out.push({ name, status: 'failed', reason: `${machine.label} sent an unreadable answer` });
+          out.push({
+            name,
+            status: 'failed',
+            reason: `${machine.label} sent an unreadable answer`,
+          });
         }
       }
       return out;

@@ -74,6 +74,7 @@ export {
   type PcMcpExport,
   type PcMcpInstallResult,
   type PcMcpSyncDeps,
+  type PcMcpSyncInventory,
   type PcMcpSyncMethod,
 } from './pc-mcp-sync.js';
 export {

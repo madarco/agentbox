@@ -55,7 +55,11 @@ describe('compareMcpServers', () => {
       [
         {
           name: 'linear',
-          def: { ...def, env: { LINEAR_API_KEY: { secret: 'TOKEN' } }, placement: 'hub' } as typeof def,
+          def: {
+            ...def,
+            env: { LINEAR_API_KEY: { secret: 'TOKEN' } },
+            placement: 'hub',
+          } as typeof def,
           digests: d,
         },
         { name: 'hub-only', def },
@@ -124,7 +128,11 @@ describe('prepareMcpInstall', () => {
     expect((await stat(join(h, '.config/mcp/mcp.json'))).mode & 0o777).toBe(0o600);
     // The scan reads back what was written: the next comparison is `same`.
     const inv = await pcMcpInventory({ hostHome: h, env: {} });
-    expect(inv.servers.find((s) => s.name === 'linear')?.agents).toEqual(['claude', 'opencode', 'mcp.json']);
+    expect(inv.servers.find((s) => s.name === 'linear')?.agents).toEqual([
+      'claude',
+      'opencode',
+      'mcp.json',
+    ]);
     const again = await prepareMcpInstall(server, ['claude'], { home: h });
     expect(again.plans[0]!.action).toBe('unchanged');
   });
@@ -171,7 +179,9 @@ describe('prepareMcpInstall', () => {
     await p.apply();
     const text = await readFile(join(h, '.codex/config.toml'), 'utf8');
     expect(text.startsWith(original)).toBe(true);
-    const doc = parseToml(text) as { mcp_servers: Record<string, { env?: Record<string, string> }> };
+    const doc = parseToml(text) as {
+      mcp_servers: Record<string, { env?: Record<string, string> }>;
+    };
     expect(doc.mcp_servers.linear!.env!.LINEAR_API_KEY).toBe(KEY);
     expect((await prepareMcpInstall(server, ['codex'], { home: h })).plans[0]!.action).toBe(
       'unchanged',

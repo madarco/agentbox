@@ -36,19 +36,34 @@ const def = {
 describe('executePcMcpSyncAction', () => {
   it('refuses unknown fields and a bad nonce', async () => {
     const h = await home();
-    const r = await executePcMcpSyncAction('pcmcp.inventory', { nonce: NONCE, extra: 1 }, { home: h });
+    const r = await executePcMcpSyncAction(
+      'pcmcp.inventory',
+      { nonce: NONCE, extra: 1 },
+      { home: h },
+    );
     expect(r.exitCode).toBe(64);
     expect(r.stderr).toContain('extra');
-    expect((await executePcMcpSyncAction('pcmcp.inventory', { nonce: 'x' }, { home: h })).exitCode).toBe(64);
     expect(
-      (await executePcMcpSyncAction('pcmcp.export', { name: 'linear', allowAll: true }, { home: h }))
-        .exitCode,
+      (await executePcMcpSyncAction('pcmcp.inventory', { nonce: 'x' }, { home: h })).exitCode,
+    ).toBe(64);
+    expect(
+      (
+        await executePcMcpSyncAction(
+          'pcmcp.export',
+          { name: 'linear', allowAll: true },
+          { home: h },
+        )
+      ).exitCode,
     ).toBe(64);
   });
 
   it('inventories without values', async () => {
     const h = await home();
-    const r = await executePcMcpSyncAction('pcmcp.inventory', { nonce: NONCE }, { home: h, env: {} });
+    const r = await executePcMcpSyncAction(
+      'pcmcp.inventory',
+      { nonce: NONCE },
+      { home: h, env: {} },
+    );
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain('LINEAR_API_KEY');
     expect(r.stdout).not.toContain(KEY);
@@ -78,11 +93,15 @@ describe('executePcMcpSyncAction', () => {
       { home: h, env: {}, hostId: 'mac-1', confirm: () => Promise.resolve(true) },
     );
     expect(yes.exitCode).toBe(0);
-    const got = JSON.parse(yes.stdout) as { secrets: Record<string, string>; def: { source: unknown } };
+    const got = JSON.parse(yes.stdout) as {
+      secrets: Record<string, string>;
+      def: { source: unknown };
+    };
     expect(got.secrets.LINEAR_API_KEY).toBe(KEY);
     expect(got.def.source).toMatchObject({ kind: 'pc-scan', hostId: 'mac-1' });
     expect(
-      (await executePcMcpSyncAction('pcmcp.export', { name: 'nope' }, { home: h, env: {} })).exitCode,
+      (await executePcMcpSyncAction('pcmcp.export', { name: 'nope' }, { home: h, env: {} }))
+        .exitCode,
     ).toBe(66);
   });
 
@@ -93,7 +112,12 @@ describe('executePcMcpSyncAction', () => {
       { name: 'notion', def, secrets: { NOTION_TOKEN: 'v', OTHER: 'x' }, targets: ['claude'] },
       { name: 'notion', def, secrets: { NOTION_TOKEN: 'v' }, targets: ['vscode'] },
       { name: 'other', def, secrets: { NOTION_TOKEN: 'v' }, targets: ['claude'] },
-      { name: 'notion', def: { ...def, url: `https://x.test/?token=${KEY}` }, secrets: { NOTION_TOKEN: 'v' }, targets: ['claude'] },
+      {
+        name: 'notion',
+        def: { ...def, url: `https://x.test/?token=${KEY}` },
+        secrets: { NOTION_TOKEN: 'v' },
+        targets: ['claude'],
+      },
     ];
     for (const p of bad) {
       expect((await executePcMcpSyncAction('pcmcp.install', p, { home: h })).exitCode).toBe(64);
@@ -101,7 +125,12 @@ describe('executePcMcpSyncAction', () => {
     const asked: string[] = [];
     const r = await executePcMcpSyncAction(
       'pcmcp.install',
-      { name: 'notion', def, secrets: { NOTION_TOKEN: 'Bearer secret-value' }, targets: ['claude', 'codex'] },
+      {
+        name: 'notion',
+        def,
+        secrets: { NOTION_TOKEN: 'Bearer secret-value' },
+        targets: ['claude', 'codex'],
+      },
       {
         home: h,
         confirm: (p) => {

@@ -9,11 +9,7 @@ import { Command, InvalidArgumentError } from 'commander';
 import { cancel, confirm, isCancel, log, multiselect, note, select, spinner } from '@clack/prompts';
 import { tableSelect, type TableTone } from '@agentbox/cli-kit';
 import { tryGetMachineId } from '@agentbox/config';
-import {
-  BOX_MCP_RUNNERS,
-  normalizeMcpRunner,
-  type McpPlacement,
-} from '@agentbox/core';
+import { BOX_MCP_RUNNERS, normalizeMcpRunner, type McpPlacement } from '@agentbox/core';
 import {
   compareMcpServers,
   defaultMcpPlacement,

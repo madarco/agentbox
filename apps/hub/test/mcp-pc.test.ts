@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { putMcpServer, readMcpServer } from '@agentbox/core';
+import { patchMcpServer, putMcpServer, readMcpServer } from '@agentbox/core';
+import { mcpGrantPin, writeMcpGrant } from '@agentbox/config';
 import { executePcMcpSyncAction, isPcMcpSyncMethod } from '@agentbox/relay';
 import { createMcpPcBackend, type McpPcReach } from '../app/(mcp)/lib/mcp-pc';
 import { memStore } from './_skills-mem-store';
@@ -29,7 +30,14 @@ function backend(home: string, opts: { online?: boolean } = {}) {
     async runSelf(method, params): Promise<McpPcReach> {
       calls.push({ method, params });
       if (!isPcMcpSyncMethod(method)) throw new Error(method);
-      return { kind: 'result', ...(await executePcMcpSyncAction(method, params, { home, env: {}, hostId: 'self' })) };
+      return {
+        kind: 'result',
+        ...(await executePcMcpSyncAction(method, params, {
+          home,
+          env: {} as NodeJS.ProcessEnv,
+          hostId: 'self',
+        })),
+      };
     },
     serversChanged: (n) => changed.push(...n),
   });
@@ -55,7 +63,10 @@ describe('MCP hub <-> PC', () => {
       ['linear', 'local-only'],
     ]);
     expect(first.outOfSync).toBe(2);
-    expect(first.rows[1]!.pc).toMatchObject({ secretKeys: ['LINEAR_API_KEY'], target: 'npx -y @linear/mcp' });
+    expect(first.rows[1]!.pc).toMatchObject({
+      secretKeys: ['LINEAR_API_KEY'],
+      target: 'npx -y @linear/mcp',
+    });
     expect(JSON.stringify(first)).not.toContain(KEY);
 
     expect(await b.pull('self', ['linear'])).toEqual([{ name: 'linear', status: 'imported' }]);
@@ -96,26 +107,31 @@ describe('MCP hub <-> PC', () => {
     );
     await b.pull('self', ['linear']);
     const rec = await readMcpServer(store, 'linear');
-    expect(rec?.def).toMatchObject({ placement: 'pc', enabled: false, tools: { deny: ['delete_*'] }, args: ['-y', '@linear/mcp'] });
+    expect(rec?.def).toMatchObject({
+      placement: 'pc',
+      enabled: false,
+      tools: { deny: ['delete_*'] },
+      args: ['-y', '@linear/mcp'],
+    });
     expect(rec?.secrets.map((s) => s.key)).toEqual(['LINEAR_API_KEY']);
   });
 
   it('sends with resolved secrets, refuses a missing one, and reports an offline device', async () => {
     const home = pcHome({});
     const { b, store, calls } = backend(home);
-    await putMcpServer(
-      store,
-      {
-        name: 'notion',
-        transport: 'http',
-        url: 'https://mcp.notion.com/mcp',
-        headers: { Authorization: { secret: 'NOTION_TOKEN' } },
-        placement: 'hub',
-        source: { kind: 'manual' },
-      },
-    );
+    await putMcpServer(store, {
+      name: 'notion',
+      transport: 'http',
+      url: 'https://mcp.notion.com/mcp',
+      headers: { Authorization: { secret: 'NOTION_TOKEN' } },
+      placement: 'hub',
+      source: { kind: 'manual' },
+    });
     const missing = await b.send('self', ['notion'], ['claude']);
-    expect(missing[0]).toMatchObject({ status: 'failed', reason: expect.stringContaining('NOTION_TOKEN') });
+    expect(missing[0]).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('NOTION_TOKEN'),
+    });
     expect(calls).toHaveLength(0);
     await putMcpServer(
       store,
@@ -123,7 +139,10 @@ describe('MCP hub <-> PC', () => {
       { secrets: { NOTION_TOKEN: 'Bearer abc' } },
     );
     const sent = await b.send('self', ['notion'], ['claude']);
-    expect(sent[0]).toMatchObject({ status: 'sent', targets: [{ target: 'claude', status: 'installed' }] });
+    expect(sent[0]).toMatchObject({
+      status: 'sent',
+      targets: [{ target: 'claude', status: 'installed' }],
+    });
     const claude = JSON.parse(readFileSync(join(home, '.claude.json'), 'utf8'));
     expect(claude.mcpServers.notion.headers.Authorization).toBe('Bearer abc');
     expect((await b.compare('self')).rows.find((r) => r.name === 'notion')?.status).toBe('same');
@@ -133,5 +152,33 @@ describe('MCP hub <-> PC', () => {
     expect(off.rows.every((r) => r.status === 'unknown')).toBe(true);
     expect((await b.pull('dev', ['notion']))[0]).toMatchObject({ status: 'failed' });
     await expect(b.compare('nope')).rejects.toThrow(/no machine/);
+  });
+
+  it('reports the global grant state of pc servers on that machine', async () => {
+    const home = pcHome({});
+    const { b, store } = backend(home);
+    const rec = await putMcpServer(store, {
+      name: 'figma',
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', 'figma-mcp'],
+      placement: 'pc',
+      source: { kind: 'manual' },
+    });
+    expect((await b.compare('self')).grants).toEqual([{ name: 'figma', state: 'none' }]);
+    await writeMcpGrant(join(home, '.agentbox', 'mcp.yaml'), {
+      name: 'figma',
+      pin: mcpGrantPin(rec.def),
+    });
+    expect((await b.compare('self')).grants).toEqual([{ name: 'figma', state: 'granted' }]);
+    await patchMcpServer(store, 'figma', { args: ['-y', 'other'] });
+    expect((await b.compare('self')).grants?.[0]).toMatchObject({
+      state: 'changed',
+      differences: ['args'],
+    });
+    writeFileSync(join(home, '.agentbox', 'mcp.yaml'), 'servers: [\n');
+    const broken = await b.compare('self');
+    expect(broken.grants).toBeUndefined();
+    expect(broken.grantsError).toContain('broken');
   });
 });

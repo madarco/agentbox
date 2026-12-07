@@ -13,11 +13,7 @@
  * an unknown field is refused, so a newer hub can not slip in an option an
  * older PC would ignore.
  */
-import {
-  mcpSecretRefs,
-  parseMcpServerInput,
-  type McpServerInput,
-} from '@agentbox/core';
+import { mcpSecretRefs, parseMcpServerInput, type McpServerInput } from '@agentbox/core';
 import {
   isMcpInstallTarget,
   MCP_COMPARE_NONCE_RE,
@@ -28,6 +24,8 @@ import {
   type McpInstallTarget,
   type PcMcpInventory,
 } from '@agentbox/sandbox-core';
+import { join } from 'node:path';
+import { GLOBAL_MCP_GRANTS_FILE, readMcpGrantsFile, type McpGrantPin } from '@agentbox/config';
 import type { HostActionResult } from './types.js';
 
 export const PC_MCP_SYNC_METHODS = ['pcmcp.inventory', 'pcmcp.export', 'pcmcp.install'] as const;
@@ -44,6 +42,18 @@ export interface PcMcpExport {
   secrets: Record<string, string>;
   agents: string[];
   file: string;
+}
+
+/**
+ * The inventory as the hub gets it: the scan plus this PC's global `pc`
+ * placement grants (name and pin; a pin holds no secret value), so the page
+ * can say whether a `pc` server is granted here. Project grants are per
+ * checkout and are not listed.
+ */
+export interface PcMcpSyncInventory extends PcMcpInventory {
+  grants: { name: string; pin: McpGrantPin }[];
+  /** The global grants file did not parse: the grants are unknown. */
+  grantsError?: string;
 }
 
 export interface PcMcpInstallResult {
@@ -103,14 +113,31 @@ export async function executePcMcpSyncAction(
   };
   try {
     if (method === 'pcmcp.inventory') {
-      if (p.nonce !== undefined && (typeof p.nonce !== 'string' || !MCP_COMPARE_NONCE_RE.test(p.nonce))) {
+      if (
+        p.nonce !== undefined &&
+        (typeof p.nonce !== 'string' || !MCP_COMPARE_NONCE_RE.test(p.nonce))
+      ) {
         return fail(64, 'pcmcp.inventory: nonce must be 16 to 128 url-safe characters');
       }
       const inv: PcMcpInventory = await pcMcpInventory({
         ...scan,
         ...(typeof p.nonce === 'string' ? { nonce: p.nonce } : {}),
       });
-      return ok(inv);
+      const file = deps.home ? join(deps.home, '.agentbox', 'mcp.yaml') : GLOBAL_MCP_GRANTS_FILE;
+      let out: PcMcpSyncInventory;
+      try {
+        const grants = await readMcpGrantsFile(file);
+        out = { ...inv, grants: grants.map((g) => ({ name: g.name, pin: g.pin })) };
+      } catch (err) {
+        // The detail names a path on this PC: it stays in this PC's log.
+        deps.log?.(`pcmcp: ${err instanceof Error ? err.message : String(err)}`);
+        out = {
+          ...inv,
+          grants: [],
+          grantsError: 'the global MCP grants file on this machine is broken',
+        };
+      }
+      return ok(out);
     }
     const name = p.name;
     if (typeof name !== 'string' || !NAME_RE.test(name)) {
@@ -118,7 +145,8 @@ export async function executePcMcpSyncAction(
     }
     if (method === 'pcmcp.export') {
       const found = await readPcMcpServer(name, scan);
-      if (found.kind === 'missing') return fail(66, `no MCP server '${name}' in this machine's agent configs`);
+      if (found.kind === 'missing')
+        return fail(66, `no MCP server '${name}' in this machine's agent configs`);
       if (found.kind === 'refused') return fail(65, `${name}: ${found.reason}`);
       const s = found.server;
       const keys = Object.keys(s.secrets).sort();
@@ -159,7 +187,10 @@ export async function executePcMcpSyncAction(
       p.targets.length === 0 ||
       !p.targets.every(isMcpInstallTarget)
     ) {
-      return fail(64, 'pcmcp.install: targets must be a list of claude | codex | opencode | mcp.json');
+      return fail(
+        64,
+        'pcmcp.install: targets must be a list of claude | codex | opencode | mcp.json',
+      );
     }
     if (p.overwrite !== undefined && typeof p.overwrite !== 'boolean') {
       return fail(64, 'pcmcp.install: overwrite must be a boolean');

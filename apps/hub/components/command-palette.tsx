@@ -69,6 +69,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
         kw: 'settings limits accounts',
       },
       { label: 'Skills', icon: Icons.book, run: go('/settings/skills'), kw: 'settings' },
+      { label: 'MCP servers', icon: Icons.server, run: go('/settings/mcp'), kw: 'settings mcp' },
       { label: 'Files', icon: Icons.file, run: go('/settings/files'), kw: 'settings custody' },
       { label: 'Devices', icon: Icons.host, run: go('/settings/devices'), kw: 'settings pc' },
       {
