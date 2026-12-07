@@ -361,11 +361,27 @@ export function boxFetchFiles(token: string): BoxFetchFiles {
 export const MISSING_EXIT = 3;
 
 /**
+ * The apply script's first stdout line when commits are still missing. The
+ * relay reads it as well as {@link MISSING_EXIT}, so a backend wrapper that
+ * loses the exit code cannot turn a shallow box's retry into a failure.
+ */
+export const MISSING_MARKER = 'agentbox-fetch: missing';
+
+/** Did the apply script report missing commits (by its exit code or its marker line)? */
+export function applyReportedMissing(apply: { exitCode: number; stdout: string }): boolean {
+  return (
+    apply.exitCode === MISSING_EXIT ||
+    apply.stdout.split('\n').some((l) => l.trim() === MISSING_MARKER)
+  );
+}
+
+/**
  * In the box: take the bundles' objects (if any were shipped) without writing a
  * single visible ref, then apply the plan (deletes first, in their own
- * transaction), or exit {@link MISSING_EXIT} listing the required commits still
- * missing (a shallow box can lack a thin bundle's prerequisites, or an old tip)
- * with the bundle fetch's own error on stderr. A plan file that was empty is
+ * transaction), or exit {@link MISSING_EXIT} printing {@link MISSING_MARKER}
+ * and the required commits still missing (a shallow box can lack a thin
+ * bundle's prerequisites, or an old tip) with the bundle fetch's own error on
+ * stderr. A plan file that was empty is
  * not uploaded; the script creates it.
  */
 export function boxApplyScript(args: {
@@ -405,7 +421,11 @@ export function boxApplyScript(args: {
         ]
       : []),
     `if [ "$taken" = 1 ]; then missing=$(${g} cat-file --batch-check < ${q('required')} | awk '$2 == "missing" { print $1 }'); else missing=$(cat ${q('required')}); fi`,
-    `if [ -n "$missing" ]; then printf '%s\\n' "$missing"; cat ${q('err')} >&2 2>/dev/null || true; exit ${String(MISSING_EXIT)}; fi`,
+    // `set +e` before `exit`: several backends run this in a login shell
+    // (`bash -lc`), where `exit` first sources ~/.bash_logout. Debian's runs
+    // `clear_console`, which fails without a console, and under `set -e` that
+    // failure would replace this exit code with 1.
+    `if [ -n "$missing" ]; then echo ${shellQuote(MISSING_MARKER)}; printf '%s\\n' "$missing"; cat ${q('err')} >&2 2>/dev/null || true; set +e; exit ${String(MISSING_EXIT)}; fi`,
     `${g} update-ref --stdin < ${q('deletes')}`,
     `{ cat ${q('updates')}; while read -r sha ref op; do if ${g} cat-file -e "$sha^{}" 2>/dev/null; then echo "$op $ref $sha"; fi; done < ${q('tags')}; } | ${g} update-ref --stdin`,
     ...(args.head ? [`${g} symbolic-ref ${remote} ${shellQuote(args.head)}`] : []),
@@ -556,7 +576,7 @@ export async function boxFetchFromHost(args: {
     if (apply.exitCode === 0) {
       return { exitCode: 0, stdout: summarize(plan), stderr: '' };
     }
-    if (apply.exitCode !== MISSING_EXIT) {
+    if (!applyReportedMissing(apply)) {
       return {
         exitCode: apply.exitCode,
         stdout: apply.stdout,
