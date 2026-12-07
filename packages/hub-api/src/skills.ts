@@ -283,6 +283,8 @@ export interface SkillSetPreview {
     included: boolean;
     from: 'box' | 'project' | 'workspace' | 'global' | 'default';
     description?: string;
+    /** `kind=mcp` only: where the server runs. */
+    placement?: 'box' | 'hub' | 'pc';
   }[];
 }
 
@@ -744,12 +746,13 @@ export const skillsContract = {
       tags: ['Skills'],
       summary: 'Preview the skill set of a box',
       description:
-        "The library skills a box would get from the bindings alone (before create flags), each with `included` and `from` (box | project | workspace | global | default). Only team skills and the owner's own are listed. `repo` is a git remote URL keyed on the hub; `projectKey` is a repo key computed by the caller and wins over it. `library: false` means the library was never seeded.",
+        "The library skills (or, with `kind=mcp`, the enabled MCP servers, each with its `placement`) a box would get from the bindings alone (before create flags), each with `included` and `from` (box | project | workspace | global | default). Only team entries and the owner's own are listed; the rows are under `skills` for both kinds. `repo` is a git remote URL keyed on the hub; `projectKey` is a repo key computed by the caller and wins over it. `library: false` means the library was never seeded.",
       successDescription: 'Preview',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
     .input(
       z.object({
+        kind: bindingsScopeQuery.kind,
         repo: z.string().optional().describe('Git remote URL of the project (keyed on the hub)'),
         projectKey: z
           .string()

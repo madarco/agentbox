@@ -135,9 +135,60 @@ export const boxMcpServerSchema = z.object({
   behind: z
     .boolean()
     .optional()
-    .describe('The box holds another version than the library (it missed a sync)'),
+    .describe(
+      'Its next sync changes it: removed (turned off or unbound for the box), another placement, or a `box` server at another version. A server the box is about to gain is not in `mcpServers`: `GET /mcp-status` `boxes` names it.',
+    ),
 });
 export type BoxMcpServer = z.infer<typeof boxMcpServerSchema>;
+
+/** One server on `GET /boxes/{id}/mcp`: what the box holds against what it would get now. */
+export const boxMcpStateSchema = z.object({
+  name: z.string(),
+  placement: mcpPlacementSchema.describe('The library placement (or the held one, when gone)'),
+  held: z.boolean().describe('The box was served it at its last sync'),
+  wanted: z
+    .boolean()
+    .describe('The box gets it at its next sync (bindings, create flags, enabled)'),
+  version: z.string().optional().describe('The version the box was served'),
+  current: z.string().optional().describe("The library's version; absent once deleted"),
+  behind: z.boolean().describe('Its next sync changes it (added, removed or updated)'),
+  enabled: z.boolean().describe('False when the library turned it off for every box'),
+  binding: z
+    .enum(['include', 'exclude'])
+    .nullable()
+    .describe('The box-scope binding: on, off, or null to inherit'),
+  lastCall: z
+    .object({
+      at: z.string(),
+      tool: z.string(),
+      decision: z.enum(['allowed', 'approved', 'refused', 'denied']),
+      durationMs: z.number(),
+      error: z.string().optional(),
+    })
+    .optional()
+    .describe(
+      "The box's last proxied call to it (hub and pc placement; since the hub started). A box server runs in the box and is not audited.",
+    ),
+});
+export type BoxMcpStateView = z.infer<typeof boxMcpStateSchema>;
+
+export const boxMcpStatusSchema = z.object({
+  boxId: z.string(),
+  library: z.boolean().describe('False on a hub with no MCP library (custody off or never seeded)'),
+  recordedAt: z
+    .string()
+    .optional()
+    .describe('When the box last pulled a changed set; absent = it never pulled from this hub'),
+  servers: z.array(boxMcpStateSchema),
+});
+export type BoxMcpStatusView = z.infer<typeof boxMcpStatusSchema>;
+
+export const boxMcpSyncSchema = z.object({
+  boxId: z.string(),
+  status: z.enum(['synced', 'failed', 'not-running']),
+  detail: z.string().optional(),
+});
+export type BoxMcpSyncView = z.infer<typeof boxMcpSyncSchema>;
 
 /** `opts.mcp` on create: the `--mcp`, `--skip-mcp` and `--no-mcp` flags. */
 export const mcpSelectionSchema = z.object({
@@ -231,7 +282,9 @@ export const mcpStatusSchema = z
       .describe('Project requests waiting on an answer (`GET /mcp/requests`)'),
     boxes: z
       .array(z.object({ boxId: z.string(), behind: z.array(z.string()) }))
-      .describe('Boxes holding an older server set (Phase 1 records it; empty until then)'),
+      .describe(
+        "Running boxes of the caller's organization whose next MCP sync changes their set: each server it adds, removes or updates (a box that never pulled is behind on everything it would get). Paused and stopped boxes are left out: the hub syncs a box when it resumes it, and a stopped box reads its set when it starts.",
+      ),
   })
   .describe('One call for the tray: what needs a person.');
 export type McpStatusView = z.infer<typeof mcpStatusSchema>;

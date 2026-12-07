@@ -365,14 +365,19 @@ export const skillsRouter = hub.skills.router({
       (q.boxId && scopeIdProblem('box', q.boxId)) ||
       (q.repo && q.repo.length > 1024 ? 'repo is too long' : null);
     if (bad) throw apiError('invalid_request', bad);
+    const kind = parseBindingsKind(input.kind);
     return skillsCall('skill set preview failed', () =>
-      previewSkillSet(context.store, {
-        ...(q.repo ? { repo: q.repo } : {}),
-        ...(q.projectKey ? { projectKey: q.projectKey } : {}),
-        ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
-        ...(q.boxId ? { boxId: q.boxId } : {}),
-        ...(q.ownerUserId ? { ownerUserId: q.ownerUserId } : {}),
-      }),
+      previewSkillSet(
+        context.store,
+        {
+          ...(q.repo ? { repo: q.repo } : {}),
+          ...(q.projectKey ? { projectKey: q.projectKey } : {}),
+          ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
+          ...(q.boxId ? { boxId: q.boxId } : {}),
+          ...(q.ownerUserId ? { ownerUserId: q.ownerUserId } : {}),
+        },
+        kind,
+      ),
     );
   }),
 });

@@ -24,6 +24,8 @@ import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
 import type {
   BoxInstructionsView,
+  BoxMcpStatusView,
+  BoxMcpSyncView,
   LabScheduleInput,
   LabStartInput,
   McpListingView,
@@ -2157,6 +2159,26 @@ export class HubApiClient {
           { params: { id: boxId } },
           callSignal({ timeoutMs: 180_000 }),
         ) as Promise<unknown> as Promise<HubApiSkillSync>,
+    );
+  }
+
+  /** The box's library MCP servers: held against what its bindings give it now. */
+  boxMcpStatus(
+    boxId: string,
+    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<BoxMcpStatusView> {
+    return this.call((api) =>
+      api.boxes.mcp.status(
+        { params: { id: boxId } },
+        callSignal(opts.signal ? { signal: opts.signal } : { timeoutMs: opts.timeoutMs ?? 30_000 }),
+      ),
+    );
+  }
+
+  /** `agentbox-ctl mcp sync` in the box (a box that is not running is not woken). */
+  syncBoxMcp(boxId: string): Promise<BoxMcpSyncView> {
+    return this.call((api) =>
+      api.boxes.mcp.sync({ params: { id: boxId } }, callSignal({ timeoutMs: 180_000 })),
     );
   }
 

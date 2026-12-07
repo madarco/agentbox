@@ -9,7 +9,9 @@
 > [Phase 1b implementation notes](#phase-1b-implementation-notes); the tray's
 > Environment row is the tray repo's change.
 > Phase 4 (project requests) in review: [Phase 4 implementation notes](#phase-4-implementation-notes).
-> Phases 5 and 6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
+> Phase 5 (web and API: box detail, create picker, box routes, `mcp-status.boxes`) merged:
+> [Phase 5 implementation notes](#phase-5-implementation-notes); its tray half is done separately.
+> Phase 6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
 
 ## Goal
 
@@ -1465,3 +1467,93 @@ mounts it.
 **Rebased on Phase 1b (#697).** `McpRequests` fills the slot 1b left in
 `components/requests.tsx`, which `mcp-page.tsx` renders above the table:
 pending requests with Approve / Deny / Not now, refreshed every 15 s.
+
+## Phase 5 implementation notes
+
+Written before coding (2026-12-07); kept current as the work lands. Web and API
+half only (`feat/mcp-p5`); the tray half is done on the Mac against the
+contract below. Phase 1b's Settings page and Phase 4's requests are separate
+branches and are not touched.
+
+**What "behind" means for a box.** The relay records the set it last served a
+box (`boxes/<id>/mcp.json`, `{name: {version, placement}}`) on every
+`mcp.servers`. Phase 1 compared each held server's version with the library's.
+That misses the case this phase exists for: a binding turned off for one box
+changes no version. So `behind` is now drift between the served record and the
+set the box would get now, resolved hub-side with the relay's own resolver
+(`resolveBoxMcp` over the box's registration: create-flag selection, project,
+workspace, owner):
+
+- held and no longer resolved (turned off, unbound, disabled, deleted): behind;
+- resolved and not held (newly bound): behind;
+- held and resolved: behind when the placement changed, or, for a `box`
+  server, the version changed (a `hub` / `pc` server is reached by name, so a
+  rotated key there changes nothing in the box).
+
+A box with no record (never pulled from this hub) is behind on everything it
+would get; only "never pulled and nothing to get" is level (review round 1). A
+box with no registration on this hub falls back to the version comparison. The library
+listing and bindings are read once per listing, not once per box.
+
+**Where it runs.** The resolver lives in `@agentbox/relay`, which the Next route
+chunks cannot import, so the box side of MCP is a backend slice,
+`apps/hub/app/(mcp)/lib/box-mcp-backend.ts` (`createBoxMcpBackend`, narrow
+deps: custody, the registration reader, live box ids, the provider's state
+probe and exec, the audit ring), spread into `HubBackend` by `hub-backend.ts`.
+It serves `Box.mcpServers`, `GET /boxes/{id}/mcp`, the sync and
+`mcp-status.boxes`.
+
+**Routes** (contract in `packages/hub-api/src/boxes.ts`, `boxes.mcp`, beside
+`boxes.skills`):
+
+- `GET /boxes/{id}/mcp` (member, the box's organization as every box route):
+  `{boxId, library, recordedAt?, servers: [{name, placement, held, wanted,
+  version?, current?, behind, enabled, binding: include|exclude|null,
+  lastCall?: {at, tool, decision, durationMs, error?}}]}`. Lists the servers
+  the box holds plus every library server its owner can use, so the page can
+  turn one on. No definition field beyond name and placement (no url, command,
+  env or header names), no secret state. `lastCall` comes from the hub's audit
+  ring (in memory, last 200 calls per server, `hub` and `pc` placement only;
+  a `box` server runs in the box and is not audited), filtered to the box.
+- `POST /boxes/{id}/mcp/sync`: `agentbox-ctl mcp sync --json` over
+  `Provider.exec`, as the skills sync runs `agentbox-ctl skills sync`: docker
+  exec on docker, SDK or SSH on every cloud provider. The box then pulls over
+  its own relay channel (`/rpc` on docker, the cloud executor elsewhere; both
+  call `mcpRpc(reg)`, so both rewrite the served record). `{boxId, status:
+  synced|failed|not-running, detail?}`; a box that is not running is not woken.
+  A stopped box re-reads its set when its ctl daemon boots; a paused one does
+  not (pause freezes the daemon, resume does not restart it), so the hub syncs
+  a box after every resume it makes (lifecycle start / resume and
+  `ensureBoxRunning`, through `globalThis.__AGENTBOX_HUB_BOX_RESUMED`; best
+  effort, logged, never failing the resume). `Provider.exec` takes no abort
+  signal, so a sync that timed out may still run in the box: a second sync of
+  that box is refused until its exec ends. Box-supplied text (`detail`, names)
+  is stripped of control characters by the hub and again by the CLI. **Member**, unlike the skills sync (admin): it
+  applies only what the bindings already decide, the same thing
+  `agentbox-ctl mcp sync` in the box shell does.
+- `GET /mcp-status` `boxes: [{boxId, behind: [name]}]`: **running** boxes of
+  the caller's organization (the box list it reads is the one `/boxes` serves)
+  with a non-empty drift. A paused or stopped box needs no person: it syncs
+  when it is resumed or started.
+- Box-scope on / off / inherit: the existing `PUT /skill-bindings?kind=mcp&scope=box&scopeId=<id>`
+  (admin). `GET /skill-bindings/resolve` gains `kind=mcp` for the create
+  modal's preview (rows carry `placement`).
+
+**Web.** `apps/hub/app/(boxes)/components/mcp-panel.tsx`, an **MCP servers**
+section under Skills on the box page, built like the skills panel: one row per
+server with a placement chip, held / behind / not in box, the last call,
+on / off / inherit (admins), and _Sync now_ (members). The create modal gets an
+**MCP servers** checkbox group beside Skills, prefilled from the resolve
+preview and mapped to `opts.mcp` with the skills rules (untick only: `exclude`;
+tick one the bindings leave out: `include` the full list; none: `none`).
+
+**CLI.** `agentbox mcp sync <box>` (the owning hub's sync route) and an MCP
+section in `agentbox status <box>` (the owning hub's `GET /boxes/{id}/mcp`,
+best effort: a hub that is unreachable or older prints nothing).
+
+**Tray contract** (for the Mac half): `Box.mcpServers: [{name, placement,
+behind?}]` for the disabled `MCP: linear (Hub), figma (PC)` line;
+`GET /mcp-status` `boxes[].behind` for the `MCP behind: a, b` line (it includes
+servers the box is about to gain, which `Box.mcpServers` does not list);
+**Sync MCP servers** → `POST /boxes/{id}/mcp/sync`, `not-running` shown as
+information.

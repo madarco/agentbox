@@ -2,6 +2,7 @@ import type { BoxesBackend } from '../../app/(boxes)/lib/backend-types';
 import type { HostSessionsBackend } from '../../app/(history)/lib/history-host';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
+import type { BoxMcpBackend } from '../../app/(mcp)/lib/box-mcp-backend';
 import type { ApprovalsBackend } from '../../app/(approvals)/lib/backend-types';
 import type {
   CheckoutBackend,
@@ -89,6 +90,7 @@ export interface HubBackend
     AccountLoginBackend,
     SystemBackend,
     HubSkillsBackend,
+    BoxMcpBackend,
     ApprovalsBackend,
     HostSessionsBackend,
     RemovalSlice {}

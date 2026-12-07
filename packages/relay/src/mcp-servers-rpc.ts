@@ -25,6 +25,7 @@ import {
   type McpTransport,
   type McpValue,
   type SkillBindingContext,
+  type SkillBindingsDoc,
   type SkillSelection,
 } from '@agentbox/core';
 import type { CustodyStore } from './custody/store.js';
@@ -104,20 +105,24 @@ function forBox(def: McpServerDef): BoxMcpServer {
   };
 }
 
+type McpLibraryListing = Awaited<ReturnType<typeof listMcpServers>>;
+
 /** The box's resolved set, with each server's full definition (no values). */
 export async function resolveBoxMcp(
   custody: McpLibraryStore | null | undefined,
   selection: SkillSelection | undefined,
   box: BoxSkillContext = {},
+  /** The listing and bindings, when the caller resolves many boxes at once. */
+  preloaded?: { listing: McpLibraryListing; bindings: SkillBindingsDoc },
 ): Promise<{ library: boolean; defs: McpServerDef[] }> {
   if (!custody) return { library: false, defs: [] };
-  const listing = await listMcpServers(custody);
+  const listing = preloaded?.listing ?? (await listMcpServers(custody));
   if (!listing.seeded) return { library: false, defs: [] };
   // Off servers go nowhere; another person's own server is not this box's.
   const candidates = listing.servers
     .map((r) => r.def)
     .filter((d) => d.enabled !== false && (!d.userId || d.userId === box.ownerUserId));
-  const bindings = await readBindings(custody, { kind: 'mcp' });
+  const bindings = preloaded?.bindings ?? (await readBindings(custody, { kind: 'mcp' }));
   const ctx: SkillBindingContext = {
     ...(box.boxId ? { boxId: box.boxId } : {}),
     ...(box.projectKey ? { projectKey: box.projectKey } : {}),

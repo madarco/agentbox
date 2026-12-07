@@ -61,6 +61,8 @@ export async function mcpStatus(
   store: McpLibraryStore,
   live: Pick<McpLive, 'oauth'>,
   organizationId?: string,
+  /** Live boxes of the caller's organization whose next sync changes them. */
+  boxes: () => Promise<McpStatusView['boxes']> = async () => [],
 ): Promise<McpStatusView> {
   const { servers } = await listMcpServers(store);
   const needsAuth: McpStatusView['needsAuth'] = [];
@@ -70,5 +72,5 @@ export async function mcpStatus(
     if (reason) needsAuth.push({ name: def.name, reason });
   }
   const requests = await pendingMcpRequestNames(store, organizationId);
-  return { needsAuth, requests, boxes: [] };
+  return { needsAuth, requests, boxes: await boxes().catch(() => []) };
 }
