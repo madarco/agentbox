@@ -758,6 +758,34 @@ export const boxesRouter = hub.boxes.router({
       return { ...outcome };
     }),
   },
+
+  // The box's library MCP servers (docs/mcp-servers-plan.md, Phase 5). The
+  // backend resolves the box's set with the relay's resolver; these only check
+  // the box is the caller's organization's.
+  mcp: {
+    status: read.boxes.mcp.status.handler(async ({ context, input }) => {
+      const { id } = input.params;
+      refuseJobRow(id, 'it has no MCP servers yet');
+      const backend = await backendForBox(context, id);
+      try {
+        return await backend.boxMcpStatus(id);
+      } catch (err) {
+        throw apiError(
+          'internal',
+          `box MCP read failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }),
+
+    // A member may: it applies only what the bindings already decide, as
+    // `agentbox-ctl mcp sync` in the box's own shell does.
+    sync: write.boxes.mcp.sync.handler(async ({ context, input }) => {
+      const { id } = input.params;
+      refuseJobRow(id, 'it cannot sync yet');
+      const backend = await backendForBox(context, id);
+      return backend.syncMcpBox(id);
+    }),
+  },
 });
 
 function skillsError(err: unknown, fallback: string) {

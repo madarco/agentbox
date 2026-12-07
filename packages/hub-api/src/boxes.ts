@@ -20,7 +20,7 @@ import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
 import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
-import { boxMcpServerSchema } from './mcp.js';
+import { boxMcpServerSchema, boxMcpStatusSchema, boxMcpSyncSchema } from './mcp.js';
 import { accessSchema, ownerFields, triggeredByField, userRefSchema } from './owners.js';
 
 const isoDate = z.iso.datetime();
@@ -1875,6 +1875,44 @@ export const boxesContract = {
         }),
       )
       .output(asReturned(z.record(z.string(), z.any()))),
+  },
+  mcp: {
+    status: hubContract
+      .route({
+        method: 'GET',
+        path: '/boxes/{id}/mcp',
+        inputStructure: 'detailed',
+        tags: ['MCP'],
+        summary: 'Library MCP servers on a box',
+        description:
+          "What the box was last served against what its bindings give it now: every server it holds plus every library server its owner can use, each with `placement`, `held`, `wanted`, `behind`, the box-scope `binding` and the box's last proxied call. Names and placements only: no url, command, env or secret state.",
+        successDescription: 'The box MCP servers',
+      })
+      .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+      .input(
+        asReturned(z.object({ params: z.object({ id: z.string().describe('Box id') }) }), {
+          check: z.object({ params: z.object({ id: z.string() }) }),
+        }),
+      )
+      .output(asReturned(boxMcpStatusSchema)),
+    sync: hubContract
+      .route({
+        method: 'POST',
+        path: '/boxes/{id}/mcp/sync',
+        inputStructure: 'detailed',
+        tags: ['MCP'],
+        summary: "Sync a box's MCP servers now",
+        description:
+          "Runs `agentbox-ctl mcp sync` in the box over the provider's exec: the box re-reads its set, and running agent sessions refresh their tool lists. Answers `{boxId, status: synced|failed|not-running, detail?}`; a box that is not running is not woken (it syncs at its next start). Backs `agentbox mcp sync <box>`.",
+        successDescription: 'The outcome',
+      })
+      .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+      .input(
+        asReturned(z.object({ params: z.object({ id: z.string().describe('Box id') }) }), {
+          check: z.object({ params: z.object({ id: z.string() }) }),
+        }),
+      )
+      .output(asReturned(boxMcpSyncSchema)),
   },
 };
 

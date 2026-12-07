@@ -362,9 +362,12 @@ export const mcpRouter = m.router({
       }));
     }),
 
-  status: m.status
-    .use(withProxy)
-    .handler(({ context }) =>
-      mcpCall('MCP status failed', () => mcpStatus(context.store, context.live)),
+  status: m.status.use(withProxy).handler(({ context }) =>
+    mcpCall('MCP status failed', () =>
+      mcpStatus(context.store, context.live, async () => {
+        const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+        return backend ? backend.mcpBoxesBehind(context.tenant) : [];
+      }),
     ),
+  ),
 });

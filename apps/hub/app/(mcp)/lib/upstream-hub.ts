@@ -598,6 +598,20 @@ export class McpHubProxy {
       .reverse();
   }
 
+  /** Each server's newest call from one box (the ring holds the last 200 per server). */
+  lastCallsOfBox(boxId: string): Map<string, McpCallRecord> {
+    const out = new Map<string, McpCallRecord>();
+    for (const [server, list] of this.calls) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i]!.boxId === boxId) {
+          out.set(server, list[i]!);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
   /** A throwaway session: `initialize` + `tools/list`. */
   async test(
     def: McpServerDef,

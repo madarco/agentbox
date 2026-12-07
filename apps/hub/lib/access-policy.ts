@@ -186,6 +186,12 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     why: 'driven from the skills library, which admins manage',
   },
   {
+    methods: ['POST'],
+    path: '/api/v1/boxes/:id/mcp/sync',
+    level: 'member',
+    why: 'applies only what the MCP bindings already decide, as `agentbox-ctl mcp sync` in the box does',
+  },
+  {
     methods: ['PUT'],
     path: '/api/v1/boxes/:id/file',
     level: 'member',

@@ -29,6 +29,7 @@ import { AgentLabel } from './box-table';
 import { DRow } from '@/components/d-row';
 import { EmptyBox } from '@/components/empty-box';
 import { GitActions } from './git-actions';
+import { McpPanel } from './mcp-panel';
 import { OwnerCard } from './owner-card';
 import { OwnerChip, useMeId } from './owners';
 import { RepoBranchChips, RepoBranchRows } from './repo-branches';
@@ -155,6 +156,8 @@ export default function BoxDetailPage() {
           <ServicesPanel id={box.id} running={box.status === 'running'} box={box} />
 
           <SkillsPanel id={box.id} running={box.status === 'running'} />
+
+          <McpPanel id={box.id} running={box.status === 'running'} />
         </div>
 
         <div className="min-w-0 space-y-6">

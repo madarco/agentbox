@@ -78,6 +78,9 @@ const ADDED_SINCE: readonly string[] = [
   'post /boxes/{id}/instructions/apply',
   // A vz box's native window on the hub's Mac (apple-vz plan Phase 4).
   'post /boxes/{id}/display',
+  // A box's library MCP servers and their sync (mcp-servers plan Phase 5).
+  'get /boxes/{id}/mcp',
+  'post /boxes/{id}/mcp/sync',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */
@@ -131,7 +134,11 @@ const PARAMS_ADDED_SINCE: Record<string, Json[]> = {
   'get /workspaces/{id}/tasks': [{ in: 'query', name: 'assigneeUserId' }],
   'get /tasks': [{ in: 'query', name: 'assigneeUserId' }],
   // The box owner whose own skills join the team ones (multi-user Phase 8).
-  'get /skill-bindings/resolve': [{ in: 'query', name: 'ownerUserId' }],
+  // `kind=mcp` previews the MCP servers (mcp-servers plan Phase 5).
+  'get /skill-bindings/resolve': [
+    { in: 'query', name: 'ownerUserId' },
+    { in: 'query', name: 'kind' },
+  ],
   // MCP server bindings share the skill bindings routes (mcp-servers plan Phase 1).
   'get /skill-bindings': [{ in: 'query', name: 'kind' }],
   'put /skill-bindings': [{ in: 'query', name: 'kind' }],

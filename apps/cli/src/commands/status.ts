@@ -15,6 +15,7 @@ import { withWatchOptions, watchRender, type WatchableOptions } from '../watch.j
 import { fetchLive, renderLiveSections, renderPersistedSections } from './_status-render.js';
 import { runInspect } from './inspect.js';
 import { handleLifecycleError } from './_errors.js';
+import { fetchBoxMcpQuiet, renderBoxMcpLines } from './mcp-box.js';
 
 interface StatusOptions extends WatchableOptions {
   json?: boolean;
@@ -99,13 +100,9 @@ export const statusCommand = withWatchOptions(
     // box-status (mirrored by the host poller into ~/.agentbox/boxes/<id>/
     // status.json) carries the same service / task / ports info. Delegate to
     // the inspect renderer's cloud branch — it surfaces all of it.
-    if ((box.provider ?? 'docker') !== 'docker') {
+    if ((box.provider ?? 'docker') !== 'docker' || opts.inspect) {
       await runInspect(box, { json: opts.json, watch: opts.watch, interval: opts.interval });
-      return;
-    }
-
-    if (opts.inspect) {
-      await runInspect(box, { json: opts.json, watch: opts.watch, interval: opts.interval });
+      if (!opts.json && !opts.watch) await printMcpSection(box);
       return;
     }
 
@@ -118,6 +115,7 @@ export const statusCommand = withWatchOptions(
       const inspected = await inspectBox(box.id);
       const live = await fetchLive(inspected.state, box.container);
       const resources = await boxResourceStats(inspected.record);
+      const mcp = await fetchBoxMcpQuiet(box);
       process.stdout.write(
         JSON.stringify(
           {
@@ -132,6 +130,7 @@ export const statusCommand = withWatchOptions(
             claudeSession: inspected.claudeSession,
             persisted: inspected.persistedStatus,
             endpoints: inspected.endpoints,
+            ...(mcp ? { mcp } : {}),
           },
           null,
           2,
@@ -141,10 +140,18 @@ export const statusCommand = withWatchOptions(
     }
 
     process.stdout.write((await buildStatusText(box.id, box.container)) + '\n');
+    await printMcpSection(box);
   } catch (err) {
     handleLifecycleError(err);
   }
 });
+
+/** The box's library MCP servers from its owning hub; nothing when no hub answers. */
+async function printMcpSection(box: Parameters<typeof fetchBoxMcpQuiet>[0]): Promise<void> {
+  const view = await fetchBoxMcpQuiet(box);
+  const lines = view ? renderBoxMcpLines(view) : [];
+  if (lines.length > 0) process.stdout.write(['', 'MCP SERVERS', ...lines].join('\n') + '\n');
+}
 
 async function buildStatusText(id: string, container: string): Promise<string> {
   const inspected = await inspectBox(id);

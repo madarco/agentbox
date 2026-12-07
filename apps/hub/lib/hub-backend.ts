@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { ALL_ORGANIZATIONS } from '@agentbox/core';
+import type { BoxMcpStateView } from '@agentbox/hub-api';
 import { authMode } from './auth-config';
 import {
   configureBoxPushStat,
@@ -46,7 +47,7 @@ import { lifecycleHistoryFlush } from '../app/(history)/lib/history-flush';
 import { createHostSessionsBackend } from '../app/(history)/lib/history-host';
 import { createCheckoutBackend } from '../app/(projects)/lib/checkouts';
 import { createProjectCustodySlugs } from '../app/(projects)/lib/project-custody';
-import { readBoxMcpServers } from '../app/(mcp)/lib/box-mcp';
+import { createBoxMcpBackend } from '../app/(mcp)/lib/box-mcp-backend';
 import { isHubWorkerClone } from '../app/(projects)/lib/project-key';
 import { resolveProjectPath } from '../app/(projects)/lib/project-list';
 import { createProjectsBackend } from '../app/(projects)/lib/projects-backend';
@@ -181,17 +182,43 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     allCloudBackends,
     cloudProviderForBackend,
   });
-  const skills = createHubSkillsBackend(handle, {
-    boxIds: async () => [...(await backendDeps.liveBoxIds())],
-    async probeState(id) {
+  const skillBoxOps = {
+    async probeState(id: string) {
       const rp = await resolveBoxProvider(id, hydrate);
       return rp ? rp.provider.probeState(rp.box) : 'missing';
     },
-    async exec(id, argv) {
+    async exec(id: string, argv: string[]) {
       const rp = await resolveBoxProvider(id, hydrate);
       if (!rp) throw new Error(`box ${id} not found`);
       return rp.provider.exec(rp.box, argv, { user: 'vscode' });
     },
+  };
+  const skills = createHubSkillsBackend(handle, {
+    boxIds: async () => [...(await backendDeps.liveBoxIds())],
+    ...skillBoxOps,
+  });
+  const boxMcp = createBoxMcpBackend({
+    store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
+    registration: (id) => handle.store.getBox(id, ALL_ORGANIZATIONS),
+    boxIds: async () => [...(await backendDeps.liveBoxIds())],
+    inOrganization: (id, filter) => boxScope.owns(id, filter),
+    probeState: (id) => skillBoxOps.probeState(id),
+    exec: (id, argv) => skillBoxOps.exec(id, argv),
+    lastCalls: (id) => {
+      const out = new Map<string, NonNullable<BoxMcpStateView['lastCall']>>();
+      const ring = globalThis.__AGENTBOX_HUB_MCP_PROXY?.proxy.lastCallsOfBox(id);
+      for (const [server, c] of ring ?? []) {
+        out.set(server, {
+          at: c.at,
+          tool: c.tool,
+          decision: c.decision,
+          durationMs: c.durationMs,
+          ...(c.error ? { error: c.error } : {}),
+        });
+      }
+      return out;
+    },
+    log: (m) => console.warn(`[hub] ${m}`),
   });
   const subscriptions = createSubscriptionsBackend(handle, { tokenBoxes: boxTokenOps(boxDeps) });
   const multiRepoStore = createMultiRepoStore();
@@ -243,6 +270,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     ...createMultiRepoProjectsBackend(backendDeps, multiRepoStore),
     ...createRepoProjectsBackend(backendDeps, repoProjects),
     ...skills,
+    ...boxMcp,
     ...createHostSessionsBackend(),
     ...subscriptions,
     ...createGitIdentityBackend(),
@@ -263,7 +291,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       vzMemory: createVzMemory(),
       multiRepoStore,
       repoProjects,
-      boxMcpServers: () => readBoxMcpServers(globalThis.__AGENTBOX_HUB_CUSTODY),
+      boxMcpServers: () => boxMcp.boxMcpServers(),
     }),
     boxInOrganization: (id, filter) => boxScope.owns(id, filter),
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),

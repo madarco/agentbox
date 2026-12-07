@@ -22,6 +22,8 @@ import {
   type SkillBindingScope,
   type SkillBindingsDoc,
   type SkillDecisionSource,
+  listMcpServers,
+  type McpPlacement,
 } from '@agentbox/core';
 import { listSkills, skillNameProblem, SkillsError, type SkillsStore } from './skills';
 
@@ -129,6 +131,8 @@ export interface PreviewSkill {
   description: string;
   included: boolean;
   from: SkillDecisionSource;
+  /** `kind=mcp` only. */
+  placement?: McpPlacement;
 }
 
 export interface SkillSetPreview {
@@ -155,7 +159,9 @@ export async function previewSkillSet(
     /** The box's owner; absent = team skills only. */
     ownerUserId?: string;
   },
+  kind: BindingsKind = 'skill',
 ): Promise<SkillSetPreview> {
+  if (kind === 'mcp') return previewMcpSet(store, input);
   const listing = await listSkills(store);
   const projectKey = input.projectKey ?? (input.repo ? repoKey(input.repo) : undefined);
   if (!listing.seeded) return { library: false, ...(projectKey ? { projectKey } : {}), skills: [] };
@@ -177,6 +183,38 @@ export async function previewSkillSet(
     library: true,
     ...(projectKey ? { projectKey } : {}),
     skills: decided.map((d) => ({ ...d, description: desc.get(d.name) ?? '' })),
+  };
+}
+
+/** The enabled library MCP servers a box would get from the bindings alone (`kind=mcp`). */
+async function previewMcpSet(
+  store: SkillsStore,
+  input: Parameters<typeof previewSkillSet>[1],
+): Promise<SkillSetPreview> {
+  const listing = await listMcpServers(store);
+  const projectKey = input.projectKey ?? (input.repo ? repoKey(input.repo) : undefined);
+  if (!listing.seeded) return { library: false, ...(projectKey ? { projectKey } : {}), skills: [] };
+  const defs = listing.servers
+    .map((r) => r.def)
+    .filter((d) => d.enabled !== false && (!d.userId || d.userId === input.ownerUserId));
+  const byName = new Map(defs.map((d) => [d.name, d]));
+  const decided = resolveBindings(
+    [...byName.keys()].sort(),
+    await readBindings(store, { kind: 'mcp' }),
+    {
+      ...(input.boxId ? { boxId: input.boxId } : {}),
+      ...(projectKey ? { projectKey } : {}),
+      ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+    },
+  );
+  return {
+    library: true,
+    ...(projectKey ? { projectKey } : {}),
+    skills: decided.map((d) => ({
+      ...d,
+      description: '',
+      placement: byName.get(d.name)!.placement,
+    })),
   };
 }
 

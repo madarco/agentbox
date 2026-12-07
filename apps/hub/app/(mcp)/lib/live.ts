@@ -50,7 +50,12 @@ export async function testServer(live: McpLive, def: McpServerDef): Promise<McpT
 }
 
 /** `GET /mcp-status`: what needs a person, in one call for the tray. */
-export async function mcpStatus(store: McpLibraryStore, live: McpLive): Promise<McpStatusView> {
+export async function mcpStatus(
+  store: McpLibraryStore,
+  live: McpLive,
+  /** Live boxes of the caller's organization whose next sync changes them. */
+  boxes: () => Promise<McpStatusView['boxes']> = async () => [],
+): Promise<McpStatusView> {
   const { servers } = await listMcpServers(store);
   const needsAuth: McpStatusView['needsAuth'] = [];
   for (const { def } of servers) {
@@ -58,5 +63,5 @@ export async function mcpStatus(store: McpLibraryStore, live: McpLive): Promise<
     const reason = await live.oauth.needsAuth(def).catch(() => null);
     if (reason) needsAuth.push({ name: def.name, reason });
   }
-  return { needsAuth, requests: [], boxes: [] };
+  return { needsAuth, requests: [], boxes: await boxes().catch(() => []) };
 }
