@@ -278,6 +278,39 @@ describe('runLoopbackLogin', () => {
     expect(h.removed).toHaveLength(1);
   });
 
+  it('a URL the agent refuses (checkUrl) fails before any port opens or the URL shows', async () => {
+    const h = harness({ checkUrl: () => 'not a URL this agent prints' });
+    const done = runLoopbackLogin(h.opts);
+    await tick();
+    h.proc.print(BANNER);
+    await expect(done).resolves.toEqual({
+      ok: false,
+      reason: 'unsupported-url',
+      error: 'not a URL this agent prints',
+    });
+    expect(h.forwards).toHaveLength(0);
+    expect(h.shown).toHaveLength(0);
+    expect(h.removed).toHaveLength(1);
+  });
+
+  it('a URL checkUrl accepts goes on to the forward', async () => {
+    const seen: string[] = [];
+    const h = harness({
+      checkUrl: (u) => {
+        seen.push(u);
+        return null;
+      },
+    });
+    const done = runLoopbackLogin(h.opts);
+    await tick();
+    h.proc.print(BANNER);
+    await tick();
+    expect(seen).toEqual([URL_1455]);
+    expect(h.forwards).toHaveLength(1);
+    h.proc.exit(1);
+    await done;
+  });
+
   it('a denied approval (non-zero exit) fails with the login output, not the URL', async () => {
     const h = harness();
     const done = runLoopbackLogin(h.opts);
