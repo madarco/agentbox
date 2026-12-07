@@ -232,6 +232,118 @@ export const mcpOauthStartSchema = z.object({
   expiresAt: z.string(),
 });
 
+export const mcpMachineSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  self: z.boolean().describe("The hub's own machine"),
+  online: z.boolean(),
+});
+
+export const mcpInstallTargetSchema = z
+  .enum(['claude', 'codex', 'opencode', 'mcp.json'])
+  .describe(
+    '`claude`: ~/.claude.json user scope; `codex`: ~/.codex/config.toml; `opencode`: ~/.config/opencode/opencode.json(c); `mcp.json`: ~/.config/mcp/mcp.json',
+  );
+export type McpInstallTargetView = z.infer<typeof mcpInstallTargetSchema>;
+
+export const mcpCompareRowSchema = z
+  .object({
+    name: z.string(),
+    status: z
+      .enum(['same', 'differs', 'local-only', 'hub-only', 'unknown'])
+      .describe('`unknown`: the machine could not be asked (see `error`); hub rows only'),
+    differs: z
+      .array(z.enum(['transport', 'command', 'args', 'url', 'env', 'headers']))
+      .optional()
+      .describe(
+        '`differs` only: what differs. env and header values (secret or not) are compared by a one-time digest',
+      ),
+    pcUnreadable: z
+      .string()
+      .optional()
+      .describe(
+        '`hub-only` only: the machine holds an entry of that name it cannot read as a server (why); a send has to replace it',
+      ),
+    agents: z
+      .array(z.string())
+      .describe('The agents whose machine config holds it (or the hub record says it came from)'),
+    hub: z
+      .object({
+        placement: mcpPlacementSchema,
+        enabled: z.boolean(),
+        version: z.string(),
+        transport: mcpTransportSchema,
+        target: z.string().describe('The command line or the url'),
+      })
+      .optional(),
+    pc: z
+      .object({
+        transport: mcpTransportSchema,
+        target: z.string(),
+        file: z.string().describe('The first config it was found in (`~/`-relative)'),
+        secretKeys: z.array(z.string()).describe('Key names only'),
+        placement: mcpPlacementSchema.describe('The placement a pull would give it'),
+      })
+      .optional(),
+  })
+  .describe('One server name on the hub, the machine, or both. Never a secret value.');
+export type McpCompareRowView = z.infer<typeof mcpCompareRowSchema>;
+
+export const mcpCompareSchema = z.object({
+  machine: mcpMachineSchema,
+  error: z.string().optional().describe('Why the machine side is missing'),
+  rows: z.array(mcpCompareRowSchema),
+  outOfSync: z.number().describe('Rows `differs`, `local-only` or `hub-only`'),
+  skipped: z
+    .array(z.object({ name: z.string(), file: z.string(), reason: z.string() }))
+    .describe("The machine's entries that can not be pulled as written, with why"),
+  grants: z
+    .array(
+      z.object({
+        name: z.string(),
+        state: z.enum(['granted', 'changed', 'none']),
+        differences: z
+          .array(z.string())
+          .optional()
+          .describe('`changed`: what differs from what was granted (names, never values)'),
+      }),
+    )
+    .optional()
+    .describe(
+      "pc-placement library servers: whether this machine's global grant (`agentbox mcp grant <name> --global`) covers the current definition. A project grant is per checkout and not seen here.",
+    ),
+  grantsError: z.string().optional().describe("The machine's global grants file is broken"),
+});
+export type McpCompareView = z.infer<typeof mcpCompareSchema>;
+
+export const mcpPullResultSchema = z.object({
+  name: z.string(),
+  status: z.enum(['imported', 'unchanged', 'failed']),
+  reason: z.string().optional(),
+});
+export type McpPullResultView = z.infer<typeof mcpPullResultSchema>;
+
+export const mcpSendResultSchema = z.object({
+  name: z.string(),
+  status: z.enum(['sent', 'failed']).describe('`sent`: the machine answered; see `targets`'),
+  reason: z.string().optional(),
+  targets: z
+    .array(
+      z.object({
+        target: mcpInstallTargetSchema,
+        file: z.string(),
+        status: z.enum(['installed', 'replaced', 'unchanged', 'refused', 'failed']),
+        reason: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+export type McpSendResultView = z.infer<typeof mcpSendResultSchema>;
+
+const machineIdParam = z.string().describe('Machine id (`GET /skill-machines`)');
+const OWNER_MACHINE =
+  'Owner only: the signed-in session, the admin token (`X-Agentbox-Admin-Token`), or loopback on a token hub; a device token is refused.';
+
 const ADMIN_WRITE =
   'Admin: a write. Secret values are accepted here and never returned by any route.';
 
@@ -502,6 +614,57 @@ export const mcpContract = {
     )
     .input(z.object({ name: serverName }))
     .output(z.object({ ok: z.literal(true), name: z.string() })),
+
+  machineCompare: hubContract
+    .route({
+      method: 'GET',
+      path: '/mcp/machines/{id}/compare',
+      tags: ['MCP'],
+      summary: 'Compare the MCP library with a machine',
+      description:
+        "One row per server name: `same | differs | local-only | hub-only`, or `unknown` (with `error`) when the machine could not be asked. Compared without secret values: shapes, key names, and per-request digests of the values. Only the machine's user-scope configs (claude user scope, codex, opencode, ~/.config/mcp/mcp.json). Takes the owner auth of pull and send, except that a device may compare its own machine.",
+      successDescription: 'The comparison',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'backend_unavailable'))
+    .input(z.object({ id: machineIdParam }))
+    .output(asReturned(mcpCompareSchema)),
+
+  machinePull: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/machines/{id}/pull',
+      tags: ['MCP'],
+      summary: 'Pull MCP servers from a machine into the library',
+      description: `"Pull to Hub": read each named server off that machine's agent config (the seed's rules: secret-looking values become secrets, a credential in a plain field is refused) and store it with its secrets. A server the hub has keeps its placement, pin, tool policy, enabled and timeout. A device confirms on its own side first. ${OWNER_MACHINE}`,
+      successDescription: 'Per-server results',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(z.object({ id: machineIdParam, names: asReturned(z.array(z.string()).max(100)) }))
+    .output(z.object({ results: z.array(mcpPullResultSchema) })),
+
+  machineSend: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/machines/{id}/send',
+      tags: ['MCP'],
+      summary: 'Send library MCP servers to a machine',
+      description: `"Send to <machine>": write each named server, its secrets resolved, into the machine's agent configs named in \`targets\`. A file that does not parse or that a rewrite would reformat is left alone (that target says why); a different entry of the same name is replaced only with \`overwrite\` (never in codex's TOML). Refused before anything is sent when a referenced secret is not set. A device confirms on its own side first. ${OWNER_MACHINE}`,
+      successDescription: 'Per-server results',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(
+      z.object({
+        id: machineIdParam,
+        names: asReturned(z.array(z.string()).max(100)),
+        targets: asReturned(z.array(mcpInstallTargetSchema).min(1).max(4)),
+        overwrite: z.boolean().optional(),
+      }),
+    )
+    .output(z.object({ results: z.array(mcpSendResultSchema) })),
 
   status: hubContract
     .route({

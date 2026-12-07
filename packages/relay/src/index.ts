@@ -68,6 +68,16 @@ export {
   type PcSkillsMethod,
 } from './pc-skills.js';
 export {
+  executePcMcpSyncAction,
+  isPcMcpSyncMethod,
+  PC_MCP_SYNC_METHODS,
+  type PcMcpExport,
+  type PcMcpInstallResult,
+  type PcMcpSyncDeps,
+  type PcMcpSyncInventory,
+  type PcMcpSyncMethod,
+} from './pc-mcp-sync.js';
+export {
   PcMcpError,
   PcMcpHost,
   pcGrantToolGate,

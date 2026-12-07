@@ -128,6 +128,7 @@ import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
 import { createMcpLive } from './app/(mcp)/lib/wire';
+import { createHubMcpPcBackend } from './app/(mcp)/lib/mcp-pc-wiring';
 import { handleScreenRequest, installScreenUpgrade } from './app/(boxes)/lib/screen-proxy';
 import { historyBoxes } from './app/(history)/lib/history-boxes';
 import {
@@ -1055,6 +1056,7 @@ async function main(): Promise<void> {
   globalThis.__AGENTBOX_BOX_SOURCE = daemon.handle.store;
   relayForMcp = daemon.handle;
   mcpLive.attachRelay(daemon.handle);
+  globalThis.__AGENTBOX_HUB_MCP_PC = createHubMcpPcBackend(daemon.handle);
   // Skill proposals from boxes (hub-skills Phase 7): one approval each, in the
   // same prompt mailbox, under the box that wrote the skill. Published only once
   // the mailbox exists, so the route answers 503 rather than a `pending` no one

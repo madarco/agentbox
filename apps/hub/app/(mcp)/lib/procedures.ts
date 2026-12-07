@@ -13,6 +13,7 @@ import {
   McpLibraryError,
   patchMcpServer,
   putMcpServer,
+  mcpServerNameProblem,
   readMcpServer,
   seedMcpLibrary,
   setMcpSecrets,
@@ -25,6 +26,8 @@ import { mcpStatus, testServer } from './live';
 import type { McpAuthState } from './oauth-flows';
 import { pcHostIdProblem, withPcHosts, type McpPcHostDeps } from './pc-hosts';
 import { needsAuthReason } from './upstream-hub';
+import { isMcpInstallTarget, type McpInstallTarget } from '@agentbox/sandbox-core';
+import { skillMachineActAllowed, skillMachineCompareAllowed } from '@/app/(skills)/lib/http';
 
 const PROXY_UNAVAILABLE = 'the MCP proxy is not running on this hub';
 
@@ -88,6 +91,60 @@ const pcHosts: McpPcHostDeps = {
 async function refusePcHostId(value: unknown): Promise<void> {
   const problem = await pcHostIdProblem(value, pcHosts);
   if (problem) throw apiError('invalid_request', problem);
+}
+
+/** The machine side of the page (compare, pull, send); 503 before the relay runs. */
+const withMachines = hub.middleware(async ({ next }) => {
+  const machines = globalThis.__AGENTBOX_HUB_MCP_PC;
+  if (!machines) throw apiError('backend_unavailable', 'the hub relay is not running yet');
+  return next({ context: { machines } });
+});
+
+/** Pull and send act on a PC: the owner only, never a device token (as for skills). */
+const machineAct = hub.middleware(async ({ context, next }) => {
+  if (!skillMachineActAllowed(context, context.headers)) {
+    throw apiError(
+      'forbidden',
+      'moving MCP servers to and from a machine needs the owner session or the admin token (a device token is refused)',
+    );
+  }
+  return next();
+});
+
+/** Compare: the owner, or that machine's own device token. */
+const machineCompare = hub.middleware(async ({ context, next }, input: unknown) => {
+  const id = (input as { id?: unknown } | undefined)?.id;
+  if (!skillMachineCompareAllowed(context, context.headers, typeof id === 'string' ? id : '')) {
+    throw apiError(
+      'forbidden',
+      "reading a machine's MCP servers needs the owner session, the admin token, or that machine's own device token",
+    );
+  }
+  return next();
+});
+
+/** `names` as the routes take it: 1 to 100 valid server names. */
+function serverNames(v: unknown): string[] {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 100) {
+    throw apiError('invalid_request', 'body needs {names: string[]} (1 to 100 names)');
+  }
+  const names = [...new Set(v)];
+  for (const n of names) {
+    if (typeof n !== 'string' || mcpServerNameProblem(n)) {
+      throw apiError('invalid_request', `'${String(n)}' is not an MCP server name`);
+    }
+  }
+  return names as string[];
+}
+
+function installTargets(v: unknown): McpInstallTarget[] {
+  if (!Array.isArray(v) || v.length === 0 || !v.every(isMcpInstallTarget)) {
+    throw apiError(
+      'invalid_request',
+      'body needs {targets: ("claude" | "codex" | "opencode" | "mcp.json")[]}',
+    );
+  }
+  return [...new Set(v)];
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -271,6 +328,39 @@ export const mcpRouter = m.router({
       return { ok: true as const, name: input.name };
     }),
   ),
+
+  machineCompare: m.machineCompare
+    .use(withStore)
+    .use(withMachines)
+    .use(machineCompare)
+    .handler(({ context, input }) =>
+      mcpCall('MCP comparison failed', () => context.machines.compare(input.id)),
+    ),
+
+  machinePull: m.machinePull
+    .use(withStore)
+    .use(withMachines)
+    .use(machineAct)
+    .handler(({ context, input }) => {
+      const names = serverNames(input.names);
+      return mcpCall('MCP pull failed', async () => ({
+        results: await context.machines.pull(input.id, names),
+      }));
+    }),
+
+  machineSend: m.machineSend
+    .use(withStore)
+    .use(withMachines)
+    .use(machineAct)
+    .handler(({ context, input }) => {
+      const names = serverNames(input.names);
+      const targets = installTargets(input.targets);
+      return mcpCall('MCP send failed', async () => ({
+        results: await context.machines.send(input.id, names, targets, {
+          ...(input.overwrite === true ? { overwrite: true } : {}),
+        }),
+      }));
+    }),
 
   status: m.status
     .use(withProxy)

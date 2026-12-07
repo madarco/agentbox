@@ -59,7 +59,13 @@ export interface PcSkillsBackendDeps {
   /** Run a `pcskills.*` action on the hub's own machine. */
   runSelf(method: string, params: unknown): Promise<PcReach>;
   /** Route a `pcskills.*` action to an enrolled device. Absent: no routing here. */
-  runDevice?(deviceId: string, label: string, method: string, params: unknown): Promise<PcReach>;
+  runDevice?(
+    deviceId: string,
+    label: string,
+    method: string,
+    params: unknown,
+    signal?: AbortSignal,
+  ): Promise<PcReach>;
   /** `current` moved for these skills: running boxes sync. */
   skillsChanged(names: string[]): void;
   skillsRepaired?(names: string[]): void;
@@ -159,12 +165,25 @@ export const COMPARE_TIMEOUT_MS = 20_000;
  */
 export const DEVICE_ACTION_TIMEOUT_MS = 180_000;
 
-function withTimeout(p: Promise<PcReach>, ms: number, detail: string): Promise<PcReach> {
+/**
+ * Start `start` and give up after `ms`. Giving up aborts its signal, which
+ * withdraws a device action still parked in the queue (behind a confirm, say),
+ * so a late yes there can no longer run it.
+ */
+function withTimeout(
+  start: (signal: AbortSignal) => Promise<PcReach>,
+  ms: number,
+  detail: string,
+): Promise<PcReach> {
+  const ac = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
-    p,
+    start(ac.signal),
     new Promise<PcReach>((done) => {
-      timer = setTimeout(() => done({ kind: 'unreachable', detail, timedOut: true }), ms);
+      timer = setTimeout(() => {
+        ac.abort();
+        done({ kind: 'unreachable', detail, timedOut: true });
+      }, ms);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -257,10 +276,15 @@ export function createPcSkillsBackend(deps: PcSkillsBackendDeps): PcSkillsBacken
     return m;
   };
 
-  const run = (m: SkillMachine, method: string, params: unknown): Promise<PcReach> => {
+  const run = (
+    m: SkillMachine,
+    method: string,
+    params: unknown,
+    signal?: AbortSignal,
+  ): Promise<PcReach> => {
     if (m.self) return deps.runSelf(method, params);
     if (!m.online) return Promise.resolve({ kind: 'unreachable', detail: `${m.label} is offline` });
-    return deps.runDevice!(m.id, m.label, method, params);
+    return deps.runDevice!(m.id, m.label, method, params, signal);
   };
 
   /** A pull or send of one skill, bounded on a device (a confirm waits there). */
@@ -268,7 +292,7 @@ export function createPcSkillsBackend(deps: PcSkillsBackendDeps): PcSkillsBacken
     m.self
       ? run(m, method, params)
       : withTimeout(
-          run(m, method, params),
+          (signal) => run(m, method, params, signal),
           deps.deviceActionTimeoutMs ?? DEVICE_ACTION_TIMEOUT_MS,
           `no answer from ${m.label} in time (was the confirm there answered?)`,
         );
@@ -297,7 +321,7 @@ export function createPcSkillsBackend(deps: PcSkillsBackendDeps): PcSkillsBacken
       let pcSkills: PcSkill[] | null = null;
       let error: string | undefined;
       const r = await withTimeout(
-        run(machine, 'pcskills.inventory', {}),
+        (signal) => run(machine, 'pcskills.inventory', {}, signal),
         deps.compareTimeoutMs ?? COMPARE_TIMEOUT_MS,
         `${machine.label} did not answer in time (a confirm may be waiting there)`,
       );

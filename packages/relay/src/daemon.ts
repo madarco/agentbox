@@ -14,6 +14,7 @@ import {
   PC_SKILLS_CONFIRM_TTL_MS,
   type PcSkillsMethod,
 } from './pc-skills.js';
+import { executePcMcpSyncAction, isPcMcpSyncMethod, type PcMcpSyncMethod } from './pc-mcp-sync.js';
 import { createLlmProxyServer, llmProxyCredentialMatches, llmProxyHosts } from './llm-proxy.js';
 import { startSkillLinkWatcher } from './skill-link-watch.js';
 import { startRelayServer, type RelayServerHandle, type RelayServerOptions } from './server.js';
@@ -276,6 +277,7 @@ export async function executeHostReachAction(
   },
 ): Promise<HostActionResult | HostReachDecline> {
   if (isPcSkillsMethod(action.method)) return executePcSkillsReach(action, deps);
+  if (isPcMcpSyncMethod(action.method)) return executePcMcpSyncReach(action, deps);
   if (isMcpPcMethod(action.method)) return executeMcpPcReach(action, deps);
   const route = action.route;
   const repoKeyOf = deps.repoKeyOf ?? defaultRepoKeyOf;
@@ -659,6 +661,56 @@ async function executePcSkillsReach(
           },
           // Skills reach every box: never answered by a box's auto-approve. An
           // unanswered confirm turns into a no, so this PC's queue moves on.
+          { noAutoApprove: true, ttlMs: PC_SKILLS_CONFIRM_TTL_MS },
+        );
+        return r.answer === 'y' && r.cancelled !== true;
+      },
+    });
+  } finally {
+    unmirror();
+  }
+}
+
+/**
+ * A `pcmcp.*` action: this machine's agent MCP configs, not a box. Routed
+ * only (the hub names the device it means). Export and install ask the owner
+ * here, mirrored to the hub's approvals like `pcskills.*`.
+ */
+async function executePcMcpSyncReach(
+  action: HostAction,
+  deps: Parameters<typeof executeHostReachAction>[1],
+): Promise<HostActionResult | HostReachDecline> {
+  if (!action.route) return { decline: 'an MCP sync action must name the machine it is for' };
+  const method = action.method as PcMcpSyncMethod;
+  const unmirror = deps.hub
+    ? mirrorHostReachPrompts({
+        prompts: deps.prompts,
+        subscribers: deps.subscribers,
+        boxId: action.boxId,
+        actionId: action.id,
+        client: deps.hub,
+        match: (ev) => ev.context?.command === action.method,
+        log: deps.log,
+      })
+    : () => {};
+  try {
+    const hostId = (deps.machineId ?? tryGetMachineId)();
+    return await executePcMcpSyncAction(method, action.params, {
+      ...(hostId ? { hostId } : {}),
+      log: deps.log,
+      confirm: async (p) => {
+        const r = await askPrompt(
+          deps.prompts,
+          deps.subscribers,
+          action.boxId,
+          {
+            kind: 'confirm',
+            message: p.message,
+            ...(p.detail ? { detail: p.detail } : {}),
+            defaultAnswer: 'n',
+            context: { command: p.command },
+          },
+          // Never a box's auto-approve; unanswered turns into a no so the queue moves on.
           { noAutoApprove: true, ttlMs: PC_SKILLS_CONFIRM_TTL_MS },
         );
         return r.answer === 'y' && r.cancelled !== true;

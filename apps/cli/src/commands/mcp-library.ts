@@ -9,17 +9,14 @@ import { Command, InvalidArgumentError } from 'commander';
 import { cancel, confirm, isCancel, log, multiselect, note, select, spinner } from '@clack/prompts';
 import { tableSelect, type TableTone } from '@agentbox/cli-kit';
 import { tryGetMachineId } from '@agentbox/config';
+import { BOX_MCP_RUNNERS, normalizeMcpRunner, type McpPlacement } from '@agentbox/core';
 import {
-  BOX_MCP_RUNNERS,
-  canonicalMcpJson,
-  normalizeMcpRunner,
-  type McpPlacement,
-} from '@agentbox/core';
-import {
+  compareMcpServers,
   defaultMcpPlacement,
   expandMcpVars,
   scanPcMcpServers,
   splitMcpValues,
+  type McpCompareStatus,
   type ScannedMcpServer,
 } from '@agentbox/sandbox-core';
 import type { McpListingView, McpServerRecordView } from '@agentbox/hub-api';
@@ -44,38 +41,24 @@ const STATUS_TEXT: Record<Status, string> = {
   differs: 'Differs',
 };
 
-/** What a box would run, without where it came from or who may see it. */
-function shape(def: {
-  transport: string;
-  command?: string;
-  args?: string[];
-  url?: string;
-  env?: unknown;
-  headers?: unknown;
-}): string {
-  return canonicalMcpJson({
-    transport: def.transport,
-    command: def.command,
-    args: def.args ?? [],
-    url: def.url,
-    env: def.env ?? {},
-    headers: def.headers ?? {},
-  });
-}
+const STATUS_OF = {
+  'local-only': 'only-pc',
+  'hub-only': 'only-hub',
+  same: 'in-sync',
+  differs: 'differs',
+} as const satisfies Record<McpCompareStatus, Status>;
 
+/** This PC's servers beside the hub's: the hub page's comparison (no values on either side). */
 export function compareMcp(listing: McpListingView, scanned: ScannedMcpServer[]): McpRow[] {
-  const rows = new Map<string, McpRow>();
-  for (const pc of scanned) rows.set(pc.name, { name: pc.name, pc, status: 'only-pc' });
-  for (const hub of listing.servers) {
-    const row = rows.get(hub.def.name);
-    if (!row) {
-      rows.set(hub.def.name, { name: hub.def.name, hub, status: 'only-hub' });
-    } else {
-      row.hub = hub;
-      row.status = shape(row.pc!.def) === shape(hub.def) ? 'in-sync' : 'differs';
-    }
-  }
-  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return compareMcpServers(
+    scanned.map((pc) => ({ name: pc.name, def: pc.def, pc })),
+    listing.servers.map((hub) => ({ name: hub.def.name, def: hub.def, hub })),
+  ).map((r) => ({
+    name: r.name,
+    status: STATUS_OF[r.status],
+    ...(r.pc ? { pc: r.pc.pc } : {}),
+    ...(r.hub ? { hub: r.hub.hub } : {}),
+  }));
 }
 
 function target(def: {

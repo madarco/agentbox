@@ -76,6 +76,9 @@ export const permissions = {
   // A person's own skills: the library refuses another person's and the team's.
   manageOwnSkills: ['owner', 'admin', 'member'],
   viewSkills: ['owner', 'admin', 'member'],
+  // The MCP servers library: definitions and their secrets (written, never read back).
+  manageMcp: ['owner', 'admin'],
+  viewMcp: ['owner', 'admin', 'member'],
   // Comparing, pulling and sending skills with an enrolled PC: acts on the owner's machine.
   actOnMachines: ['owner'],
 
