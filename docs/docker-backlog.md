@@ -34,3 +34,27 @@ read hub-side, or a remote hub would apply its own config to a laptop's box.
 **Origin.** Issue #396 asked for this next to the `SYS_PTRACE` fix. The fix shipped
 without it, since the default now covers that case. This stays the escape hatch for
 everything else.
+
+## A hub-built box is polled for a bridge it never runs
+
+**Seen 2026-12-07** on a `docker:hub` box of a control box deployed from a branch: the hub logs
+`[cloud-poller <id>] poll error: socket hang up` and `preview URL recovered (unchanged)` every
+~2 s for the life of the box. The box itself works; the loop is noise and wasted SSH forwards.
+
+**Cause.** A box the control box builds gets `AGENTBOX_CONTROL_PLANE_URL`, so its `agentbox-ctl`
+runs the **forwarder** (`selectInBoxTransport` in `packages/ctl/src/commands/in-box-transport.ts`),
+bound to the box's loopback, and talks to the hub's `/rpc` directly. No `/bridge/*` exists in
+that box. But `registerBoxWithPlane` (`packages/sandbox-cloud/src/cloud-provider.ts`, the create
+and the relaunch paths) still sends `bridgeToken` + `previewUrl` as adoption material, and the
+register handler in `packages/relay/src/server.ts` starts a `CloudBoxPoller` for any `cloud`
+registration that has both. For remote-docker the forward reaches the published `8788`, where
+nothing listens on the container's interface, so docker-proxy resets the connection. The 2 s
+cadence is `tryRecoverPreviewUrl`: an unchanged URL counts as a recovery and zeroes the backoff.
+
+**Likely wider.** Every provider's hub-built box takes the same forwarder path, so e2b, vercel,
+daytona and hetzner boxes on a control box probably poll in vain too (not checked live).
+
+**Fix sketch.** Tell the relay which transport the box runs (a registration field, or "a box
+registered with a lease origin and no bridge"), skip the poller for a forwarder box on every
+register path (create, relaunch, `rehydrateFromState` in `packages/sandbox-docker/src/relay.ts`),
+and keep the backoff growing when a recovery returns the same URL.
