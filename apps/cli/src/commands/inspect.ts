@@ -19,11 +19,15 @@ import { providerTakesLocation } from '../lib/cloud-sizing.js';
 import { fetchBoxListing } from '../control-plane/hub-list.js';
 import { fetchLive, renderLiveSections, renderPersistedSections } from './_status-render.js';
 import { handleLifecycleError } from './_errors.js';
+import type { BoxMcpStatusView } from '@agentbox/hub-api';
+import { fetchBoxMcpQuiet } from './mcp-box.js';
 
 export interface InspectRunOptions {
   json?: boolean;
   watch?: boolean;
   interval?: string;
+  /** `--json` also carries the box's library MCP servers (`status` asks for it). */
+  mcp?: boolean;
 }
 
 function fmtLimit(n: number | null | undefined, unit: string): string {
@@ -345,6 +349,14 @@ function renderCodexActivityCloud(persisted: Awaited<ReturnType<typeof readBoxSt
   return `${c.state}${c.updatedAt ? ` (updated ${c.updatedAt})` : ''}`;
 }
 
+/** `{mcp}` for the JSON output when a hub answered. */
+async function mcpField(
+  view: Promise<BoxMcpStatusView | null>,
+): Promise<{ mcp?: BoxMcpStatusView }> {
+  const v = await view;
+  return v ? { mcp: v } : {};
+}
+
 // `agentbox inspect` was folded into `agentbox status --inspect`; this is the
 // extracted body, called by status.ts with an already-resolved box.
 export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promise<void> {
@@ -367,12 +379,19 @@ export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promi
       // the box record + a probeState (cheap), avoiding heavy SDK round-trips.
       if (opts.json) {
         const live = hubLiveJson(box);
+        const mcp = opts.mcp ? fetchBoxMcpQuiet(box) : Promise.resolve(null);
         const provider = await providerForBox(box);
         const state = await provider.probeState(box);
         const persisted = await readBoxStatus(box);
         process.stdout.write(
           JSON.stringify(
-            { record: box, state, persistedStatus: persisted, ...(await live) },
+            {
+              record: box,
+              state,
+              persistedStatus: persisted,
+              ...(await live),
+              ...(await mcpField(mcp)),
+            },
             null,
             2,
           ) + '\n',
@@ -383,8 +402,12 @@ export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promi
       return;
     }
     if (opts.json) {
-      const [result, live] = await Promise.all([inspectBox(box.id), hubLiveJson(box)]);
-      process.stdout.write(JSON.stringify({ ...result, ...live }, null, 2) + '\n');
+      const [result, live, mcp] = await Promise.all([
+        inspectBox(box.id),
+        hubLiveJson(box),
+        mcpField(opts.mcp ? fetchBoxMcpQuiet(box) : Promise.resolve(null)),
+      ]);
+      process.stdout.write(JSON.stringify({ ...result, ...live, ...mcp }, null, 2) + '\n');
       return;
     }
     process.stdout.write((await renderText(await inspectBox(box.id))) + '\n');

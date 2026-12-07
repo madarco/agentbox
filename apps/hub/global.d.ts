@@ -91,6 +91,11 @@ declare global {
       }
     | undefined;
 
+  // Called after the hub resumes a paused box (lifecycle start/resume,
+  // ensureBoxRunning), set by the host backend. Fire-and-forget.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BOX_RESUMED: ((boxId: string) => void) | undefined;
+
   // The proxy behind `hub`-placement MCP servers and their OAuth logins
   // (docs/mcp-servers-plan.md, Phase 2), set by the custom server.
   // eslint-disable-next-line no-var

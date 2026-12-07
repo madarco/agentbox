@@ -20,6 +20,7 @@ import { prepareBoxTokenAccounts } from './agent-restart';
 import { controlBoxCopyOf, controlBoxCopyRefusal } from './control-box-copy';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
+  boxResumed,
   errMsg,
   findOrHydrateBox,
   providerForBox,
@@ -100,8 +101,10 @@ export function createLifecycleBackend(
           // brings the box up and the agent resumes on next attach.
           const state = await provider.probeState(box);
           if (state !== 'running') {
-            if (state === 'paused') await provider.resume(box);
-            else await provider.start(box);
+            if (state === 'paused') {
+              await provider.resume(box);
+              boxResumed(box);
+            } else await provider.start(box);
             // Refresh the box's SSH-config alias now it's back online (IP may have changed).
             await hubWriteSshConfig(box, provider);
           }
@@ -126,6 +129,7 @@ export function createLifecycleBackend(
         id,
         async (box, provider) => {
           await provider.resume(box);
+          boxResumed(box);
           // Refresh the box's SSH-config alias now it's back online (IP may have changed).
           await hubWriteSshConfig(box, provider);
           // A resumed snapshot may bring back an agent holding that login: it goes too.

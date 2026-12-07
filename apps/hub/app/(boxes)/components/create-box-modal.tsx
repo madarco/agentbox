@@ -83,6 +83,27 @@ interface SkillPreviewRow {
   description: string;
   included: boolean;
   from: 'box' | 'project' | 'workspace' | 'global' | 'default' | 'flags';
+  /** MCP rows only. */
+  placement?: 'box' | 'hub' | 'pc';
+}
+
+const MCP_PLACEMENT_LABEL = { box: 'Box', hub: 'Hub', pc: 'PC' } as const;
+
+/**
+ * `opts.skills` / `opts.mcp` from a picker the user changed. Unticking alone
+ * becomes a skip list, so the bindings keep deciding everything else (an entry
+ * added later still arrives); ticking one the bindings leave out needs the
+ * explicit list, which wins over every binding.
+ */
+function pickedSelection(
+  rows: SkillPreviewRow[],
+  checked: (row: SkillPreviewRow) => boolean,
+): { none?: boolean; include?: string[]; exclude?: string[] } | undefined {
+  const chosen = rows.filter(checked).map((r) => r.name);
+  if (chosen.length === 0) return { none: true };
+  if (rows.some((r) => checked(r) && !r.included)) return { include: chosen };
+  const dropped = rows.filter((r) => !checked(r) && r.included).map((r) => r.name);
+  return dropped.length > 0 ? { exclude: dropped } : undefined;
 }
 
 // Button + modal to create a box. Pass `project` to lock it (project page /
@@ -426,6 +447,8 @@ function CreateBoxModal({
   const [skillPreview, setSkillPreview] = useState<SkillPreviewRow[] | null>(null);
   const [skillPicks, setSkillPicks] = useState<Record<string, boolean> | null>(null);
   const skillRepo = selected?.originUrl ?? '';
+  // A box created for someone else gets that person's own entries, not the caller's.
+  const previewOwner = me && runFor && runFor !== me.user.id ? runFor : '';
   const skillWorkspace = selected?.workspaceId ?? '';
   useEffect(() => {
     let cancelled = false;
@@ -434,6 +457,7 @@ function CreateBoxModal({
     void (async () => {
       try {
         const j = await hubRpc.skills.resolve({
+          ...(previewOwner ? { ownerUserId: previewOwner } : {}),
           ...(skillRepo ? { repo: skillRepo } : {}),
           ...(skillWorkspace ? { workspaceId: skillWorkspace } : {}),
         });
@@ -447,8 +471,35 @@ function CreateBoxModal({
     return () => {
       cancelled = true;
     };
-  }, [projectId, skillRepo, skillWorkspace]);
+  }, [projectId, skillRepo, skillWorkspace, previewOwner]);
   const skillChecked = (row: SkillPreviewRow): boolean => skillPicks?.[row.name] ?? row.included;
+  // The library MCP servers, the same way (`kind=mcp`), mapped to `opts.mcp`.
+  const [mcpPreview, setMcpPreview] = useState<SkillPreviewRow[] | null>(null);
+  const [mcpPicks, setMcpPicks] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setMcpPreview(null);
+    setMcpPicks(null);
+    void (async () => {
+      try {
+        const j = await hubRpc.skills.resolve({
+          kind: 'mcp',
+          ...(previewOwner ? { ownerUserId: previewOwner } : {}),
+          ...(skillRepo ? { repo: skillRepo } : {}),
+          ...(skillWorkspace ? { workspaceId: skillWorkspace } : {}),
+        });
+        if (!cancelled && j.library && j.skills.length > 0) {
+          setMcpPreview(j.skills.map((r) => ({ ...r, description: '' })));
+        }
+      } catch {
+        // Best-effort: without it the box gets what the bindings resolve to.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, skillRepo, skillWorkspace, previewOwner]);
+  const mcpChecked = (row: SkillPreviewRow): boolean => mcpPicks?.[row.name] ?? row.included;
   // The backup Start-from names, or null for a plain create. Everything a
   // restore decides for you branches on this.
   const restoring = (() => {
@@ -850,6 +901,7 @@ function CreateBoxModal({
           promptAnswers?: PromptAnswer[];
           accounts?: Record<string, string>;
           skills?: { none?: boolean; include?: string[]; exclude?: string[] };
+          mcp?: { none?: boolean; include?: string[]; exclude?: string[] };
         } = {};
         // Only an explicit pick: silence lets the hub apply `<agent>.account`.
         // Never with a restore, which hides the picker: the bundle decides.
@@ -860,17 +912,15 @@ function CreateBoxModal({
         // against the question the create actually asks, so a stale one is
         // refused rather than applied to a different question.
         if (promptAnswers.length > 0) opts.promptAnswers = promptAnswers;
-        // Only a set the user changed. Unticking alone becomes a skip list, so
-        // the bindings keep deciding everything else (a skill added later still
-        // arrives); ticking one the bindings leave out needs the explicit list,
-        // which wins over every binding. Never with a restore (the bundle decides).
+        // Only a set the user changed (pickedSelection). Never with a restore
+        // (the bundle decides).
         if (skillPreview && skillPicks && !restoring) {
-          const chosen = skillPreview.filter(skillChecked).map((r) => r.name);
-          const added = skillPreview.some((r) => skillChecked(r) && !r.included);
-          const dropped = skillPreview.filter((r) => !skillChecked(r) && r.included);
-          if (chosen.length === 0) opts.skills = { none: true };
-          else if (added) opts.skills = { include: chosen };
-          else if (dropped.length > 0) opts.skills = { exclude: dropped.map((r) => r.name) };
+          const sel = pickedSelection(skillPreview, skillChecked);
+          if (sel) opts.skills = sel;
+        }
+        if (mcpPreview && mcpPicks && !restoring) {
+          const sel = pickedSelection(mcpPreview, mcpChecked);
+          if (sel) opts.mcp = sel;
         }
         // Sent only when it differs from what the API would derive on its own.
         // Silence is not `false`: it lets the hub's `box.persistent` decide,
@@ -1399,6 +1449,44 @@ function CreateBoxModal({
                               {row.description ? (
                                 <span className="truncate font-mono text-xs text-muted-foreground">
                                   {row.description}
+                                </span>
+                              ) : null}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  {/* Library MCP servers, prefilled the same way. */}
+                  {mcpPreview && !restoring ? (
+                    <div role="group" aria-label="MCP servers" className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-secondary-foreground">
+                        MCP servers
+                      </span>
+                      <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
+                        {mcpPreview.map((row) => (
+                          <label key={row.name} className="flex items-start gap-2.5">
+                            <input
+                              type="checkbox"
+                              checked={mcpChecked(row)}
+                              onChange={(e) =>
+                                setMcpPicks((prev) => ({
+                                  ...(prev ?? {}),
+                                  [row.name]: e.target.checked,
+                                }))
+                              }
+                              className="mt-0.5 h-4 w-4 flex-none accent-primary"
+                            />
+                            <span className="text-xs font-medium text-secondary-foreground">
+                              {row.name}
+                              {row.placement ? (
+                                <span className="ml-1.5 rounded border border-border px-1 py-px font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+                                  {MCP_PLACEMENT_LABEL[row.placement]}
+                                </span>
+                              ) : null}
+                              {row.from !== 'default' ? (
+                                <span className="ml-1.5 font-mono text-muted-foreground">
+                                  ({row.included ? 'on' : 'off'} by {row.from} binding)
                                 </span>
                               ) : null}
                             </span>

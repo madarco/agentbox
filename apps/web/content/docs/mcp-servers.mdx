@@ -100,7 +100,20 @@ agentbox create --no-mcp               # none
 
 The flags are on `create` and every agent command, and are recorded on the box. Bindings per project, workspace or box use the skills bindings routes with `kind=mcp` (`PUT /api/v1/skill-bindings?kind=mcp&scope=project&scopeId=github.com/acme/web`). The order is the same as for [skills](/docs/skills): box beats the create flags, which beat project, workspace and global.
 
-The hub API (`GET /api/v1/boxes`) shows each box's servers as `mcpServers: [{name, placement, behind}]`. `behind` means the library changed since the box last read its set.
+In the hub's web UI, the create dialog lists the library's servers under **MCP servers**, next to Skills, prefilled from the bindings for the project and workspace. Untick a server to leave it out of this box, or tick one the bindings leave out; an untouched list sends nothing and the bindings decide.
+
+## A box's servers
+
+The box page has an **MCP servers** section: each server with its placement (`Box`, `Hub`, `PC`), whether the box holds it, the box's last call to it (hub and PC servers, since the hub started), and an on / off / inherit choice for this box only. On and off are box-scope bindings, so they beat the create flags and the project, workspace and global bindings; changing one needs an admin.
+
+A change reaches a running box at its next sync. **Sync now** runs `agentbox-ctl mcp sync` in the box (any member may): the box re-reads its set and running agents refresh their tool lists, so a server turned off is gone from the agent without restarting it. A box that is not running is not started: a stopped box reads its set when it starts, and the hub syncs a paused box when it resumes it. From a terminal:
+
+```bash
+agentbox mcp sync my-box      # the same sync
+agentbox status my-box        # ends with an MCP SERVERS section
+```
+
+A server is **behind** when the box's next sync changes it: it was turned off or unbound for the box (removed), newly bound (added), moved to another placement, or, for a `box` server, its definition or key changed. A new key on a `hub` or `pc` server does not make a box behind, since the box reaches it by name. The hub API shows each box's servers as `mcpServers: [{name, placement, behind}]` on `GET /api/v1/boxes`, and the running boxes behind (with the servers each would gain or lose) under `boxes` on `GET /api/v1/mcp-status`. A box that has not read its servers from the hub yet is behind on everything it would get.
 
 ## Inside a box
 
@@ -309,9 +322,11 @@ The library is under `/api/v1/mcp/` (`GET /mcp/servers`, `GET|PUT|PATCH|DELETE /
 | `POST /api/v1/mcp/servers/{name}/oauth/start`  | start a login: the authorization URL                                                         |
 | `POST /api/v1/mcp/servers/{name}/oauth/finish` | finish one from a pasted `callbackUrl` (or `state` and `code`)                               |
 | `DELETE /api/v1/mcp/servers/{name}/oauth`      | forget the hub's login                                                                       |
-| `GET /api/v1/mcp-status`                       | the servers that need a key or a login, for the tray                                         |
+| `GET /api/v1/mcp-status`                       | the servers that need a key or a login, and the boxes behind, for the tray                   |
 | `GET /api/v1/mcp/machines/{id}/compare`        | the library next to one computer's servers (`/skill-machines` lists them); no values         |
 | `POST /api/v1/mcp/machines/{id}/pull`          | `{names}`: pull those servers from the computer, with their keys                             |
 | `POST /api/v1/mcp/machines/{id}/send`          | `{names, targets, overwrite?}`: write them into the computer's configs named in `targets`    |
+| `GET /api/v1/boxes/{id}/mcp`                   | a box's servers: held, wanted, behind, the box binding, the last call                        |
+| `POST /api/v1/boxes/{id}/mcp/sync`             | sync a running box now (members may)                                                         |
 
-Writes need an admin; comparing, pulling and sending need the owner. No route returns a secret value or a token.
+Writes need an admin, except a box's sync (any member); comparing, pulling and sending need the owner. No route returns a secret value or a token.

@@ -10,7 +10,7 @@ import * as servers from '../app/(mcp)/api/v1/mcp/servers/route';
 import * as server from '../app/(mcp)/api/v1/mcp/servers/[name]/route';
 import * as secrets from '../app/(mcp)/api/v1/mcp/servers/[name]/secrets/route';
 import * as seed from '../app/(mcp)/api/v1/mcp/seed/route';
-import { readBoxMcpServers } from '../app/(mcp)/lib/box-mcp';
+import { createBoxMcpBackend } from '../app/(mcp)/lib/box-mcp-backend';
 import * as bindings from '../app/(skills)/api/v1/skill-bindings/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
@@ -202,7 +202,15 @@ describe('POST /api/v1/mcp/seed and Box.mcpServers', () => {
         JSON.stringify({ at: 'x', servers: { linear: { version: 'old', placement: 'box' } } }),
       ),
     );
-    const map = await readBoxMcpServers(store);
+    const map = await createBoxMcpBackend({
+      store: () => store,
+      registration: async () => undefined,
+      boxIds: async () => ['b1'],
+      probeState: async () => 'running',
+      exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+      lastCalls: () => new Map(),
+      log: () => undefined,
+    }).boxMcpServers();
     expect(map.get('b1')).toEqual([{ name: 'linear', placement: 'box', behind: true }]);
   });
 });
