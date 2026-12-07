@@ -113,7 +113,11 @@ export function spawnDockerLogin(dockerArgv: string[]): LoopbackLoginProcess {
   child.stdout?.on('data', emit);
   child.stderr?.on('data', emit);
   const exited = new Promise<number>((resolve) => {
-    child.once('error', () => resolve(1));
+    child.once('error', (err) => {
+      // No docker binary, for one: say so instead of a bare exit code.
+      for (const l of listeners) l(`docker: ${err.message}\n`);
+      resolve(1);
+    });
     child.once('exit', (code) => resolve(typeof code === 'number' ? code : 1));
   });
   return {
@@ -280,6 +284,16 @@ export async function runLoopbackLogin(opts: LoopbackLoginOptions): Promise<Loop
         : fail('bind-failed', `could not listen on port ${String(cb.port)}: ${fwd.message}`);
     }
     forward = fwd.forward;
+    // A cancel or an exit while the port was being bound: never show (or open) a dead URL.
+    const early = pending();
+    if (early?.kind === 'abort') return fail('cancelled', 'sign-in cancelled');
+    if (early?.kind === 'exit' && early.code !== 0) {
+      const tail = outputTail(output);
+      return fail(
+        'failed',
+        `${opts.agent} login exited with code ${String(early.code)}${tail ? ` — ${tail}` : ''}`,
+      );
+    }
     opts.onUrl(url, cb.port);
 
     // 3. The login's exit, after the browser has been through the callback.
