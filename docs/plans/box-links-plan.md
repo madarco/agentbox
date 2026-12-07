@@ -113,6 +113,12 @@ the redirect is plain `http://` to `localhost`, `127.0.0.1` or `[::1]` with an e
 port of at least 1024. The link itself pointing at loopback is a dev server, not a
 callback.
 
+Both pieces live in `@agentbox/sandbox-core` (moved from the relay) because a CLI
+login uses them too: `agentbox codex login --browser` and `credentials add|renew
+codex … --browser` run Codex's native browser login in a throwaway container and
+carry its `localhost:1455` callback in through the same forward
+(`runLoopbackLogin` in `@agentbox/cli-kit`, dialing with `dockerPortPipeArgv`).
+
 ### The forward (`packages/sandbox-core/src/link-forward.ts`)
 
 `openCallbackForward({port, path, dial})` binds `127.0.0.1:<port>` (and `[::1]:<port>`

@@ -93,6 +93,7 @@ Credentials are handled on the host and seeded into every box (macOS Keychain do
 ```bash
 agentbox claude login                 # sign in once, reused by every box
 agentbox codex login                  # device-auth flow for Codex
+agentbox codex login --browser        # Codex's own browser sign-in (device code turned off)
 agentbox opencode login -- --provider anthropic
 agentbox pi login                     # opens Pi's TUI; run /login, then /exit
 ```
@@ -113,6 +114,32 @@ Two escape hatches:
 
 - `--interactive` hands your terminal to the agent's own login TUI — the old behavior. Use it for a login method the guided prompt can't drive (an exotic `agentbox claude login -- --sso`, or OpenCode's GitHub Copilot picker, which AgentBox falls back to automatically).
 - `--headless` (claude, and the automatic choice with no TTY) prints the URL and a greppable `AGENTBOX_LOGIN_URL=` marker, then you finish with `agentbox claude login --code <CODE>` — so an orchestrating agent can drive the sign-in. Codex's device-code flow needs no keystroke at all, so it already works without a terminal.
+- `--browser` (codex) runs Codex's own browser sign-in instead of the device code, for a ChatGPT account or workspace that has device-code sign-in turned off. See [Codex's browser sign-in](#codexs-browser-sign-in).
+
+### Codex's browser sign-in
+
+`codex login` on a desktop listens on `localhost:1455` and opens an authorize
+page that sends your browser back to that port. In a container that listener is
+out of your browser's reach, so with `--browser` AgentBox listens on
+`localhost:1455` on your computer for the length of the sign-in and forwards
+the callback into the login container. It opens the page in your default
+browser and also prints it, so you can paste it into another one.
+
+```bash
+agentbox codex login --browser                          # the default account
+agentbox credentials add codex work --browser           # a named account (implies --login)
+agentbox credentials renew codex work --browser         # sign it in again, then push it to its boxes
+```
+
+It never falls back to the device code. The sign-in stops with an error, and
+leaves nothing behind (no login container, no half-made account), when port
+1455 is already taken on your computer, when you deny the approval or press
+Ctrl+C, when nobody approves within 10 minutes, or when Codex exits without
+writing a new ChatGPT login. A named account is signed in against its own
+volume only: the default login is never read or changed. `--browser` needs a
+browser on the computer where you run the command, so it does not go with
+`--headless`, `--code`, `--interactive` or `--skip-sign-in`; on a remote machine
+use the device code.
 
 ```console
 $ agentbox claude
@@ -136,6 +163,7 @@ box onto it or remove it; Esc or `q` quits. Each action is also a subcommand:
 ```bash
 agentbox credentials add claude work --login                  # a second subscription login
 agentbox credentials add codex work --login
+agentbox credentials add codex work2 --browser              # codex's browser sign-in, not a device code
 agentbox credentials add claude ci --setup-token              # paste a `claude setup-token` token
 agentbox credentials add claude overflow --api-key            # paste an API key
 ```
