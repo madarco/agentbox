@@ -754,8 +754,10 @@ supported" error so the in-box RPC unblocks):
   older git keeps whatever the clone set). A
   bundle fetch that fails counts every required commit as missing (a failed
   connectivity check has already written its objects), and a tag is created
-  only when it peels to an object the box has. Round 2 ships the full history
-  of every branch still missing, once. The box-side
+  only when it peels to an object the box has. The box script reports missing
+  commits by exit 3 and by a marker line on stdout; the relay goes to round 2
+  on either, so a backend that loses the exit code cannot skip the retry.
+  Round 2 ships the full history of every branch still missing, once. The box-side
   files are named per RPC (`/tmp/agentbox-rpc-fetch-<token>.*`), and the
   temporary object refs are dropped even when the final transaction fails
   (`packages/relay/src/fetch-bundle.ts`).
@@ -1792,6 +1794,13 @@ With a control box configured, cloud-box **management** runs on the control box
 - **`download.env|config|claude`** for cloud isn't implemented — those
   source paths live in per-agent volumes that need a separate route.
   `download.workspace` works.
+- **Login shells change a `set -e` script's exit code**: hetzner, vercel
+  and e2b run box commands with `bash -lc`. There `exit N` first sources
+  `~/.bash_logout`, and Debian's runs `clear_console`, which fails without a
+  console; under `set -e` the script then exits 1, whatever N was (`exit 0`
+  included). A script that signals with a specific exit code must `set +e`
+  before its `exit`, as the fetch apply script does. The other `set -e`
+  scripts the relay and sandbox-cloud send were not audited for this.
 
 ## 6. CLI surface reference (cloud-routed)
 
