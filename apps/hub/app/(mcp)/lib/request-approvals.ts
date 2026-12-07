@@ -4,7 +4,7 @@
 // job's approval, so the approvals page, the tray and `agentbox` footers list
 // it with no code of their own. A yes there is the answer route's approve, a no
 // its remembered no; a dismissal leaves the request pending.
-import type { McpLibraryStore } from '@agentbox/core';
+import { printableMcpText, type McpLibraryStore } from '@agentbox/core';
 import type { McpRequestView } from '@agentbox/hub-api';
 import type { RelayServerHandle } from '@agentbox/relay';
 import { answerMcpRequest, pendingMcpRequests } from './requests';
@@ -12,6 +12,7 @@ import { answerMcpRequest, pendingMcpRequests } from './requests';
 type Mailbox = Pick<RelayServerHandle, 'prompts' | 'subscribers'>;
 
 export const MCP_REQUEST_BOX_PREFIX = 'mcp-request:';
+export const MCP_REQUEST_PROMPT_PREFIX = 'mcp-request-';
 
 export interface McpRequestApprovalsDeps {
   store: () => McpLibraryStore | null | undefined;
@@ -24,8 +25,10 @@ function promptText(v: McpRequestView): { message: string; detail: string } {
     v.secretKeys.length > 0 ? ` Keys to set in the library after: ${v.secretKeys.join(', ')}.` : '';
   const conflict = v.conflict ? ` A yes is refused now: ${v.conflict}.` : '';
   return {
-    message: `${project} asks for MCP server ${v.name}`,
-    detail: `${v.summary}. From ${v.origin}. Yes adds it to the hub library and binds it to this project's boxes; no is remembered until the request changes.${keys}${conflict}`,
+    message: printableMcpText(`${project} asks for MCP server ${v.name}`),
+    detail: printableMcpText(
+      `${v.summary}. From ${v.origin}. Yes adds it to the hub library and binds it to this project's boxes; no is remembered until the request changes.${keys}${conflict}`,
+    ),
   };
 }
 
@@ -63,13 +66,7 @@ export class McpRequestApprovals {
     const live = new Set(pending.map((p) => p.view.id));
     for (const [reqId, promptId] of this.parked) {
       if (live.has(reqId)) continue;
-      this.parked.delete(reqId);
-      this.withdrawn.add(promptId);
-      if (mailbox.prompts.resolve(promptId, 'n', true)) {
-        mailbox.subscribers.broadcast(`${MCP_REQUEST_BOX_PREFIX}${reqId}`, 'prompt-resolved', {
-          id: promptId,
-        });
-      }
+      this.withdraw(reqId, promptId);
     }
     for (const { view, organizationId } of pending) {
       if (this.parked.has(view.id)) continue;
@@ -77,9 +74,53 @@ export class McpRequestApprovals {
     }
   }
 
+  /**
+   * `POST /approvals/{id}/answer` for a request's approval: answered through
+   * the request logic (who may answer, conflicts, missing keys), so its error
+   * and its missing keys reach whoever answered. A dismissal is not handled
+   * here: it leaves the request pending.
+   */
+  async answerFromApproval(
+    promptId: string,
+    answer: 'y' | 'n',
+    ctx: {
+      organizationId?: string;
+      answeredBy?: string | null;
+      mayAnswer?: (repoKey: string) => Promise<boolean>;
+    },
+  ): Promise<{ handled: false } | { handled: true; missingSecrets: string[] }> {
+    if (!promptId.startsWith(MCP_REQUEST_PROMPT_PREFIX)) return { handled: false };
+    const store = this.deps.store();
+    if (!store) return { handled: false };
+    const reqId = promptId.slice(MCP_REQUEST_PROMPT_PREFIX.length);
+    const res = await answerMcpRequest(store, reqId, {
+      approve: answer === 'y',
+      ...(ctx.answeredBy ? { answeredBy: ctx.answeredBy } : {}),
+      ...(ctx.organizationId ? { organizationId: ctx.organizationId } : {}),
+      ...(ctx.mayAnswer ? { mayAnswer: ctx.mayAnswer } : {}),
+    });
+    this.withdraw(reqId, promptId);
+    await this.sync();
+    return { handled: true, missingSecrets: res.missingSecrets };
+  }
+
+  private withdraw(reqId: string, promptId: string): void {
+    const mailbox = this.mailbox;
+    if (this.parked.get(reqId) === promptId) this.parked.delete(reqId);
+    if (!mailbox) return;
+    this.withdrawn.add(promptId);
+    if (mailbox.prompts.resolve(promptId, 'n', true)) {
+      mailbox.subscribers.broadcast(`${MCP_REQUEST_BOX_PREFIX}${reqId}`, 'prompt-resolved', {
+        id: promptId,
+      });
+    } else {
+      this.withdrawn.delete(promptId);
+    }
+  }
+
   private park(mailbox: Mailbox, v: McpRequestView, organizationId?: string): void {
     const boxId = `${MCP_REQUEST_BOX_PREFIX}${v.id}`;
-    const promptId = `mcp-request-${v.id}`;
+    const promptId = `${MCP_REQUEST_PROMPT_PREFIX}${v.id}`;
     const { message, detail } = promptText(v);
     const ev = {
       id: promptId,

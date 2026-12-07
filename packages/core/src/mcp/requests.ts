@@ -9,6 +9,9 @@ import { createHash } from 'node:crypto';
 import {
   BOX_MCP_RUNNERS,
   canonicalMcpJson,
+  credentialIn,
+  looksLikeMcpSecretValue,
+  looksLikeSecretKey,
   MCP_SECRET_KEY_RE,
   mcpPlainSecretProblem,
   mcpSecretRefs,
@@ -122,9 +125,34 @@ function stringMap(v: unknown, what: string): Result<Record<string, string>> {
 }
 
 /**
- * `${VAR}` in a value becomes a secret reference named after its env or header
- * key: the request never carries a value from anyone's environment, and the
- * key is what the library asks a person to set.
+ * Whether a request's env or header value must not travel: a `${VAR}`
+ * reference, or a value the Phase 1 seed would store as a secret (a secret-named
+ * key, a value shaped like a token or credential). Such a value becomes a
+ * `{secret: KEY}` reference and is dropped: the request names the key, a
+ * person sets its value in the library.
+ */
+export function mcpRequestValueIsSecret(
+  key: string,
+  value: string,
+  what: 'env' | 'headers',
+): boolean {
+  return (
+    VAR_REF.test(value) ||
+    looksLikeSecretKey(key) ||
+    looksLikeMcpSecretValue(value) ||
+    credentialIn(value) !== null ||
+    (what === 'headers' && /^(authorization|cookie|proxy-authorization)$/i.test(key))
+  );
+}
+
+/** Control characters out: a name or command a repo wrote must not drive the terminal. */
+export function printableMcpText(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '?');
+}
+
+/**
+ * Each value becomes a literal or, when it must not travel
+ * ({@link mcpRequestValueIsSecret}), a secret reference named after its key.
  */
 function requestValues(
   values: Record<string, string>,
@@ -137,7 +165,7 @@ function requestValues(
     if (!MCP_SECRET_KEY_RE.test(key))
       return { ok: false, error: `${what} key '${key}' is not valid` };
     const value = values[key]!;
-    out[key] = VAR_REF.test(value) ? { secret: key } : { literal: value };
+    out[key] = mcpRequestValueIsSecret(key, value, what) ? { secret: key } : { literal: value };
   }
   return { ok: true, value: out };
 }
@@ -229,7 +257,11 @@ export function parseMcpRequestEntry(
  * project server of `repoKey` with no credential in a plain field, and its
  * placement is the one {@link requestMcpPlacement} gives, whatever was sent.
  */
-export function parseMcpRequestWire(raw: unknown, repoKey: string): Result<McpRequest> {
+export function parseMcpRequestWire(
+  raw: unknown,
+  repoKey: string,
+  organizationId?: string,
+): Result<McpRequest> {
   if (!isRecord(raw)) return { ok: false, error: 'a request must be an object' };
   const nameProblem = mcpServerNameProblem(raw.name);
   if (nameProblem) return { ok: false, error: nameProblem };
@@ -256,10 +288,24 @@ export function parseMcpRequestWire(raw: unknown, repoKey: string): Result<McpRe
     ...(d.url !== undefined ? { url: d.url } : {}),
     ...(d.env !== undefined ? { env: d.env } : {}),
     ...(d.headers !== undefined ? { headers: d.headers } : {}),
-    source: { kind: 'project', repoKey },
+    source: { kind: 'project', repoKey, ...(organizationId ? { organizationId } : {}) },
   };
   if (d.name !== undefined && d.name !== name) {
     return { ok: false, error: `${name}: def names '${String(d.name)}'` };
+  }
+  // The CLI already sent references only; a client that did not is not trusted
+  // with the rule: a value that must not travel is dropped here as well.
+  for (const what of ['env', 'headers'] as const) {
+    const map = picked[what];
+    if (!isRecord(map)) continue;
+    const next: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(map)) {
+      next[k] =
+        isRecord(v) && typeof v.literal === 'string' && mcpRequestValueIsSecret(k, v.literal, what)
+          ? { secret: k }
+          : v;
+    }
+    picked[what] = next;
   }
   const first = parseMcpServerInput(picked);
   if (!first.ok) return { ok: false, error: `${name}: ${first.error}` };
@@ -333,14 +379,17 @@ export function sameMcpServer(
 
 /**
  * What a yes may do with a library that already has a server of that name:
- * `store` it (the name is free, or holds this project's earlier version),
+ * `store` it (the name is free, or holds this project's own earlier version),
  * `reuse` it (the same server), or refuse. A request never changes a server
- * someone else put in the library.
+ * someone else put in the library, one an admin edited since, or one anything
+ * else is bound to (`boundElsewhere`: another project, a workspace, a box, the
+ * global scope), whose boxes would otherwise run the new command unasked.
  */
 export function mcpRequestLibraryAction(
   repoKey: string,
   req: McpRequest,
   existing: McpServerDef | null,
+  opts: { organizationId?: string; boundElsewhere?: string | null } = {},
 ): { action: 'store' | 'reuse' } | { action: 'refuse'; reason: string } {
   if (req.body.kind === 'bind') {
     return existing
@@ -349,18 +398,35 @@ export function mcpRequestLibraryAction(
   }
   if (!existing) return { action: 'store' };
   if (sameMcpServer(existing, req.body.def)) return { action: 'reuse' };
-  if (existing.source.kind === 'project' && existing.source.repoKey === repoKey) {
-    return { action: 'store' };
+  const src = existing.source;
+  const ours =
+    src.kind === 'project' &&
+    src.repoKey === repoKey &&
+    (src.organizationId ?? '') === (opts.organizationId ?? '');
+  if (!ours) {
+    return {
+      action: 'refuse',
+      reason: `the hub library already has another server called '${req.name}'; rename it in the project's file to request it`,
+    };
   }
-  return {
-    action: 'refuse',
-    reason: `the hub library already has another server called '${req.name}'; rename it in the project's file to request it`,
-  };
+  if (src.edited) {
+    return {
+      action: 'refuse',
+      reason: `an admin changed '${req.name}' in the hub library since it was approved; change it there, or rename it in the project's file`,
+    };
+  }
+  if (opts.boundElsewhere) {
+    return {
+      action: 'refuse',
+      reason: `'${req.name}' is also bound to ${opts.boundElsewhere}; changing it would change their boxes too. Rename it in the project's file, or unbind it there first`,
+    };
+  }
+  return { action: 'store' };
 }
 
 /** Short, value-free lines for a prompt: transport, what runs, key names. */
 export function describeMcpRequest(req: Pick<McpRequest, 'name' | 'body'>): string {
-  if (req.body.kind === 'bind') return `${req.name}  (the hub library's server)`;
+  if (req.body.kind === 'bind') return printableMcpText(`${req.name}  (the hub library's server)`);
   const def = req.body.def;
   let runs = [def.command ?? '', ...(def.args ?? [])].join(' ').trim();
   if (def.url) {
@@ -371,5 +437,7 @@ export function describeMcpRequest(req: Pick<McpRequest, 'name' | 'body'>): stri
     }
   }
   const keys = mcpSecretRefs(def);
-  return `${req.name}  ${def.transport}  ${runs}  (${def.placement})${keys.length > 0 ? `  keys: ${keys.join(', ')}` : ''}`;
+  return printableMcpText(
+    `${req.name}  ${def.transport}  ${runs}  (${def.placement})${keys.length > 0 ? `  keys: ${keys.join(', ')}` : ''}`,
+  );
 }

@@ -7,17 +7,22 @@
 import { readFileSync } from 'node:fs';
 import { Command, InvalidArgumentError } from 'commander';
 import { isCancel, password } from '@clack/prompts';
-import { MCP_SECRET_KEY_RE } from '@agentbox/core';
+import { MCP_SECRET_KEY_RE, printableMcpText } from '@agentbox/core';
 import type { McpRequestView } from '@agentbox/hub-api';
 import { withHubClient } from '../control-plane/with-hub.js';
 import type { HubApiClient } from '../control-plane/hub-api-client.js';
 import { workspaceHub } from '../lib/workspace-ref.js';
 import { MCP_NAME_RE } from '../lib/mcp/selection.js';
+import { missingKeysText } from '../lib/mcp/requests-gate.js';
 
 const STATES = ['pending', 'approved', 'declined', 'all'] as const;
 type StateFilter = (typeof STATES)[number];
 
 function row(v: McpRequestView): string {
+  return rowText(v).split('\n').map(printableMcpText).join('\n');
+}
+
+function rowText(v: McpRequestView): string {
   const project = v.projectLabel ? `${v.projectLabel} (${v.project})` : v.project;
   const flags = [v.changed ? 'changed' : '', v.conflict ? `conflict: ${v.conflict}` : '']
     .filter(Boolean)
@@ -72,10 +77,7 @@ function answerCommand(name: 'approve' | 'decline'): Command {
         );
         return;
       }
-      process.stdout.write(`${v.name}: bound to ${v.project}\n`);
-      for (const key of res.missingSecrets) {
-        process.stdout.write(`  set ${key}: agentbox mcp secret ${v.name} ${key}\n`);
-      }
+      process.stdout.write(`${v.name}: bound to ${v.project}${missingKeysText(v.name, res)}\n`);
     });
   });
 }

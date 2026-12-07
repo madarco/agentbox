@@ -2261,7 +2261,7 @@ export class HubApiClient {
   answerMcpRequest(
     id: string,
     body: { approve: boolean; remember?: boolean },
-  ): Promise<{ request: McpRequestView; missingSecrets: string[] }> {
+  ): Promise<{ request: McpRequestView; missingSecrets: string[]; canSetSecrets: boolean }> {
     return this.call((api) => api.mcp.requestAnswer({ params: { id }, body }));
   }
 

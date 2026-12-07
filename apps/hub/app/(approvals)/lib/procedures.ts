@@ -7,6 +7,7 @@ import { timeParam } from '@/lib/time-param';
 import { redactRepoUrlsForRole } from '@/lib/box-redaction';
 import { hub } from '@/lib/orpc';
 import { approvalsForCaller } from './approval-owners';
+import { mayAnswerFor } from '@/app/(mcp)/lib/request-access';
 
 const withBackend = hub.middleware(async ({ next }) => {
   const backend = globalThis.__AGENTBOX_HUB_BACKEND;
@@ -52,6 +53,35 @@ export const approvalsRouter = hub.approvals.router({
     .use(withBackend)
     .use(jsonObjectBody)
     .handler(async ({ context, input }) => {
+      // An MCP project request's approval is answered by the request logic,
+      // so a conflict or a missing permission is this call's error.
+      const requests = globalThis.__AGENTBOX_HUB_MCP_PROXY?.requests;
+      if (requests && input.cancelled !== true) {
+        let mcp: Awaited<ReturnType<typeof requests.answerFromApproval>>;
+        try {
+          mcp = await requests.answerFromApproval(input.id, input.answer, {
+            organizationId: context.organizationId,
+            answeredBy: context.userId,
+            mayAnswer: mayAnswerFor(context),
+          });
+        } catch (err) {
+          if (err instanceof Error && err.name === 'McpRequestError') {
+            const code = (
+              err as Error & {
+                code: 'invalid_request' | 'forbidden' | 'not_found' | 'conflict';
+              }
+            ).code;
+            throw apiError(code, err.message);
+          }
+          throw err;
+        }
+        if (mcp.handled) {
+          return {
+            ok: true as const,
+            ...(mcp.missingSecrets.length > 0 ? { missingSecrets: mcp.missingSecrets } : {}),
+          };
+        }
+      }
       const res = await context.backend.answerApproval(
         input.id,
         input.answer,

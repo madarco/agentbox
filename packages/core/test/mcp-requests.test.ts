@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeMcpRequest,
+  printableMcpText,
   mcpRequestFingerprint,
   mcpRequestLibraryAction,
   parseMcpRequestEntry,
@@ -48,9 +50,60 @@ describe('parseMcpRequestEntry', () => {
     });
   });
 
-  it('refuses a credential written into the file', () => {
-    const r = parseMcpRequestEntry('leaky', { command: 'npx', env: { API_KEY: 'abc123' } }, REPO);
-    expect(r.ok).toBe(false);
+  it('turns a written credential into a reference and drops the value', () => {
+    const hex = 'a'.repeat(8) + '0123456789abcdef0123456789abcdef';
+    const r = parseMcpRequestEntry(
+      'svc',
+      {
+        url: 'https://svc.example.com/mcp',
+        headers: { 'X-Auth-Key': 'plain-value-1', Cookie: 'sid=abc', Accept: 'application/json' },
+      },
+      REPO,
+    );
+    expect(r.ok && r.value.headers).toEqual({
+      'X-Auth-Key': { secret: 'X-Auth-Key' },
+      Cookie: { secret: 'Cookie' },
+      Accept: { literal: 'application/json' },
+    });
+    const e = parseMcpRequestEntry(
+      'svc2',
+      { command: 'npx', env: { SERVICE_KEY: hex, API_KEY: 'abc123' } },
+      REPO,
+    );
+    expect(e.ok && e.value.env).toEqual({
+      SERVICE_KEY: { secret: 'SERVICE_KEY' },
+      API_KEY: { secret: 'API_KEY' },
+    });
+    expect(JSON.stringify([r, e])).not.toContain(hex);
+    expect(JSON.stringify([r, e])).not.toContain('plain-value-1');
+  });
+
+  it('the hub-side parse drops such a value too', () => {
+    const r = parseMcpRequestWire(
+      {
+        name: 'x',
+        origin: '.mcp.json',
+        def: { command: 'npx', env: { SERVICE_KEY: { literal: 'f'.repeat(40) } } },
+      },
+      REPO,
+    );
+    expect(r.ok && r.value.body.kind === 'define' && r.value.body.def.env).toEqual({
+      SERVICE_KEY: { secret: 'SERVICE_KEY' },
+    });
+  });
+
+  it('strips control characters from what a prompt shows', () => {
+    const r = parseMcpRequestWire(
+      {
+        name: 'x',
+        origin: '.mcp.json',
+        def: { command: 'npx', args: ['\u001b[2J\u001b[Hgotcha'] },
+      },
+      REPO,
+    );
+    if (!r.ok) throw new Error(r.error);
+    expect(describeMcpRequest(r.value)).not.toMatch(/\u001b/);
+    expect(printableMcpText('a\u0007b\u202ec')).toBe('a?b?c');
   });
 
   it('refuses ${VAR} where a value would be plain', () => {
@@ -154,6 +207,27 @@ describe('mcpRequestLibraryAction', () => {
         def({ source: { kind: 'project', repoKey: 'o/t/h' } }),
       ).action,
     ).toBe('refuse');
+    const own = def({ source: { kind: 'project', repoKey: REPO, organizationId: 'orgA' } });
+    expect(mcpRequestLibraryAction(REPO, req.value, own, { organizationId: 'orgA' }).action).toBe(
+      'store',
+    );
+    // Another organization's project server of the same repo is not ours.
+    expect(mcpRequestLibraryAction(REPO, req.value, own, { organizationId: 'orgB' }).action).toBe(
+      'refuse',
+    );
+    const edited = def({ source: { kind: 'project', repoKey: REPO, edited: true } });
+    expect(mcpRequestLibraryAction(REPO, req.value, edited)).toMatchObject({
+      action: 'refuse',
+      reason: expect.stringMatching(/admin changed/) as string,
+    });
+    expect(
+      mcpRequestLibraryAction(
+        REPO,
+        req.value,
+        def({ source: { kind: 'project', repoKey: REPO } }),
+        { boundElsewhere: 'project github.com/b/b' },
+      ),
+    ).toMatchObject({ action: 'refuse', reason: expect.stringMatching(/also bound/) as string });
   });
 });
 

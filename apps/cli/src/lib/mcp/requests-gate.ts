@@ -17,6 +17,7 @@ import {
   describeMcpRequest,
   mcpLibraryName,
   parseMcpRequestEntry,
+  printableMcpText,
   stripJsonComments,
   type McpRequestOrigin,
 } from '@agentbox/core';
@@ -144,10 +145,13 @@ async function askOnTerminal(v: McpRequestView): Promise<McpRequestChoice> {
     }),
     `from ${v.origin}${v.changed ? ' (changed since it was last answered)' : ''}`,
   ];
-  if (v.conflict) lines.push(`a yes is refused now: ${v.conflict}`);
-  note(lines.join('\n'), `MCP server requested by ${v.projectLabel ?? v.project}`);
+  if (v.conflict) lines.push(`a yes is refused now: ${printableMcpText(v.conflict)}`);
+  note(
+    lines.join('\n'),
+    printableMcpText(`MCP server requested by ${v.projectLabel ?? v.project}`),
+  );
   const answer = await select<McpRequestChoice>({
-    message: `Give this project's boxes the MCP server ${v.name}?`,
+    message: printableMcpText(`Give this project's boxes the MCP server ${v.name}?`),
     options: [
       { value: 'yes', label: 'Yes, for this project' },
       { value: 'no', label: "No, don't ask again", hint: 'until the request changes' },
@@ -171,17 +175,19 @@ export async function runMcpRequestsGate(opts: {
   ask?: (v: McpRequestView) => Promise<McpRequestChoice>;
 }): Promise<void> {
   if (opts.skip) return;
+  // Names, reasons and labels come from a repo's files: no control characters.
+  const announce = (line: string): void => opts.announce(printableMcpText(line));
   try {
     const repoKey = await originRepoKey(opts.projectRoot);
     const peek = await readMcpRequests(opts.projectRoot, repoKey ?? 'local/project');
-    for (const w of peek.warnings) opts.announce(w);
+    for (const w of peek.warnings) announce(w);
     if (peek.requests.length === 0 && peek.refused.length === 0) return;
     for (const r of peek.refused) {
-      opts.announce(`MCP server ${r.name} (${r.origin}) is not requested: ${r.reason}`);
+      announce(`MCP server ${r.name} (${r.origin}) is not requested: ${r.reason}`);
     }
     if (peek.requests.length === 0) return;
     if (!repoKey) {
-      opts.announce(
+      announce(
         `This project requests MCP server(s) ${peek.requests.map((r) => r.name).join(', ')}, but it has no git remote to bind them to; add one with \`agentbox mcp add\` instead.`,
       );
       return;
@@ -204,12 +210,12 @@ export async function runMcpRequestsGate(opts: {
       return;
     }
     for (const r of reported.value.refused) {
-      opts.announce(`MCP server ${r.name} is not requested: ${r.reason}`);
+      announce(`MCP server ${r.name} is not requested: ${r.reason}`);
     }
     const pending = reported.value.requests.filter((r) => r.state === 'pending');
     if (pending.length === 0) return;
     if (!opts.interactive) {
-      opts.announce(
+      announce(
         `This project requests MCP server(s) ${pending.map((r) => r.name).join(', ')}, not approved: answer with \`agentbox mcp requests\` (or in the hub's approvals).`,
       );
       return;
@@ -222,21 +228,32 @@ export async function runMcpRequestsGate(opts: {
         client.answerMcpRequest(v.id, { approve: choice === 'yes' }),
       );
       if (!res.ok) {
-        opts.announce(`MCP server ${v.name}: ${res.error}`);
+        announce(`MCP server ${v.name}: ${res.error}`);
         continue;
       }
       if (choice === 'no') {
-        opts.announce(
-          `MCP server ${v.name}: not for this project (asks again if the request changes)`,
-        );
+        announce(`MCP server ${v.name}: not for this project (asks again if the request changes)`);
         continue;
       }
-      const missing = res.value.missingSecrets;
-      opts.announce(
-        `MCP server ${v.name}: bound to this project${missing.length > 0 ? `; set its keys with ${missing.map((k) => `\`agentbox mcp secret ${v.name} ${k}\``).join(', ')}` : ''}`,
-      );
+      announce(`MCP server ${v.name}: bound to this project${missingKeysText(v.name, res.value)}`);
     }
   } catch (err) {
     opts.debug?.(`mcp requests failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/**
+ * What to do about the keys a yes left unset: the command for an admin (the
+ * secrets route is admin-only), who to ask for anyone else. A header secret
+ * holds the whole header value (`Bearer ...`), not just the token.
+ */
+export function missingKeysText(
+  name: string,
+  res: { missingSecrets: string[]; canSetSecrets: boolean },
+): string {
+  if (res.missingSecrets.length === 0) return '';
+  if (!res.canSetSecrets) {
+    return `; a hub admin sets its keys (${res.missingSecrets.join(', ')}) in the library before it can start`;
+  }
+  return `; set its keys with ${res.missingSecrets.map((k) => `\`agentbox mcp secret ${name} ${k}\``).join(', ')}`;
 }

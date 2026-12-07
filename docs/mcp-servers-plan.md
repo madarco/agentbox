@@ -1424,3 +1424,41 @@ mounts it.
   mailbox's resolution carries no user); a dismissed approval stays pending and
   is parked again at the next report, answer or hub start; the Settings page
   component is built but mounted by Phase 1b.
+
+**Review of #698, round 1 (as built).**
+
+- **Who may replace a server.** A project server's source records the
+  organization whose yes added it (`source.organizationId`). A yes replaces it
+  only when the request is the same project and organization, nothing else
+  binds it (another project, a workspace, a box, the global scope: their boxes
+  would run the new command unasked), and no admin has changed what it runs:
+  an admin `PUT`, or a `PATCH` of transport, command, args, url, env, headers,
+  placement or `pcHostId`, sets `source.edited` (`markMcpServerEdited`), after
+  which only the library changes it. Each refusal is a `conflict` naming why.
+- **Which projects a member may answer for.** The repo key in a report is the
+  caller's word, so the answer (route and approval) checks it: an admin always;
+  a member only for a project the hub knows in their organization, read from
+  two records: the relay box store (a box of that organization whose
+  `repoKey`, or `repoKey(originUrl)`, matches, in any state) and the repo
+  projects file (`POST /projects/repo`, which `agentbox hub project push`
+  writes). Not the checkouts registry: it is keyed by machine, with no
+  organization. A member's first create of a repo the hub has never seen waits
+  for an admin, or for a box of it.
+- **No credential reaches the hub before a yes.** The request rules are now the
+  seed's: an env value or header whose key is secret-named, whose value looks
+  like a token or a credential, or an `Authorization` / `Cookie` header, becomes
+  `{secret: KEY}` and its value is dropped on the PC; the hub's parse applies
+  the same rule to whatever a client sends. A credential in the command, args or
+  url still refuses the entry.
+- **`Bearer ${TOKEN}`.** No prefix support: a header secret holds the whole
+  header value, and the docs and the answer say to set `Bearer <token>`. One
+  rule for every consumer (hub upstream, box writer, PC) at no code cost.
+- **Approvals answer through the request logic.** `POST /approvals/{id}/answer`
+  for an `mcp-request-*` prompt runs `answerMcpRequest` (who may answer,
+  conflicts), records `answeredBy`, returns the error to whoever answered and
+  `missingSecrets` in its body; a dismissal still only dismisses. Deleting a
+  library server sets every approved request naming it back to pending.
+- **Keys by role.** The answer carries `canSetSecrets`; the CLI prints the
+  command for an admin and "a hub admin sets its keys" for a member.
+- **Control characters** (and bidi overrides) are replaced in everything a
+  prompt or approval shows from a repo (`printableMcpText`).

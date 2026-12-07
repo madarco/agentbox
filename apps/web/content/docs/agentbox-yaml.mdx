@@ -531,17 +531,17 @@ mcp:
       Authorization: 'Bearer ${DOCS_TOKEN}'
 ```
 
-| Field     | Type     | Purpose                                                                                 |
-| --------- | -------- | --------------------------------------------------------------------------------------- |
-| `name`    | string   | The server's name in the library and in every agent's config (lowercase, no `__`).      |
-| `type`    | string   | `stdio`, or `http` / `sse` / `streamable-http` with a `url`. Optional.                  |
-| `command` | string   | stdio: what to run.                                                                     |
-| `args`    | string[] | stdio: its arguments.                                                                   |
-| `env`     | map      | stdio: env values. Write a credential as `${VAR}`; its value is set in the hub library. |
-| `url`     | string   | A remote server's url.                                                                  |
-| `headers` | map      | A remote server's headers. A `${VAR}` in a value makes that header a library secret.    |
+| Field     | Type     | Purpose                                                                                                                              |
+| --------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`    | string   | The server's name in the library and in every agent's config (lowercase, no `__`).                                                   |
+| `type`    | string   | `stdio`, or `http` / `sse` / `streamable-http` with a `url`. Optional.                                                               |
+| `command` | string   | stdio: what to run.                                                                                                                  |
+| `args`    | string[] | stdio: its arguments.                                                                                                                |
+| `env`     | map      | stdio: env values. Write a credential as `${VAR}`; its value is set in the hub library.                                              |
+| `url`     | string   | A remote server's url.                                                                                                               |
+| `headers` | map      | A remote server's headers. A `${VAR}` in a value makes that header a library secret, which holds the whole value (`Bearer <token>`). |
 
-A credential written as a value, or a `${VAR}` in the command, args or url, refuses the entry at create, with the reason. `${VAR}` is never filled from your environment. The project's `.mcp.json` and Claude's per-project servers are requests too, read after this block.
+A credential written as an env value or a header becomes a key to set, its value left on your PC; one in the command, args or url, or a `${VAR}` there, refuses the entry at create, with the reason. `${VAR}` is never filled from your environment. The project's `.mcp.json` and Claude's per-project servers are requests too, read after this block.
 
 <Callout type="warn" title="THIS BLOCK REQUESTS, IT DOES NOT GRANT">
   A repo you cloned can't give its boxes an MCP server, or a key, by naming one. A no is remembered

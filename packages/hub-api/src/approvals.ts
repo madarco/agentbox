@@ -96,7 +96,16 @@ export const approvalsContract = {
       summary: 'Answer a pending approval',
       successDescription: 'Resolved',
     })
-    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
+    .errors(
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'backend_unavailable',
+      ),
+    )
     .input(
       // Checked in this order, so the first issue is the one the old route named.
       z.object(
@@ -125,7 +134,17 @@ export const approvalsContract = {
         { error: BODY },
       ),
     )
-    .output(z.object({ ok: z.literal(true) })),
+    .output(
+      z.object({
+        ok: z.literal(true),
+        missingSecrets: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'An MCP project request approved here: the keys its server reads that the library has no value for yet',
+          ),
+      }),
+    ),
 };
 
 export const ACTIVITY_EVENT_TYPE_VALUES = [

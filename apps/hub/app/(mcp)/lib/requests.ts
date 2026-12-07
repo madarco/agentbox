@@ -21,6 +21,7 @@ import {
   putMcpServer,
   readBindings,
   readMcpServer,
+  printableMcpText,
   scopeIdProblem,
   withBindingsLock,
   type McpLibraryStore,
@@ -54,7 +55,7 @@ interface ProjectRequests {
 
 export class McpRequestError extends Error {
   constructor(
-    readonly code: 'invalid_request' | 'not_found' | 'conflict',
+    readonly code: 'invalid_request' | 'forbidden' | 'not_found' | 'conflict',
     message: string,
   ) {
     super(message);
@@ -100,6 +101,7 @@ async function readProject(store: McpLibraryStore, path: string): Promise<Projec
         ...(s.request?.body?.kind === 'define' ? { def: s.request.body.def } : {}),
       },
       r.repoKey,
+      r.organizationId,
     );
     if (!parsed.ok) continue;
     const fingerprint = mcpRequestFingerprint(parsed.value);
@@ -144,13 +146,53 @@ async function allProjects(store: McpLibraryStore): Promise<ProjectRequests[]> {
   return out;
 }
 
+/**
+ * Where else `name` is bound (included): another project, a workspace, a box,
+ * the global scope. Named for the refusal; null when only `repoKey` binds it.
+ */
+async function boundElsewhere(
+  store: McpLibraryStore,
+  name: string,
+  repoKey: string,
+): Promise<string | null> {
+  const doc = await readBindings(store, { kind: 'mcp', strict: true });
+  const where: string[] = [];
+  if (doc.global[name] === 'include') where.push('every box (global)');
+  for (const [id, map] of Object.entries(doc.project)) {
+    if (id !== repoKey && map[name] === 'include') where.push(`project ${id}`);
+  }
+  for (const [id, map] of Object.entries(doc.workspace)) {
+    if (map[name] === 'include') where.push(`workspace ${id}`);
+  }
+  for (const [id, map] of Object.entries(doc.box)) {
+    if (map[name] === 'include') where.push(`box ${id}`);
+  }
+  if (where.length === 0) return null;
+  return where.length > 3
+    ? `${where.slice(0, 3).join(', ')} and ${String(where.length - 3)} more`
+    : where.join(', ');
+}
+
+async function libraryAction(store: McpLibraryStore, doc: ProjectRequests, req: McpRequest) {
+  const existing = await readMcpServer(store, req.name);
+  const action = mcpRequestLibraryAction(doc.repoKey, req, existing?.def ?? null, {
+    ...(doc.organizationId ? { organizationId: doc.organizationId } : {}),
+    boundElsewhere:
+      existing && req.body.kind === 'define'
+        ? await boundElsewhere(store, req.name, doc.repoKey)
+        : null,
+  });
+  return { existing, action };
+}
+
 async function conflictOf(
   store: McpLibraryStore,
-  repoKey: string,
+  doc: ProjectRequests,
   req: McpRequest,
 ): Promise<string | undefined> {
-  const existing = await readMcpServer(store, req.name);
-  const action = mcpRequestLibraryAction(repoKey, req, existing?.def ?? null);
+  const { action } = await libraryAction(store, doc, req).catch(() => ({
+    action: { action: 'refuse' as const, reason: 'the MCP bindings file cannot be read' },
+  }));
   return action.action === 'refuse' ? action.reason : undefined;
 }
 
@@ -160,7 +202,7 @@ async function view(
   s: StoredRequest,
 ): Promise<McpRequestView> {
   const req = s.request;
-  const conflict = s.state === 'pending' ? await conflictOf(store, doc.repoKey, req) : undefined;
+  const conflict = s.state === 'pending' ? await conflictOf(store, doc, req) : undefined;
   let secretKeys: string[] = [];
   if (req.body.kind === 'define') secretKeys = mcpSecretRefs(req.body.def);
   else {
@@ -212,7 +254,7 @@ export function reportMcpRequests(
     const parsed: McpRequest[] = [];
     const seen = new Set<string>();
     for (const raw of input.requests) {
-      const r = parseMcpRequestWire(raw, repoKey);
+      const r = parseMcpRequestWire(raw, repoKey, input.organizationId);
       const name =
         raw && typeof raw === 'object' ? String((raw as { name?: unknown }).name ?? '?') : '?';
       if (!r.ok) {
@@ -231,7 +273,7 @@ export function reportMcpRequests(
     const organizationId = input.organizationId;
     const path = mcpRequestsPath(repoKey, organizationId ?? '');
     const prev = await readProject(store, path);
-    const label = input.label?.trim().slice(0, 128) || prev?.label;
+    const label = printableMcpText(input.label?.trim() ?? '').slice(0, 128) || prev?.label;
     const doc: ProjectRequests = {
       schema: 1,
       repoKey,
@@ -388,6 +430,11 @@ export function answerMcpRequest(
     answeredBy?: string | null;
     /** The caller's organization: another one's request is not found. Absent = any. */
     organizationId?: string;
+    /**
+     * Whether this caller may answer for the request's project (an admin, or a
+     * project the hub knows for the caller's organization). Absent = yes.
+     */
+    mayAnswer?: (repoKey: string) => Promise<boolean>;
   },
   now: Date = new Date(),
 ): Promise<{ request: McpRequestView; missingSecrets: string[] }> {
@@ -406,6 +453,12 @@ export function answerMcpRequest(
         `the request for '${s.request.name}' was answered already`,
       );
     }
+    if (answer.mayAnswer && !(await answer.mayAnswer(doc.repoKey))) {
+      throw new McpRequestError(
+        'forbidden',
+        `this hub has no box or project of ${doc.repoKey} in your organization, so only an admin can answer its MCP requests`,
+      );
+    }
     const stamp = {
       answeredAt: now.toISOString(),
       ...(answer.answeredBy ? { answeredBy: answer.answeredBy } : {}),
@@ -413,8 +466,7 @@ export function answerMcpRequest(
     let missingSecrets: string[] = [];
     if (answer.approve) {
       const req = s.request;
-      const existing = await readMcpServer(store, req.name);
-      const action = mcpRequestLibraryAction(doc.repoKey, req, existing?.def ?? null);
+      const { existing, action } = await libraryAction(store, doc, req);
       if (action.action === 'refuse') throw new McpRequestError('conflict', action.reason);
       // Bound first: a bind that fails leaves no unbound server behind.
       await bindToProject(store, doc.repoKey, req.name);
@@ -449,5 +501,25 @@ export function answerMcpRequest(
       request: await view(store, doc, doc.requests[s.request.name]!),
       missingSecrets,
     };
+  });
+}
+
+/**
+ * A library server was deleted: every approved request naming it is pending
+ * again (its binding went with the server), so the next create asks again.
+ */
+export function reopenMcpRequestsFor(store: McpLibraryStore, name: string): Promise<number> {
+  return withRequestsLock(async () => {
+    let n = 0;
+    for (const doc of await allProjects(store)) {
+      const s = doc.requests[name];
+      if (!s || s.state !== 'approved') continue;
+      doc.requests[name] = { ...s, state: 'pending', changed: true };
+      delete doc.requests[name]!.answeredAt;
+      delete doc.requests[name]!.answeredBy;
+      await writeProject(store, doc);
+      n++;
+    }
+    return n;
   });
 }

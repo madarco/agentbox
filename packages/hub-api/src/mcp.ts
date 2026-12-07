@@ -28,7 +28,18 @@ export const mcpToolPolicySchema = z.object({
 export const mcpServerSourceSchema = z.union([
   z.object({ kind: z.literal('pc-scan'), hostId: z.string(), file: z.string() }),
   z.object({ kind: z.literal('manual') }),
-  z.object({ kind: z.literal('project'), repoKey: z.string() }),
+  z.object({
+    kind: z.literal('project'),
+    repoKey: z.string(),
+    organizationId: z
+      .string()
+      .optional()
+      .describe('The organization whose yes to a project request added it'),
+    edited: z
+      .boolean()
+      .optional()
+      .describe('An admin changed what it runs since: a project request can no longer replace it'),
+  }),
 ]);
 
 export const mcpServerDefSchema = z
@@ -781,11 +792,18 @@ export const mcpContract = {
       tags: ['MCP'],
       summary: 'Answer an MCP server request',
       description:
-        "`approve: true` stores the server in the library (unless the same server is there) and binds it to the project (`kind: mcp`, project scope); the answer lists the secret keys still to set. A library server of that name that is another server refuses the yes (`conflict`). `approve: false` remembers the no until the request changes; with `remember: false` it is only 'not now' and stays pending. The same answer as the request's approval.",
+        "`approve: true` stores the server in the library (unless the same server is there) and binds it to the project (`kind: mcp`, project scope); the answer lists the secret keys still to set. A yes is refused (`conflict`, with the reason) when the library server of that name is another server, was added by another project or organization, was edited by an admin since, or is bound anywhere else. A member answers only for a project the hub knows in their organization (a box of it or a registered repo project); anything else is admin-only (`forbidden`). `canSetSecrets` says whether the caller may set the missing keys. `approve: false` remembers the no until the request changes; with `remember: false` it is only 'not now' and stays pending. The same answer as the request's approval.",
       successDescription: 'The request after the answer',
     })
     .errors(
-      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'backend_unavailable',
+      ),
     )
     .input(
       z.object({
@@ -803,6 +821,9 @@ export const mcpContract = {
           missingSecrets: z
             .array(z.string())
             .describe('A yes: the keys the server reads that have no value in the library yet'),
+          canSetSecrets: z
+            .boolean()
+            .describe('The caller may set them (`PUT /mcp/servers/{name}/secrets` is admin-only)'),
         }),
       ),
     ),

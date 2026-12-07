@@ -50,6 +50,8 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
   'delete /hosts/{alias}': ['409'],
   'post /hosts/{alias}/bake': ['409'],
   'post /providers/{id}/prepare': ['404'],
+  // An MCP project request answered as an approval (mcp Phase 4): its refusals.
+  'post /approvals/{id}/answer': ['403', '409'],
 };
 
 /** Contract domains that never had a hand-written route: nothing to compare against. */
@@ -188,6 +190,8 @@ const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[], string[]?][] = [
     ['actorUserId', 'author'],
   ],
   ['post /managers/{id}/notes', ['properties'], ['actorUserId']],
+  // The keys an MCP project request approved here still needs (mcp Phase 4).
+  ['post /approvals/{id}/answer', ['properties'], ['missingSecrets']],
   // `anyOf` in the generated document, `oneOf` in the hand-written one (the 4th entry).
   [
     'post /managers/{id}/message',

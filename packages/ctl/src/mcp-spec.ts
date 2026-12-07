@@ -13,7 +13,7 @@ import { readConfigTexts } from './include.js';
  *     - linear                      # a library server to bind
  *     - name: docs                  # a server, in the `.mcp.json` entry shape
  *       url: https://example.com/mcp
- *       headers: { Authorization: "Bearer ${DOCS_TOKEN}" }
+ *       headers: { Authorization: "Bearer ${DOCS_TOKEN}" }   # a library secret holding the whole value
  *
  * Shape only: whether an entry carries a credential, and what it becomes in
  * the library, is decided by `parseMcpRequestEntry` in `@agentbox/core`.

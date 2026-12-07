@@ -5,8 +5,10 @@ import {
   answerMcpRequest,
   listMcpRequests,
   pendingMcpRequests,
+  reopenMcpRequestsFor,
   reportMcpRequests,
 } from '../app/(mcp)/lib/requests';
+import { projectKnownTo } from '../app/(mcp)/lib/known-projects';
 import { McpRequestApprovals } from '../app/(mcp)/lib/request-approvals';
 
 function memStore(): McpLibraryStore & { files: Map<string, Buffer> } {
@@ -60,7 +62,7 @@ describe('reportMcpRequests', () => {
     expect(await readMcpServer(store, 'docs')).toBeNull();
   });
 
-  it('refuses a literal credential and drops fields a repo may not set', async () => {
+  it('drops a literal credential to a reference and drops fields a repo may not set', async () => {
     const store = memStore();
     const res = await reportMcpRequests(store, {
       project: REPO,
@@ -83,7 +85,11 @@ describe('reportMcpRequests', () => {
         },
       ],
     });
-    expect(res.refused.map((r) => r.name)).toEqual(['leaky']);
+    expect(res.refused).toEqual([]);
+    const leaky = res.requests.find((r) => r.name === 'leaky')!;
+    expect(leaky.def?.env).toEqual({ API_KEY: { secret: 'API_KEY' } });
+    expect(JSON.stringify(await listMcpRequests(store))).not.toContain('sk-live');
+    expect(JSON.stringify([...store.files.values()].map(String))).not.toContain('sk-live');
     const sneaky = res.requests.find((r) => r.name === 'sneaky')!;
     expect(sneaky.def?.placement).toBe('box');
     expect(sneaky.def).not.toHaveProperty('pcHostId');
@@ -260,6 +266,89 @@ describe('review fixes', () => {
   });
 });
 
+describe('review round 1', () => {
+  const B = 'github.com/acme/other';
+
+  it('cannot replace a server another project binds', async () => {
+    const store = memStore();
+    const a = (await reportMcpRequests(store, { project: REPO, requests: [docs] })).requests[0]!;
+    await answerMcpRequest(store, a.id, { approve: true });
+    // B asks for the identical server: reused and bound to B.
+    const b = (await reportMcpRequests(store, { project: B, requests: [docs] })).requests[0]!;
+    await answerMcpRequest(store, b.id, { approve: true });
+    expect((await readBindings(store, { kind: 'mcp' })).project[B]).toEqual({ docs: 'include' });
+    const moved = { ...docs, def: { ...docs.def, args: ['-y', 'other-mcp'] } };
+    const a2 = (await reportMcpRequests(store, { project: REPO, requests: [moved] })).requests[0]!;
+    expect(a2.conflict).toMatch(/also bound to project github.com\/acme\/other/);
+    await expect(answerMcpRequest(store, a2.id, { approve: true })).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    expect((await readMcpServer(store, 'docs'))?.def.args).toEqual(['-y', 'docs-mcp']);
+  });
+
+  it('cannot replace a server an admin edited, nor one another organization added', async () => {
+    const store = memStore();
+    const a = (
+      await reportMcpRequests(store, { project: REPO, organizationId: 'orgA', requests: [docs] })
+    ).requests[0]!;
+    await answerMcpRequest(store, a.id, { approve: true });
+    expect((await readMcpServer(store, 'docs'))?.def.source).toEqual({
+      kind: 'project',
+      repoKey: REPO,
+      organizationId: 'orgA',
+    });
+    const moved = { ...docs, def: { ...docs.def, args: ['-y', 'other-mcp'] } };
+    const other = (
+      await reportMcpRequests(store, { project: REPO, organizationId: 'orgB', requests: [moved] })
+    ).requests[0]!;
+    await expect(
+      answerMcpRequest(store, other.id, { approve: true, organizationId: 'orgB' }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    const { markMcpServerEdited } = await import('@agentbox/core');
+    await markMcpServerEdited(store, 'docs');
+    const mine = (
+      await reportMcpRequests(store, { project: REPO, organizationId: 'orgA', requests: [moved] })
+    ).requests[0]!;
+    await expect(
+      answerMcpRequest(store, mine.id, { approve: true, organizationId: 'orgA' }),
+    ).rejects.toMatchObject({ code: 'conflict', message: expect.stringMatching(/admin changed/) });
+  });
+
+  it('a project the hub does not know is answered by an admin only', async () => {
+    const store = memStore();
+    const r = (await reportMcpRequests(store, { project: B, requests: [docs] })).requests[0]!;
+    await expect(
+      answerMcpRequest(store, r.id, { approve: true, mayAnswer: async () => false }),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(await readMcpServer(store, 'docs')).toBeNull();
+    await answerMcpRequest(store, r.id, { approve: true, mayAnswer: async () => true });
+    expect(await readMcpServer(store, 'docs')).not.toBeNull();
+  });
+
+  it('a deleted server sets its approved requests back to pending', async () => {
+    const store = memStore();
+    const r = (await reportMcpRequests(store, { project: REPO, requests: [docs] })).requests[0]!;
+    await answerMcpRequest(store, r.id, { approve: true });
+    const { deleteMcpServer } = await import('@agentbox/core');
+    await deleteMcpServer(store, 'docs');
+    expect(await reopenMcpRequestsFor(store, 'docs')).toBe(1);
+    expect((await listMcpRequests(store))[0]).toMatchObject({ name: 'docs', state: 'pending' });
+  });
+});
+
+describe('projectKnownTo', () => {
+  const tenant = { organizationId: 'orgA', teamId: null };
+  it('knows a repo from a box of the organization or a registered repo project', async () => {
+    const deps = {
+      boxes: async () => [{ originUrl: 'git@github.com:Acme/App.git' }],
+      repoProjects: async () => [{ originUrl: 'https://github.com/acme/web' }],
+    };
+    expect(await projectKnownTo(deps, REPO, tenant)).toBe(true);
+    expect(await projectKnownTo(deps, 'github.com/acme/web', tenant)).toBe(true);
+    expect(await projectKnownTo(deps, 'github.com/otherorg/repo', tenant)).toBe(false);
+  });
+});
+
 describe('McpRequestApprovals', () => {
   function mailbox() {
     const prompts = new Map<
@@ -325,5 +414,38 @@ describe('McpRequestApprovals', () => {
     await new Promise((res) => setTimeout(res, 10));
     expect(mb.prompts.size).toBe(0);
     expect(await listMcpRequests(store, { state: 'declined' })).toHaveLength(1);
+  });
+
+  it('an answer through the approvals route returns the conflict and the missing keys', async () => {
+    const store = memStore();
+    await reportMcpRequests(store, { project: REPO, requests: [docs] });
+    const mb = mailbox();
+    const approvals = new McpRequestApprovals({ store: () => store, log: () => undefined });
+    approvals.attach(mb.handle as never);
+    await approvals.sync();
+    const [id] = [...mb.prompts.keys()];
+    const res = await approvals.answerFromApproval(id!, 'y', {});
+    expect(res).toEqual({ handled: true, missingSecrets: ['DOCS_TOKEN'] });
+    expect(mb.prompts.size).toBe(0);
+    expect((await listMcpRequests(store, { state: 'approved' })).length).toBe(1);
+    expect(await approvals.answerFromApproval('some-other-prompt', 'y', {})).toEqual({
+      handled: false,
+    });
+    await putMcpServer(store, {
+      name: 'clash',
+      transport: 'stdio',
+      command: 'node',
+      placement: 'box',
+      source: { kind: 'manual' },
+    });
+    await reportMcpRequests(store, {
+      project: REPO,
+      requests: [docs, { name: 'clash', origin: '.mcp.json', def: { command: 'npx' } }],
+    });
+    await approvals.sync();
+    const clash = [...mb.prompts.keys()].find((k) => mb.prompts.get(k)!.boxId.length > 0)!;
+    await expect(approvals.answerFromApproval(clash, 'y', {})).rejects.toMatchObject({
+      code: 'conflict',
+    });
   });
 });

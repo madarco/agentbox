@@ -11,6 +11,7 @@ import {
   type McpServerDef,
   type McpServerRecord,
   McpLibraryError,
+  markMcpServerEdited,
   patchMcpServer,
   putMcpServer,
   mcpServerNameProblem,
@@ -28,7 +29,13 @@ import { pcHostIdProblem, withPcHosts, type McpPcHostDeps } from './pc-hosts';
 import { needsAuthReason } from './upstream-hub';
 import { isMcpInstallTarget, type McpInstallTarget } from '@agentbox/sandbox-core';
 import { skillMachineActAllowed, skillMachineCompareAllowed } from '@/app/(skills)/lib/http';
-import { answerMcpRequest, listMcpRequests, reportMcpRequests } from './requests';
+import {
+  answerMcpRequest,
+  listMcpRequests,
+  reopenMcpRequestsFor,
+  reportMcpRequests,
+} from './requests';
+import { mayAnswerFor } from './request-access';
 
 const PROXY_UNAVAILABLE = 'the MCP proxy is not running on this hub';
 
@@ -39,7 +46,11 @@ async function mcpCall<T>(fallback: string, fn: () => Promise<T>): Promise<T> {
     if (err instanceof ORPCError) throw err;
     if (err instanceof McpLibraryError) throw apiError(err.code, err.message);
     if (err instanceof Error && err.name === 'McpRequestError') {
-      const code = (err as Error & { code: 'invalid_request' | 'not_found' | 'conflict' }).code;
+      const code = (
+        err as Error & {
+          code: 'invalid_request' | 'forbidden' | 'not_found' | 'conflict';
+        }
+      ).code;
       throw apiError(code, err.message);
     }
     // By name: the proxy (server.ts) and these routes load separate module copies.
@@ -152,6 +163,25 @@ function installTargets(v: unknown): McpInstallTarget[] {
   return [...new Set(v)];
 }
 
+/**
+ * A library edit of what a project server runs makes it the admin's: a later
+ * project request can no longer replace it.
+ */
+const RUN_FIELDS = [
+  'transport',
+  'command',
+  'args',
+  'url',
+  'env',
+  'headers',
+  'placement',
+  'pcHostId',
+];
+function markEdited(def: Record<string, unknown>): Record<string, unknown> {
+  const src = def.source as { kind?: unknown } | undefined;
+  return src && src.kind === 'project' ? { ...def, source: { ...src, edited: true } } : def;
+}
+
 /** Re-park the approvals after a report or an answer; never fails the call. */
 function syncRequestApprovals(): void {
   void globalThis.__AGENTBOX_HUB_MCP_PROXY?.requests.sync();
@@ -187,7 +217,7 @@ export const mcpRouter = m.router({
     const { secrets, ...def } = input.body;
     return mcpCall('MCP server write failed', async () => {
       await refusePcHostId(def.pcHostId);
-      return putMcpServer(context.store, def, {
+      return putMcpServer(context.store, markEdited(def), {
         name: input.params.name,
         ...(secrets ? { secrets } : {}),
       });
@@ -199,7 +229,14 @@ export const mcpRouter = m.router({
     const body = input.body;
     return mcpCall('MCP server write failed', async () => {
       await refusePcHostId(body.pcHostId);
-      return patchMcpServer(context.store, input.params.name, body);
+      const rec = await patchMcpServer(context.store, input.params.name, body);
+      if (
+        Object.keys(body).some((k) => RUN_FIELDS.includes(k)) &&
+        rec.def.source.kind === 'project'
+      ) {
+        return markMcpServerEdited(context.store, rec.def.name);
+      }
+      return rec;
     });
   }),
 
@@ -209,6 +246,8 @@ export const mcpRouter = m.router({
         throw apiError('not_found', `no MCP server '${input.name}'`);
       }
       globalThis.__AGENTBOX_HUB_MCP_PROXY?.proxy.closeServer(input.name);
+      // Its project bindings went with it: the projects that asked are asked again.
+      if ((await reopenMcpRequestsFor(context.store, input.name)) > 0) syncRequestApprovals();
       return { ok: true as const, name: input.name };
     }),
   ),
@@ -410,9 +449,10 @@ export const mcpRouter = m.router({
         ...(input.body.remember !== undefined ? { remember: input.body.remember } : {}),
         answeredBy: context.userId ?? null,
         organizationId: context.organizationId,
+        mayAnswer: mayAnswerFor(context),
       });
       syncRequestApprovals();
-      return res;
+      return { ...res, canSetSecrets: isRoleHigherOrEqual(context.role, 'admin') };
     }),
   ),
 });

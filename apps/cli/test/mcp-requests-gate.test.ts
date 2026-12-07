@@ -6,7 +6,7 @@ const HOME = mkdtempSync(join(tmpdir(), 'mcp-req-home-'));
 process.env.HOME = HOME;
 
 import { describe, expect, it } from 'vitest';
-import { readMcpRequests } from '../src/lib/mcp/requests-gate.js';
+import { missingKeysText, readMcpRequests } from '../src/lib/mcp/requests-gate.js';
 
 const REPO = 'github.com/acme/app';
 
@@ -53,7 +53,7 @@ describe('readMcpRequests', () => {
     expect(r.warnings.some((w) => w.includes('docs'))).toBe(true);
   });
 
-  it('refuses a written credential and never carries its value', async () => {
+  it('turns a written credential into a key to set and never carries its value', async () => {
     const secret = 'sk-live-0123456789abcdef0123';
     const dir = project({
       '.mcp.json': JSON.stringify({
@@ -61,9 +61,19 @@ describe('readMcpRequests', () => {
       }),
     });
     const r = await readMcpRequests(dir, REPO, { hostHome: HOME });
-    expect(r.requests).toEqual([]);
-    expect(r.refused.map((x) => x.name)).toEqual(['leaky']);
+    expect(r.refused).toEqual([]);
+    expect(r.requests[0]?.def).toMatchObject({ env: { API_KEY: { secret: 'API_KEY' } } });
     expect(JSON.stringify(r)).not.toContain(secret);
+  });
+
+  it('names the keys by who answers', () => {
+    expect(missingKeysText('docs', { missingSecrets: ['T'], canSetSecrets: true })).toContain(
+      'agentbox mcp secret docs T',
+    );
+    expect(missingKeysText('docs', { missingSecrets: ['T'], canSetSecrets: false })).toMatch(
+      /a hub admin sets its keys \(T\)/,
+    );
+    expect(missingKeysText('docs', { missingSecrets: [], canSetSecrets: false })).toBe('');
   });
 
   it('never expands ${VAR} from this environment', async () => {

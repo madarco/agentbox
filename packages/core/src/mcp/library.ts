@@ -328,6 +328,29 @@ export async function patchMcpServer(
   });
 }
 
+/**
+ * Mark a project request's server as edited by an admin
+ * (docs/mcp-servers-plan.md, Phase 4): a later request of that project can no
+ * longer replace it. A no-op for any other source.
+ */
+export async function markMcpServerEdited(
+  store: McpLibraryStore,
+  name: string,
+): Promise<McpServerRecord> {
+  checkName(name);
+  return withLock(name, async () => {
+    const current = await readMcpServer(store, name);
+    if (!current) throw new McpLibraryError('not_found', `no MCP server '${name}'`);
+    if (current.def.source.kind !== 'project' || current.def.source.edited) return current;
+    const input: McpServerInput = {
+      ...current.def,
+      source: { ...current.def.source, edited: true },
+    };
+    delete (input as Partial<McpServerDef>).version;
+    return writeDef(store, input, await secretEntries(store, name));
+  });
+}
+
 /** Set or remove secret values (`PUT /mcp/servers/{name}/secrets`). Write-only. */
 export async function setMcpSecrets(
   store: McpLibraryStore,
