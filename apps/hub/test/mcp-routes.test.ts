@@ -206,7 +206,6 @@ describe('POST /api/v1/mcp/seed and Box.mcpServers', () => {
       store: () => store,
       registration: async () => undefined,
       boxIds: async () => ['b1'],
-      inOrganization: async () => true,
       probeState: async () => 'running',
       exec: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
       lastCalls: () => new Map(),

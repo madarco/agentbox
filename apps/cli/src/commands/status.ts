@@ -101,7 +101,12 @@ export const statusCommand = withWatchOptions(
     // status.json) carries the same service / task / ports info. Delegate to
     // the inspect renderer's cloud branch — it surfaces all of it.
     if ((box.provider ?? 'docker') !== 'docker' || opts.inspect) {
-      await runInspect(box, { json: opts.json, watch: opts.watch, interval: opts.interval });
+      await runInspect(box, {
+        json: opts.json,
+        watch: opts.watch,
+        interval: opts.interval,
+        mcp: true,
+      });
       if (!opts.json && !opts.watch) await printMcpSection(box);
       return;
     }

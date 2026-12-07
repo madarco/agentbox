@@ -96,7 +96,6 @@ describe('createBoxMcpBackend', () => {
       store: () => store,
       registration: async (id) => regs[id] as BoxRegistration | undefined,
       boxIds: async () => ['b1', 'b2'],
-      inOrganization: async (id) => id === 'b1',
       probeState: async (id) => (id === 'b1' ? 'running' : 'paused'),
       exec: async (_id, argv) => {
         execs.push(argv);
@@ -155,7 +154,7 @@ describe('createBoxMcpBackend', () => {
       ['linear', true, true, false],
       ['notion', true, true, false],
     ]);
-    expect(await b.mcpBoxesBehind({ organizationId: 'org_default', teamId: null })).toEqual([]);
+    expect(await b.mcpBoxesBehind(['b1', 'b2'])).toEqual([]);
   });
 
   it('a server turned off for one box shows that box behind, and only it', async () => {
@@ -187,7 +186,7 @@ describe('createBoxMcpBackend', () => {
     expect(JSON.stringify(status)).not.toMatch(/notion\.example|npx|linear-mcp/);
   });
 
-  it("mcp-status lists only live boxes of the caller's organization", async () => {
+  it('mcp-status covers only the boxes it is given (the running ones of the caller)', async () => {
     await offForBox('b1', 'linear');
     await offForBox('b2', 'linear');
     const doc = applyBindingChanges(
@@ -198,9 +197,45 @@ describe('createBoxMcpBackend', () => {
     );
     await store.put(bindingsPath('mcp'), Buffer.from(JSON.stringify(doc)));
     const b = createBoxMcpBackend(deps);
-    expect(await b.mcpBoxesBehind({ organizationId: 'org_default', teamId: null })).toEqual([
-      { boxId: 'b1', behind: ['linear'] },
+    expect(await b.mcpBoxesBehind(['b1'])).toEqual([{ boxId: 'b1', behind: ['linear'] }]);
+  });
+
+  it('a box that never pulled is behind on what it would get, not level', async () => {
+    regs.b3 = { boxId: 'b3', name: 'three', ownerUserId: 'u1' };
+    const b = createBoxMcpBackend(deps);
+    expect(await b.mcpBoxesBehind(['b3'])).toEqual([{ boxId: 'b3', behind: ['linear', 'notion'] }]);
+    const status = await b.boxMcpStatus('b3');
+    expect(status.servers.map((s) => [s.name, s.held, s.wanted, s.behind])).toEqual([
+      ['linear', false, true, true],
+      ['notion', false, true, true],
     ]);
+    // Unresolvable here and never pulled: nothing to say.
+    expect(await b.mcpBoxesBehind(['nobody'])).toEqual([]);
+  });
+
+  it('refuses a second sync of a box while its exec still runs', async () => {
+    let finish: (r: { exitCode: number; stdout: string; stderr: string }) => void = () => {};
+    const b = createBoxMcpBackend({
+      ...deps,
+      timeoutMs: 20,
+      exec: () => new Promise((resolve) => (finish = resolve)),
+    });
+    expect(await b.syncMcpBox('b1')).toMatchObject({ status: 'failed', detail: 'timed out' });
+    expect(await b.syncMcpBox('b1')).toMatchObject({
+      status: 'failed',
+      detail: 'a sync of this box is still running',
+    });
+    finish({ exitCode: 0, stdout: '', stderr: '' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(await b.syncMcpBox('b1')).toMatchObject({ status: 'failed', detail: 'timed out' });
+  });
+
+  it('strips control characters from what the box printed', async () => {
+    const b = createBoxMcpBackend({
+      ...deps,
+      exec: async () => ({ exitCode: 1, stdout: '', stderr: 'bad\u001b[2Jthing\u0007\n' }),
+    });
+    expect((await b.syncMcpBox('b1')).detail).toBe('bad [2Jthing ');
   });
 
   it('syncs a running box over exec and never wakes a stopped one', async () => {

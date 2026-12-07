@@ -1302,8 +1302,9 @@ workspace, owner):
   server, the version changed (a `hub` / `pc` server is reached by name, so a
   rotated key there changes nothing in the box).
 
-A box with no record (never pulled from this hub) is never behind. A box with
-no registration on this hub falls back to the version comparison. The library
+A box with no record (never pulled from this hub) is behind on everything it
+would get; only "never pulled and nothing to get" is level (review round 1). A
+box with no registration on this hub falls back to the version comparison. The library
 listing and bindings are read once per listing, not once per box.
 
 **Where it runs.** The resolver lives in `@agentbox/relay`, which the Next route
@@ -1331,12 +1332,21 @@ It serves `Box.mcpServers`, `GET /boxes/{id}/mcp`, the sync and
   exec on docker, SDK or SSH on every cloud provider. The box then pulls over
   its own relay channel (`/rpc` on docker, the cloud executor elsewhere; both
   call `mcpRpc(reg)`, so both rewrite the served record). `{boxId, status:
-  synced|failed|not-running, detail?}`; a box that is not running is not woken
-  and syncs at its next start. **Member**, unlike the skills sync (admin): it
+  synced|failed|not-running, detail?}`; a box that is not running is not woken.
+  A stopped box re-reads its set when its ctl daemon boots; a paused one does
+  not (pause freezes the daemon, resume does not restart it), so the hub syncs
+  a box after every resume it makes (lifecycle start / resume and
+  `ensureBoxRunning`, through `globalThis.__AGENTBOX_HUB_BOX_RESUMED`; best
+  effort, logged, never failing the resume). `Provider.exec` takes no abort
+  signal, so a sync that timed out may still run in the box: a second sync of
+  that box is refused until its exec ends. Box-supplied text (`detail`, names)
+  is stripped of control characters by the hub and again by the CLI. **Member**, unlike the skills sync (admin): it
   applies only what the bindings already decide, the same thing
   `agentbox-ctl mcp sync` in the box shell does.
-- `GET /mcp-status` `boxes: [{boxId, behind: [name]}]`: live boxes of the
-  caller's organization with a non-empty drift.
+- `GET /mcp-status` `boxes: [{boxId, behind: [name]}]`: **running** boxes of
+  the caller's organization (the box list it reads is the one `/boxes` serves)
+  with a non-empty drift. A paused or stopped box needs no person: it syncs
+  when it is resumed or started.
 - Box-scope on / off / inherit: the existing `PUT /skill-bindings?kind=mcp&scope=box&scopeId=<id>`
   (admin). `GET /skill-bindings/resolve` gains `kind=mcp` for the create
   modal's preview (rows carry `placement`).

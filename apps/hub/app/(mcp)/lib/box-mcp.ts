@@ -56,20 +56,22 @@ function changed(held: { version: string; placement: McpPlacement }, now: McpSer
  * held server with the library's definition.
  */
 export function behindNames(
-  rec: ServedRecord,
+  /** Null = the box never pulled from this hub: everything it would get is behind. */
+  rec: ServedRecord | null,
   wanted: readonly McpServerDef[] | null,
   library: ReadonlyMap<string, McpServerDef>,
 ): string[] {
   const out = new Set<string>();
+  const servers = rec?.servers ?? new Map<string, never>();
   if (wanted) {
     const want = new Map(wanted.map((d) => [d.name, d]));
-    for (const [name, held] of rec.servers) {
+    for (const [name, held] of servers) {
       const now = want.get(name);
       if (!now || changed(held, now)) out.add(name);
     }
-    for (const name of want.keys()) if (!rec.servers.has(name)) out.add(name);
+    for (const name of want.keys()) if (!servers.has(name)) out.add(name);
   } else {
-    for (const [name, held] of rec.servers) {
+    for (const [name, held] of servers) {
       const now = library.get(name);
       // A server off in the library goes nowhere: the next sync removes it.
       if (!now || now.enabled === false || changed(held, now)) out.add(name);
@@ -110,7 +112,7 @@ export interface BoxMcpRowsInput {
 /** The rows of `GET /boxes/{id}/mcp`: held servers plus every library server the box may use. */
 export function boxMcpRows(input: BoxMcpRowsInput): BoxMcpStateView[] {
   const { rec, wanted, library } = input;
-  const late = new Set(rec ? behindNames(rec, wanted, library) : []);
+  const late = new Set(behindNames(rec, wanted, library));
   const want = new Set((wanted ?? []).map((d) => d.name));
   const names = new Set<string>(rec ? rec.servers.keys() : []);
   for (const d of library.values()) if (input.visible(d)) names.add(d.name);

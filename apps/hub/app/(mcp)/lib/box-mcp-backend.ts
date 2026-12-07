@@ -15,7 +15,6 @@ import {
   readBindings,
   type McpLibraryStore,
   type McpServerDef,
-  type TenantFilter,
 } from '@agentbox/core';
 import type {
   BoxMcpServer,
@@ -42,8 +41,12 @@ export interface BoxMcpBackend {
   boxMcpStatus(boxId: string): Promise<BoxMcpStatusView>;
   /** `POST /boxes/{id}/mcp/sync`. Never throws. */
   syncMcpBox(boxId: string): Promise<BoxMcpSyncView>;
-  /** `mcp-status.boxes`: live boxes of `filter`'s organization whose next sync changes them. */
-  mcpBoxesBehind(filter: TenantFilter): Promise<{ boxId: string; behind: string[] }[]>;
+  /**
+   * `mcp-status.boxes`: which of `boxIds` (the caller's running boxes) a sync
+   * would change, with a record or not: a box that never pulled and has
+   * servers to gain is behind on them.
+   */
+  mcpBoxesBehind(boxIds: readonly string[]): Promise<{ boxId: string; behind: string[] }[]>;
 }
 
 export interface BoxMcpBackendDeps {
@@ -52,7 +55,6 @@ export interface BoxMcpBackendDeps {
   registration(boxId: string): Promise<BoxRegistration | undefined>;
   /** Ids of every box this hub can reach. */
   boxIds(): Promise<string[]>;
-  inOrganization(boxId: string, filter: TenantFilter): Promise<boolean>;
   probeState(boxId: string): Promise<string>;
   exec(
     boxId: string,
@@ -72,6 +74,8 @@ interface Library {
 }
 
 export function createBoxMcpBackend(deps: BoxMcpBackendDeps): BoxMcpBackend {
+  /** Boxes whose `agentbox-ctl mcp sync` exec has not ended yet. */
+  const running = new Set<string>();
   async function library(store: McpLibraryStore): Promise<Library> {
     const listing = await listMcpServers(store);
     const bindings = await readBindings(store, { kind: 'mcp' });
@@ -127,7 +131,7 @@ export function createBoxMcpBackend(deps: BoxMcpBackendDeps): BoxMcpBackend {
     store: McpLibraryStore,
     lib: Library,
     boxId: string,
-    rec: ServedRecord,
+    rec: ServedRecord | null,
   ): Promise<string[]> {
     const reg = await deps.registration(boxId).catch(() => undefined);
     return behindNames(rec, await wantedOf(store, lib, reg), lib.byName);
@@ -179,11 +183,22 @@ export function createBoxMcpBackend(deps: BoxMcpBackendDeps): BoxMcpBackend {
     },
 
     async syncMcpBox(boxId) {
+      // `Provider.exec` cannot be aborted: a sync that timed out may still be
+      // running in the box, so a second one waits for nothing and starts none.
+      if (running.has(boxId)) {
+        return { boxId, status: 'failed', detail: 'a sync of this box is still running' };
+      }
+      running.add(boxId);
+      let execStarted = false;
       let timer: NodeJS.Timeout | undefined;
       try {
         const state = await deps.probeState(boxId);
         if (state !== 'running') {
-          return { boxId, status: 'not-running', detail: `${state}; syncs at its next start` };
+          return {
+            boxId,
+            status: 'not-running',
+            detail: `${state}; syncs when it is started or resumed`,
+          };
         }
         const timeout = new Promise<never>((_, reject) => {
           timer = setTimeout(
@@ -191,41 +206,46 @@ export function createBoxMcpBackend(deps: BoxMcpBackendDeps): BoxMcpBackend {
             deps.timeoutMs ?? MCP_SYNC_TIMEOUT_MS,
           );
         });
-        const r = await Promise.race([
-          deps.exec(boxId, ['agentbox-ctl', 'mcp', 'sync', '--json']),
-          timeout,
-        ]);
+        const exec = deps.exec(boxId, ['agentbox-ctl', 'mcp', 'sync', '--json']);
+        execStarted = true;
+        void exec.catch(() => undefined).finally(() => running.delete(boxId));
+        const r = await Promise.race([exec, timeout]);
         if (r.exitCode !== 0) {
-          const why = (r.stderr.trim().split('\n').pop() ?? '').slice(0, 300);
+          const why = printable(r.stderr.trim().split('\n').pop() ?? '').slice(0, 300);
           deps.log(`mcp: sync of ${boxId} exited ${String(r.exitCode)}: ${why}`);
           return { boxId, status: 'failed', detail: why || `exit ${String(r.exitCode)}` };
         }
         return { boxId, status: 'synced', ...syncDetail(r.stdout) };
       } catch (err) {
-        const why = err instanceof Error ? err.message : String(err);
+        const why = printable(err instanceof Error ? err.message : String(err));
         deps.log(`mcp: sync of ${boxId} failed: ${why}`);
         return { boxId, status: 'failed', detail: why };
       } finally {
         clearTimeout(timer);
+        // Once the exec started, its own settlement releases the box.
+        if (!execStarted) running.delete(boxId);
       }
     },
 
-    async mcpBoxesBehind(filter) {
+    async mcpBoxesBehind(boxIds) {
       const store = deps.store();
-      if (!store) return [];
-      const live = new Set(await deps.boxIds().catch(() => [] as string[]));
-      const recs = await records(store);
+      if (!store || boxIds.length === 0) return [];
       const lib = await library(store);
+      if (!lib.seeded) return [];
       const out: { boxId: string; behind: string[] }[] = [];
-      for (const id of [...recs.keys()].sort()) {
-        if (!live.has(id)) continue;
-        if (!(await deps.inOrganization(id, filter).catch(() => false))) continue;
-        const behind = await behindOf(store, lib, id, recs.get(id)!);
+      for (const id of [...boxIds].sort()) {
+        const behind = await behindOf(store, lib, id, await readRecord(store, id));
         if (behind.length > 0) out.push({ boxId: id, behind });
       }
       return out;
     },
   };
+}
+
+/** Box-supplied text without control characters (a terminal escape, a bell). */
+function printable(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
 }
 
 /** ctl's `--json` line, as one sentence; the raw last line when it is not JSON. */
@@ -237,15 +257,17 @@ function syncDetail(stdout: string): { detail?: string } {
       servers?: { name?: unknown; placement?: unknown }[];
       signalled?: unknown;
     };
-    if (!Array.isArray(j.servers)) return { detail: line.slice(0, 300) };
+    if (!Array.isArray(j.servers)) return { detail: printable(line).slice(0, 300) };
     const names = j.servers
       .map((s) => (typeof s.name === 'string' ? s.name : null))
       .filter((n): n is string => n !== null);
     const sessions = typeof j.signalled === 'number' ? j.signalled : 0;
     return {
-      detail: `${String(names.length)} server(s)${names.length ? `: ${names.join(', ')}` : ''}; ${String(sessions)} running agent session(s) refreshed`,
+      detail: printable(
+        `${String(names.length)} server(s)${names.length ? `: ${names.join(', ')}` : ''}; ${String(sessions)} running agent session(s) refreshed`,
+      ).slice(0, 300),
     };
   } catch {
-    return { detail: line.slice(0, 300) };
+    return { detail: printable(line).slice(0, 300) };
   }
 }

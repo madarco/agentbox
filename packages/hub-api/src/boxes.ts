@@ -1903,7 +1903,7 @@ export const boxesContract = {
         tags: ['MCP'],
         summary: "Sync a box's MCP servers now",
         description:
-          "Runs `agentbox-ctl mcp sync` in the box over the provider's exec: the box re-reads its set, and running agent sessions refresh their tool lists. Answers `{boxId, status: synced|failed|not-running, detail?}`; a box that is not running is not woken (it syncs at its next start). Backs `agentbox mcp sync <box>`.",
+          "Runs `agentbox-ctl mcp sync` in the box over the provider's exec: the box re-reads its set, and running agent sessions refresh their tool lists. Answers `{boxId, status: synced|failed|not-running, detail?}`; a box that is not running is not woken (a stopped box re-reads its set when it starts, and the hub syncs a box after resuming it). A second sync while one still runs in the box answers `failed`. Backs `agentbox mcp sync <box>`.",
         successDescription: 'The outcome',
       })
       .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))

@@ -52,3 +52,21 @@ describe('the status MCP section', () => {
     expect(renderBoxMcpLines({ boxId: 'b', library: true, servers: [] })).toEqual(['  (none)']);
   });
 });
+
+describe('box-supplied text', () => {
+  it('reaches the terminal without control characters', async () => {
+    const { printable } = await import('../src/commands/mcp-box.js');
+    expect(printable('ok\u001b]0;pwned\u0007 \u009b')).toBe('ok ]0;pwned   ');
+    const lines = renderBoxMcpLines({
+      boxId: 'b',
+      library: true,
+      servers: [
+        row({
+          name: 'x',
+          lastCall: { at: 't', tool: 'evil\u001b[2J', decision: 'allowed', durationMs: 1 },
+        }),
+      ],
+    });
+    expect(lines[0]).not.toMatch(/\u001b/);
+  });
+});

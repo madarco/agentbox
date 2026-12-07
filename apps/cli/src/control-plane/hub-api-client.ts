@@ -2162,11 +2162,14 @@ export class HubApiClient {
   }
 
   /** The box's library MCP servers: held against what its bindings give it now. */
-  boxMcpStatus(boxId: string, opts: { timeoutMs?: number } = {}): Promise<BoxMcpStatusView> {
+  boxMcpStatus(
+    boxId: string,
+    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<BoxMcpStatusView> {
     return this.call((api) =>
       api.boxes.mcp.status(
         { params: { id: boxId } },
-        callSignal({ timeoutMs: opts.timeoutMs ?? 30_000 }),
+        callSignal(opts.signal ? { signal: opts.signal } : { timeoutMs: opts.timeoutMs ?? 30_000 }),
       ),
     );
   }

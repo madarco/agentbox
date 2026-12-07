@@ -22,6 +22,7 @@ import {
 import { hub } from '@/lib/orpc';
 import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { CUSTODY_UNAVAILABLE } from '@/lib/envelope';
+import { readState } from '@/lib/api-state';
 import { mcpStatus, testServer } from './live';
 import type { McpAuthState } from './oauth-flows';
 import { pcHostIdProblem, withPcHosts, type McpPcHostDeps } from './pc-hosts';
@@ -366,7 +367,14 @@ export const mcpRouter = m.router({
     mcpCall('MCP status failed', () =>
       mcpStatus(context.store, context.live, async () => {
         const backend = globalThis.__AGENTBOX_HUB_BACKEND;
-        return backend ? backend.mcpBoxesBehind(context.tenant) : [];
+        if (!backend) return [];
+        // Running boxes only, as the caller's organization sees them: a paused
+        // box is synced by the hub when it resumes, a stopped one at its start,
+        // so neither needs a person.
+        const { boxes } = await readState({ tenant: context.tenant });
+        return backend.mcpBoxesBehind(
+          boxes.filter((b) => b.status === 'running' || b.status === 'error').map((b) => b.id),
+        );
       }),
     ),
   ),

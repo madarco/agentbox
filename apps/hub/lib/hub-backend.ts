@@ -201,7 +201,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
     registration: (id) => handle.store.getBox(id, ALL_ORGANIZATIONS),
     boxIds: async () => [...(await backendDeps.liveBoxIds())],
-    inOrganization: (id, filter) => boxScope.owns(id, filter),
     probeState: (id) => skillBoxOps.probeState(id),
     exec: (id, argv) => skillBoxOps.exec(id, argv),
     lastCalls: (id) => {
@@ -220,6 +219,13 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     },
     log: (m) => console.warn(`[hub] ${m}`),
   });
+  // A resumed box's ctl daemon was frozen, not restarted, so it never re-reads
+  // its MCP set on its own: the hub syncs it after every resume it makes.
+  globalThis.__AGENTBOX_HUB_BOX_RESUMED = (id) => {
+    void boxMcp.syncMcpBox(id).then((r) => {
+      if (r.status === 'synced') console.warn(`[hub] mcp: ${id} synced after resume`);
+    });
+  };
   const subscriptions = createSubscriptionsBackend(handle, { tokenBoxes: boxTokenOps(boxDeps) });
   const multiRepoStore = createMultiRepoStore();
   const repoProjects = createRepoProjectStore();

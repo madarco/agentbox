@@ -272,7 +272,7 @@ export const mcpStatusSchema = z
     boxes: z
       .array(z.object({ boxId: z.string(), behind: z.array(z.string()) }))
       .describe(
-        "Live boxes of the caller's organization whose next MCP sync changes their set: each server it adds, removes or updates",
+        "Running boxes of the caller's organization whose next MCP sync changes their set: each server it adds, removes or updates (a box that never pulled is behind on everything it would get). Paused and stopped boxes are left out: the hub syncs a box when it resumes it, and a stopped box reads its set when it starts.",
       ),
   })
   .describe('One call for the tray: what needs a person.');

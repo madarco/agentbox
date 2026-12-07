@@ -91,7 +91,7 @@ function BoxMcp({ id, running }: { id: string; running: boolean }) {
           r.status === 'synced'
             ? `Synced${r.detail ? `: ${r.detail}` : ''}.`
             : r.status === 'not-running'
-              ? 'The box is not running; it syncs when it starts.'
+              ? 'The box is not running; it syncs when it is started or resumed.'
               : `Sync failed: ${r.detail ?? ''}`,
         bad: r.status === 'failed',
       });
@@ -168,7 +168,7 @@ function BoxMcp({ id, running }: { id: string; running: boolean }) {
             title={
               running
                 ? 'Run agentbox-ctl mcp sync in the box: running agents refresh their tool lists'
-                : 'The box syncs when it starts'
+                : 'The box syncs when it is started or resumed'
             }
           >
             <Icons.refresh /> {busy === 'sync' ? 'Syncing…' : 'Sync now'}

@@ -106,14 +106,14 @@ In the hub's web UI, the create dialog lists the library's servers under **MCP s
 
 The box page has an **MCP servers** section: each server with its placement (`Box`, `Hub`, `PC`), whether the box holds it, the box's last call to it (hub and PC servers, since the hub started), and an on / off / inherit choice for this box only. On and off are box-scope bindings, so they beat the create flags and the project, workspace and global bindings; changing one needs an admin.
 
-A change reaches a running box at its next sync. **Sync now** runs `agentbox-ctl mcp sync` in the box (any member may): the box re-reads its set and running agents refresh their tool lists, so a server turned off is gone from the agent without restarting it. A box that is not running is not started; it syncs when it starts. From a terminal:
+A change reaches a running box at its next sync. **Sync now** runs `agentbox-ctl mcp sync` in the box (any member may): the box re-reads its set and running agents refresh their tool lists, so a server turned off is gone from the agent without restarting it. A box that is not running is not started: a stopped box reads its set when it starts, and the hub syncs a paused box when it resumes it. From a terminal:
 
 ```bash
 agentbox mcp sync my-box      # the same sync
 agentbox status my-box        # ends with an MCP SERVERS section
 ```
 
-A server is **behind** when the box's next sync changes it: it was turned off or unbound for the box (removed), newly bound (added), moved to another placement, or, for a `box` server, its definition or key changed. A new key on a `hub` or `pc` server does not make a box behind, since the box reaches it by name. The hub API shows each box's servers as `mcpServers: [{name, placement, behind}]` on `GET /api/v1/boxes`, and the boxes behind (with the servers each would gain or lose) under `boxes` on `GET /api/v1/mcp-status`.
+A server is **behind** when the box's next sync changes it: it was turned off or unbound for the box (removed), newly bound (added), moved to another placement, or, for a `box` server, its definition or key changed. A new key on a `hub` or `pc` server does not make a box behind, since the box reaches it by name. The hub API shows each box's servers as `mcpServers: [{name, placement, behind}]` on `GET /api/v1/boxes`, and the running boxes behind (with the servers each would gain or lose) under `boxes` on `GET /api/v1/mcp-status`. A box that has not read its servers from the hub yet is behind on everything it would get.
 
 ## Inside a box
 

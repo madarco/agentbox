@@ -39,6 +39,12 @@
 - **`behind` cannot see a box with no registration on this hub** (Phase 5): it
   falls back to comparing versions, so a binding change there shows only after
   the box syncs.
+- **The served record is per box, not per session** (Phase 5 review). Every
+  `mcp.servers` read rewrites `boxes/<id>/mcp.json`, so a new agent session's
+  read marks the box level while older sessions still hold the old set until
+  `mcp sync` signals them. In practice `mcp sync` refreshes every running
+  aggregator, but a session started between a change and a sync can hide that
+  an older one is stale.
 - **A box's served set is recorded only when ctl reads it** (daemon start,
   `mcp sync`, an agent starting `servers`), not at the create itself.
 - **Per-user library writes.** See Phase 1a above: owner fields from context.
