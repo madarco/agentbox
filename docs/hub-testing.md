@@ -506,6 +506,12 @@ Run from a Mac (the PC) against a real Hetzner control box built from source at
   (`baseStatus: unknown`), or a control box re-bakes something custody already holds, confirm
   with `ps eww <hub pid> | tr ' ' '\n' | grep AGENTBOX_RUNTIME_ROOT`. A dev tree masks this by
   falling back to the monorepo sources; an npm install has no such fallback.
+- **Nothing run on a deployed control box may stop or replace its hub.** Its CLI children (a box's
+  checkpoint RPC, the worker, `docker exec`) carry `AGENTBOX_HUB_WORKER=on` without
+  `AGENTBOX_HUB_EXPOSED`; `ensureHub`/`ensureRelay` then only reuse the running hub and
+  `stopHub`/`stopRelay` refuse (`packages/sandbox-core/src/deployed-hub.ts`), and `resolveHubTarget`
+  answers loopback + the inherited `AGENTBOX_HUB_API_KEY`. If `/api/v1/health` on a control box
+  ever says `profile: localhost`, a child replaced the hub: find which call bypassed those.
 - **Use a non-LFS repo** for anything the hub clones; the `agentbox-test-repo*` repos have git-LFS
   objects that break the control box's clone.
 - **You can fake the control box for the PC-side paths.** The mirror and hub-routed bakes only

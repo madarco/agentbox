@@ -35,6 +35,7 @@ CLI, not the raw commits.
 
 ### Fixed
 
+- **A checkpoint from a box no longer takes a control box's hub down.** An in-box `checkpoint --set-default` restarted the hub as a plain local one and locked every device out; nothing run on a control box stops or replaces its hub now.
 - **An out-of-memory kill takes a build, not the agent**, and a box whose agent died stops showing `working`.
 - **A cloud box's `origin/*` mirrors the host's `origin`**, not the host's local branches.
 - **A replaced setup token or API key reaches running boxes**, and `credentials add` names the id the account was stored under.

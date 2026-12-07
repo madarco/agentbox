@@ -570,6 +570,8 @@ scp ~/.agentbox/daytona-prepared.json agentbox-hub:/opt/agentbox/hub-data/
 
 The VPS firewall allows `:22` **only from the machine that deployed it**, so run this from that laptop. (Set `ssh.autoConfig false` and the entry isn't written; connect with `ssh -i ~/.agentbox/control-plane/ssh/<stamp>/id_ed25519 root@<ip>` instead.)
 
+An `agentbox` command run on the control box (by a box, by the hub's create worker, or by you through `docker exec`) talks to the hub that is already running there, with the hub's own API key. It never stops, restarts or replaces that hub: `agentbox hub stop`, `hub restart` and `relay stop` refuse there. Restart the hub with `agentbox hub update` from your laptop, or `docker compose restart` on the VPS.
+
 ### When a deploy fails
 
 Deploys are logged to `~/.agentbox/logs/hub-deploy.log` (`hub-setup.log` for `agentbox hub setup`), with `latest.log` pointing at the most recent run. The VPS is **not** torn down on failure — it stays up so you can inspect it, and its connection details are recorded in `~/.agentbox/control-plane/deploy.json` as soon as it boots. The command prints the same details when it fails.
