@@ -19,8 +19,11 @@ const FORWARD_TIMEOUT_MS = 60_000;
  * path. `server` names a library server in hub or pc placement; absent, the
  * hub's own (`agentbox`) server.
  */
-export function relayMcpForwardFor(server?: string, opts: { timeoutMs?: number } = {}): McpForward {
-  return (message) => forwardToRelay(message, server, opts.timeoutMs);
+export function relayMcpForwardFor(
+  server?: string,
+  opts: { timeoutMs?: number; client?: string } = {},
+): McpForward {
+  return (message) => forwardToRelay(message, server, opts.timeoutMs, opts.client);
 }
 
 /** The hub's own server: what `agentbox-ctl mcp` serves. */
@@ -30,6 +33,7 @@ async function forwardToRelay(
   message: unknown,
   server?: string,
   timeoutMs: number = FORWARD_TIMEOUT_MS,
+  client?: string,
 ): Promise<unknown> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<{ exitCode: number; stdout: string; stderr: string }>((resolve) => {
@@ -40,7 +44,11 @@ async function forwardToRelay(
   });
   try {
     const r = await Promise.race([
-      postRpcAwait(MCP_RPC_METHOD, server ? { message, server } : { message }, { quiet: true }),
+      postRpcAwait(
+        MCP_RPC_METHOD,
+        server ? { message, server, ...(client ? { client } : {}) } : { message },
+        { quiet: true },
+      ),
       timeout,
     ]);
     if (r.exitCode !== 0) {

@@ -39,3 +39,33 @@ describe('the wait for a hub / pc server (#691)', () => {
     expect(relayWaitMs({ timeoutMs: 14 * 60_000 })).toBe(14 * 60_000 + MCP_FORWARD_MARGIN_MS);
   });
 });
+
+describe('client ids on a relay connection (review of #695)', () => {
+  it('sends the client on mcp.message for a library server', async () => {
+    calls.length = 0;
+    await relayMcpForwardFor('figma', { client: 'c-1' })({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    expect(calls[0]?.params).toEqual({
+      message: { jsonrpc: '2.0', id: 1, method: 'ping' },
+      server: 'figma',
+      client: 'c-1',
+    });
+  });
+
+  it('gives each connection one id of its own, the same for all its messages', async () => {
+    const { relayConnection } = await import('../src/mcp-servers/connection.js');
+    const seen: string[] = [];
+    const forward = (_m: unknown, client: string): Promise<unknown> => {
+      seen.push(client);
+      return Promise.resolve(null);
+    };
+    const a = relayConnection(forward);
+    const b = relayConnection(forward);
+    a.send({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    a.send({ jsonrpc: '2.0', id: 2, method: 'ping' });
+    b.send({ jsonrpc: '2.0', id: 1, method: 'ping' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen[0]).toBe(seen[1]);
+    expect(seen[2]).not.toBe(seen[0]);
+    expect(seen[0]).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
+  });
+});

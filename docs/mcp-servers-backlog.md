@@ -143,8 +143,5 @@
   server on the PC, so one box's server can leave files another box's server
   reads; nothing cleans it. A per-(box, server) folder removed on close would fix
   both.
-- **The box side of client ids.** The relay and PC key calls by `mcp.message
-  {client}`, but until Phase 1's `relayConnection` sends one per connection, all
-  clients of a box share the empty client id (the collision the key exists for).
 - **`roots/list_changed`** is never sent: a box's checkout on the PC does not
   change while the session lives.

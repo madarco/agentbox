@@ -4,6 +4,7 @@
  * placement. The aggregator and `mcp run` speak to both the same way.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 
 export interface McpConnection {
@@ -244,10 +245,17 @@ export function httpConnection(opts: {
 
 /**
  * A library server the box does not run (`hub` / `pc` placement): each message
- * goes to the relay as `mcp.message {server}`, and the answer, if any, comes
- * back as the reply. Request/response only, like the `agentbox` bridge.
+ * goes to the relay as `mcp.message {server, client}`, and the answer, if any,
+ * comes back as the reply. Request/response only, like the `agentbox` bridge.
+ *
+ * `client` is this connection's own id. Every agent's aggregator numbers its
+ * requests from 1, and the far end (a PC process, a hub session) is shared by
+ * the box's connections, so it keys a request, and a cancel, by client and id.
  */
-export function relayConnection(forward: (message: unknown) => Promise<unknown>): McpConnection {
+export function relayConnection(
+  forward: (message: unknown, client: string) => Promise<unknown>,
+): McpConnection {
+  const client = randomUUID();
   const onMessage: ((m: unknown) => void)[] = [];
   const onClose: ((why: string) => void)[] = [];
   let closed = false;
@@ -255,7 +263,7 @@ export function relayConnection(forward: (message: unknown) => Promise<unknown>)
     send: (m) => {
       if (closed) return;
       const id = (m as { id?: unknown } | null)?.id;
-      forward(m)
+      forward(m, client)
         .then((reply) => {
           if (!closed && reply !== null && reply !== undefined) {
             for (const cb of onMessage) cb(reply);
