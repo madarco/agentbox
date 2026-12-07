@@ -1,4 +1,9 @@
-import type { McpApprovalRequest, McpBoxHandler, McpBoxScope } from '@agentbox/core';
+import {
+  AGENTBOX_MCP_SERVER_NAME,
+  type McpApprovalRequest,
+  type McpBoxHandler,
+  type McpBoxScope,
+} from '@agentbox/core';
 import { askPrompt, type PendingPrompts, type PromptSubscribers } from './prompts.js';
 
 /** An MCP approval (a proposal) left unanswered resolves to no after a day. */
@@ -39,7 +44,7 @@ export interface McpRpcResult {
 
 /**
  * `mcp.message` for one authenticated box (docs/agent-history-plan.md, Phase 6):
- * `{message}` in, `{message}` out, where `message` is one JSON-RPC message for
+ * `{message, server?}` in, `{message}` out, where `message` is one JSON-RPC message for
  * the hub's MCP server. The single handler behind server.ts `/rpc` and the
  * cloud executor. Always exit 0, so ctl can tell an MCP error from a dead
  * transport; a relay with no hub answers every request with a JSON-RPC error.
@@ -53,7 +58,9 @@ export async function runMcpRpc(
   if (method !== 'mcp.message') {
     return { exitCode: 64, stdout: '', stderr: `unknown mcp method '${method}'\n` };
   }
-  const message = (params as { message?: unknown } | null)?.message;
+  const p = params as { message?: unknown; server?: unknown } | null;
+  const message = p?.message;
+  const server = p?.server;
   const reply = (v: unknown): McpRpcResult => ({
     exitCode: 0,
     stdout: JSON.stringify({ message: v ?? null }),
@@ -65,6 +72,15 @@ export async function runMcpRpc(
     (typeof id === 'string' || typeof id === 'number');
   const error = (code: number, text: string): McpRpcResult =>
     reply(isRequest ? { jsonrpc: '2.0', id, error: { code, message: text } } : null);
+  // Absent or `agentbox` = the hub's own server. Library servers in hub and pc
+  // placement are routed by Phases 2 and 3 (docs/mcp-servers-plan.md).
+  if (server !== undefined && server !== AGENTBOX_MCP_SERVER_NAME) {
+    const name = typeof server === 'string' ? server.slice(0, 64) : String(server);
+    return error(
+      -32601,
+      `MCP server '${name}' is not reachable through the relay yet: only box placement is supported in this release`,
+    );
+  }
   if (!handler) return error(-32601, 'this relay has no hub: AgentBox MCP is not available');
   try {
     return reply(await handler(await scope(), message));

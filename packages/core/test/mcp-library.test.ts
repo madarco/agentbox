@@ -1,0 +1,178 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import {
+  MCP_BINDINGS_PATH,
+  applyBindingChanges,
+  custodyPathProblem,
+  deleteMcpServer,
+  emptyBindings,
+  listMcpServers,
+  markMcpSeeded,
+  parseBindings,
+  parseMcpServerInput,
+  patchMcpServer,
+  putMcpServer,
+  readBindings,
+  readMcpServer,
+  resolveMcpValues,
+  setMcpSecrets,
+  looksLikeSecretKey,
+  McpLibraryError,
+  type McpLibraryStore,
+} from '../src/index.js';
+
+class MemStore implements McpLibraryStore {
+  files = new Map<string, { data: Buffer; updatedAt: string }>();
+  async get(path: string) {
+    const f = this.files.get(path);
+    return f ? { data: f.data } : null;
+  }
+  async put(path: string, data: Buffer) {
+    expect(custodyPathProblem(path.split('/'))).toBeNull();
+    this.files.set(path, { data, updatedAt: new Date().toISOString() });
+  }
+  async list(prefix = '') {
+    return (
+      [...this.files.entries()]
+        // Whole segments, as the custody store lists.
+        .filter(([p]) => !prefix || p === prefix || p.startsWith(`${prefix}/`))
+        .map(([path, f]) => ({
+          path,
+          sha256: createHash('sha256').update(f.data).digest('hex'),
+          updatedAt: f.updatedAt,
+        }))
+    );
+  }
+  async delete(path: string) {
+    return this.files.delete(path);
+  }
+  text(): string {
+    return [...this.files.values()].map((f) => f.data.toString('utf8')).join('\n');
+  }
+}
+
+const linear = {
+  name: 'linear',
+  transport: 'stdio',
+  command: 'npx',
+  args: ['-y', '@linear/mcp'],
+  env: { LINEAR_API_KEY: { secret: 'LINEAR_API_KEY' }, LOG: { literal: 'info' } },
+  placement: 'box',
+  source: { kind: 'pc-scan', hostId: 'mac', file: '~/.claude.json' },
+};
+
+describe('parseMcpServerInput', () => {
+  it('accepts a stdio and an http server and infers the transport', () => {
+    expect(parseMcpServerInput(linear).ok).toBe(true);
+    const http = parseMcpServerInput({
+      name: 'notion',
+      url: 'https://mcp.notion.com/mcp',
+      headers: { Authorization: { secret: 'Authorization' } },
+      placement: 'hub',
+    });
+    expect(http).toMatchObject({
+      ok: true,
+      value: { transport: 'http', source: { kind: 'manual' } },
+    });
+  });
+
+  it('refuses bad names, the reserved name, mixed shapes and raw string values', () => {
+    expect(parseMcpServerInput({ ...linear, name: '../x' }).ok).toBe(false);
+    expect(parseMcpServerInput({ ...linear, name: 'agentbox' }).ok).toBe(false);
+    expect(parseMcpServerInput({ ...linear, url: 'https://x' }).ok).toBe(false);
+    expect(parseMcpServerInput({ ...linear, env: { K: 'raw' } }).ok).toBe(false);
+    expect(parseMcpServerInput({ name: 'x', url: 'file:///etc/passwd' }).ok).toBe(false);
+    expect(parseMcpServerInput({ ...linear, placement: 'cloud' }).ok).toBe(false);
+  });
+
+  it('flags secret-looking keys', () => {
+    for (const k of ['API_KEY', 'GITHUB_TOKEN', 'CLIENT_SECRET', 'Authorization', 'DB_PASSWORD']) {
+      expect(looksLikeSecretKey(k)).toBe(true);
+    }
+    for (const k of ['LOG_LEVEL', 'HOME', 'Accept']) expect(looksLikeSecretKey(k)).toBe(false);
+  });
+});
+
+describe('the mcp custody library', () => {
+  it('stores the definition without the value and the value under secrets/', async () => {
+    const store = new MemStore();
+    const rec = await putMcpServer(store, linear, {
+      secrets: { LINEAR_API_KEY: 'lin_api_SECRET123' },
+    });
+    expect(rec.secrets).toEqual([
+      { key: 'LINEAR_API_KEY', set: true, updatedAt: expect.any(String) as string },
+    ]);
+    expect([...store.files.keys()].sort()).toEqual([
+      'mcp/secrets/linear/LINEAR_API_KEY',
+      'mcp/servers/linear.json',
+    ]);
+    const def = (await store.get('mcp/servers/linear.json'))!.data.toString('utf8');
+    expect(def).not.toContain('lin_api_SECRET123');
+    expect(JSON.stringify(await listMcpServers(store))).not.toContain('lin_api_SECRET123');
+    expect(await resolveMcpValues(store, rec.def)).toEqual({
+      env: { LINEAR_API_KEY: 'lin_api_SECRET123', LOG: 'info' },
+      headers: {},
+      missing: [],
+    });
+  });
+
+  it('bumps the version when a secret changes, not when nothing does', async () => {
+    const store = new MemStore();
+    const a = await putMcpServer(store, linear, { secrets: { LINEAR_API_KEY: 'one' } });
+    const same = await putMcpServer(store, linear);
+    expect(same.def.version).toBe(a.def.version);
+    const b = await setMcpSecrets(store, 'linear', { LINEAR_API_KEY: 'two' });
+    expect(b.def.version).not.toBe(a.def.version);
+    const c = await setMcpSecrets(store, 'linear', { LINEAR_API_KEY: null });
+    expect(c.secrets).toEqual([{ key: 'LINEAR_API_KEY', set: false }]);
+    expect(await resolveMcpValues(store, c.def)).toMatchObject({ missing: ['LINEAR_API_KEY'] });
+  });
+
+  it('patches allowed fields only and validates the result', async () => {
+    const store = new MemStore();
+    await putMcpServer(store, linear);
+    const r = await patchMcpServer(store, 'linear', { placement: 'hub', enabled: false });
+    expect(r.def).toMatchObject({ placement: 'hub', enabled: false, name: 'linear' });
+    await expect(patchMcpServer(store, 'linear', { name: 'other' })).rejects.toThrow(
+      McpLibraryError,
+    );
+    await expect(patchMcpServer(store, 'linear', { url: 'https://x' })).rejects.toThrow(/no url/);
+    await expect(patchMcpServer(store, 'nope', { enabled: true })).rejects.toMatchObject({
+      code: 'not_found',
+    });
+  });
+
+  it('rejects a body whose name differs from the path', async () => {
+    await expect(putMcpServer(new MemStore(), linear, { name: 'other' })).rejects.toMatchObject({
+      code: 'invalid_request',
+    });
+  });
+
+  it('deletes the server, its secrets, its oauth file and its bindings', async () => {
+    const store = new MemStore();
+    await putMcpServer(store, linear, { secrets: { LINEAR_API_KEY: 'k' } });
+    await store.put('mcp/oauth/linear.json', Buffer.from('{}'));
+    const doc = applyBindingChanges(emptyBindings(), 'global', undefined, {
+      linear: 'exclude',
+      other: 'include',
+    });
+    await store.put(MCP_BINDINGS_PATH, Buffer.from(JSON.stringify(doc)));
+    expect(await deleteMcpServer(store, 'linear')).toBe(true);
+    expect(await readMcpServer(store, 'linear')).toBeNull();
+    expect([...store.files.keys()]).toEqual([MCP_BINDINGS_PATH]);
+    expect((await readBindings(store, { kind: 'mcp' })).global).toEqual({ other: 'include' });
+  });
+
+  it('reports seeded after the marker or the first server', async () => {
+    const store = new MemStore();
+    expect((await listMcpServers(store)).seeded).toBe(false);
+    await markMcpSeeded(store);
+    expect(await listMcpServers(store)).toEqual({ seeded: true, servers: [] });
+  });
+
+  it('mcp bindings accept server names skills would refuse', () => {
+    const raw = { global: { Linear_Prod: 'include' } };
+    expect(parseBindings(raw, 'mcp').global).toEqual({ Linear_Prod: 'include' });
+    expect(parseBindings(raw).global).toEqual({});
+  });
+});

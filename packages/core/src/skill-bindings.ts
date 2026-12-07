@@ -17,6 +17,7 @@
  * still and applied last, see {@link resolveSkillNames}.
  */
 import type { SkillSelection } from './box-record.js';
+import { MCP_SERVER_NAME_RE } from './mcp/server-def.js';
 
 export type SkillBindingScope = 'global' | 'workspace' | 'project' | 'box';
 export type SkillBindingMode = 'include' | 'exclude';
@@ -29,6 +30,16 @@ export const SKILL_BINDING_SCOPES: readonly SkillBindingScope[] = [
 ];
 
 export const SKILL_BINDINGS_PATH = 'skills/.bindings.json';
+/** MCP server bindings (docs/mcp-servers-plan.md): the same document and rule. */
+export const MCP_BINDINGS_PATH = 'mcp/.bindings.json';
+
+/** What a bindings document selects from: library skills or MCP servers. */
+export type BindingsKind = 'skill' | 'mcp';
+export const BINDINGS_KINDS: readonly BindingsKind[] = ['skill', 'mcp'];
+
+export function bindingsPath(kind: BindingsKind = 'skill'): string {
+  return kind === 'mcp' ? MCP_BINDINGS_PATH : SKILL_BINDINGS_PATH;
+}
 
 /** skill name → mode. */
 export type SkillBindingMap = Record<string, SkillBindingMode>;
@@ -58,6 +69,10 @@ export interface ResolvedSkill {
 }
 
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+function nameRe(kind: BindingsKind): RegExp {
+  return kind === 'mcp' ? MCP_SERVER_NAME_RE : NAME_RE;
+}
 const WORKSPACE_ID_RE = /^[0-9a-f]{16}$/;
 const BOX_ID_RE = /^[A-Za-z0-9._-]{1,128}$/;
 
@@ -103,36 +118,41 @@ export function scopeIdProblem(
   return null;
 }
 
-function parseMap(raw: unknown): SkillBindingMap {
+function parseMap(raw: unknown, kind: BindingsKind): SkillBindingMap {
   const out: SkillBindingMap = dict();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  const re = nameRe(kind);
   for (const [name, mode] of Object.entries(raw as Record<string, unknown>)) {
-    if (NAME_RE.test(name) && (mode === 'include' || mode === 'exclude')) out[name] = mode;
+    if (re.test(name) && (mode === 'include' || mode === 'exclude')) out[name] = mode;
   }
   return out;
 }
 
-function parseKeyed(raw: unknown, scope: SkillBindingScope): Record<string, SkillBindingMap> {
+function parseKeyed(
+  raw: unknown,
+  scope: SkillBindingScope,
+  kind: BindingsKind,
+): Record<string, SkillBindingMap> {
   const out: Record<string, SkillBindingMap> = dict();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   for (const [id, map] of Object.entries(raw as Record<string, unknown>)) {
     if (scopeIdProblem(scope, id)) continue;
-    const m = parseMap(map);
+    const m = parseMap(map, kind);
     if (Object.keys(m).length > 0) out[id] = m;
   }
   return out;
 }
 
 /** Parse the stored file; anything malformed is dropped, never thrown. */
-export function parseBindings(raw: unknown): SkillBindingsDoc {
+export function parseBindings(raw: unknown, kind: BindingsKind = 'skill'): SkillBindingsDoc {
   if (!raw || typeof raw !== 'object') return emptyBindings();
   const r = raw as Record<string, unknown>;
   return {
     schema: 1,
-    global: parseMap(r.global),
-    workspace: parseKeyed(r.workspace, 'workspace'),
-    project: parseKeyed(r.project, 'project'),
-    box: parseKeyed(r.box, 'box'),
+    global: parseMap(r.global, kind),
+    workspace: parseKeyed(r.workspace, 'workspace', kind),
+    project: parseKeyed(r.project, 'project', kind),
+    box: parseKeyed(r.box, 'box', kind),
   };
 }
 
@@ -150,21 +170,22 @@ export interface BindingsStore {
  */
 export async function readBindings(
   store: BindingsStore,
-  opts: { strict?: boolean } = {},
+  opts: { strict?: boolean; kind?: BindingsKind } = {},
 ): Promise<SkillBindingsDoc> {
+  const path = bindingsPath(opts.kind);
   let found: { data: Buffer } | null;
   try {
-    found = await store.get(SKILL_BINDINGS_PATH);
+    found = await store.get(path);
   } catch (err) {
     if (opts.strict) throw err;
     return emptyBindings();
   }
   if (!found) return emptyBindings();
   try {
-    return parseBindings(JSON.parse(found.data.toString('utf8')));
+    return parseBindings(JSON.parse(found.data.toString('utf8')), opts.kind);
   } catch (err) {
     if (opts.strict) {
-      throw new Error(`${SKILL_BINDINGS_PATH} is not valid JSON; fix or delete it`, { cause: err });
+      throw new Error(`${path} is not valid JSON; fix or delete it`, { cause: err });
     }
     return emptyBindings();
   }

@@ -299,6 +299,10 @@ const teamMoveSchema = z.enum(['requested', 'published', 'unchanged', 'withdrawn
 const machineId = z.string().describe('Machine id (`GET /skill-machines`)');
 
 const bindingsScopeQuery = {
+  kind: z
+    .enum(['skill', 'mcp'])
+    .optional()
+    .describe('What the bindings select: library skills (default) or MCP servers'),
   scope: z
     .string()
     .optional()

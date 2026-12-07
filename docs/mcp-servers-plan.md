@@ -435,3 +435,102 @@ injection as a `box` placement variant.
   `hub` (simpler story, one more hop).
 - What a box created before Phase 1 does with its copied `mcpServers`: left
   alone until recreated (AgentBox is unreleased, no migration).
+
+## Phase 1 implementation notes
+
+Written before coding (2026-12-07); kept current as the work lands.
+
+**Two PRs.** 1a, the contract (`feat/mcp-p1-contract`): types, custody
+layout, `/api/v1` contract, hub domain skeleton, `mcp.message {server}`. 1
+(`feat/mcp-p1`, stacked): seed, CLI, bindings, delivery, `mcp run`, the leak.
+
+**Types and custody (1a).** `McpServerDef` / `McpValue` and their validation
+live in `packages/core/src/mcp/server-def.ts`; the custody read/write module
+in `packages/core/src/mcp/library.ts`, pure over a structural store like
+`BindingsStore`, so the hub (library routes) and the relay (`mcp.servers`,
+`mcp.env`) share one copy. Skills keep two readers of one layout and a test
+pinning them together; one module is cheaper. `mcp` joins `CUSTODY_SCOPES`.
+Server names: `^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$` (they are config keys in
+every agent, and a TOML bare key); secret keys: env-var shaped. `version` is
+a sha256 over the canonical def plus each secret's sha256, so a key change
+bumps it without the value appearing anywhere.
+
+**Bindings.** `skill-bindings.ts` is generic apart from its file path and its
+name pattern; both become parameters, and MCP bindings live in
+`mcp/.bindings.json` with the same resolver (box > flags > project >
+workspace > global). The existing `/skill-bindings` routes take
+`kind=skill|mcp` (default `skill`). `--mcp a,b` / `--skip-mcp` / `--no-mcp`
+map to an `McpSelection` of the same shape as `SkillSelection`, recorded on
+the box record (`mcp`) and the relay registration, and the resolved
+`[{name, placement}]` is served as `Box.mcpServers`.
+
+**Hub domain.** `apps/hub/app/(mcp)/{api,lib}`; the library routes need only
+the custody store, so the 1a procedures take the store through a middleware
+as skills do and `hub-backend.ts` is untouched. Secrets: `PUT` takes
+`{KEY: value | null}`; every read answers `{key, set, updatedAt}`.
+
+**Relay.** `mcp.message` gains `server`; absent or `agentbox` is today's
+path, anything else is refused with a JSON-RPC error naming the server until
+Phases 2 and 3 route it. Phase 1 adds `mcp.servers` (the box's resolved set,
+definitions with secret references only, never values) and `mcp.env {name}`
+(the resolved env / headers of one `box`-placement server in that set),
+served on docker `/rpc` and the cloud executor like `skills.*`, outside the
+approval lane.
+
+**Where ctl writes (the one deviation from the plan).** The plan has ctl write
+one entry per server into each agent's user-scope file. On docker that file is
+in a config volume every box shares by default (`~/.claude.json` -> the
+`agentbox-claude-config` volume, `~/.codex` likewise), so a per-box set cannot
+live there: two boxes would rewrite each other's entries, and a box bound to
+nothing would list another box's servers. Measured in a box (claude
+2.1.332): `/etc/claude-code/managed-mcp.json` is exclusive (with it present,
+`claude mcp list` showed only the managed server: `agentbox` and the claude.ai
+connectors were gone), and `mcpServers` in `managed-settings.json` is ignored.
+
+**Rule (owner, 2026-12-07): config files only.** MCP delivery never depends on
+a launch flag or on env that only our launchers set. People start agents by
+hand (in a box shell, and in the vz macOS / Omarchy VMs where they launch
+claude themselves), and a claude, codex, opencode or pi started with no flags
+must get the box's servers. So no `--mcp-config`, no wrapper, no launcher env.
+
+**So one aggregating entry.** ctl writes ONE more stable entry per agent,
+`servers` -> `agentbox-ctl mcp servers`, next to `agentbox`, through the
+existing `applyMcpRegistration` (same command in every box, so a shared volume
+holds one correct entry for all of them, exactly like `agentbox`). At runtime
+that stdio server reads the box's resolved set over the relay (`mcp.servers`)
+and fans out to each `box`-placement server it runs as a child: `initialize`
+each, merge `tools/list` with the tool names prefixed `<server>__`, route
+`tools/call` back by prefix, and the same for prompts and resources (resource
+URIs pass through; a read goes to the server that listed it). The agent sees
+`mcp__servers__<server>__<tool>`. Child stderr goes to ctl's stderr; a child
+that fails to start is left out of the lists and reported once. `servers` is a
+reserved library name. The same entry serves claude, codex and opencode; pi
+gets the existing notice (no MCP client).
+
+**Secrets in the box.** `agentbox-ctl mcp run <name>` (what the aggregator
+spawns per server, and usable alone) asks `mcp.env`, writes
+`/run/agentbox/mcp/<name>.env` (`0600`, tmpfs; on docker ctl mounts a tmpfs
+there when `/run` is not one) and execs the command with that env. A remote
+`box` server runs through the same command as a stdio-to-Streamable-HTTP
+adapter that reads its headers from that file. `mcp sync` re-pulls the set and
+makes sure the entry is registered; a running aggregator re-reads the set and
+sends `notifications/tools/list_changed`.
+
+**Stop the leak.** Claude: the docker filter and `buildBoxClaudeJsonFromHost`
+drop `mcpServers` at user and project scope (the hub strip becomes a subset).
+Codex: `sanitizeCodexConfigForBox` drops `mcp_servers` whole, and the merge
+stops keeping box-only `mcp_servers` from earlier syncs, except the `agentbox`
+entry. Opencode: the docker overlay and the cloud stage rewrite
+`opencode.json[c]` without `mcp`. Existing docker volumes still hold what was
+copied before: `docs/mcp-servers-backlog.md` tracks a one-time scrub.
+
+**Seed.** `packages/sandbox-core/src/mcp/scan.ts` reads claude user + project
+scope + `.mcp.json`, codex `config.toml`, opencode, `~/.config/mcp/mcp.json`,
+applies the default-placement rules (with Phase 0's corrections: `uvx` / `uv`
+are not in the box image, so a uv-run server defaults to `pc` like any
+host-only runner; an absolute runner path such as `~/.nvm/.../bin/npx` is
+reduced to its basename before placement is decided and before the box
+command is written), splits secret-looking values
+(`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `Authorization`, plus the
+secret scanner) into secrets. `agentbox mcp` uploads through `/api/v1` only;
+the first create seeds once, as skills do.
