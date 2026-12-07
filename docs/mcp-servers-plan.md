@@ -1,7 +1,7 @@
 # MCP servers in boxes — plan
 
 > Part of the AgentBox docs. Start at [CLAUDE.md](../CLAUDE.md). Status: plan,
-> not started (2026-12-07). Phase 0 gates the rest.
+> Phase 0 done (2026-12-07): no return stream; see [Phase 0 results](#phase-0-results-2026-12-07).
 
 ## Goal
 
@@ -387,7 +387,8 @@ tray's Environment row counts it.
 ### Phase 2 — `hub` placement (secret swap)
 
 `mcp.message {server}`, the hub upstream client, OAuth on the hub, tool policy,
-approvals, audit. Return stream if Phase 0 says so. Web: _Connect_, _Test_, the
+approvals, audit. No return stream: the upstream client answers server
+requests itself (Phase 0 results, item 2). Web: _Connect_, _Test_, the
 drawer's Tools (Allow / Ask / Deny) and Activity, the approval label. Tray:
 `GET /mcp-status` and the **MCP needs login** submenu.
 
@@ -426,6 +427,186 @@ brings it level.
 
 Hub-side stdio servers in a service box; a provider's own egress credential
 injection as a `box` placement variant.
+
+## Phase 0 results (2026-12-07)
+
+Measured on the owner's Mac (claude 2.1.334, codex-cli 0.160.1, opencode
+1.18.8) and in throwaway boxes on docker (this Mac), hetzner and e2b (built by
+the control box). Scripts and raw logs stay outside the repo
+(`~/Projects/AgentBox/tmp/mcp-p0/`); they record key names, never values.
+
+**Go / no-go on the return stream: no-go.** The bridge stays
+request/response for Phase 2 and Phase 3. The thing that has to change is
+not the bridge but the far end: whatever opens the upstream session (the hub
+upstream client, the PC relay's server process) is the MCP client, and it must
+never leave a server-to-client request unanswered. Details in item 2.
+
+### 1. Inventory of this Mac
+
+Active servers only (a plugin listed by a marketplace but not enabled is not
+counted). Names are public services; private ones are described instead.
+
+| source | servers | transport | secrets | in the box image |
+| --- | --- | --- | --- | --- |
+| claude user scope (`~/.claude.json` `mcpServers`) | 0 | | | |
+| claude project scope (`~/.claude.json` `projects.*.mcpServers`) | 2 | 2 http | Notion: OAuth token in the macOS keychain; the other is a localhost dev server (no auth) | Notion: url; localhost: `pc` only |
+| `.mcp.json` under `~/Projects` (4 files, 1 empty) | 3 | 2 stdio, 1 http | none (one literal env setting that is not a secret) | both stdio are `npx`: yes |
+| claude plugins (enabled: 9, with MCP: 3) | 3 | 3 http | Context7 and Vercel: OAuth tokens in the keychain (Context7 also in `~/.claude/.credentials.json`); the third has no auth | url |
+| claude.ai connectors | 10 ever connected (`claudeAiMcpEverConnected`) | http via Anthropic | held by claude.ai, not on the Mac | see item 4 |
+| codex `~/.codex/config.toml` | 4 (1 disabled) | 4 stdio | **1 literal API key in `env`** (a 3D-asset API) | 2 are ChatGPT/Codex desktop app binaries (`/Applications/...`): `pc`; 1 is `uv` + a host path arg (a Blender bridge): `pc`; 1 is `npx` by an absolute nvm path (`~/.nvm/.../bin/npx`): portable, but only if the scan normalizes the path |
+| opencode (`opencode.json`, `.jsonc`) | 0 | | | |
+| `~/.config/mcp/mcp.json` | absent | | | |
+| Claude Desktop `claude_desktop_config.json` | 0 | | | |
+| Claude Desktop extensions (`.mcpb`) | 3 | 3 stdio | no `user_config` secrets | 2 Office add-ins (`node`, drive the desktop apps) and the Blender bridge (`uv`): all `pc` |
+
+What this means for the seed scan and for Phase 1:
+
+- **Remote servers are OAuth, not header tokens.** Every remote server probed
+  without credentials (Notion, Linear, Vercel, Sentry, GitHub Copilot MCP,
+  Figma, GitLab) answers `401` with an OAuth protected-resource-metadata
+  `WWW-Authenticate`. Their tokens are in claude's keychain entry
+  (`Claude Code-credentials` → `mcpOAuth`, 3 servers), which we cannot and
+  should not carry. So `hub` placement with hub-side OAuth is the normal case,
+  and a header-token server is the exception. Only one plugin config (GitHub's)
+  uses a header, and it is a `${GITHUB_PERSONAL_ACCESS_TOKEN}` reference, not a
+  literal.
+- **The leak Phase 1 closes is real but small here:** one literal API key, in
+  codex's config, which today rides into every codex box.
+- **`uv`/`uvx` is not in the box image** (`agentbox/box:dev` has `node`,
+  `npx`, `python3`, `docker`; no `uv`, `uvx`, `bun`, `php`, `pipx`, `deno`).
+  The default-placement rule that treats `uvx` as portable is wrong today:
+  either bake `uv` into `Dockerfile.box` or classify `uv`/`uvx` as `pc`.
+- **Absolute runner paths.** A command like `~/.nvm/versions/node/vX/bin/npx`
+  is portable; the scan should look at the basename for known runners (`npx`,
+  `node`, `python3`, `uvx`) before calling a path host-only. Codex's current
+  host-path filter drops this server.
+- **Localhost urls** (a dev server's MCP endpoint) are `pc`, as planned.
+
+### 2. Server-to-client traffic
+
+A logging tee (direction, method, id, timing; no params) between the agent and
+the server, plus a mock server that, during a `tools/call`, sends
+`notifications/message`, `notifications/tools/list_changed`, a `roots/list`,
+an `elicitation/create` and a `sampling/createMessage` request (each only if
+the client advertised the capability, each waited on for up to 3 s), and
+progress every second. `DROP=1` drops every server-initiated message, which is
+what today's bridge does.
+
+**What clients advertise** in `initialize`:
+
+| agent | protocol | client capabilities | extra |
+| --- | --- | --- | --- |
+| claude | 2025-11-25 | `roots`, `elicitation` | sends `server/discover` before `initialize`; answers `roots/list` and `elicitation/create` itself in `-p` mode; sends a `progressToken` on every call |
+| codex | 2025-06-18 | `experimental`, `extensions`, `elicitation` | sends `server/discover`; no roots, no sampling |
+| opencode | 2025-11-25 | `roots` | sends `server/discover`; sends a `progressToken` |
+
+No agent advertises `sampling`.
+
+**What real servers sent** (claude as the client): Playwright MCP (stdio)
+sends `roots/list` on its first tool call and `notifications/tools/list_changed`
+after navigating; Shopify dev MCP (stdio) and Context7 (remote, through
+`mcp-remote`) sent nothing unprompted. Over HTTP, Context7 refuses the
+standalone `GET` stream (`405`); a second remote server accepts it and sent no
+event in 8 s. No server sent progress, logging, sampling or elicitation.
+
+**Dropping notifications is harmless.** With `DROP=1`, claude and opencode
+both completed the mock call and the real Playwright call with the right
+answer. A dropped `list_changed` means the agent does not re-list tools
+(claude and opencode re-list when they get one); the Playwright tool list did
+not change size, so nothing was lost. Dropped progress is harmless too (see
+item 3 for the one timer it touches).
+
+**Dropping a server request is not harmless.** Playwright waits for its
+`roots/list` answer before it runs the tool: with the request dropped, the
+first `browser_navigate` took **60.5 s** (Playwright's own timeout) instead of
+0.5 s, then succeeded. Two fixes, both measured with the same call:
+
+- answer the request at once with a JSON-RPC error (`-32601`): call in
+  **0.39 s**;
+- remove `roots`, `sampling` and `elicitation` from the client capabilities
+  the upstream sees in `initialize`: Playwright never asks, call in **0.52 s**.
+
+So: the hub upstream client (Phase 2) advertises no client capabilities and
+answers any server request it still gets with `-32601`; the PC relay (Phase 3)
+does the same, except that it may answer `roots/list` with the box's host
+checkout when a server needs roots to scope itself (a filesystem server). No
+return stream is needed for either. Revisit only if a server we want depends on
+elicitation (URL-mode elicitation for a second login is the likely one) or on
+sampling.
+
+**codex was not measured with a model turn.** Its ChatGPT login is dead on the
+Mac and in a fresh box ("refresh token was already used"), so only its
+`initialize` was logged. Per its docs it auto-rejects elicitation unless
+configured and has no roots, so a well-behaved server never asks it anything
+the bridge would drop.
+
+### 3. Latency of a proxied `tools/call`
+
+`agentbox-ctl mcp` inside the box, driven by a script: `initialize`,
+`tools/list`, then sequential `tools/call skills_list` (reads the hub's
+skills store), then 5 concurrent calls.
+
+| provider | path | `initialize` | `tools/list` | `tools/call` p50 / p90 / max | 5 concurrent, wall |
+| --- | --- | --- | --- | --- | --- |
+| docker (this Mac) | `/rpc` to the Mac's relay | 78 ms | 3 ms | 26 / 34 / 34 ms (n=10) | 86 ms |
+| hetzner (control box) | control box relay, over the box's SSH link | 363 ms | 118 ms | 252 / 312 / 465 ms (n=20) | 807 ms |
+| e2b (control box) | parked cloud path, `CloudBoxPoller` | 591 ms | 435 ms | 691 / 790 / 840 ms (n=20; a first run of 10: 698 / 944 / 944) | 1278 ms |
+
+`tools/list` is close to the bare transport cost; `tools/call` adds the hub's
+store read. Concurrent calls on the cloud paths are partly serialized
+(5 calls take 3x to 4x one call), which a busy agent with parallel tool calls
+will feel but not fail on. A `hub`-placement call adds the upstream's own
+latency on top (Context7 answered `tools/call` in about 1.9 s through
+`mcp-remote`).
+
+Against the agents' limits (from their docs:
+[claude](https://code.claude.com/docs/en/env-vars),
+[codex](https://learn.chatgpt.com/docs/config-file/config-reference.md),
+[opencode](https://opencode.ai/docs/mcp-servers.md)): claude starts servers within `MCP_TIMEOUT` (30 s) and lets a tool run up
+to `MCP_TOOL_TIMEOUT` (about 28 h), with an idle timer progress resets
+(`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`, 30 min for stdio); codex gives a server
+10 s to start (`startup_timeout_sec`) and 60 s per tool call
+(`tool_timeout_sec`); opencode gives 30 s to start and list and 12 h per call
+(V2 config). A sub-second hop fits all of them with a wide margin.
+
+**The binding limit is ours:** `FORWARD_TIMEOUT_MS` in
+`packages/ctl/src/mcp-bridge.ts` is 60 s, so any proxied call longer than a
+minute fails, while claude and opencode would wait hours. Phases 2 and 3 need a
+per-server forward timeout (default well above 60 s; long Playwright waits and
+build tools exist), and the cloud path must hold a parked RPC that long. Since
+progress is dropped, a proxied stdio call is also subject to claude's 30 min
+idle timer.
+
+### 4. claude.ai connectors in a logged-in box
+
+**They work with no help from us.** In a fresh hetzner box logged in with the
+owner's claude subscription, `claude mcp list` showed four claude.ai
+connectors (Claude Docs, Vercel, Notion: connected; Slack: needs
+authentication, as on the Mac), plus `agentbox`. Real calls succeeded from
+`claude -p` in the box: a Claude Docs connector tool and the Vercel connector's
+`list_teams`. Connectors ride the claude.ai login and Anthropic's MCP proxy, so
+the box holds no connector token and nothing needs to be seeded. The library
+should list them as information (read-only, "via claude.ai") and never try to
+copy or proxy them. Only checked on hetzner; a provider with an egress
+allowlist would have to allow Anthropic's MCP proxy host, which
+`mcp-proxy.anthropic.com` in claude's `llmHosts` already covers.
+
+### 5. Provider egress credential injection (docs)
+
+| provider | exists | shape |
+| --- | --- | --- |
+| Vercel Sandbox | yes, GA (2026-02-23) | `networkPolicy.allow["<domain>"] = [{ match?, transform: [{ headers }] }]`, set at create or with `sandbox.update({ networkPolicy })`; header injected (overwrites the box's), TLS terminated only for those domains with a per-sandbox CA in the system store; SNI only. [docs](https://vercel.com/docs/sandbox/concepts/firewall) |
+| E2B | yes | `Secret.create(name, value)`, then `network.rules[host] = [{ transform: { headers: { Authorization: \`Bearer ${Secret.fill('name')}\` } } }]`; HTTPS only; fails open (header omitted if the secret is missing); a client with its own CA bundle must trust the proxy. [docs](https://docs.e2b.dev/secrets/inject) |
+| Daytona | yes | placeholder substitution: `secret.create(name, value, hosts[])`, the box env holds `dtn_secret_<random>`, the proxy swaps it in HTTPS request headers only and scrubs the value from responses. [docs](https://www.daytona.io/docs/en/secrets/) |
+| Hetzner, DigitalOcean Droplets | no | |
+| docker | no (in our provider) | Docker's separate `sbx` sandboxes have a header-overwriting proxy for 11 built-in services and an experimental custom-host placeholder. |
+
+Three of our cloud providers have it, in two different shapes (header
+injection per domain, placeholder substitution), and none covers docker,
+hetzner or remote-docker. That confirms the plan: the MCP-layer swap is the
+design, and provider injection is at most a Phase 6 fast path for `box`
+placement on vercel, e2b and daytona. Note that it only helps header-token
+servers, which item 1 shows are rare; OAuth servers need the hub anyway.
 
 ## Open questions
 
