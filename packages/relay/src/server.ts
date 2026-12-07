@@ -627,7 +627,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     boxId: reg.boxId,
     boxName: reg.name,
     ...mcpIdentity(reg),
-    approve: (req) => askMcpApproval(prompts, subscribers, reg.boxId, req),
+    approve: (req) =>
+      askMcpApproval(prompts, subscribers, reg.boxId, req, {
+        autoApproveSafe: reg.autoApproveSafeHostActions === true,
+      }),
     redact: (bytes) => (historyRelay ? historyRelay.redact(bytes) : Promise.resolve(bytes)),
     skills: mcpSkills(reg),
   });

@@ -20,21 +20,39 @@ export function askMcpApproval(
   subscribers: PromptSubscribers,
   boxId: string,
   req: McpApprovalRequest,
+  opts: { autoApproveSafe?: boolean } = {},
 ): Promise<boolean> {
-  return askPrompt(
-    prompts,
-    subscribers,
-    boxId,
-    {
-      kind: 'confirm',
-      message: req.message,
-      ...(req.detail ? { detail: req.detail } : {}),
-      defaultAnswer: 'n',
-      context: { command: req.command ?? 'memory_propose' },
-      ...(req.summary ? { richDetail: { type: 'text', summary: req.summary } } : {}),
+  const params = {
+    kind: 'confirm' as const,
+    message: req.message,
+    ...(req.detail ? { detail: req.detail } : {}),
+    defaultAnswer: 'n' as const,
+    context: { command: req.command ?? 'memory_propose' },
+    ...(req.summary ? { richDetail: { type: 'text' as const, summary: req.summary } } : {}),
+  };
+  if (req.signal?.aborted) return Promise.resolve(false);
+  // `box.autoApproveSafeHostActions` covers read-only actions only, with a trail.
+  if (req.safe && opts.autoApproveSafe && !req.noAutoApprove) {
+    prompts.noteAutoApprove(boxId, params, 'read-only MCP tool');
+    return Promise.resolve(true);
+  }
+  let askedId: string | undefined;
+  const onAbort = (): void => {
+    if (askedId && prompts.resolve(askedId, 'n', true)) {
+      subscribers.broadcast(boxId, 'prompt-resolved', { id: askedId });
+    }
+  };
+  req.signal?.addEventListener('abort', onAbort, { once: true });
+  return askPrompt(prompts, subscribers, boxId, params, {
+    ttlMs: req.ttlMs ?? MCP_APPROVAL_TTL_MS,
+    ...(req.noAutoApprove ? { noAutoApprove: true } : {}),
+    onAsk: (id) => {
+      askedId = id;
+      if (req.signal?.aborted) onAbort();
     },
-    { ttlMs: MCP_APPROVAL_TTL_MS, ...(req.noAutoApprove ? { noAutoApprove: true } : {}) },
-  ).then((r) => r.answer === 'y' && r.cancelled !== true);
+  })
+    .then((r) => r.answer === 'y' && r.cancelled !== true)
+    .finally(() => req.signal?.removeEventListener('abort', onAbort));
 }
 
 export interface McpRpcResult {

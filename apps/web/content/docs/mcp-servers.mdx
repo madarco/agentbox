@@ -1,0 +1,112 @@
+---
+title: MCP servers
+description: Give agents in boxes your MCP servers, with remote servers called by the hub so their keys and OAuth tokens never enter a box
+---
+
+The hub keeps a library of MCP servers. Each server has a **placement**, which decides where it runs and where its credentials live:
+
+| Placement | For                                         | Where it runs                                  | Its key in the box      |
+| --------- | ------------------------------------------- | ---------------------------------------------- | ----------------------- |
+| `box`     | portable stdio servers (`npx`, a binary)    | in the box                                     | yes, that server's only |
+| `hub`     | remote servers (HTTP or SSE), OAuth servers | upstream, called by the hub with the real auth | no                      |
+| `pc`      | servers that only work on your computer     | on your PC (coming soon)                       | no                      |
+
+This page covers the `hub` placement: Linear, Notion, Sentry, GitHub's MCP server, anything with a URL.
+
+<Callout title="HOW IT WORKS">
+  The agent in the box sends `tools/call` to its own MCP entry, which forwards the message over the
+  box's relay channel to the hub. The hub holds the server's header token or its OAuth login, makes
+  the upstream call itself, and sends back only the answer. The box never talks to the upstream and
+  never holds its credentials. The same path works on every provider, and every call is a place for
+  a policy check, an approval and an audit line.
+</Callout>
+
+## Add a remote server
+
+Add it to the library with placement `hub`, through the [hub API](/docs/api) (or the Settings page once it lists MCP servers):
+
+```bash
+curl -X PUT -H "authorization: Bearer $(cat ~/.agentbox/hub/token)" \
+  -H 'content-type: application/json' \
+  -d '{"name":"linear","url":"https://mcp.linear.app/mcp","placement":"hub"}' \
+  http://127.0.0.1:8787/api/v1/mcp/servers/linear
+```
+
+A server that takes a header token keeps it as a secret of the server: the definition names the secret, and the value is written once and never read back by any route.
+
+```json
+{
+  "name": "sentry",
+  "url": "https://mcp.sentry.dev/mcp",
+  "placement": "hub",
+  "headers": { "Authorization": { "secret": "AUTH" } },
+  "secrets": { "AUTH": "Bearer sntrys_..." }
+}
+```
+
+`timeoutMs` (1000 to 840000) sets how long one call may take; the default is 5 minutes.
+
+## What the hub will reach
+
+The hub calls the server's own URL as you configured it (plain `http` only on `127.0.0.1` or `localhost`). Every other URL it learns from the server during a login (the resource metadata, the authorization server, its token and registration endpoints) must be `https` and resolve to a public address: the hub refuses the cloud metadata service, private networks and its own loopback. It never follows a redirect on a request that carries a token, and drops every header but `Accept` when a redirect goes to another origin. A server's metadata must name the server's own URL as its resource, and the authorization server's metadata must name its own issuer.
+
+## Log the hub in (OAuth)
+
+Most remote MCP servers use OAuth. Log the hub in once per server:
+
+```bash
+agentbox mcp login linear
+```
+
+This asks the hub to start the login: it discovers the server's authorization server, registers itself as a client when the server allows it, and builds a PKCE authorization URL, which the command opens in your browser. After you approve, the browser returns to the hub, which stores the token and refreshes it when it expires. The command waits until the hub reports the login and then tests the server.
+
+Where the browser returns:
+
+- **A deployed hub** (a control box with its own address) receives the redirect on its public URL.
+- **A local hub** receives it on its own port on `127.0.0.1`, which is where your browser is.
+
+If the browser ends on a page that does not load (a hub reached only through a tunnel), paste that page's URL into the waiting command and it finishes the login with it. A server whose authorization server offers no client registration needs a client id set by hand, as the secrets `OAUTH_CLIENT_ID` (and `OAUTH_CLIENT_SECRET`) of the server.
+
+Your agents' own OAuth logins on your PC (claude keeps them in the macOS keychain) are not copied: the hub logs in once on its own.
+
+## Test a server
+
+```bash
+agentbox mcp test linear
+# ok: Linear 1.0.0, protocol 2025-06-18, 23 tools
+```
+
+The hub opens a session with the server's real credentials, lists its tools and closes it. A missing key or login says so, with the command that fixes it.
+
+## Tool policy and approvals
+
+The hub applies a policy to every tool of a `hub` server, set in the server's `tools` lists (tool-name globs, `*` and `?`):
+
+1. `deny` refuses a tool.
+2. `allow`, when set, refuses every tool that it and `confirm` do not name. A tool it names is allowed whatever its annotations say.
+3. `confirm` asks a person before each call.
+4. Otherwise the tool's own annotations decide: a `readOnlyHint` tool runs, a `destructiveHint` tool or one with no hints asks.
+
+The default trusts the server's own `readOnlyHint`. If you do not trust a server to label its tools honestly, list them in `confirm` (or `deny`).
+
+`tools/list` leaves out the tools the policy refuses, so the agent does not see them. An ask is an ordinary approval, labelled `mcp <server>.<tool>` with the call's arguments summarized (cut short, with secret values replaced), in the web UI, the macOS tray and the attached terminal. A refused call returns a tool error the agent can read. `box.autoApproveSafeHostActions` never answers an MCP ask: a read-only tool asks only when you listed it in `confirm`, which means you want a person. `box.autoApproveHostActions` answers every ask, as it does for every host action.
+
+The policy and the approvals cover tool calls. The other requests an agent can send, such as `resources/read`, `prompts/get` and `completion/complete`, are forwarded to the server as they are, with no policy check and no audit line. A server that does something with side effects through them is not gated.
+
+## Audit
+
+Every forwarded tool call is recorded with the box, the tool, the decision and the duration, never its arguments or result: on the box's event stream and at `GET /api/v1/mcp/servers/{name}/calls`.
+
+## API
+
+| Route                                          | What it does                                                                                 |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `POST /api/v1/mcp/servers/{name}/test`         | `initialize` and `tools/list` with the hub's credentials                                     |
+| `GET /api/v1/mcp/servers/{name}/tools`         | the last tool list with annotations and each tool's policy; `?live=1` (admin) fetches it now |
+| `GET /api/v1/mcp/servers/{name}/calls?limit=`  | the recent calls (the last 200 since the hub started)                                        |
+| `POST /api/v1/mcp/servers/{name}/oauth/start`  | start a login: the authorization URL                                                         |
+| `POST /api/v1/mcp/servers/{name}/oauth/finish` | finish one from a pasted `callbackUrl` (or `state` and `code`)                               |
+| `DELETE /api/v1/mcp/servers/{name}/oauth`      | forget the hub's login                                                                       |
+| `GET /api/v1/mcp-status`                       | the servers that need a key or a login, for the tray                                         |
+
+Writes need an admin. No route returns a secret value or a token.

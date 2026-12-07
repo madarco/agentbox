@@ -73,9 +73,20 @@ export const mcpSecretStatusSchema = z
   .describe('A secret of the server: whether a value is stored, never the value');
 export type McpSecretStatusView = z.infer<typeof mcpSecretStatusSchema>;
 
+export const mcpAuthStateSchema = z
+  .object({
+    kind: z.enum(['none', 'oauth']),
+    state: z.enum(['connected', 'login', 'expired']).optional(),
+    connectedAt: z.string().optional(),
+  })
+  .describe(
+    'hub placement: `oauth` once the server asked for (or got) a hub login. Never the token.',
+  );
+
 export const mcpServerRecordSchema = z.object({
   def: mcpServerDefSchema,
   secrets: z.array(mcpSecretStatusSchema),
+  auth: mcpAuthStateSchema.optional(),
 });
 export type McpServerRecordView = z.infer<typeof mcpServerRecordSchema>;
 
@@ -125,6 +136,79 @@ const serverBody = z.looseObject({
   agents: z.array(z.string()).optional(),
   source: mcpServerSourceSchema.optional(),
   secrets: secretChanges.optional().describe('Stored with the definition in the same call'),
+});
+
+export const mcpToolPolicyResultSchema = z.object({
+  decision: z.enum(['allow', 'ask', 'deny']),
+  why: z
+    .enum(['deny', 'not-allowed', 'confirm', 'allow', 'read-only', 'destructive', 'no-hints'])
+    .describe('The rule that decided: a `tools` list, or the annotations'),
+  readOnly: z.boolean().describe('`readOnlyHint: true`'),
+  safe: z
+    .boolean()
+    .describe(
+      'An ask `autoApproveSafeHostActions` may answer. Never a `confirm` ask: the admin asked for a person.',
+    ),
+});
+
+export const mcpLiveToolSchema = z.object({
+  name: z.string(),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  annotations: z.record(z.string(), z.unknown()).optional(),
+  policy: mcpToolPolicyResultSchema,
+});
+export type McpLiveToolView = z.infer<typeof mcpLiveToolSchema>;
+
+export const mcpTestResultSchema = z.object({
+  ok: z.boolean(),
+  serverInfo: z.record(z.string(), z.unknown()).optional(),
+  protocolVersion: z.string().optional(),
+  toolCount: z.number().optional(),
+  error: z.string().optional(),
+  needsAuth: z.enum(['missing', 'login', 'expired']).optional(),
+});
+export type McpTestResultView = z.infer<typeof mcpTestResultSchema>;
+
+export const mcpCallRecordSchema = z
+  .object({
+    at: z.string(),
+    boxId: z.string(),
+    boxName: z.string(),
+    server: z.string(),
+    tool: z.string(),
+    decision: z
+      .enum(['allowed', 'approved', 'refused', 'denied'])
+      .describe(
+        '`allowed` by policy, `approved` or `refused` by a person (or auto-approval), `denied` by policy',
+      ),
+    why: z.string(),
+    durationMs: z.number(),
+    error: z.string().optional(),
+  })
+  .describe('One proxied tools/call. Never its arguments or result.');
+export type McpCallRecordView = z.infer<typeof mcpCallRecordSchema>;
+
+export const mcpStatusSchema = z
+  .object({
+    needsAuth: z.array(
+      z.object({ name: z.string(), reason: z.enum(['missing', 'login', 'expired']) }),
+    ),
+    requests: z
+      .array(z.object({ name: z.string(), project: z.string() }))
+      .describe('Project requests waiting on an answer (Phase 4; empty until then)'),
+    boxes: z
+      .array(z.object({ boxId: z.string(), behind: z.array(z.string()) }))
+      .describe('Boxes holding an older server set (Phase 1 records it; empty until then)'),
+  })
+  .describe('One call for the tray: what needs a person.');
+export type McpStatusView = z.infer<typeof mcpStatusSchema>;
+
+export const mcpOauthStartSchema = z.object({
+  authorizeUrl: z.string().describe('Open in a browser; the redirect lands on the hub'),
+  state: z.string().describe('Poll `GET /mcp/oauth/flows/{state}` for the outcome'),
+  redirectUri: z.string(),
+  expiresAt: z.string(),
 });
 
 const ADMIN_WRITE =
@@ -231,4 +315,164 @@ export const mcpContract = {
         }),
       ),
     ),
+
+  test: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/servers/{name}/test',
+      tags: ['MCP'],
+      summary: 'Test an MCP server',
+      description:
+        'hub placement: a throwaway session, `initialize` + `tools/list`, with the hub-held credentials. Answers `ok: false` with the reason (and `needsAuth` when a key or a login is missing) rather than an HTTP error. pc placement answers `ok: false` until Phase 3.',
+      successDescription: 'The outcome',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(z.object({ name: serverName }))
+    .output(asReturned(mcpTestResultSchema)),
+
+  tools: hubContract
+    .route({
+      method: 'GET',
+      path: '/mcp/servers/{name}/tools',
+      tags: ['MCP'],
+      summary: "List an MCP server's tools",
+      description:
+        "hub placement: the tool list with each tool's annotations and the policy it resolves to under the server's `tools` lists. Members read the last list the hub fetched; `live=1` (admin) fetches it now with the hub's login.",
+      successDescription: 'The tools',
+    })
+    .errors(
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'backend_unavailable',
+      ),
+    )
+    .input(
+      z.object({
+        name: serverName,
+        live: z
+          .enum(['1', 'true', '0', 'false'])
+          .optional()
+          .describe('Admin: `1` fetches the list now instead of serving the last one'),
+      }),
+    )
+    .output(
+      asReturned(
+        z.object({
+          name: z.string(),
+          fetchedAt: z.string().optional().describe('When the hub fetched this list'),
+          tools: z.array(mcpLiveToolSchema),
+        }),
+      ),
+    ),
+
+  calls: hubContract
+    .route({
+      method: 'GET',
+      path: '/mcp/servers/{name}/calls',
+      tags: ['MCP'],
+      summary: "An MCP server's recent calls",
+      description:
+        'The audit of proxied `tools/call`s, newest first (the last 200 per server since the hub started): box, tool, decision, duration. Never arguments or results.',
+      successDescription: 'The calls',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
+    .input(
+      z.object({ name: serverName, limit: z.coerce.number().int().min(1).max(200).optional() }),
+    )
+    .output(asReturned(z.object({ calls: z.array(mcpCallRecordSchema) }))),
+
+  oauthStart: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/servers/{name}/oauth/start',
+      tags: ['MCP'],
+      summary: 'Start an OAuth login for an MCP server',
+      description:
+        "hub placement: discovery, dynamic client registration when offered, PKCE. The redirect lands on the hub's public URL, or on its own loopback listener for a local hub. The token stays on the hub.",
+      successDescription: 'Where to send the browser',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(z.object({ name: serverName }))
+    .output(asReturned(mcpOauthStartSchema)),
+
+  oauthFinish: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/servers/{name}/oauth/finish',
+      inputStructure: 'detailed',
+      tags: ['MCP'],
+      summary: 'Finish an OAuth login for an MCP server',
+      description:
+        "For a redirect the hub could not receive itself: `{state, code}`, or the whole `callbackUrl` the browser was sent to. The hub's own callback route does this when the redirect reaches it.",
+      successDescription: 'Connected',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(
+      z.object({
+        params: z.object({ name: serverName }),
+        body: z.object({
+          state: z.string().optional(),
+          code: z.string().optional(),
+          callbackUrl: z.string().optional(),
+        }),
+      }),
+    )
+    .output(z.object({ ok: z.literal(true), name: z.string() })),
+
+  oauthFlow: hubContract
+    .route({
+      method: 'GET',
+      path: '/mcp/oauth/flows/{state}',
+      tags: ['MCP'],
+      summary: 'Where a started OAuth login stands',
+      successDescription: 'The login',
+    })
+    .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
+    .input(z.object({ state: z.string() }))
+    .output(
+      asReturned(
+        z.object({
+          name: z.string(),
+          status: z.enum(['waiting', 'connected', 'failed', 'expired']),
+          error: z.string().optional(),
+        }),
+      ),
+    ),
+
+  oauthLogout: hubContract
+    .route({
+      method: 'DELETE',
+      path: '/mcp/servers/{name}/oauth',
+      tags: ['MCP'],
+      summary: "Forget an MCP server's hub login",
+      successDescription: 'Removed',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'backend_unavailable'),
+    )
+    .input(z.object({ name: serverName }))
+    .output(z.object({ ok: z.literal(true), name: z.string() })),
+
+  status: hubContract
+    .route({
+      method: 'GET',
+      path: '/mcp-status',
+      tags: ['MCP'],
+      summary: 'MCP summary for the tray',
+      description:
+        '`needsAuth`: enabled hub-placement servers missing a key (`missing`), a login (`login`) or with an expired one (`expired`). `requests` and `boxes` fill in with Phases 4 and 1.',
+      successDescription: 'The summary',
+    })
+    .errors(apiErrors('unauthorized', 'backend_unavailable'))
+    .output(asReturned(mcpStatusSchema)),
 };

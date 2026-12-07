@@ -91,6 +91,11 @@ declare global {
       }
     | undefined;
 
+  // The proxy behind `hub`-placement MCP servers and their OAuth logins
+  // (docs/mcp-servers-plan.md, Phase 2), set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MCP_PROXY: import('./app/(mcp)/lib/live').McpLive | undefined;
+
   // Skill proposals from boxes (docs/hub-skills-plan.md, Phase 7), set by the
   // custom server: it holds the relay's prompt mailbox the approval waits in.
   // eslint-disable-next-line no-var

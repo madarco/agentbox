@@ -1,7 +1,9 @@
 # MCP servers in boxes — plan
 
-> Part of the AgentBox docs. Start at [CLAUDE.md](../CLAUDE.md). Status: plan,
+> Part of the AgentBox docs. Start at [CLAUDE.md](../CLAUDE.md). Status:
 > Phase 0 done (2026-12-07): no return stream; see [Phase 0 results](#phase-0-results-2026-12-07).
+> Phase 1a done. Phase 2 (`hub` placement) done apart from the web drawer, which
+> waits for Phase 1b's page: see [Phase 2 implementation notes](#phase-2-implementation-notes).
 
 ## Goal
 
@@ -857,3 +859,25 @@ merges into it.
 
 **Web.** The drawer parts depend on Phase 1b's Settings > MCP servers page; if
 it is not on nightly, Phase 2 ships the routes and the approvals label only.
+
+**As built (2026-12-07).** Everything above landed, with these details from
+review and the live check:
+
+- An approval waits at most the forward timeout less the call's own time
+  (`approvalBudgetMs`: the smaller of 60 s and half the timeout is kept for the
+  call), so a late yes does not leave the upstream call to be cut off. A server
+  whose tools are routinely asked about wants a larger `timeoutMs`.
+- A session open is shared by the messages that arrive meanwhile, on its own
+  60 s bound; each message still stops at its own timeout.
+- A legacy SSE stream that drops ends the session; the next message reopens
+  and initializes again. The endpoint event must come within 15 s.
+- A 401 on a token that has not expired yet (revoked, rotated) refreshes it.
+- The OAuth callback is the one public route (an HTML page, outside the
+  contract); everything else is admin for writes, member for reads.
+- The hub's custom server and the Next route chunks load separate copies of
+  the `(mcp)` modules, so errors crossing them are recognized by name, not
+  `instanceof`.
+- Live check (docker, in a box): `examples/mcp-oauth-mock` plus
+  `examples/mcp-oauth-mock/box-proxy.mjs`, a stand-in for Phase 1's `servers`
+  entry, registered in claude by hand.
+

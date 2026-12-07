@@ -127,6 +127,7 @@ import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-s
 import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
+import { createMcpLive } from './app/(mcp)/lib/wire';
 import { handleScreenRequest, installScreenUpgrade } from './app/(boxes)/lib/screen-proxy';
 import { historyBoxes } from './app/(history)/lib/history-boxes';
 import {
@@ -916,6 +917,15 @@ async function main(): Promise<void> {
         : Promise.resolve(false),
     redact: (bytes) => Promise.resolve(bytes),
   };
+  // Library servers in hub placement (docs/mcp-servers-plan.md, Phase 2): the
+  // relay routes a box's `mcp.message {server}` here; the hub holds the keys.
+  const mcpLive = createMcpLive({
+    store: custody,
+    version: process.env.AGENTBOX_CLI_VERSION ?? 'dev',
+    port,
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+  globalThis.__AGENTBOX_HUB_MCP_PROXY = mcpLive.live;
   globalThis.__AGENTBOX_HUB_MCP = {
     handle: (message, opts) =>
       mcpServer.handle(message, {
@@ -936,6 +946,7 @@ async function main(): Promise<void> {
     ...(history ? { history } : {}),
     ...(memory ? { memory } : {}),
     mcp: (scope, message) => mcpServer.handle(message, scope),
+    mcpUpstream: mcpLive.live.proxy.handle,
     ...(perf
       ? { onBoxStatus: (boxId, snapshot, tenant) => perf.ingest(boxId, snapshot, tenant) }
       : {}),
@@ -1039,6 +1050,7 @@ async function main(): Promise<void> {
 
   globalThis.__AGENTBOX_BOX_SOURCE = daemon.handle.store;
   relayForMcp = daemon.handle;
+  mcpLive.attachRelay(daemon.handle);
   // Skill proposals from boxes (hub-skills Phase 7): one approval each, in the
   // same prompt mailbox, under the box that wrote the skill. Published only once
   // the mailbox exists, so the route answers 503 rather than a `pending` no one

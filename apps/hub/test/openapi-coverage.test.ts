@@ -20,6 +20,9 @@ const V1_DIRS = readdirSync(APP_DIR, { withFileTypes: true })
 // These two routes SERVE the API description itself — the spec JSON and the
 // Scalar docs page — rather than being documented API endpoints.
 const SELF_DESCRIBING = new Set(['/openapi.json', '/docs']);
+// A browser landing page, not an API endpoint: an MCP server's OAuth redirect
+// lands here and gets HTML (app/(mcp)/api/v1/mcp/oauth/callback).
+const BROWSER_PAGES = new Set(['/mcp/oauth/callback']);
 // Owner-only (docs/bench-lab-plan.md): the lab routes answer 404 unless
 // AGENTBOX_BENCH_LAB=1, and are kept out of the published API on purpose.
 const OWNER_ONLY = (p: string): boolean => p.startsWith('/bench/lab/');
@@ -54,7 +57,7 @@ describe('OpenAPI route coverage', () => {
     const spec = await servedOpenApi();
     const documented = new Set(Object.keys(spec.paths as Record<string, unknown>));
     const routes = V1_DIRS.flatMap((d) => collectRoutePaths(d, d)).filter(
-      (p) => !SELF_DESCRIBING.has(p) && !OWNER_ONLY(p),
+      (p) => !SELF_DESCRIBING.has(p) && !BROWSER_PAGES.has(p) && !OWNER_ONLY(p),
     );
 
     const missing = routes.filter((p) => !documented.has(p)).sort();

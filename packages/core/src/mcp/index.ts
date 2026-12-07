@@ -75,3 +75,54 @@ export {
   type McpServerRecord,
   type ResolvedMcpValues,
 } from './library.js';
+
+export {
+  MCP_CLIENT_PROTOCOL_VERSION,
+  McpUpstreamError,
+  McpUpstreamSession,
+  type FetchLike,
+  type JsonRpcMessage,
+  type McpInitializeResult,
+  type McpUpstreamOptions,
+} from './upstream/client.js';
+export {
+  readSse,
+  SSE_MAX_EVENT_BYTES,
+  SSE_MAX_LINE_BYTES,
+  type SseEvent,
+} from './upstream/sse.js';
+export { readCappedJson, readCappedText } from './upstream/body.js';
+export {
+  checkFetchTarget,
+  guardedFetch,
+  isNonPublicAddress,
+  McpFetchRefused,
+  type GuardOptions,
+  type ResolveHost,
+} from './upstream/guarded-fetch.js';
+export {
+  matchesToolGlob,
+  resolveToolPolicy,
+  summarizeToolArguments,
+  type McpToolAnnotations,
+  type McpToolDecision,
+  type McpToolPolicyResult,
+} from './upstream/policy.js';
+export {
+  buildAuthorizeUrl,
+  canonicalResource,
+  createPkce,
+  discoverOAuth,
+  exchangeOAuthCode,
+  McpOAuthError,
+  oauthState,
+  oauthTokenExpired,
+  refreshOAuthTokens,
+  registerOAuthClient,
+  resourceMetadataFromChallenge,
+  type McpOAuthDiscovery,
+  type McpOAuthRecord,
+  type McpOAuthServerMeta,
+  type McpOAuthTokens,
+  type McpPkce,
+} from './upstream/oauth.js';

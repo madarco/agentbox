@@ -1,0 +1,133 @@
+/**
+ * `agentbox mcp login <name>` and `agentbox mcp test <name>`: a `hub`-placement
+ * MCP server's hub login and its live check (docs/mcp-servers-plan.md, Phase
+ * 2), both through `/api/v1` only. The token stays on the hub: this command
+ * only opens the authorization URL on this PC and waits for the hub to say
+ * the login landed.
+ */
+import { createInterface } from 'node:readline/promises';
+import { Command } from 'commander';
+import { withHubClient } from '../control-plane/with-hub.js';
+import { openInBrowser } from '../control-plane/ensure-repo-installed.js';
+import type { HubApiClient } from '../control-plane/hub-api-client.js';
+
+const POLL_MS = 2_000;
+
+interface HubOpts {
+  url?: string;
+  local?: boolean;
+}
+
+function hubOpts(opts: HubOpts): { url?: string; preferLocal?: boolean } {
+  return { ...(opts.url ? { url: opts.url } : {}), ...(opts.local ? { preferLocal: true } : {}) };
+}
+
+/** Wait for the hub to finish the login (its callback route), or for a pasted callback URL. */
+async function waitForLogin(
+  client: HubApiClient,
+  name: string,
+  state: string,
+  deadline: number,
+  paste: boolean,
+): Promise<void> {
+  let pasted: Promise<string> | null = null;
+  let rl: ReturnType<typeof createInterface> | null = null;
+  if (paste) {
+    rl = createInterface({ input: process.stdin, output: process.stderr });
+    pasted = rl.question(
+      'Waiting for the browser. If it ends on a page that did not load, paste its URL here: ',
+    );
+  }
+  try {
+    let pastedUrl: string | null = null;
+    void pasted?.then((u) => {
+      pastedUrl = u.trim();
+    });
+    for (;;) {
+      if (pastedUrl) {
+        await client.mcp((api) =>
+          api.oauthFinish({ params: { name }, body: { callbackUrl: pastedUrl! } }),
+        );
+        return;
+      }
+      const flow = await client.mcp((api) => api.oauthFlow({ state }));
+      if (flow.status === 'connected') return;
+      if (flow.status === 'failed') throw new Error(flow.error ?? 'the login failed');
+      if (flow.status === 'expired' || Date.now() > deadline) {
+        throw new Error('the login expired: run `agentbox mcp login` again');
+      }
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
+  } finally {
+    rl?.close();
+  }
+}
+
+export const mcpLoginCommand = new Command('login')
+  .description(
+    'Log the hub in to a hub-placement MCP server (OAuth). The token stays on the hub; boxes call the server through it.',
+  )
+  .argument('<name>', 'the server, as the hub library names it')
+  .option('--url <url>', 'the hub to use (default: the configured control box, else this PC)')
+  .option('--local', "use this machine's hub instead of a configured control box")
+  .option('--no-open', 'print the authorization URL instead of opening it')
+  .action(async (name: string, opts: HubOpts & { open?: boolean }) => {
+    const ok = await withHubClient(hubOpts(opts), async (client) => {
+      const start = await client.mcp((api) => api.oauthStart({ name }));
+      process.stdout.write(
+        `\nAuthorize the hub for MCP server ${name}:\n\n  ${start.authorizeUrl}\n\n`,
+      );
+      process.stdout.write(`The browser returns to ${start.redirectUri}\n`);
+      if (opts.open !== false) openInBrowser(start.authorizeUrl);
+      await waitForLogin(
+        client,
+        name,
+        start.state,
+        Date.parse(start.expiresAt),
+        process.stdin.isTTY === true,
+      );
+      const test = await client.mcp((api) => api.test({ name }));
+      process.stdout.write(
+        test.ok
+          ? `Connected: ${name} (${String(test.toolCount ?? 0)} tools)\n`
+          : `Logged in, but the test failed: ${test.error ?? 'unknown error'}\n`,
+      );
+      return test.ok;
+    });
+    process.exit(ok ? 0 : 1);
+  });
+
+export const mcpTestCommand = new Command('test')
+  .description('Check a library MCP server from the hub: initialize and list its tools')
+  .argument('<name>', 'the server, as the hub library names it')
+  .option('--url <url>', 'the hub to use (default: the configured control box, else this PC)')
+  .option('--local', "use this machine's hub instead of a configured control box")
+  .option('--json', 'print the result as JSON')
+  .action(async (name: string, opts: HubOpts & { json?: boolean }) => {
+    const ok = await withHubClient(hubOpts(opts), async (client) => {
+      const r = await client.mcp((api) => api.test({ name }));
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
+        return r.ok;
+      }
+      if (r.ok) {
+        const info = r.serverInfo as { name?: unknown; version?: unknown } | undefined;
+        const label =
+          typeof info?.name === 'string'
+            ? `${info.name}${typeof info.version === 'string' ? ` ${info.version}` : ''}`
+            : name;
+        process.stdout.write(
+          `ok: ${label}, protocol ${r.protocolVersion ?? '?'}, ${String(r.toolCount ?? 0)} tools\n`,
+        );
+        return true;
+      }
+      process.stdout.write(`failed: ${r.error ?? 'unknown error'}\n`);
+      if (r.needsAuth === 'login' || r.needsAuth === 'expired') {
+        process.stdout.write(`Run: agentbox mcp login ${name}\n`);
+      } else if (r.needsAuth === 'missing') {
+        process.stdout.write('Set the missing secret in the hub (Settings > MCP servers).\n');
+      }
+      return false;
+    });
+    process.exit(ok ? 0 : 1);
+  });

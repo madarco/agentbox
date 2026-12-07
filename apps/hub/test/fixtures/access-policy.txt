@@ -8,6 +8,7 @@ DELETE /api/v1/devices/pending                                    owner
 DELETE /api/v1/hosts/:alias                                       admin
 DELETE /api/v1/managers/:id                                       member
 DELETE /api/v1/mcp/servers/:name                                  admin
+DELETE /api/v1/mcp/servers/:name/oauth                            admin
 DELETE /api/v1/me/github                                          member
 DELETE /api/v1/members/:id                                        admin
 DELETE /api/v1/perf/share                                         admin
@@ -82,8 +83,13 @@ GET    /api/v1/jobs/:id                                           member
 GET    /api/v1/jobs/:id/logs                                      member
 GET    /api/v1/managers                                           member
 GET    /api/v1/managers/:id                                       member
+GET    /api/v1/mcp-status                                         member
+GET    /api/v1/mcp/oauth/callback                                 public
+GET    /api/v1/mcp/oauth/flows/:state                             member
 GET    /api/v1/mcp/servers                                        member
 GET    /api/v1/mcp/servers/:name                                  member
+GET    /api/v1/mcp/servers/:name/calls                            member
+GET    /api/v1/mcp/servers/:name/tools                            member
 GET    /api/v1/me                                                 member
 GET    /api/v1/me/git-identity                                    member
 GET    /api/v1/me/github                                          member
@@ -202,6 +208,9 @@ POST   /api/v1/managers/:id/pin                                   member
 POST   /api/v1/managers/:id/resume                                member
 POST   /api/v1/managers/:id/stop                                  member
 POST   /api/v1/managers/detect                                    member
+POST   /api/v1/mcp/servers/:name/oauth/finish                     admin
+POST   /api/v1/mcp/servers/:name/oauth/start                      admin
+POST   /api/v1/mcp/servers/:name/test                             admin
 POST   /api/v1/me/github                                          member
 POST   /api/v1/me/passkeys/authorize                              member
 POST   /api/v1/me/two-factor/backup-codes                         member

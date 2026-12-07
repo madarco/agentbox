@@ -18,6 +18,15 @@ export interface McpApprovalRequest {
    * proposal or install, which no box may approve for itself.
    */
   noAutoApprove?: boolean;
+  /**
+   * A read-only action (a `readOnlyHint: true` MCP tool): the box's
+   * `autoApproveSafeHostActions` may answer it.
+   */
+  safe?: boolean;
+  /** Unanswered after this long = no. Default: a day. */
+  ttlMs?: number;
+  /** Aborted = the caller stopped waiting: the approval is withdrawn as a no. */
+  signal?: AbortSignal;
 }
 
 /**
