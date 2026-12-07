@@ -44,6 +44,8 @@ export type LoopbackLoginFailure =
   | 'no-url'
   /** The URL it printed has no loopback `redirect_uri` to carry. */
   | 'no-callback'
+  /** The agent refused the URL it printed (`checkUrl`). */
+  | 'unsupported-url'
   /** Cancelled here (Ctrl+C). */
   | 'cancelled'
   /** Nobody approved within the approval timeout. */
@@ -74,6 +76,11 @@ export interface LoopbackLoginOptions {
   dockerArgv: string[];
   /** The authorize URL in the output so far, or null while there is none yet. */
   detectUrl(output: string): string | null;
+  /**
+   * Why the detected URL must not be shown or its callback carried, null when
+   * it is fine. Checked before the forward opens.
+   */
+  checkUrl?(url: string): string | null;
   /**
    * The credential as the login's volume holds it (its content, or a hash of
    * it), null when there is none. Read before and after: a login that leaves
@@ -258,6 +265,8 @@ export async function runLoopbackLogin(opts: LoopbackLoginOptions): Promise<Loop
       );
     }
     const url = first.url;
+    const refused = opts.checkUrl?.(url) ?? null;
+    if (refused) return fail('unsupported-url', refused);
     const cb = detectLoopbackCallback(url);
     if (!cb) {
       return fail(
