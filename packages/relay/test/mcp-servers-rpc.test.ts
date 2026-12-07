@@ -99,6 +99,33 @@ describe('mcp.servers', () => {
     expect(set.servers.find((s) => s.name === 'fake')!.timeoutMs).toBeUndefined();
   });
 
+  it('gives a project request server only to boxes of the project it is bound to', async () => {
+    const repo = 'github.com/acme/app';
+    await putMcpServer(custody, {
+      name: 'docs',
+      command: 'npx',
+      source: { kind: 'project', repoKey: repo },
+    });
+    const of = async (projectKey?: string) => {
+      const r = await runMcpLibraryRpc(
+        custody,
+        undefined,
+        'mcp.servers',
+        {},
+        {
+          boxId: 'b3',
+          ...(projectKey ? { projectKey } : {}),
+        },
+      );
+      return (JSON.parse(r.stdout) as McpServersResult).servers.map((s) => s.name);
+    };
+    expect(await of(repo)).toEqual(['fake', 'notion']);
+    const doc = applyBindingChanges(emptyBindings(), 'project', repo, { docs: 'include' });
+    await custody.put(MCP_BINDINGS_PATH, Buffer.from(JSON.stringify(doc)));
+    expect(await of(repo)).toEqual(['docs', 'fake', 'notion']);
+    expect(await of('github.com/other/repo')).toEqual(['fake', 'notion']);
+  });
+
   it('answers an empty set without a library', async () => {
     const r = await runMcpLibraryRpc(null, undefined, 'mcp.servers', {});
     expect(JSON.parse(r.stdout)).toEqual({ library: false, servers: [] });

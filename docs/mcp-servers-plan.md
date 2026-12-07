@@ -8,9 +8,10 @@
 > Phase 1b (Settings > MCP servers, machine compare / pull / send) done:
 > [Phase 1b implementation notes](#phase-1b-implementation-notes); the tray's
 > Environment row is the tray repo's change.
-> Phase 5 (web and API: box detail, create picker, box routes, `mcp-status.boxes`) in review:
+> Phase 4 (project requests) in review: [Phase 4 implementation notes](#phase-4-implementation-notes).
+> Phase 5 (web and API: box detail, create picker, box routes, `mcp-status.boxes`) merged:
 > [Phase 5 implementation notes](#phase-5-implementation-notes); its tray half is done separately.
-> Phases 4 and 6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
+> Phase 6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
 
 ## Goal
 
@@ -1279,6 +1280,193 @@ saves a disabled copy first, tests, then enables on save). Drawer: Secrets,
 Connect, Tools (hub placement; `box` gets one line, `pc` points at
 `agentbox mcp grant`), Where it applies (`/skill-bindings?kind=mcp`), Activity,
 and for `pc` the device, its state and the grant command.
+
+## Phase 4 implementation notes
+
+Written before coding (2026-12-07); kept current as the work lands.
+
+**One PR** (`feat/mcp-p4`): the request parser in core, the `agentbox.yaml mcp:`
+key, the hub's request store and routes, the approvals, the create gate in the
+CLI, `agentbox mcp requests|approve|decline|secret`, the web Requests list and
+the docs.
+
+**What a request is.** One server a project asks for, from three places, read
+on the PC that runs the create (the hub has no checkout of a local create, and
+a hub-routed create reads its config on the PC too):
+
+- `.mcp.json` at the project root (`mcpServers`, claude's shape);
+- claude's `~/.claude.json` `projects[<projectRoot>].mcpServers`;
+- `agentbox.yaml mcp:` (top file and its `include:`s), a list whose items are
+  either a library server's name (`- linear`: bind it) or an entry in the
+  `.mcp.json` shape with a `name` (`- name: docs`, `url: ...`). Parsed in
+  `@agentbox/ctl` (`mcp-spec.ts`, like `tools-spec.ts`), so `ctl validate` in
+  the box knows the key.
+
+The first source to name a server wins, in that order (`agentbox.yaml` first),
+and a second, different definition under the same name is reported and dropped.
+
+**Parsing (core, `packages/core/src/mcp/requests.ts`, pure, used by the CLI and
+re-run by the hub).** An entry becomes an `McpServerInput` with `source: {kind:
+'project', repoKey}`:
+
+- `${VAR}` anywhere in an `env` or header value turns that value into `{secret:
+  <the env or header key>}`: the reference is kept, never expanded from the
+  PC's env (Phase 1 rule), and the key is reported as needed. `${VAR}` in the
+  command, args or url refuses the entry (a value there is plain to every box).
+- A literal value that looks like a credential (core's key and value rules,
+  `mcpPlainSecretProblem`) refuses the entry with the reason, as the library
+  does; the value never leaves the PC: the CLI sends only parsed requests.
+- Placement is decided as the seed scan decides it (a url is `hub`, a
+  localhost url or a host-only command `pc`, a box runner `box`); the hub
+  recomputes it. `pc` still needs `agentbox mcp grant` on the PC that runs it.
+
+**Identity.** A request is `(project repo key, server name)`; its fingerprint is
+a sha256 of the canonical request (the parsed definition without `source`, or
+`{bind: name}`). The request id is derived from the key, the name and the
+fingerprint, so an answer names one exact version: a changed request has a new
+id and an answer for the old one is refused.
+
+**Store (hub custody, `mcp/requests/<sha256(repoKey)[:32]>.json`).** One file per
+project: `{repoKey, label, organizationId?, requests: {<name>: {id,
+fingerprint, request, state: pending|approved|declined, reportedAt,
+answeredAt?, answeredBy?}}}`. Custody rather than the project record because
+the library and its bindings already live there and the hub of a local create
+has no project record for every repo. A report replaces the entry for each
+name it carries: same fingerprint keeps its state (an approved or declined
+request is not asked again), a new fingerprint is `pending` again. A name the
+project stops requesting is dropped from the file (its binding, if approved,
+stays: removing a server from a project is a library edit).
+
+**A yes** (`POST /mcp/requests/{id}/answer {approve: true}`):
+
+- a definition whose name is free in the library is stored there with `source:
+  project`; a definition whose name holds the same server (equal canonical
+  definition apart from source, agents and version) is reused; a library
+  server of the same name from this project's earlier approval is replaced;
+  anything else under that name (another source, another project) is refused
+  as a conflict naming the server, so **a request cannot widen an existing
+  server by reusing its name**;
+- a bare name binds the library server of that name; one that does not exist
+  is refused;
+- then the project binding `include` is written (`kind: 'mcp'`, scope
+  `project`, the repo key). The answer lists the secret keys the server
+  references and the library holds no value for (`missingSecrets`), set
+  afterwards with `agentbox mcp secret` or the Settings page.
+
+**Project servers are off everywhere else.** Library servers default to
+included (Phase 1), which would hand a project's server to every box. So a
+server whose `source.kind` is `project` is included by default nowhere: core's
+resolver takes a `defaultExcluded` set and the relay passes these names, so
+only the project binding (or an explicit `--mcp <name>`, or a box binding)
+brings it in.
+
+**A no** is stored as `declined` with the fingerprint: not asked again until
+the request changes. `remember: false` on a no is "not now": the request
+stays `pending` (still listed, still an approval) and the next create asks
+again. A yes is always for the project (the binding); a one-box yes would need
+a box binding written after the box exists, left for later.
+
+**Approvals.** Every pending request is parked in the relay's prompt mailbox as
+a `confirm` under the pseudo box id `mcp-request:<id>` with the reporting
+organization's id (the create-job pattern), `context.command: 'mcp request
+<name>'` and a detail line (project, transport, command or url host, key
+names). A yes there is the answer route's approve, a no its remembered no,
+and a dismissal (`cancelled`) leaves it pending. The hub re-parks pending
+requests at start and after each report or answer, and withdraws a parked
+prompt whose request was answered by the route. The tray and the approvals
+page show them with no change.
+
+**Routes** (`packages/hub-api/src/mcp.ts`, slice in `apps/hub/app/(mcp)/lib/requests.ts`):
+`POST /mcp/requests` (the CLI reports a project's requests, answers each with
+its state), `GET /mcp/requests` (`?state=pending` by default, `all`, `?project=`),
+`POST /mcp/requests/{id}/answer` (`{approve, remember?}`). All three are member
+routes, like approvals: a member may already give a box any library server with
+`--mcp`, a project server only reaches that project's boxes, and the library
+edit is bounded by the conflict rule above. A box holds no hub credential, so
+none of them is reachable from a box (the relay's `/rpc` serves no `mcp.requests`).
+`GET /mcp-status` fills `requests: [{name, project}]` from the pending ones.
+
+**The create gate** (`apps/cli/src/lib/mcp/requests-gate.ts`), after the
+Phase 1 seed in `agentbox create` and `agentbox <agent>`, before routing, so a
+local create and a hub-routed one both go through it against the hub that will
+own the box (`resolveHubApiTarget(opts.url)`). Skipped with `--no-mcp`. It reads
+the requests, refuses what core refuses (printed by name and reason), reports
+the rest, and for each pending one on a terminal (no `-y`) shows name,
+transport, command or url host and key names and asks: _Yes, for this project_
+/ _No, don't ask again_ / _Not now_. No terminal, or `-y`: nothing is approved,
+and one line names the requests and `agentbox mcp requests`. It never fails the
+create. `agentbox mcp requests` lists and answers (`approve|decline <name|id>`
+as subcommands of it), `agentbox mcp secret <name> <KEY>` sets one key (hidden
+prompt or stdin).
+
+**Web.** `apps/hub/app/(mcp)/components/requests.tsx`: the pending requests with
+the approval buttons, self-contained against the API until Phase 1b's page
+mounts it.
+
+**Review of Phase 4 (as built).**
+
+- **Requests are per organization.** The file is keyed by `(organizationId,
+  repoKey)` and the request id includes the organization, so another
+  organization's creates of the same repo never see, answer or reset them;
+  `GET /mcp/requests`, the answer route and `mcp-status` read the caller's
+  organization only. Bindings and the library stay hub-wide, as they were.
+- **A replacement keeps the library's decisions and drops the keys.** When a
+  yes replaces this project's earlier version, what runs (transport, command,
+  args, url, env, headers, placement) comes from the request; `enabled`, the
+  tool policy, `timeoutMs`, `agents` and (for `pc`) `pcHostId` stay; every
+  stored secret value is removed, so an admin-set key never follows a server
+  a member re-pointed to another url or command. The answer lists them as
+  missing.
+- **An answered request survives a report that lacks it.** What a project asks
+  for depends on the PC (claude's per-project servers), so a report drops only
+  the pending requests it no longer carries; an approved or declined one stays.
+- **The binding is written before the library server**, so a failed bind leaves
+  no unbound server behind.
+- **Left as is:** a yes from the approvals mailbox records no `answeredBy` (the
+  mailbox's resolution carries no user); a dismissed approval stays pending and
+  is parked again at the next report, answer or hub start.
+
+**Review of #698, round 1 (as built).**
+
+- **Who may replace a server.** A project server's source records the
+  organization whose yes added it (`source.organizationId`). A yes replaces it
+  only when the request is the same project and organization, nothing else
+  binds it (another project, a workspace, a box, the global scope: their boxes
+  would run the new command unasked), and no admin has changed what it runs:
+  an admin `PUT`, or a `PATCH` of transport, command, args, url, env, headers,
+  placement or `pcHostId`, sets `source.edited` (`markMcpServerEdited`), after
+  which only the library changes it. Each refusal is a `conflict` naming why.
+- **Which projects a member may answer for.** The repo key in a report is the
+  caller's word, so the answer (route and approval) checks it: an admin always;
+  a member only for a project the hub knows in their organization, read from
+  two records: the relay box store (a box of that organization whose
+  `repoKey`, or `repoKey(originUrl)`, matches, in any state) and the repo
+  projects file (`POST /projects/repo`, which `agentbox hub project push`
+  writes). Not the checkouts registry: it is keyed by machine, with no
+  organization. A member's first create of a repo the hub has never seen waits
+  for an admin, or for a box of it.
+- **No credential reaches the hub before a yes.** The request rules are now the
+  seed's: an env value or header whose key is secret-named, whose value looks
+  like a token or a credential, or an `Authorization` / `Cookie` header, becomes
+  `{secret: KEY}` and its value is dropped on the PC; the hub's parse applies
+  the same rule to whatever a client sends. A credential in the command, args or
+  url still refuses the entry.
+- **`Bearer ${TOKEN}`.** No prefix support: a header secret holds the whole
+  header value, and the docs and the answer say to set `Bearer <token>`. One
+  rule for every consumer (hub upstream, box writer, PC) at no code cost.
+- **Approvals answer through the request logic.** `POST /approvals/{id}/answer`
+  for an `mcp-request-*` prompt runs `answerMcpRequest` (who may answer,
+  conflicts), records `answeredBy`, returns the error to whoever answered and
+  `missingSecrets` in its body; a dismissal still only dismisses. Deleting a
+  library server sets every approved request naming it back to pending.
+- **Keys by role.** The answer carries `canSetSecrets`; the CLI prints the
+  command for an admin and "a hub admin sets its keys" for a member.
+- **Control characters** (and bidi overrides) are replaced in everything a
+  prompt or approval shows from a repo (`printableMcpText`).
+
+**Rebased on Phase 1b (#697).** `McpRequests` fills the slot 1b left in
+`components/requests.tsx`, which `mcp-page.tsx` renders above the table:
+pending requests with Approve / Deny / Not now, refreshed every 15 s.
 
 ## Phase 5 implementation notes
 

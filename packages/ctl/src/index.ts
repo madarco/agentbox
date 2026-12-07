@@ -115,6 +115,13 @@ export {
   type RepoDecl,
 } from './repos-spec.js';
 export {
+  loadMcpSpec,
+  McpConfigError,
+  parseMcpRaw,
+  parseMcpSection,
+  type McpYamlRequest,
+} from './mcp-spec.js';
+export {
   parseToolsRaw,
   parseToolsSection,
   loadToolsSection,

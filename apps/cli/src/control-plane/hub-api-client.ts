@@ -29,6 +29,7 @@ import type {
   LabScheduleInput,
   LabStartInput,
   McpListingView,
+  McpRequestView,
   McpSecretStatusView,
   McpServerRecordView,
 } from '@agentbox/hub-api';
@@ -2262,6 +2263,28 @@ export class HubApiClient {
     servers: Array<Record<string, unknown> & { name: string; secrets?: Record<string, string> }>,
   ): Promise<{ seeded: boolean; stored: string[]; skipped: { name: string; reason: string }[] }> {
     return this.call((api) => api.mcp.seed({ servers }));
+  }
+
+  /** A project's MCP requests (Phase 4): answers each with its state. */
+  reportMcpRequests(input: {
+    project: string;
+    label?: string;
+    requests: { name: string; origin: McpRequestView['origin']; def?: Record<string, unknown> }[];
+  }): Promise<{ requests: McpRequestView[]; refused: { name: string; reason: string }[] }> {
+    return this.call((api) => api.mcp.requestsReport(input));
+  }
+
+  listMcpRequests(
+    filter: { state?: 'pending' | 'approved' | 'declined' | 'all'; project?: string } = {},
+  ): Promise<McpRequestView[]> {
+    return this.call(async (api) => (await api.mcp.requests(filter)).requests);
+  }
+
+  answerMcpRequest(
+    id: string,
+    body: { approve: boolean; remember?: boolean },
+  ): Promise<{ request: McpRequestView; missingSecrets: string[]; canSetSecrets: boolean }> {
+    return this.call((api) => api.mcp.requestAnswer({ params: { id }, body }));
   }
 
   /** Merge into one scope of the MCP bindings (`null` clears). */

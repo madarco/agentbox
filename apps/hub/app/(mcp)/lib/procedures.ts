@@ -11,6 +11,7 @@ import {
   type McpServerDef,
   type McpServerRecord,
   McpLibraryError,
+  markMcpServerEdited,
   patchMcpServer,
   putMcpServer,
   mcpServerNameProblem,
@@ -29,6 +30,13 @@ import { pcHostIdProblem, withPcHosts, type McpPcHostDeps } from './pc-hosts';
 import { needsAuthReason } from './upstream-hub';
 import { isMcpInstallTarget, type McpInstallTarget } from '@agentbox/sandbox-core';
 import { skillMachineActAllowed, skillMachineCompareAllowed } from '@/app/(skills)/lib/http';
+import {
+  answerMcpRequest,
+  listMcpRequests,
+  reopenMcpRequestsFor,
+  reportMcpRequests,
+} from './requests';
+import { mayAnswerFor } from './request-access';
 
 const PROXY_UNAVAILABLE = 'the MCP proxy is not running on this hub';
 
@@ -38,6 +46,14 @@ async function mcpCall<T>(fallback: string, fn: () => Promise<T>): Promise<T> {
   } catch (err) {
     if (err instanceof ORPCError) throw err;
     if (err instanceof McpLibraryError) throw apiError(err.code, err.message);
+    if (err instanceof Error && err.name === 'McpRequestError') {
+      const code = (
+        err as Error & {
+          code: 'invalid_request' | 'forbidden' | 'not_found' | 'conflict';
+        }
+      ).code;
+      throw apiError(code, err.message);
+    }
     // By name: the proxy (server.ts) and these routes load separate module copies.
     if (err instanceof Error && err.name === 'McpOAuthError') {
       throw apiError('invalid_request', err.message);
@@ -148,6 +164,30 @@ function installTargets(v: unknown): McpInstallTarget[] {
   return [...new Set(v)];
 }
 
+/**
+ * A library edit of what a project server runs makes it the admin's: a later
+ * project request can no longer replace it.
+ */
+const RUN_FIELDS = [
+  'transport',
+  'command',
+  'args',
+  'url',
+  'env',
+  'headers',
+  'placement',
+  'pcHostId',
+];
+function markEdited(def: Record<string, unknown>): Record<string, unknown> {
+  const src = def.source as { kind?: unknown } | undefined;
+  return src && src.kind === 'project' ? { ...def, source: { ...src, edited: true } } : def;
+}
+
+/** Re-park the approvals after a report or an answer; never fails the call. */
+function syncRequestApprovals(): void {
+  void globalThis.__AGENTBOX_HUB_MCP_PROXY?.requests.sync();
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
@@ -178,7 +218,7 @@ export const mcpRouter = m.router({
     const { secrets, ...def } = input.body;
     return mcpCall('MCP server write failed', async () => {
       await refusePcHostId(def.pcHostId);
-      return putMcpServer(context.store, def, {
+      return putMcpServer(context.store, markEdited(def), {
         name: input.params.name,
         ...(secrets ? { secrets } : {}),
       });
@@ -190,7 +230,14 @@ export const mcpRouter = m.router({
     const body = input.body;
     return mcpCall('MCP server write failed', async () => {
       await refusePcHostId(body.pcHostId);
-      return patchMcpServer(context.store, input.params.name, body);
+      const rec = await patchMcpServer(context.store, input.params.name, body);
+      if (
+        Object.keys(body).some((k) => RUN_FIELDS.includes(k)) &&
+        rec.def.source.kind === 'project'
+      ) {
+        return markMcpServerEdited(context.store, rec.def.name);
+      }
+      return rec;
     });
   }),
 
@@ -200,6 +247,8 @@ export const mcpRouter = m.router({
         throw apiError('not_found', `no MCP server '${input.name}'`);
       }
       globalThis.__AGENTBOX_HUB_MCP_PROXY?.proxy.closeServer(input.name);
+      // Its project bindings went with it: the projects that asked are asked again.
+      if ((await reopenMcpRequestsFor(context.store, input.name)) > 0) syncRequestApprovals();
       return { ok: true as const, name: input.name };
     }),
   ),
@@ -365,7 +414,7 @@ export const mcpRouter = m.router({
 
   status: m.status.use(withProxy).handler(({ context }) =>
     mcpCall('MCP status failed', () =>
-      mcpStatus(context.store, context.live, async () => {
+      mcpStatus(context.store, context.live, context.organizationId, async () => {
         const backend = globalThis.__AGENTBOX_HUB_BACKEND;
         if (!backend) return [];
         // Running boxes only, as the caller's organization sees them: a paused
@@ -377,5 +426,42 @@ export const mcpRouter = m.router({
         );
       }),
     ),
+  ),
+
+  requestsReport: m.requestsReport.use(withStore).handler(({ context, input }) =>
+    mcpCall('MCP request report failed', async () => {
+      const res = await reportMcpRequests(context.store, {
+        project: input.project,
+        ...(input.label ? { label: input.label } : {}),
+        ...(context.organizationId ? { organizationId: context.organizationId } : {}),
+        requests: input.requests,
+      });
+      syncRequestApprovals();
+      return res;
+    }),
+  ),
+
+  requests: m.requests.use(withStore).handler(({ context, input }) =>
+    mcpCall('MCP requests read failed', async () => ({
+      requests: await listMcpRequests(context.store, {
+        ...(input.state ? { state: input.state } : {}),
+        ...(input.project ? { project: input.project } : {}),
+        organizationId: context.organizationId,
+      }),
+    })),
+  ),
+
+  requestAnswer: m.requestAnswer.use(withStore).handler(({ context, input }) =>
+    mcpCall('MCP request answer failed', async () => {
+      const res = await answerMcpRequest(context.store, input.params.id, {
+        approve: input.body.approve,
+        ...(input.body.remember !== undefined ? { remember: input.body.remember } : {}),
+        answeredBy: context.userId ?? null,
+        organizationId: context.organizationId,
+        mayAnswer: mayAnswerFor(context),
+      });
+      syncRequestApprovals();
+      return { ...res, canSetSecrets: isRoleHigherOrEqual(context.role, 'admin') };
+    }),
   ),
 });

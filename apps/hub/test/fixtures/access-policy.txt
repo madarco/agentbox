@@ -88,6 +88,7 @@ GET    /api/v1/mcp-status                                         member
 GET    /api/v1/mcp/machines/:id/compare                           member
 GET    /api/v1/mcp/oauth/callback                                 public
 GET    /api/v1/mcp/oauth/flows/:state                             member
+GET    /api/v1/mcp/requests                                       member
 GET    /api/v1/mcp/servers                                        member
 GET    /api/v1/mcp/servers/:name                                  member
 GET    /api/v1/mcp/servers/:name/calls                            member
@@ -213,6 +214,8 @@ POST   /api/v1/managers/:id/stop                                  member
 POST   /api/v1/managers/detect                                    member
 POST   /api/v1/mcp/machines/:id/pull                              admin
 POST   /api/v1/mcp/machines/:id/send                              admin
+POST   /api/v1/mcp/requests                                       member
+POST   /api/v1/mcp/requests/:id/answer                            member
 POST   /api/v1/mcp/seed                                           admin
 POST   /api/v1/mcp/servers/:name/oauth/finish                     admin
 POST   /api/v1/mcp/servers/:name/oauth/start                      admin

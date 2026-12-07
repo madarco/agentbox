@@ -24,7 +24,14 @@ export interface McpToolPolicy {
 export type McpServerSource =
   | { kind: 'pc-scan'; hostId: string; file: string }
   | { kind: 'manual' }
-  | { kind: 'project'; repoKey: string };
+  | {
+      kind: 'project';
+      repoKey: string;
+      /** The organization whose yes added it: only its own requests may replace it. */
+      organizationId?: string;
+      /** An admin changed what it runs since: it is no longer the project's to replace. */
+      edited?: boolean;
+    };
 
 export interface McpServerDef {
   /** Unique per owner; the entry key in every agent's config. */
@@ -349,7 +356,15 @@ function parseSource(raw: unknown): Result<McpServerSource> {
     return { ok: true, value: { kind: 'pc-scan', hostId: raw.hostId, file: raw.file } };
   }
   if (raw.kind === 'project' && typeof raw.repoKey === 'string') {
-    return { ok: true, value: { kind: 'project', repoKey: raw.repoKey } };
+    return {
+      ok: true,
+      value: {
+        kind: 'project',
+        repoKey: raw.repoKey,
+        ...(typeof raw.organizationId === 'string' ? { organizationId: raw.organizationId } : {}),
+        ...(raw.edited === true ? { edited: true } : {}),
+      },
+    };
   }
   return { ok: false, error: 'source must be manual, pc-scan {hostId, file} or project {repoKey}' };
 }
