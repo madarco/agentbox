@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BrowserOpenBudget } from '../src/browser-open-budget.js';
-import type { CallbackForward } from '../src/link-forward.js';
+import type { CallbackForward } from '@agentbox/sandbox-core';
 import {
   offerBrowserOpen,
   type BoxLinkOps,

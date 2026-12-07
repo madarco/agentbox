@@ -619,3 +619,21 @@ export {
   desktopOpenCommand,
   type BoxDesktop,
 } from './box-browser.js';
+export {
+  detectLoopbackCallback,
+  MIN_CALLBACK_PORT,
+  type LoopbackCallback,
+} from './link-callback.js';
+export {
+  CALLBACK_FORWARD_LINGER_MS,
+  CALLBACK_FORWARD_TTL_MS,
+  childProcessStream,
+  dockerPortPipeArgv,
+  openCallbackForward,
+  requestPath,
+  somethingListens,
+  type BoxPortDial,
+  type CallbackForward,
+  type OpenForwardOptions,
+  type OpenForwardResult,
+} from './link-forward.js';

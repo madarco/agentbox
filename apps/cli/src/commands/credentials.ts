@@ -407,7 +407,14 @@ export const credentialsCommand = new Command('credentials')
         "e.g. work; a new name is lowercased, spaces and '-' become '_' (claude \"Work Max\" is claude work_max)",
       )
       .usage('[options] <agent> <name>')
-      .option('--login', 'sign in with the browser (the OAuth login)')
+      .option(
+        '--login',
+        "sign a login in here (the agent's own OAuth sign-in; codex: a device code)",
+      )
+      .option(
+        '--browser',
+        "codex: sign the login in with codex's own browser login on this computer instead of a device code (implies --login)",
+      )
       .option(
         '--setup-token',
         'store a long-lived setup token (never refreshes; fine for many boxes at once)',
@@ -441,6 +448,10 @@ export const credentialsCommand = new Command('credentials')
         '--box <box>',
         'push only to this box (id or name; repeatable); the box must be on the account. For a setup token or API key, its agent restarts on it',
         (v: string, acc: string[] = []) => [...acc, v],
+      )
+      .option(
+        '--browser',
+        "codex: sign in again with codex's own browser login on this computer instead of a device code",
       )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code, then push it')

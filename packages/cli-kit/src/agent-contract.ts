@@ -222,8 +222,21 @@ export interface AgentRuntime {
        * the account store.
        */
       volume?: string;
+      /**
+       * The agent's native browser login, its localhost callback carried in
+       * from this computer, instead of the default flow. Only when
+       * {@link AgentRuntime.browserLogin} is set; never falls back.
+       */
+      browser?: boolean;
     },
   ): Promise<SignInResult>;
+  /**
+   * True when `signIn({ browser: true })` runs the agent's native browser
+   * login (a listener on the container's localhost, the callback carried in
+   * from this computer): `agentbox <agent> login --browser`, and
+   * `credentials add|renew … --browser`.
+   */
+  browserLogin?: boolean;
   /**
    * How to read a display identity (email, org, plan) off a captured login.
    * Absent = the account list shows none. Display only, never a decision.

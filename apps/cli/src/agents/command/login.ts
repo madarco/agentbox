@@ -29,6 +29,28 @@ import type { AgentCliSpec } from '@agentbox/cli-kit';
 
 export interface LoginOptions {
   interactive?: boolean;
+  /** The agent's native browser login, its localhost callback carried in from this computer. */
+  browser?: boolean;
+}
+
+/**
+ * Why `--browser` cannot run here, or null when it can (pure). The browser
+ * login is its own method, never a fallback: an agent without one refuses it
+ * rather than signing in some other way.
+ */
+export function browserLoginProblem(
+  a: Pick<AgentCliSpec, 'id' | 'shortName' | 'runtime'>,
+  o: { interactive?: boolean; args?: readonly string[] },
+): string | null {
+  if (a.runtime.browserLogin !== true) {
+    return `--browser is not available for ${a.shortName}: only an agent whose own login listens on localhost (codex) has it`;
+  }
+  if (o.interactive === true)
+    return '--browser and --interactive are two different sign-ins; pick one';
+  if (o.args && o.args.length > 0) {
+    return `--browser runs \`${a.id} login\` as it is; it takes no extra login args`;
+  }
+  return null;
 }
 
 /** A named login account to sign in instead of the default one. */
@@ -72,6 +94,11 @@ export async function runAgentLogin(
   args: string[],
   opts: LoginOptions & { account?: LoginAccountTarget; extra?: Record<string, unknown> },
 ): Promise<boolean> {
+  // Before any image or volume work: refusing `--browser` must change nothing.
+  if (opts.browser === true) {
+    const problem = browserLoginProblem(a, { interactive: opts.interactive, args });
+    if (problem) throw new Error(problem);
+  }
   if (opts.account) {
     await signIn(a, args, opts);
     return false;
@@ -178,6 +205,7 @@ async function signIn(
   const res = await a.runtime.signIn(image, args, {
     passthrough: opts.interactive === true,
     ...(account ? { volume } : {}),
+    ...(opts.browser === true ? { browser: true } : {}),
   });
   if (res.cancelled) {
     await dropOrphan();
@@ -223,9 +251,10 @@ export function wireLoginAction(a: AgentCliSpec, cmd: Command): Command {
   ) {
     try {
       refuseNamedAccount(a, this);
-      const { interactive, ...extra } = rawOpts;
+      const { interactive, browser, ...extra } = rawOpts;
       const signedIn = await runAgentLogin(a, args, {
         ...(interactive ? { interactive } : {}),
+        ...(browser ? { browser: true } : {}),
         extra,
       });
       if (signedIn) {
