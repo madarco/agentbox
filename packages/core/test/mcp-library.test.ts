@@ -206,3 +206,20 @@ describe('the mcp custody library', () => {
     );
   });
 });
+
+describe('timeoutMs', () => {
+  it('is a whole number of ms from 1 s to 14 min, patchable', async () => {
+    const base = { name: 'slow', url: 'https://s.example/mcp', placement: 'hub' };
+    expect(parseMcpServerInput({ ...base, timeoutMs: 600_000 })).toMatchObject({
+      ok: true,
+      value: { timeoutMs: 600_000 },
+    });
+    for (const bad of [999, 15 * 60_000, 1.5, '60000']) {
+      expect(parseMcpServerInput({ ...base, timeoutMs: bad }).ok).toBe(false);
+    }
+    const store = new MemStore();
+    await putMcpServer(store, base);
+    const rec = await patchMcpServer(store, 'slow', { timeoutMs: 120_000 });
+    expect(rec.def.timeoutMs).toBe(120_000);
+  });
+});

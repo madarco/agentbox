@@ -4,6 +4,7 @@ import {
   type McpBoxHandler,
   type McpBoxScope,
 } from '@agentbox/core';
+import { McpRouteError, routeMcpMessage, type McpRouteDeps } from './mcp-route.js';
 import { askPrompt, type PendingPrompts, type PromptSubscribers } from './prompts.js';
 
 /** An MCP approval (a proposal) left unanswered resolves to no after a day. */
@@ -54,6 +55,7 @@ export async function runMcpRpc(
   scope: () => Promise<McpBoxScope>,
   method: string,
   params: unknown,
+  route?: McpRouteDeps,
 ): Promise<McpRpcResult> {
   if (method !== 'mcp.message') {
     return { exitCode: 64, stdout: '', stderr: `unknown mcp method '${method}'\n` };
@@ -72,14 +74,17 @@ export async function runMcpRpc(
     (typeof id === 'string' || typeof id === 'number');
   const error = (code: number, text: string): McpRpcResult =>
     reply(isRequest ? { jsonrpc: '2.0', id, error: { code, message: text } } : null);
-  // Absent or `agentbox` = the hub's own server. Library servers in hub and pc
-  // placement are routed by Phases 2 and 3 (docs/mcp-servers-plan.md).
+  // Absent or `agentbox` = the hub's own server; any other name is a library
+  // server, routed by its placement (./mcp-route.ts).
   if (server !== undefined && server !== AGENTBOX_MCP_SERVER_NAME) {
     const name = typeof server === 'string' ? server.slice(0, 64) : String(server);
-    return error(
-      -32601,
-      `MCP server '${name}' is not reachable through the relay yet: only box placement is supported in this release`,
-    );
+    if (!route) return error(-32601, `MCP server '${name}': this relay has no MCP library`);
+    try {
+      return reply(await routeMcpMessage(route, scope, name, message));
+    } catch (e) {
+      if (e instanceof McpRouteError) return error(e.code, e.message);
+      return error(-32603, `MCP server '${name}': ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
   if (!handler) return error(-32601, 'this relay has no hub: AgentBox MCP is not available');
   try {
