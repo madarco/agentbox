@@ -228,7 +228,7 @@ function PcSection({ rec, compare }: { rec: McpServerRecordView; compare: McpCom
   // The grant state is known for the machine the page compared with.
   const sameMachine = compare && (pinned ? compare.machine.id === pinned : true);
   const grant = sameMachine ? compare?.grants?.find((g) => g.name === def.name) : undefined;
-  const command = `agentbox mcp grant ${def.name}${pinned ? '' : ' --global'}`;
+  const command = `agentbox mcp grant ${def.name}`;
   return (
     <DrawerSection title="PC">
       <div className="text-[13px]">
@@ -275,9 +275,14 @@ function PcSection({ rec, compare }: { rec: McpServerRecordView; compare: McpCom
           </span>
         )}
       </div>
-      <div className="mt-2 text-xs text-muted-foreground">Run this on that PC to grant it:</div>
+      <div className="mt-2 text-xs text-muted-foreground">
+        Grant it on that PC, in the project&apos;s folder for that project&apos;s boxes, or for
+        every project:
+      </div>
       <code className="mt-1 block rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs">
         {command}
+        <br />
+        {command} --global
       </code>
     </DrawerSection>
   );
