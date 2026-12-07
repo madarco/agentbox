@@ -316,7 +316,7 @@ The rules:
 - **`needs:` crosses files** with the prefixed name (`needs: [api:migrate]`). A bare name in an included file means that file's own unit, or a top-file unit when the file declares none by that name; `:name` always means the top file's unit (`needs: [:dev]` from `web/agentbox.yaml` waits on the top file's `dev`, not its own).
 - **`cwd` resolves against the included file's folder**, and so does the default, so a repo's file behaves the same as when that repo is the whole box. An absolute `cwd` is kept, and a command that hard-codes `/workspace/...` still means `/workspace`.
 - **Box-wide keys come only from the top file**: `ide`, `defaults`, `replacements`, `repos`, `include` and an agent's overlay key. In an included file they are ignored with a warning.
-- **`services`, `tasks`, `carry` and `tools` merge.** A `./src` in an included file's `carry:` is relative to that file's folder; a `tools:` name the top file also requests keeps the top file's entry.
+- **`services`, `tasks`, `carry`, `tools` and `mcp` merge.** A `./src` in an included file's `carry:` is relative to that file's folder; a `tools:` name the top file also requests keeps the top file's entry.
 - **One level, inside `/workspace`.** An included file's own `include:` is ignored with a warning. Paths are relative, without `..`, and may not leave the folder of the top file through a symlink.
 - **A missing included file is a warning**, not a failed boot.
 - **Clashes refuse the start, naming both files**: two services in different files on one port (`expose.port`, an image `ports:` host port, or a `ready_when.port`), or two claiming the box web URL with `expose:`.
@@ -513,6 +513,39 @@ tools:
   just by declaring a tool. AgentBox asks you once at create time and records the answer host-side;
   the relay reads only that record. Decline and the tools stay unavailable — the box is still
   created.
+</Callout>
+
+## mcp
+
+MCP servers the project's agents need. Like `tools:`, this only requests them: `agentbox create` asks once per project, and a yes binds the server to this project in the hub's library. Full guide: [MCP servers](/docs/mcp-servers#project-requests).
+
+```yaml
+mcp:
+  - linear # a server already in the hub library, by name
+  - name: playwright # a server, in the .mcp.json entry shape
+    command: npx
+    args: [-y, '@playwright/mcp']
+  - name: docs
+    url: https://docs.example.com/mcp
+    headers:
+      Authorization: 'Bearer ${DOCS_TOKEN}'
+```
+
+| Field     | Type     | Purpose                                                                                 |
+| --------- | -------- | --------------------------------------------------------------------------------------- |
+| `name`    | string   | The server's name in the library and in every agent's config (lowercase, no `__`).      |
+| `type`    | string   | `stdio`, or `http` / `sse` / `streamable-http` with a `url`. Optional.                  |
+| `command` | string   | stdio: what to run.                                                                     |
+| `args`    | string[] | stdio: its arguments.                                                                   |
+| `env`     | map      | stdio: env values. Write a credential as `${VAR}`; its value is set in the hub library. |
+| `url`     | string   | A remote server's url.                                                                  |
+| `headers` | map      | A remote server's headers. A `${VAR}` in a value makes that header a library secret.    |
+
+A credential written as a value, or a `${VAR}` in the command, args or url, refuses the entry at create, with the reason. `${VAR}` is never filled from your environment. The project's `.mcp.json` and Claude's per-project servers are requests too, read after this block.
+
+<Callout type="warn" title="THIS BLOCK REQUESTS, IT DOES NOT GRANT">
+  A repo you cloned can't give its boxes an MCP server, or a key, by naming one. A no is remembered
+  until the request changes, and a request can't change a server someone else put in the library.
 </Callout>
 
 ## replacements

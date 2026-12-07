@@ -69,6 +69,7 @@ import {
 } from '../lib/skills/selection.js';
 import { autoSeedSkills } from '../lib/skills/auto-seed.js';
 import { autoSeedMcp } from '../lib/mcp/auto-seed.js';
+import { runMcpRequestsGate } from '../lib/mcp/requests-gate.js';
 import { collectMcpNames, MCP_FLAG_HELP, mcpSelectionFromFlags } from '../lib/mcp/selection.js';
 import { checkSkillsDrift, printSkillsNotice, type SkillsDrift } from '../lib/skills/drift.js';
 import { workspaceHub } from '../lib/workspace-ref.js';
@@ -672,6 +673,18 @@ export const createCommand = new Command('create')
       announce: (line) => {
         log.info(line);
         cmdLog.write(`mcp seed: ${line}`);
+      },
+      debug: (line) => cmdLog.write(line),
+    });
+    // The project's own MCP requests, answered against the hub that will own the box.
+    await runMcpRequestsGate({
+      projectRoot,
+      url: opts.url,
+      skip: opts.mcp === false,
+      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && !opts.yes,
+      announce: (line) => {
+        log.info(line);
+        cmdLog.write(`mcp requests: ${line}`);
       },
       debug: (line) => cmdLog.write(line),
     });

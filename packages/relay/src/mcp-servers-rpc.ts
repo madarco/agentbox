@@ -121,6 +121,10 @@ export async function resolveBoxMcp(
   const ctx: SkillBindingContext = {
     ...(box.boxId ? { boxId: box.boxId } : {}),
     ...(box.projectKey ? { projectKey: box.projectKey } : {}),
+    // A server a project request added goes only where a binding puts it.
+    defaultExcluded: new Set(
+      candidates.filter((d) => d.source.kind === 'project').map((d) => d.name),
+    ),
   };
   if (box.workspaceId && hasWorkspaceBindings(bindings)) {
     const ws = await box.workspaceId().catch(() => undefined);

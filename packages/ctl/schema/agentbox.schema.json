@@ -55,6 +55,9 @@
     "tools": {
       "$ref": "#/$defs/tools"
     },
+    "mcp": {
+      "$ref": "#/$defs/mcp"
+    },
     "include": {
       "type": "array",
       "description": "Other agentbox.yaml files to merge into this one, relative to this file's folder (e.g. the repos' own files: [api/agentbox.yaml, web/agentbox.yaml]). Their services and tasks are named <folder>:<name>, their relative cwd resolves against their folder, their carry: and tools: merge; box-wide keys (ide, defaults, replacements, repos, include) are only read from this top file. One level, no '..', a missing file is a warning.",
@@ -552,6 +555,81 @@
           }
         }
       ]
+    },
+    "mcp": {
+      "description": "MCP servers this project requests for its boxes. A committed yaml only REQUESTS: the host CLI asks at create time and a yes binds the server to this project in the hub's MCP library. Write a credential as ${VAR}; its value is set in the hub library, never read from your environment. See https://agent-box.sh/docs/mcp-servers",
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "description": "A server already in the hub's MCP library, to bind to this project."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "command"],
+            "description": "A stdio server, in the .mcp.json entry shape.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "const": "stdio"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "env": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,127}$"
+                },
+                "additionalProperties": {
+                  "type": ["string", "number", "boolean"]
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "url"],
+            "description": "A remote server (Streamable HTTP or SSE), in the .mcp.json entry shape.",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "type": {
+                "enum": ["http", "sse", "streamable-http"]
+              },
+              "url": {
+                "type": "string",
+                "minLength": 1
+              },
+              "headers": {
+                "type": "object",
+                "propertyNames": {
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,127}$"
+                },
+                "additionalProperties": {
+                  "type": ["string", "number", "boolean"]
+                }
+              }
+            }
+          }
+        ]
+      }
     }
   }
 }

@@ -60,6 +60,11 @@ export interface SkillBindingContext {
   /** Repo key of the box's project. */
   projectKey?: string;
   workspaceId?: string;
+  /**
+   * Names bound nowhere that are left out rather than included: MCP servers a
+   * project request put in the library reach only the projects bound to them.
+   */
+  defaultExcluded?: ReadonlySet<string>;
 }
 
 export interface ResolvedSkill {
@@ -278,7 +283,7 @@ export function resolveBindings(
       const mode = own(map, name);
       if (mode) return { name, included: mode === 'include', from: scope };
     }
-    return { name, included: true, from: 'default' as const };
+    return { name, included: !ctx.defaultExcluded?.has(name), from: 'default' as const };
   });
 }
 

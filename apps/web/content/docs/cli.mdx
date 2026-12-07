@@ -500,6 +500,21 @@ agentbox mcp revoke <name> [--global]
 
 A re-grant keeps this PC's settings from the last grant (allowed env keys, tool policy, working folder) unless a flag changes them, and lists what changed. `--local` on `grant` reads the library from this machine's hub when a control box is configured.
 
+### Project MCP requests (`mcp requests`, `mcp secret`)
+
+The MCP servers a project asks for (`agentbox.yaml mcp:`, its `.mcp.json`, Claude's per-project servers) are asked about at create. A create with `-y` or no terminal approves nothing and points here ([MCP servers](/docs/mcp-servers#project-requests)).
+
+```bash
+agentbox mcp requests                          # pending requests, with their ids
+agentbox mcp requests --state all --json       # every answer too
+agentbox mcp requests approve docs             # store it in the library and bind it to the project
+agentbox mcp requests decline docs             # not asked again until the request changes
+agentbox mcp requests decline docs --not-now   # leave it pending
+agentbox mcp secret docs DOCS_TOKEN            # set a key the server reads (hidden prompt; --stdin, --remove)
+```
+
+When several projects request one name, pass `--project <repoKey>` or the request id.
+
 Boxes do not receive the MCP servers from your agents' configs on the PC: your own servers reach a
 box through the hub's [MCP server library](/docs/mcp-servers) and its `servers` entry. On a
 terminal, `agentbox mcp` opens that library instead of serving.

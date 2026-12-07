@@ -3,17 +3,24 @@
 import { listMcpServers, type McpLibraryStore, type McpServerDef } from '@agentbox/core';
 import type { McpStatusView, McpTestResultView } from '@agentbox/hub-api';
 import type { McpOAuthFlows } from './oauth-flows';
+import type { McpRequestApprovals } from './request-approvals';
+import { pendingMcpRequests } from './requests';
 import { needsAuthReason, type McpHubProxy } from './upstream-hub';
 
 export interface McpLive {
   proxy: McpHubProxy;
   oauth: McpOAuthFlows;
+  /** Pending project requests as approvals; re-synced after a report or an answer. */
+  requests: McpRequestApprovals;
 }
 
 const TEST_TIMEOUT_MS = 30_000;
 
 /** `initialize` + `tools/list` with the hub's credentials; a failure is an answer, not a throw. */
-export async function testServer(live: McpLive, def: McpServerDef): Promise<McpTestResultView> {
+export async function testServer(
+  live: Pick<McpLive, 'proxy' | 'oauth'>,
+  def: McpServerDef,
+): Promise<McpTestResultView> {
   if (def.placement === 'pc') {
     return {
       ok: false,
@@ -50,7 +57,10 @@ export async function testServer(live: McpLive, def: McpServerDef): Promise<McpT
 }
 
 /** `GET /mcp-status`: what needs a person, in one call for the tray. */
-export async function mcpStatus(store: McpLibraryStore, live: McpLive): Promise<McpStatusView> {
+export async function mcpStatus(
+  store: McpLibraryStore,
+  live: Pick<McpLive, 'oauth'>,
+): Promise<McpStatusView> {
   const { servers } = await listMcpServers(store);
   const needsAuth: McpStatusView['needsAuth'] = [];
   for (const { def } of servers) {
@@ -58,5 +68,9 @@ export async function mcpStatus(store: McpLibraryStore, live: McpLive): Promise<
     const reason = await live.oauth.needsAuth(def).catch(() => null);
     if (reason) needsAuth.push({ name: def.name, reason });
   }
-  return { needsAuth, requests: [], boxes: [] };
+  const requests = (await pendingMcpRequests(store)).map(({ view }) => ({
+    name: view.name,
+    project: view.project,
+  }));
+  return { needsAuth, requests, boxes: [] };
 }

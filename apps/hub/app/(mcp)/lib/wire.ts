@@ -5,6 +5,7 @@ import type { McpLibraryStore } from '@agentbox/core';
 import { tenantOfBox, type RelayServerHandle } from '@agentbox/relay';
 import type { McpLive } from './live';
 import { McpOAuthFlows } from './oauth-flows';
+import { McpRequestApprovals } from './request-approvals';
 import { McpHubProxy } from './upstream-hub';
 
 /**
@@ -32,8 +33,14 @@ export function createMcpLive(opts: {
   version: string;
   port: number;
   log: (line: string) => void;
-}): { live: McpLive; attachRelay: (relay: Pick<RelayServerHandle, 'registry' | 'store'>) => void } {
+}): {
+  live: McpLive;
+  attachRelay: (
+    relay: Pick<RelayServerHandle, 'registry' | 'store' | 'prompts' | 'subscribers'>,
+  ) => void;
+} {
   let relay: Pick<RelayServerHandle, 'registry' | 'store'> | null = null;
+  const requests = new McpRequestApprovals({ store: () => opts.store, log: opts.log });
   const oauth = new McpOAuthFlows({
     store: () => opts.store,
     callbackBase: () => mcpCallbackBase(process.env, opts.port),
@@ -54,9 +61,10 @@ export function createMcpLive(opts: {
     log: opts.log,
   });
   return {
-    live: { proxy, oauth },
+    live: { proxy, oauth, requests },
     attachRelay: (r) => {
       relay = r;
+      requests.attach(r);
     },
   };
 }

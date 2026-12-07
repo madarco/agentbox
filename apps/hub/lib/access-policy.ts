@@ -217,6 +217,23 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     level: 'member',
     why: 'any member answers an approval; the answer records who',
   },
+  // MCP project requests (docs/mcp-servers-plan.md, Phase 4): a member's create
+  // reports its project's requests, and a pending one is an approval any member
+  // answers. A yes reaches only that project's boxes, which a member could give
+  // any library server with `--mcp` anyway, and never changes a server someone
+  // else put in the library.
+  {
+    methods: ['POST'],
+    path: '/api/v1/mcp/requests',
+    level: 'member',
+    why: "a create reports its project's MCP requests; nothing enters the library",
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/mcp/requests/:id/answer',
+    level: 'member',
+    why: "an MCP request is an approval; a yes binds only that project's boxes",
+  },
   {
     methods: ['POST', 'DELETE'],
     path: '/api/v1/managers/:rest*',

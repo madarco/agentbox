@@ -43,6 +43,10 @@ const VALID: Fixture[] = [
     yaml: `include: [api/agentbox.yaml, web/agentbox.yaml]\nrepos:\n  - url: git@example.com:acme/web.git\n    path: web\n`,
   },
   {
+    name: 'mcp: library names and server entries (host-side requests)',
+    yaml: `mcp:\n  - linear\n  - name: docs\n    url: https://example.com/mcp\n    headers:\n      Authorization: "Bearer \${DOCS_TOKEN}"\n  - name: pw\n    command: npx\n    args: [-y, "@playwright/mcp"]\n`,
+  },
+  {
     name: 'minimal shell-string service',
     yaml: `services:\n  web:\n    command: pnpm dev\n`,
   },

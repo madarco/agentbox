@@ -17,6 +17,7 @@ import {
   canonicalMcpJson,
   looksLikeSecretKey,
   looksLikeMcpSecretValue,
+  mcpLibraryName,
   mcpPlainSecretProblem,
   mcpServerNameProblem,
   normalizeMcpRunner,
@@ -118,17 +119,7 @@ export function defaultMcpPlacement(
 export const looksLikeSecretValue = looksLikeMcpSecretValue;
 
 /** Library name for a host name: lowercase, `-` for anything else, at most 64. */
-export function libraryMcpName(hostName: string): string {
-  return (
-    hostName
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, '-')
-      // `__` separates a server from its tool in the aggregated names.
-      .replace(/_{2,}/g, '_')
-      .replace(/^[-_]+/, '')
-      .slice(0, 64)
-  );
-}
+export const libraryMcpName = mcpLibraryName;
 
 function stringMap(v: unknown): Record<string, string> {
   const out: Record<string, string> = {};

@@ -4,6 +4,7 @@ import { resolveHubApiTarget } from './control-plane.js';
 import { mcpLoginCommand, mcpTestCommand } from './mcp-hub.js';
 import { addMcpLibraryCommands, runMcpTui } from './mcp-library.js';
 import { mcpGrantCommand, mcpGrantsCommand, mcpRevokeCommand } from './mcp-pc.js';
+import { mcpRequestsCommand, mcpSecretCommand } from './mcp-requests.js';
 
 /** A tool call reads the hub's store; anything slower is a hub that is not there. */
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -45,7 +46,7 @@ export function hubMcpForward(target: { url: string; apiKey: string }): McpForwa
  */
 export const mcpCommand = new Command('mcp')
   .description(
-    "The hub's MCP server library (a TUI on a terminal; ls, add, rm, test). Spawned by an agent (no terminal), serves the hub's MCP tools over stdio",
+    "The hub's MCP server library (a TUI on a terminal; ls, add, rm, test, requests, secret). Spawned by an agent (no terminal), serves the hub's MCP tools over stdio",
   )
   .option('--local', "use this machine's hub instead of a configured control box")
   // Without it the parent swallows a subcommand's own options.
@@ -83,4 +84,6 @@ mcpCommand
   .addCommand(mcpTestCommand)
   .addCommand(mcpGrantCommand)
   .addCommand(mcpRevokeCommand)
-  .addCommand(mcpGrantsCommand);
+  .addCommand(mcpGrantsCommand)
+  .addCommand(mcpRequestsCommand)
+  .addCommand(mcpSecretCommand);

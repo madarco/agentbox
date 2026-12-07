@@ -217,7 +217,7 @@ export const mcpStatusSchema = z
     ),
     requests: z
       .array(z.object({ name: z.string(), project: z.string() }))
-      .describe('Project requests waiting on an answer (Phase 4; empty until then)'),
+      .describe('Project requests waiting on an answer (`GET /mcp/requests`)'),
     boxes: z
       .array(z.object({ boxId: z.string(), behind: z.array(z.string()) }))
       .describe('Boxes holding an older server set (Phase 1 records it; empty until then)'),
@@ -343,6 +343,54 @@ export type McpSendResultView = z.infer<typeof mcpSendResultSchema>;
 const machineIdParam = z.string().describe('Machine id (`GET /skill-machines`)');
 const OWNER_MACHINE =
   'Owner only: the signed-in session, the admin token (`X-Agentbox-Admin-Token`), or loopback on a token hub; a device token is refused.';
+
+export const mcpRequestOriginSchema = z
+  .enum(['agentbox.yaml', '.mcp.json', 'claude-project'])
+  .describe(
+    "Where the project asks for it: `agentbox.yaml`'s `mcp:`, the project's `.mcp.json`, or claude's per-project servers on the PC",
+  );
+
+/** A request as the CLI reports it: parsed on the PC, never a secret value. */
+export const mcpRequestInputSchema = z.object({
+  name: z.string(),
+  origin: mcpRequestOriginSchema,
+  def: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      'The server, as a library definition with `{secret: KEY}` references only. Absent: bind the library server of that name.',
+    ),
+});
+
+export const mcpRequestSchema = z
+  .object({
+    id: z.string().describe('This version of the request: a changed request gets a new id'),
+    project: z.string().describe('The repo key, e.g. github.com/owner/repo'),
+    projectLabel: z.string().optional(),
+    name: z.string(),
+    origin: mcpRequestOriginSchema,
+    kind: z.enum(['define', 'bind']),
+    def: mcpServerDefSchema
+      .omit({ version: true })
+      .optional()
+      .describe('`define`: the server it asks for (secret keys, never values)'),
+    summary: z.string().describe('One line: name, transport, command or url host, key names'),
+    secretKeys: z.array(z.string()).describe('The secret keys the server reads'),
+    state: z.enum(['pending', 'approved', 'declined']),
+    changed: z
+      .boolean()
+      .describe(
+        'An earlier version of this request was answered: it asks again because it changed',
+      ),
+    conflict: z
+      .string()
+      .optional()
+      .describe('Why a yes would be refused now (a library server of that name is another server)'),
+    reportedAt: z.string(),
+    answeredAt: z.string().optional(),
+  })
+  .describe("A project's request for an MCP server. Inert until someone says yes.");
+export type McpRequestView = z.infer<typeof mcpRequestSchema>;
 
 const ADMIN_WRITE =
   'Admin: a write. Secret values are accepted here and never returned by any route.';
@@ -673,9 +721,89 @@ export const mcpContract = {
       tags: ['MCP'],
       summary: 'MCP summary for the tray',
       description:
-        '`needsAuth`: enabled hub-placement servers missing a key (`missing`), a login (`login`) or with an expired one (`expired`). `requests` and `boxes` fill in with Phases 4 and 1.',
+        '`needsAuth`: enabled hub-placement servers missing a key (`missing`), a login (`login`) or with an expired one (`expired`). `requests`: project requests waiting on an answer. `boxes` fills in with Phase 1.',
       successDescription: 'The summary',
     })
     .errors(apiErrors('unauthorized', 'backend_unavailable'))
     .output(asReturned(mcpStatusSchema)),
+
+  requestsReport: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/requests',
+      tags: ['MCP'],
+      summary: "Report a project's MCP server requests",
+      description:
+        "The CLI sends what a project's files ask for at create time (parsed on the PC: `${VAR}` stays a `{secret}` reference, a literal credential never leaves it). A request answered before and unchanged keeps its answer; a new or changed one is `pending` and shows as an approval. A name the project no longer asks for is dropped (an approved one keeps its binding). Members: it stores nothing in the library.",
+      successDescription: "The project's requests with their state",
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
+    .input(
+      z.object({
+        project: z.string().describe('The repo key the PC computed (github.com/owner/repo)'),
+        label: z.string().optional().describe('A name to show, e.g. the folder'),
+        requests: z.array(mcpRequestInputSchema).max(64),
+      }),
+    )
+    .output(
+      asReturned(
+        z.object({
+          requests: z.array(mcpRequestSchema),
+          refused: z.array(z.object({ name: z.string(), reason: z.string() })),
+        }),
+      ),
+    ),
+
+  requests: hubContract
+    .route({
+      method: 'GET',
+      path: '/mcp/requests',
+      tags: ['MCP'],
+      summary: 'List MCP server requests',
+      description:
+        'The pending requests of every project (the Settings page and `agentbox mcp requests`), or every state with `state=all`.',
+      successDescription: 'The requests',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'backend_unavailable'))
+    .input(
+      z.object({
+        state: z.enum(['pending', 'approved', 'declined', 'all']).optional(),
+        project: z.string().optional().describe('Only this repo key'),
+      }),
+    )
+    .output(asReturned(z.object({ requests: z.array(mcpRequestSchema) }))),
+
+  requestAnswer: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/requests/{id}/answer',
+      inputStructure: 'detailed',
+      tags: ['MCP'],
+      summary: 'Answer an MCP server request',
+      description:
+        "`approve: true` stores the server in the library (unless the same server is there) and binds it to the project (`kind: mcp`, project scope); the answer lists the secret keys still to set. A library server of that name that is another server refuses the yes (`conflict`). `approve: false` remembers the no until the request changes; with `remember: false` it is only 'not now' and stays pending. The same answer as the request's approval.",
+      successDescription: 'The request after the answer',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+    )
+    .input(
+      z.object({
+        params: z.object({ id: z.string() }),
+        body: z.object({
+          approve: z.boolean(),
+          remember: z.boolean().optional().describe('No only: false = not now. Default true'),
+        }),
+      }),
+    )
+    .output(
+      asReturned(
+        z.object({
+          request: mcpRequestSchema,
+          missingSecrets: z
+            .array(z.string())
+            .describe('A yes: the keys the server reads that have no value in the library yet'),
+        }),
+      ),
+    ),
 };

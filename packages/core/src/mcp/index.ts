@@ -136,3 +136,21 @@ export {
   type McpOAuthTokens,
   type McpPkce,
 } from './upstream/oauth.js';
+export {
+  describeMcpRequest,
+  MCP_REQUEST_ORIGINS,
+  MCP_REQUESTS_DIR,
+  mcpLibraryName,
+  mcpRequestFingerprint,
+  mcpRequestId,
+  mcpRequestLibraryAction,
+  mcpRequestsPath,
+  parseMcpRequestEntry,
+  parseMcpRequestWire,
+  requestMcpPlacement,
+  sameMcpServer,
+  type McpRequest,
+  type McpRequestBody,
+  type McpRequestOrigin,
+  type McpRequestState,
+} from './requests.js';

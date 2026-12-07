@@ -16,7 +16,7 @@ Each server has a **placement**, which decides where it runs and where its crede
 ## How a box gets its servers
 
 1. The hub keeps a **library**: one definition per server (command or url, plus env and headers), with each secret value stored apart from the definition and never shown again.
-2. Each box gets the servers its **bindings** allow (all of them by default), narrowed by `--mcp`, `--skip-mcp` and `--no-mcp` at create.
+2. Each box gets the servers its **bindings** allow (all of them by default, except a server a [project request](#project-requests) added, which only its project's boxes get), narrowed by `--mcp`, `--skip-mcp` and `--no-mcp` at create.
 3. Every agent in the box has one MCP entry called `servers`, the same in every box, which starts that box's servers on demand. Claude, Codex and OpenCode all get it; it needs no launch flag, so it works for an agent you start by hand in a box shell too. The tools show up as `mcp__servers__<server>__<tool>` in Claude.
 4. When a server starts, its secret values come over the box's relay and live in two places only: that server's own environment, and a `0600` file on a tmpfs (`/run/agentbox/mcp/` or `/dev/shm/agentbox-mcp/`) that is removed when the agent's session ends. They are never in an agent config file, a command line, a log, or a checkpoint of the disk.
 
@@ -33,7 +33,7 @@ The first `agentbox create` (or `agentbox <agent>`) against a hub whose library 
 
 It lists what would go up (server names, how each runs, and the names of their keys, never the values) and asks. Without a terminal, or with `-y`, it uploads nothing and points you at `agentbox mcp`; `--no-mcp` skips the offer.
 
-A project's `.mcp.json` and Claude's per-project servers are never uploaded on their own: they come from whatever repo you have checked out. Upload one you trust from the `agentbox mcp` table, which shows them too.
+A project's `.mcp.json` and Claude's per-project servers are never uploaded on their own: they come from whatever repo you have checked out. They are [project requests](#project-requests) instead, asked about at create; you can also upload one you trust from the `agentbox mcp` table, which shows them too.
 
 Env values and headers that look like credentials go into the hub's secret store: keys named like `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or `Authorization`, and values that look like tokens. Everything else stays in the definition as plain text.
 
@@ -59,6 +59,60 @@ Each server gets a default **placement**, which you can change:
 An absolute path to a runner (`~/.nvm/versions/node/v22/bin/npx`) is stored as the runner's name.
 
 After the first offer, a create never asks again: add servers with `agentbox mcp`.
+
+## Project requests
+
+A repo can ask for MCP servers, but it can't give itself one. Three places ask:
+
+- the project's `.mcp.json` (`mcpServers`, Claude's shape);
+- Claude's per-project servers on your PC (`projects["<folder>"].mcpServers` in `~/.claude.json`);
+- the `mcp:` key in `agentbox.yaml` (and the files its `include:` names): a server already in the hub library, by name, or a server entry in the `.mcp.json` shape with a `name`.
+
+```yaml
+mcp:
+  - linear # bind the hub library's linear server
+  - name: playwright
+    command: npx
+    args: [-y, '@playwright/mcp']
+  - name: docs
+    url: https://docs.example.com/mcp
+    headers:
+      Authorization: 'Bearer ${DOCS_TOKEN}'
+```
+
+When one name appears in more than one place, the first wins, in that order.
+
+`agentbox create` and `agentbox <agent>` read these on your PC, before the box is made. They send them to the hub that will own the box (the local one, or your control box) and ask about each new or changed request:
+
+```text
+docs  http  docs.example.com  (hub)  keys: Authorization
+from agentbox.yaml
+Give this project's boxes the MCP server docs?
+  Yes, for this project / No, don't ask again / Not now
+```
+
+- **Yes** adds the server to the hub library and binds it to this project (a project binding, `kind=mcp`). Boxes of this project get it; no other box does unless you bind it there. If the server reads keys, the answer names them. Set each one with `agentbox mcp secret <name> <KEY>`, or in the server's Secrets on the hub.
+- **No** is remembered: it isn't asked again until the request changes.
+- **Not now** leaves it pending; the next create asks again.
+
+Without a terminal, or with `-y`, nothing is approved: one line names the requests and `agentbox mcp requests`. `--no-mcp` skips the question. A project with no git remote can't have project bindings, so its requests are only named.
+
+The rules that keep a repo from reaching your secrets:
+
+- A `${VAR}` in an env value or a header stays a reference. The value is never read from your environment; the server gets a secret named after that env key or header, which you set in the library.
+- A credential written into the file (`"API_KEY": "sk-..."`, a token in an argument or the url) refuses the request, with the reason. The value never leaves your PC.
+- A `${VAR}` in the command, its arguments or the url refuses the request.
+- A request can't change a server someone else put in the library. When the library already has a server of that name with a different definition, a yes is refused as a conflict; rename the server in the project's file. A project can only replace a server it added itself.
+- A request sets only the command or url, args, env and headers. The hub decides placement by the default rules above. A `pc` server still needs `agentbox mcp grant` on that PC.
+
+Every pending request is also an approval. It shows on the hub's approvals page, in the tray and on the Settings > MCP servers page. Approve answers yes and Deny answers no.
+
+```bash
+agentbox mcp requests [--state pending|approved|declined|all] [--project <repoKey>] [--json]
+agentbox mcp requests approve <name|id> [--project <repoKey>]
+agentbox mcp requests decline <name|id> [--project <repoKey>] [--not-now]
+agentbox mcp secret <name> <KEY> [--stdin | --remove]
+```
 
 ## `agentbox mcp`
 
@@ -309,9 +363,12 @@ The library is under `/api/v1/mcp/` (`GET /mcp/servers`, `GET|PUT|PATCH|DELETE /
 | `POST /api/v1/mcp/servers/{name}/oauth/start`  | start a login: the authorization URL                                                         |
 | `POST /api/v1/mcp/servers/{name}/oauth/finish` | finish one from a pasted `callbackUrl` (or `state` and `code`)                               |
 | `DELETE /api/v1/mcp/servers/{name}/oauth`      | forget the hub's login                                                                       |
-| `GET /api/v1/mcp-status`                       | the servers that need a key or a login, for the tray                                         |
+| `GET /api/v1/mcp-status`                       | the servers that need a key or a login, and the pending requests, for the tray               |
 | `GET /api/v1/mcp/machines/{id}/compare`        | the library next to one computer's servers (`/skill-machines` lists them); no values         |
 | `POST /api/v1/mcp/machines/{id}/pull`          | `{names}`: pull those servers from the computer, with their keys                             |
 | `POST /api/v1/mcp/machines/{id}/send`          | `{names, targets, overwrite?}`: write them into the computer's configs named in `targets`    |
+| `POST /api/v1/mcp/requests`                    | a create reports its project's requests (member)                                             |
+| `GET /api/v1/mcp/requests`                     | the pending requests (`?state=all`, `?project=`)                                             |
+| `POST /api/v1/mcp/requests/{id}/answer`        | `{approve, remember?}`: yes binds it to the project; no is remembered (member)               |
 
-Writes need an admin; comparing, pulling and sending need the owner. No route returns a secret value or a token.
+Writes need an admin, except the two request routes, which any member may use (like approvals); comparing, pulling and sending need the owner. No route returns a secret value or a token.

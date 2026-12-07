@@ -28,6 +28,7 @@ import { pcHostIdProblem, withPcHosts, type McpPcHostDeps } from './pc-hosts';
 import { needsAuthReason } from './upstream-hub';
 import { isMcpInstallTarget, type McpInstallTarget } from '@agentbox/sandbox-core';
 import { skillMachineActAllowed, skillMachineCompareAllowed } from '@/app/(skills)/lib/http';
+import { answerMcpRequest, listMcpRequests, reportMcpRequests } from './requests';
 
 const PROXY_UNAVAILABLE = 'the MCP proxy is not running on this hub';
 
@@ -37,6 +38,10 @@ async function mcpCall<T>(fallback: string, fn: () => Promise<T>): Promise<T> {
   } catch (err) {
     if (err instanceof ORPCError) throw err;
     if (err instanceof McpLibraryError) throw apiError(err.code, err.message);
+    if (err instanceof Error && err.name === 'McpRequestError') {
+      const code = (err as Error & { code: 'invalid_request' | 'not_found' | 'conflict' }).code;
+      throw apiError(code, err.message);
+    }
     // By name: the proxy (server.ts) and these routes load separate module copies.
     if (err instanceof Error && err.name === 'McpOAuthError') {
       throw apiError('invalid_request', err.message);
@@ -145,6 +150,11 @@ function installTargets(v: unknown): McpInstallTarget[] {
     );
   }
   return [...new Set(v)];
+}
+
+/** Re-park the approvals after a report or an answer; never fails the call. */
+function syncRequestApprovals(): void {
+  void globalThis.__AGENTBOX_HUB_MCP_PROXY?.requests.sync();
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -367,4 +377,38 @@ export const mcpRouter = m.router({
     .handler(({ context }) =>
       mcpCall('MCP status failed', () => mcpStatus(context.store, context.live)),
     ),
+
+  requestsReport: m.requestsReport.use(withStore).handler(({ context, input }) =>
+    mcpCall('MCP request report failed', async () => {
+      const res = await reportMcpRequests(context.store, {
+        project: input.project,
+        ...(input.label ? { label: input.label } : {}),
+        ...(context.organizationId ? { organizationId: context.organizationId } : {}),
+        requests: input.requests,
+      });
+      syncRequestApprovals();
+      return res;
+    }),
+  ),
+
+  requests: m.requests.use(withStore).handler(({ context, input }) =>
+    mcpCall('MCP requests read failed', async () => ({
+      requests: await listMcpRequests(context.store, {
+        ...(input.state ? { state: input.state } : {}),
+        ...(input.project ? { project: input.project } : {}),
+      }),
+    })),
+  ),
+
+  requestAnswer: m.requestAnswer.use(withStore).handler(({ context, input }) =>
+    mcpCall('MCP request answer failed', async () => {
+      const res = await answerMcpRequest(context.store, input.params.id, {
+        approve: input.body.approve,
+        ...(input.body.remember !== undefined ? { remember: input.body.remember } : {}),
+        answeredBy: context.userId ?? null,
+      });
+      syncRequestApprovals();
+      return res;
+    }),
+  ),
 });
