@@ -160,3 +160,40 @@ describe('`agentbox hub target --local`', () => {
     });
   });
 });
+
+describe('a CLI child of a deployed control box hub', () => {
+  beforeEach(() => {
+    state.controlPlaneUrl = '';
+    state.loopback = null;
+    process.env.AGENTBOX_HUB_WORKER = 'on';
+    process.env.AGENTBOX_HUB_PORT = '8787';
+    process.env.AGENTBOX_HUB_API_KEY = 'DEPLOYED_KEY';
+  });
+  afterEach(() => {
+    delete process.env.AGENTBOX_HUB_WORKER;
+    delete process.env.AGENTBOX_HUB_PORT;
+    delete process.env.AGENTBOX_HUB_EXPOSED;
+    delete process.env.AGENTBOX_HUB_API_KEY;
+  });
+
+  // Regression: the child resolved the plain local hub, found no hub token and
+  // restarted the deployed hub as a localhost one to mint one.
+  it('reaches its own hub on loopback with the inherited API key, with or without preferLocal', async () => {
+    const want = {
+      mode: 'remote',
+      url: 'http://127.0.0.1:8787',
+      token: 'DEPLOYED_KEY',
+      onThisMachine: true,
+    };
+    expect(await resolveHubTarget(undefined, { preferLocal: true })).toEqual(want);
+    state.controlPlaneUrl = 'https://elsewhere.example';
+    expect(await resolveHubTarget(undefined)).toEqual(want);
+  });
+
+  it('an exposed hub keeps its own loopback branch', async () => {
+    process.env.AGENTBOX_HUB_EXPOSED = '1';
+    state.loopback = 'http://127.0.0.1:8790';
+    const t = await resolveHubTarget(undefined, { preferLocal: true });
+    expect(t.url).toBe('http://127.0.0.1:8790');
+  });
+});

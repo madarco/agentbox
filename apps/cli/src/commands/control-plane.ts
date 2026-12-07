@@ -21,6 +21,7 @@ import {
 } from '@agentbox/config';
 import {
   CP_WORKER_CLONE_PREFIX,
+  deployedHubApiTarget,
   repoKeyAtEdge,
   hubBearerFor,
   readPreparedStateRaw,
@@ -1465,10 +1466,13 @@ export async function resolveHubApiTarget(
   if (!resolved.ok) {
     if (!opts.quiet)
       log.error(
-        resolved.mode === 'remote'
-          ? 'No hub credential on this computer. Run `agentbox hub login` to enroll it, or set\n' +
+        deployedHubApiTarget()
+          ? "This control box's hub runs without AGENTBOX_HUB_API_KEY, so nothing on it can call\n" +
+              'its /api/v1. Redeploy it with `agentbox hub update` from your PC.'
+          : resolved.mode === 'remote'
+            ? 'No hub credential on this computer. Run `agentbox hub login` to enroll it, or set\n' +
               'AGENTBOX_HUB_API_KEY (the machine that ran `agentbox hub setup` has it).'
-          : 'The local hub reports no API token. Start it with `agentbox hub` and retry.',
+            : 'The local hub reports no API token. Start it with `agentbox hub` and retry.',
       );
     return null;
   }

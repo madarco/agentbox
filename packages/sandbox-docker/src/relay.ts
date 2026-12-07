@@ -24,12 +24,15 @@ import {
   type SkillSelection,
 } from '@agentbox/relay';
 import {
+  adoptDeployedHubPort,
   ensureHub,
   fetchHealthz,
+  isDeployedHubProcess,
   killPid,
   pingHealthz,
   portIsOccupied,
   processAlive,
+  refuseOnDeployedHub,
   relayPort,
   resolveCliEntry,
   shouldReclaimForVersion,
@@ -114,6 +117,17 @@ export interface EnsureRelayOptions {
  */
 export async function ensureRelay(opts: EnsureRelayOptions = {}): Promise<RelayEndpoint> {
   const log = opts.onLog ?? (() => {});
+  // On a deployed control box the relay IS the container's hub: reuse it in
+  // whatever version it runs, and never reclaim it or spawn a second one.
+  if (isDeployedHubProcess()) {
+    adoptDeployedHubPort();
+    if (!(await pingHealthz(500))) {
+      log(
+        `the control box's hub is not answering on :${String(relayPort())} — not starting another`,
+      );
+    }
+    return relayEndpoint();
+  }
   await mkdir(STATE_DIR, { recursive: true });
 
   // Migration: kill the old in-docker relay if it's around. The host process
@@ -529,6 +543,7 @@ export interface StopRelayResult {
  * it back via {@link ensureRelay} (running the freshly-installed bin).
  */
 export async function stopRelay(): Promise<StopRelayResult> {
+  refuseOnDeployedHub('stop the relay');
   const pid = await readPidFile();
   if (pid === null) {
     return { stopped: false, pid: null };

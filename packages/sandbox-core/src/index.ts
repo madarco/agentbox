@@ -53,6 +53,13 @@ export {
   scrubControlPlaneHubEnv,
 } from './hub-expose.js';
 export {
+  DeployedHubLifecycleError,
+  adoptDeployedHubPort,
+  deployedHubApiTarget,
+  deployedHubPort,
+  refuseOnDeployedHub,
+} from './deployed-hub.js';
+export {
   applyDeviceCredentialEnv,
   controlPlaneEnvFilePath,
   deviceCredentialPath,
