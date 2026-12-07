@@ -465,6 +465,18 @@ claude mcp add agentbox -- agentbox mcp
 codex mcp add agentbox -- agentbox mcp
 ```
 
+### Library servers the hub calls (`mcp login`, `mcp test`)
+
+For an MCP server in the hub's library with placement `hub` (see [MCP servers](/docs/mcp-servers)):
+
+```bash
+agentbox mcp login linear          # log the hub in over OAuth; the token stays on the hub
+agentbox mcp login linear --no-open  # print the authorization URL instead of opening it
+agentbox mcp test linear           # initialize + tools/list from the hub; --json for the raw result
+```
+
+Both take `--local` (this machine's hub when a control box is configured) and `--url <hub>`.
+
 Never put the hub token itself in an agent's MCP config (for example an `Authorization` header on
 an HTTP server): AgentBox copies `~/.claude.json` into boxes. As a safeguard, the copy drops any
 MCP server that carries the hub token or points at a hub's `/api/mcp`.

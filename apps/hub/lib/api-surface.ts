@@ -40,6 +40,9 @@ export const API_PUBLIC = new Set([
   '/api/rpc/iam/registerInvitation',
   '/api/rpc/iam/acceptInvitation',
   '/api/rpc/system/health',
+  // An MCP server's OAuth redirect: the browser has no bearer; the single-use
+  // state of a login an admin started is the proof (app/(mcp)/api/.../callback).
+  '/api/v1/mcp/oauth/callback',
 ]);
 
 export function isApiSurface(pathname: string): boolean {

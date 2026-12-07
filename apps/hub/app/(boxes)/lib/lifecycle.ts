@@ -140,6 +140,9 @@ export function createLifecycleBackend(
         async (box, provider) => {
           await flushHistoryBefore(box, provider, 'stop');
           await provider.stop(box);
+          // Its hub-placement MCP sessions upstream (a destroy is caught by the
+          // proxy's sweep, which closes a box that is no longer registered).
+          globalThis.__AGENTBOX_HUB_MCP_PROXY?.proxy.closeBox(box.id);
         },
         hydrate,
       ),

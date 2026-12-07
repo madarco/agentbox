@@ -1605,6 +1605,11 @@ export class HubApiClient {
     return fn(api);
   }
 
+  /** The MCP library routes (`/api/v1/mcp/*`), as the contract types them. */
+  mcp<T>(fn: (api: HubContractClient['mcp']) => Promise<T>): Promise<T> {
+    return this.call((api) => fn(api.mcp));
+  }
+
   /**
    * Liveness + API-version probe. Unauthenticated on the hub (the Bearer we send
    * is harmless), so it also confirms the hub is reachable before an authed call.
