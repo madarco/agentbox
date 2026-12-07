@@ -12,7 +12,12 @@ import {
   isCodexChatgptAuth,
   readCodexVolumeAuth,
 } from '../src/docker-sync.js';
-import { detectCodexAuthorizeUrl, runCodexBrowserLogin } from '../src/cli/browser-login.js';
+import {
+  checkCodexAuthorizeUrl,
+  codexBrowserCallbackPort,
+  detectCodexAuthorizeUrl,
+  runCodexBrowserLogin,
+} from '../src/cli/browser-login.js';
 
 // `codex login` in a container, as printed (codex-cli 0.173.0, measured).
 const URL =
@@ -47,6 +52,87 @@ describe('detectCodexAuthorizeUrl', () => {
   });
   it('reads through color escapes', () => {
     expect(detectCodexAuthorizeUrl(`\u001b[1m${URL}\u001b[0m\n`)).toBe(URL);
+  });
+});
+
+const authUrl = (
+  over: Record<string, string | null> = {},
+  origin = 'https://auth.openai.com/oauth/authorize',
+): string => {
+  const params: Record<string, string | null> = {
+    response_type: 'code',
+    state: 'synthetic-state',
+    code_challenge: 'synthetic-challenge',
+    code_challenge_method: 'S256',
+    redirect_uri: 'http://localhost:1455/auth/callback',
+    ...over,
+  };
+  const url = new globalThis.URL(origin);
+  for (const [k, v] of Object.entries(params)) if (v !== null) url.searchParams.set(k, v);
+  return url.toString();
+};
+
+describe('codexBrowserCallbackPort', () => {
+  it('accepts the URL codex prints', () => {
+    expect(codexBrowserCallbackPort(URL)).toBe(1455);
+    expect(checkCodexAuthorizeUrl(URL)).toBeNull();
+  });
+
+  it('accepts its registered ports on localhost and 127.0.0.1', () => {
+    for (const host of ['localhost', '127.0.0.1']) {
+      for (const port of [1455, 1457]) {
+        expect(
+          codexBrowserCallbackPort(
+            authUrl({ redirect_uri: `http://${host}:${String(port)}/auth/callback` }),
+          ),
+        ).toBe(port);
+      }
+    }
+  });
+
+  it.each<[string, string]>([
+    ['an http authorize origin', authUrl({}, 'http://auth.openai.com/oauth/authorize')],
+    ['another authorize host', authUrl({}, 'https://auth.openai.com.example.com/oauth/authorize')],
+    [
+      'an authorize origin with a port',
+      authUrl({}, 'https://auth.openai.com:8443/oauth/authorize'),
+    ],
+    ['userinfo on the authorize URL', authUrl({}, 'https://x@auth.openai.com/oauth/authorize')],
+    ['another authorize path', authUrl({}, 'https://auth.openai.com/codex/device')],
+    ['no response_type', authUrl({ response_type: null })],
+    ['response_type=token', authUrl({ response_type: 'token' })],
+    ['no state', authUrl({ state: null })],
+    ['an empty state', authUrl({ state: '' })],
+    ['no code_challenge', authUrl({ code_challenge: null })],
+    ['an empty code_challenge', authUrl({ code_challenge: '' })],
+    ['a plain code_challenge_method', authUrl({ code_challenge_method: 'plain' })],
+    ['no code_challenge_method', authUrl({ code_challenge_method: null })],
+    ['no redirect_uri', authUrl({ redirect_uri: null })],
+    ['an unparseable redirect_uri', authUrl({ redirect_uri: 'not a url' })],
+    ['an https redirect', authUrl({ redirect_uri: 'https://localhost:1455/auth/callback' })],
+    ['a non-loopback redirect', authUrl({ redirect_uri: 'http://example.com:1455/auth/callback' })],
+    ['an IPv6 loopback redirect', authUrl({ redirect_uri: 'http://[::1]:1455/auth/callback' })],
+    ['a 0.0.0.0 redirect', authUrl({ redirect_uri: 'http://0.0.0.0:1455/auth/callback' })],
+    ['another port', authUrl({ redirect_uri: 'http://localhost:9000/auth/callback' })],
+    ['no port', authUrl({ redirect_uri: 'http://localhost/auth/callback' })],
+    ['another callback path', authUrl({ redirect_uri: 'http://localhost:1455/callback' })],
+    [
+      'a username on the redirect',
+      authUrl({ redirect_uri: 'http://u@localhost:1455/auth/callback' }),
+    ],
+    [
+      'a password on the redirect',
+      authUrl({ redirect_uri: 'http://u:p@localhost:1455/auth/callback' }),
+    ],
+    [
+      'a query on the redirect',
+      authUrl({ redirect_uri: 'http://localhost:1455/auth/callback?x=1' }),
+    ],
+    ['a hash on the redirect', authUrl({ redirect_uri: 'http://localhost:1455/auth/callback#x' })],
+    ['not a URL', 'auth.openai.com/oauth/authorize'],
+  ])('refuses %s', (_what, url) => {
+    expect(codexBrowserCallbackPort(url)).toBeNull();
+    expect(checkCodexAuthorizeUrl(url)).toMatch(/unsupported browser callback URL/);
   });
 });
 
@@ -142,6 +228,8 @@ describe('runCodexBrowserLogin', () => {
     expect(reads[0]).toContain('agentbox-codex-config-work:/dst');
     expect(opened).toEqual([URL]);
     expect(seen?.detectUrl(OUTPUT)).toBe(URL);
+    expect(seen?.checkUrl?.(URL)).toBeNull();
+    expect(seen?.checkUrl?.(authUrl({ code_challenge_method: 'plain' }))).toMatch(/unsupported/);
   });
 
   it('an outside abort cancels the login', async () => {

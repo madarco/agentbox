@@ -41,6 +41,49 @@ export function detectCodexAuthorizeUrl(output: string): string | null {
   return m ? trimUrl(m[0]) : null;
 }
 
+// The callback ports codex registers for its native login.
+const CODEX_CALLBACK_PORTS = new Set([1455, 1457]);
+
+/**
+ * The callback port of a native codex PKCE authorize URL, or null when the URL
+ * is anything else: only OpenAI's authorize endpoint, redirecting to codex's
+ * own loopback callback, has its port opened here and is shown to the user.
+ */
+export function codexBrowserCallbackPort(authUrl: string): number | null {
+  try {
+    const auth = new URL(authUrl);
+    const redirect = new URL(auth.searchParams.get('redirect_uri') ?? '');
+    const port = Number(redirect.port);
+    return auth.origin === 'https://auth.openai.com' &&
+      !auth.username &&
+      !auth.password &&
+      auth.pathname === '/oauth/authorize' &&
+      auth.searchParams.get('response_type') === 'code' &&
+      Boolean(auth.searchParams.get('state')) &&
+      Boolean(auth.searchParams.get('code_challenge')) &&
+      auth.searchParams.get('code_challenge_method') === 'S256' &&
+      redirect.protocol === 'http:' &&
+      ['localhost', '127.0.0.1'].includes(redirect.hostname) &&
+      CODEX_CALLBACK_PORTS.has(port) &&
+      redirect.pathname === '/auth/callback' &&
+      !redirect.username &&
+      !redirect.password &&
+      !redirect.search &&
+      !redirect.hash
+      ? port
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Why the printed URL is refused, null for a native codex authorize URL. */
+export function checkCodexAuthorizeUrl(url: string): string | null {
+  return codexBrowserCallbackPort(url) === null
+    ? 'codex login printed an unsupported browser callback URL'
+    : null;
+}
+
 export interface CodexBrowserLoginOptions {
   image: string;
   /** The config volume the login writes `auth.json` into (a named account's, or the shared one). */
@@ -77,6 +120,7 @@ export async function runCodexBrowserLogin(
       container,
       dockerArgv: buildCodexBrowserLoginRunArgv({ volume: o.volume, image: o.image, container }),
       detectUrl: detectCodexAuthorizeUrl,
+      checkUrl: checkCodexAuthorizeUrl,
       readCredential: () => readCodexVolumeAuth(o.volume, o.image, o.docker),
       isUsable: isCodexChatgptAuth,
       onUrl: (url, port) => {
