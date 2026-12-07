@@ -24,7 +24,7 @@ export function statusLabel(
     case 'local-only':
       return `Only on ${machine}`;
     case 'hub-only':
-      return 'Only on Hub';
+      return row.pcUnreadable ? `Only on Hub (${machine} has an unreadable entry)` : 'Only on Hub';
     default:
       return online ? `Not compared with ${machine}` : `${machine} offline`;
   }
@@ -88,7 +88,11 @@ export function mcpSyncPlan(
   for (const r of rows) {
     if (r.status === 'local-only') plan.pull.push(r.name);
     else if (r.status === 'hub-only') {
-      if (missingKey.has(r.name)) plan.skipped.push({ name: r.name, reason: 'its key is not set' });
+      if (r.hub?.enabled === false) plan.skipped.push({ name: r.name, reason: 'off on the Hub' });
+      else if (missingKey.has(r.name))
+        plan.skipped.push({ name: r.name, reason: 'its key is not set' });
+      else if (r.pcUnreadable)
+        plan.skipped.push({ name: r.name, reason: 'replaces an entry: use its row' });
       else plan.send.push({ name: r.name, targets: defaultTargets(r.agents) });
     } else if (r.status === 'differs') {
       plan.skipped.push({ name: r.name, reason: 'differs: pick a side on its row' });

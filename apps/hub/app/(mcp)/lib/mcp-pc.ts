@@ -10,6 +10,7 @@
 // machine); the comparison sees digests made with a nonce of this request.
 import { randomBytes } from 'node:crypto';
 import {
+  canonicalMcpJson,
   listMcpServers,
   McpLibraryError,
   mcpSecretPath,
@@ -24,6 +25,10 @@ import {
 } from '@agentbox/core';
 import {
   compareMcpServers,
+  defaultMcpPlacement,
+  libraryMcpName,
+  mcpShape,
+  valueDigests,
   mcpSecretDigest,
   mcpValueDigestKey,
   sha256Hex,
@@ -56,7 +61,13 @@ export interface McpPcBackendDeps {
   machines(): Promise<McpMachine[]>;
   runSelf(method: string, params: unknown): Promise<McpPcReach>;
   /** Absent: this hub routes to no device. */
-  runDevice?(deviceId: string, label: string, method: string, params: unknown): Promise<McpPcReach>;
+  runDevice?(
+    deviceId: string,
+    label: string,
+    method: string,
+    params: unknown,
+    signal?: AbortSignal,
+  ): Promise<McpPcReach>;
   /** A server's definition or secrets changed: drop its open upstream sessions. */
   serversChanged?(names: string[]): void;
   compareTimeoutMs?: number;
@@ -76,15 +87,30 @@ export interface McpPcBackend {
 
 /** As the skills comparison: a device runs its actions in order, so never wait forever. */
 export const MCP_COMPARE_TIMEOUT_MS = 20_000;
+/** How long a comparison vouches for what a pull may store. */
+export const COMPARE_SNAPSHOT_MS = 15 * 60_000;
 /** The PC's confirm counts as a no after 2 min; this is that plus room. */
 export const MCP_DEVICE_ACTION_TIMEOUT_MS = 180_000;
 
-function withTimeout(p: Promise<McpPcReach>, ms: number, detail: string): Promise<McpPcReach> {
+/**
+ * Start `start` and give up after `ms`. Giving up aborts its signal, which
+ * withdraws a device action still parked in the queue (behind a confirm, say),
+ * so a late yes there can no longer run it.
+ */
+function withTimeout(
+  start: (signal: AbortSignal) => Promise<McpPcReach>,
+  ms: number,
+  detail: string,
+): Promise<McpPcReach> {
+  const ac = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
-    p,
+    start(ac.signal),
     new Promise<McpPcReach>((done) => {
-      timer = setTimeout(() => done({ kind: 'unreachable', detail, timedOut: true }), ms);
+      timer = setTimeout(() => {
+        ac.abort();
+        done({ kind: 'unreachable', detail, timedOut: true });
+      }, ms);
     }),
   ]).finally(() => clearTimeout(timer));
 }
@@ -223,24 +249,39 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
     return m;
   };
 
-  const run = (m: McpMachine, method: string, params: unknown): Promise<McpPcReach> => {
+  const run = (
+    m: McpMachine,
+    method: string,
+    params: unknown,
+    signal?: AbortSignal,
+  ): Promise<McpPcReach> => {
     if (m.self) return deps.runSelf(method, params);
     if (!m.online || !deps.runDevice) {
       return Promise.resolve({ kind: 'unreachable', detail: `${m.label} is offline` });
     }
-    return deps.runDevice(m.id, m.label, method, params);
+    return deps.runDevice(m.id, m.label, method, params, signal);
   };
 
   const act = (m: McpMachine, method: string, params: unknown): Promise<McpPcReach> =>
     m.self
       ? run(m, method, params)
       : withTimeout(
-          run(m, method, params),
+          (signal) => run(m, method, params, signal),
           deps.deviceActionTimeoutMs ?? MCP_DEVICE_ACTION_TIMEOUT_MS,
           `no answer from ${m.label} in time (was the confirm there answered?)`,
         );
 
   const gaveUp = (m: McpMachine): string => `not tried: ${m.label} stopped answering`;
+
+  /** The last comparison per machine: what a pull may store (shape and value digests). */
+  const lastCompare = new Map<
+    string,
+    {
+      at: number;
+      nonce: string;
+      servers: Map<string, { shape: string; digests: Record<string, string> }>;
+    }
+  >();
 
   return {
     async compare(machineId) {
@@ -249,7 +290,7 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
       const listing = await listMcpServers(s);
       const nonce = randomBytes(24).toString('base64url');
       const r = await withTimeout(
-        run(machine, 'pcmcp.inventory', { nonce }),
+        (signal) => run(machine, 'pcmcp.inventory', { nonce }, signal),
         deps.compareTimeoutMs ?? MCP_COMPARE_TIMEOUT_MS,
         `${machine.label} did not answer in time (a confirm may be waiting there)`,
       );
@@ -285,6 +326,13 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
           skipped: [],
         };
       }
+      lastCompare.set(machine.id, {
+        at: Date.now(),
+        nonce,
+        servers: new Map(
+          inv.servers.map((x) => [x.name, { shape: mcpShape(x.def), digests: x.digests ?? {} }]),
+        ),
+      });
       const hubSides: (McpCompareSide & { def: McpServerDef })[] = [];
       const allHashes = await storedSecretHashes(s);
       for (const { def } of listing.servers) {
@@ -301,10 +349,17 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
       const rows = compareMcpServers(inv.servers, hubSides).map((c): McpCompareRowView => {
         const pc = c.pc;
         const hub = c.hub;
+        // The machine has that name in an entry the scan could not read: a
+        // send must replace it, so the row says so.
+        const unreadable =
+          c.status === 'hub-only'
+            ? inv.skipped.find((x) => libraryMcpName(x.name) === c.name)
+            : undefined;
         return {
           name: c.name,
           status: c.status,
           ...(c.differs ? { differs: c.differs } : {}),
+          ...(unreadable ? { pcUnreadable: `${unreadable.file}: ${unreadable.reason}` } : {}),
           agents: pc ? pc.agents : (hub?.def.agents ?? []),
           ...(hub ? { hub: hubRow(hub.def) } : {}),
           ...(pc && TRANSPORTS.has(pc.def.transport)
@@ -348,6 +403,17 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
           out.push({ name, status: 'failed', reason: gaveUp(machine) });
           continue;
         }
+        const snap = lastCompare.get(machine.id);
+        const seen =
+          snap && Date.now() - snap.at < COMPARE_SNAPSHOT_MS ? snap.servers.get(name) : undefined;
+        if (!seen) {
+          out.push({
+            name,
+            status: 'failed',
+            reason: `compare with ${machine.label} again first: a pull stores only what a comparison showed`,
+          });
+          continue;
+        }
         const r = await act(machine, 'pcmcp.export', { name });
         if (r.kind !== 'result' || r.exitCode !== 0) {
           if (r.kind === 'unreachable' && r.timedOut) stalled = true;
@@ -363,27 +429,59 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
           if (!Object.values(secrets).every((v) => typeof v === 'string')) {
             throw new Error(`${machine.label}'s answer for ${name} has a secret that is not text`);
           }
+          // Only what runs comes from the machine: placement, PC, tool policy,
+          // timeout, on / off and owners are the hub's (a device answering
+          // `placement: hub` with an internal url and every tool allowed would
+          // otherwise have the hub call it).
+          const d = got.def;
+          const parsed = parseMcpServerInput({
+            name,
+            transport: d.transport,
+            ...(d.command !== undefined ? { command: d.command } : {}),
+            ...(d.args !== undefined ? { args: d.args } : {}),
+            ...(d.url !== undefined ? { url: d.url } : {}),
+            ...(d.env !== undefined ? { env: d.env } : {}),
+            ...(d.headers !== undefined ? { headers: d.headers } : {}),
+            placement: 'box',
+            source: { kind: 'manual' },
+          });
+          if (!parsed.ok) throw new Error(parsed.error);
+          const shape = parsed.value;
+          const refs = mcpSecretRefs(shape);
+          if (Object.keys(secrets).some((k) => !refs.includes(k))) {
+            throw new Error(
+              `${machine.label}'s answer for ${name} has a secret the definition does not use`,
+            );
+          }
+          // What is stored must be what the comparison showed.
+          if (
+            mcpShape(shape) !== seen.shape ||
+            canonicalMcpJson(
+              valueDigests(snap!.nonce, shape, secrets as Record<string, string>),
+            ) !== canonicalMcpJson(seen.digests)
+          ) {
+            throw new Error(
+              `${name} changed on ${machine.label} since the comparison: compare again, then pull`,
+            );
+          }
           const existing = await readMcpServer(s, name);
-          const keep = existing
-            ? {
-                placement: existing.def.placement,
-                ...(existing.def.pcHostId ? { pcHostId: existing.def.pcHostId } : {}),
-                ...(existing.def.tools ? { tools: existing.def.tools } : {}),
-                ...(existing.def.enabled === false ? { enabled: false } : {}),
-                ...(existing.def.timeoutMs !== undefined
-                  ? { timeoutMs: existing.def.timeoutMs }
-                  : {}),
-              }
-            : {};
-          // Who owns the record is the hub's; a machine's answer never sets it.
-          const fromPc: Record<string, unknown> = { ...got.def };
-          delete fromPc.userId;
-          delete fromPc.teamId;
+          const ex = existing?.def;
           const def: Record<string, unknown> = {
-            ...fromPc,
-            ...keep,
-            ...(existing?.def.userId !== undefined ? { userId: existing.def.userId } : {}),
-            ...(existing?.def.teamId !== undefined ? { teamId: existing.def.teamId } : {}),
+            name,
+            transport: shape.transport,
+            ...(shape.command !== undefined ? { command: shape.command } : {}),
+            ...(shape.args !== undefined ? { args: shape.args } : {}),
+            ...(shape.url !== undefined ? { url: shape.url } : {}),
+            ...(shape.env !== undefined ? { env: shape.env } : {}),
+            ...(shape.headers !== undefined ? { headers: shape.headers } : {}),
+            // A new server gets the seed's default, decided here.
+            placement: ex ? ex.placement : defaultMcpPlacement(shape),
+            ...(ex?.pcHostId ? { pcHostId: ex.pcHostId } : {}),
+            ...(ex?.tools ? { tools: ex.tools } : {}),
+            ...(ex?.enabled === false ? { enabled: false } : {}),
+            ...(ex?.timeoutMs !== undefined ? { timeoutMs: ex.timeoutMs } : {}),
+            ...(ex?.userId !== undefined ? { userId: ex.userId } : {}),
+            ...(ex?.teamId !== undefined ? { teamId: ex.teamId } : {}),
             agents: strArray(got.agents) ?? [],
             source: {
               kind: 'pc-scan',
@@ -391,8 +489,6 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
               file: typeof got.file === 'string' ? got.file.slice(0, 4096) : '',
             },
           };
-          // On or off is the hub's choice once it holds the server.
-          if (existing && existing.def.enabled !== false) delete def.enabled;
           // A key the machine's copy no longer references goes with it.
           const changes: Record<string, string | null> = { ...(secrets as Record<string, string>) };
           for (const old of existing?.secrets ?? []) {

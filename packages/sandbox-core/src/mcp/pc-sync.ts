@@ -77,6 +77,8 @@ export interface McpInstallPlan {
   file: string;
   action: McpInstallAction;
   reason?: string;
+  /** The write lays the file out again (whitespace only; proved before planning). */
+  relaid?: boolean;
 }
 
 export interface McpInstallOutcome extends McpInstallPlan {
@@ -125,17 +127,48 @@ function opencodeEntry(s: McpResolvedServer): Json {
 function codexEntry(s: McpResolvedServer): Json | string {
   const { def } = s;
   if (def.transport === 'sse') return 'codex has no SSE transport';
+  const off = def.enabled === false ? { enabled: false } : {};
   if (def.transport === 'stdio') {
     return {
       command: def.command ?? '',
       args: def.args ?? [],
       ...(Object.keys(s.env).length > 0 ? { env: s.env } : {}),
+      ...off,
     };
   }
   return {
     url: def.url ?? '',
     ...(Object.keys(s.headers).length > 0 ? { http_headers: s.headers } : {}),
+    ...off,
   };
+}
+
+/** An own key: a server named `constructor` is not on every object. */
+const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
+/**
+ * The text with every whitespace character outside strings removed. For a
+ * file whose content survives `JSON.parse` + `JSON.stringify`, this equals
+ * `JSON.stringify(JSON.parse(text))`; a duplicate key, an integer past 2^53, a
+ * `\u00e9` escape, an escaped `/` or a number like `1.0` all make it differ.
+ */
+export function jsonWithoutLayout(text: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (inString) {
+      out += c;
+      if (c === '\\') {
+        out += text[i + 1] ?? '';
+        i++;
+      } else if (c === '"') inString = false;
+    } else if (c === '"') {
+      inString = true;
+      out += c;
+    } else if (c !== ' ' && c !== '\t' && c !== '\n' && c !== '\r') out += c;
+  }
+  return out;
 }
 
 const same = (a: unknown, b: unknown): boolean => canonicalMcpJson(a) === canonicalMcpJson(b);
@@ -167,14 +200,16 @@ function entryShape(target: McpInstallTarget, e: unknown): string {
       on: e.enabled !== false,
     });
   }
+  const on = target === 'codex' ? { on: e.enabled !== false } : {};
   if (typeof e.url === 'string') {
     return canonicalMcpJson({
       url: e.url,
       sse: e.type === 'sse',
       headers: strMap(target === 'codex' ? e.http_headers : e.headers),
+      ...on,
     });
   }
-  return canonicalMcpJson({ command: e.command, args: strList(e.args), env: strMap(e.env) });
+  return canonicalMcpJson({ command: e.command, args: strList(e.args), env: strMap(e.env), ...on });
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -230,7 +265,7 @@ interface Prepared {
 
 /** The key an existing entry is spelled with, for a library name. */
 function existingKey(entries: Json, name: string): string | undefined {
-  if (name in entries) return name;
+  if (hasOwn(entries, name)) return name;
   return Object.keys(entries).find((k) => libraryMcpName(k) === name);
 }
 
@@ -266,9 +301,15 @@ async function prepareJson(
       return refuse(`${file} is not plain JSON (comments, or a syntax error): add it by hand`);
     }
     if (!isRecord(parsed)) return refuse(`${file} is not a JSON object`);
+    // A rewrite goes through JSON.parse + JSON.stringify: prove it changes
+    // nothing but whitespace before planning one.
+    if (jsonWithoutLayout(base) !== JSON.stringify(parsed)) {
+      return refuse(
+        `${file} would not survive a rewrite unchanged (a duplicate key, a very large number or an escaped character): add it by hand`,
+      );
+    }
     doc = parsed;
     indent = jsonIndent(base) ?? 2;
-    // JSON holds no comments, so a rewrite can only change its whitespace.
     const trailing = base.endsWith('\n') ? '\n' : '';
     if (JSON.stringify(parsed, null, indent) + trailing !== base) relaid = true;
   }
@@ -283,7 +324,7 @@ async function prepareJson(
     return { plan: { target, file, action: 'unchanged' } };
   }
   if (have !== undefined && !opts.overwrite) {
-    return refuse(`${file} already has a different '${have}'; send it again to replace it`);
+    return refuse(`${file} already has a different '${have}'; use Replace to overwrite it`);
   }
   entries[have ?? name] = entry;
   const next = { ...doc, [key]: entries };
@@ -297,7 +338,7 @@ async function prepareJson(
       target,
       file,
       action: have !== undefined ? 'replace' : 'install',
-      ...(relaid ? { reason: 'its whitespace layout is rewritten' } : {}),
+      ...(relaid ? { relaid: true, reason: 'its whitespace layout is rewritten' } : {}),
     },
     base,
     next: text,
@@ -398,6 +439,17 @@ export async function prepareMcpInstall(
   };
   const prepareOne = async (target: McpInstallTarget): Promise<Prepared> => {
     const path = paths[target];
+    // Claude and mcp.json entries have no off switch: an entry there runs.
+    if (server.def.enabled === false && (target === 'claude' || target === 'mcp.json')) {
+      return {
+        plan: {
+          target,
+          file: tilde(path, home),
+          action: 'refused',
+          reason: 'it is off on the hub, and this config has no way to write it switched off',
+        },
+      };
+    }
     try {
       return target === 'claude'
         ? await prepareJson(target, path, home, name, claudeEntry(server), {
@@ -410,7 +462,7 @@ export async function prepareMcpInstall(
               overwrite,
               createIfMissing: true,
               serversKey: (d) =>
-                !('mcpServers' in d) && isRecord(d.servers) ? 'servers' : 'mcpServers',
+                !hasOwn(d, 'mcpServers') && isRecord(d.servers) ? 'servers' : 'mcpServers',
             })
           : target === 'opencode'
             ? await prepareJson(target, path, home, name, opencodeEntry(server), {

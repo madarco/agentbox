@@ -235,9 +235,10 @@ function fromClaudeShape(hostName: string, d: unknown): RawServer | null {
 /** A codex `mcp_servers.<name>` table. */
 function fromCodex(hostName: string, d: unknown): RawServer | null {
   if (!isRecord(d)) return null;
+  const off = d.enabled === false ? { disabled: true } : {};
   if (typeof d.url === 'string') {
     const headers = stringMap(d.http_headers);
-    return { hostName, transport: 'http', url: d.url, headers };
+    return { hostName, transport: 'http', url: d.url, headers, ...off };
   }
   if (typeof d.command !== 'string') return null;
   return {
@@ -246,6 +247,7 @@ function fromCodex(hostName: string, d: unknown): RawServer | null {
     command: d.command,
     args: strings(d.args),
     env: stringMap(d.env),
+    ...off,
   };
 }
 

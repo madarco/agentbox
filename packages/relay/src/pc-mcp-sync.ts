@@ -96,6 +96,44 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
+/** The definition fields the hub sends (its bookkeeping, `version` and owners, stays home). */
+const DEF_FIELDS: readonly string[] = [
+  'name',
+  'transport',
+  'command',
+  'args',
+  'url',
+  'env',
+  'headers',
+  'placement',
+  'pcHostId',
+  'tools',
+  'enabled',
+  'timeoutMs',
+  'agents',
+  'source',
+];
+
+const shellWord = (w: string): string =>
+  /^[A-Za-z0-9_@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
+const clip = (v: string, n = 80): string => (v.length > n ? `${v.slice(0, n)}…` : v);
+
+/**
+ * What an agent on this PC will run once the entry is written: the command
+ * line or the url, and the values that are not secrets. The owner approves
+ * this, not just a server name.
+ */
+export function installRunsLine(def: McpServerInput): string {
+  const target =
+    def.transport === 'stdio'
+      ? `runs ${clip([def.command ?? '', ...(def.args ?? [])].map(shellWord).join(' '), 300)}`
+      : `connects to ${clip(def.url ?? '', 300)}`;
+  const literals = [...Object.entries(def.env ?? {}), ...Object.entries(def.headers ?? {})].flatMap(
+    ([k, v]) => ('literal' in v ? [`${k}=${clip(v.literal)}`] : []),
+  );
+  return `${target}${literals.length > 0 ? ` · with ${literals.join(', ')}` : ''}${def.enabled === false ? ' · switched off' : ''}`;
+}
+
 /** Run one `pcmcp.*` action on this PC. Always resolves with a result. */
 export async function executePcMcpSyncAction(
   method: PcMcpSyncMethod,
@@ -168,6 +206,11 @@ export async function executePcMcpSyncAction(
       return ok(out);
     }
     // pcmcp.install
+    if (!isRecord(p.def)) return fail(64, 'pcmcp.install: def must be an object');
+    const unknownDef = Object.keys(p.def).filter((k) => !DEF_FIELDS.includes(k));
+    if (unknownDef.length > 0) {
+      return fail(64, `pcmcp.install: unknown def field(s) ${unknownDef.join(', ')}`);
+    }
     const parsed = parseMcpServerInput(p.def);
     if (!parsed.ok) return fail(64, `pcmcp.install: ${parsed.error}`);
     const def = parsed.value;
@@ -212,7 +255,12 @@ export async function executePcMcpSyncAction(
     if (deps.confirm && writes.length > 0) {
       const yes = await deps.confirm({
         message: `Write MCP server ${name} from the hub into this machine's agent configs?`,
-        detail: `${writes.map((x) => `${x.file} (${x.action === 'replace' ? 'replaces its entry' : 'adds it'})`).join(', ')}${refs.length > 0 ? ` · with its ${refs.join(', ')}` : ''}`,
+        detail: `${installRunsLine(def)}${refs.length > 0 ? ` · and its secret ${refs.join(', ')}` : ''} · ${writes
+          .map(
+            (x) =>
+              `${x.file} (${x.action === 'replace' ? 'replaces its entry' : 'adds it'}${x.relaid ? '; the file is laid out again, content unchanged' : ''})`,
+          )
+          .join(', ')}`,
         command: method,
       });
       if (!yes) return fail(77, `${name}: declined on this machine`);

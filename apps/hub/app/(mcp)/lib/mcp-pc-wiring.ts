@@ -30,9 +30,10 @@ export function createHubMcpPcBackend(handle: RelayServerHandle): McpPcBackend {
     },
     ...(hostReach
       ? {
-          async runDevice(deviceId, label, method, params): Promise<McpPcReach> {
+          async runDevice(deviceId, label, method, params, signal): Promise<McpPcReach> {
             const outcome = await hostReach.request(pcSkillsActionId(deviceId), method, params, {
               route: { candidates: [{ deviceId, label }] },
+              ...(signal ? { signal } : {}),
             });
             if (outcome.kind === 'result') return { kind: 'result', ...outcome.result };
             const t = outcome.tried?.[0];

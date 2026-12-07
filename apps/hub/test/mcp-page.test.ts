@@ -75,6 +75,18 @@ describe('MCP page helpers', () => {
     expect(plan.send).toEqual([{ name: 'b', targets: ['codex'] }]);
     expect(plan.skipped.map((s) => s.name)).toEqual(['c', 'e']);
     expect(defaultTargets([])).toEqual(['claude']);
+    const off = mcpSyncPlan([
+      {
+        ...row('f', 'hub-only'),
+        hub: { placement: 'box', enabled: false, version: 'v', transport: 'stdio', target: 'x' },
+      },
+      { ...row('g', 'hub-only'), pcUnreadable: '~/.claude.json: bad' },
+    ]);
+    expect(off.send).toEqual([]);
+    expect(off.skipped.map((x) => x.name)).toEqual(['f', 'g']);
+    expect(statusLabel({ ...row('g', 'hub-only'), pcUnreadable: 'x' }, 'Mac', true)).toContain(
+      'unreadable',
+    );
   });
 
   it('writes every listed tool into one list', () => {

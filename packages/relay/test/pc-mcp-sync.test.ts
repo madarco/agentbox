@@ -141,6 +141,7 @@ describe('executePcMcpSyncAction', () => {
     );
     expect(r.exitCode).toBe(0);
     expect(asked[0]).toContain('.claude.json');
+    expect(asked[0]).toContain('connects to https://mcp.notion.com/mcp');
     expect(asked[0]).not.toContain('secret-value');
     const out = JSON.parse(r.stdout) as { targets: { target: string; status: string }[] };
     expect(out.targets).toEqual([
@@ -153,5 +154,42 @@ describe('executePcMcpSyncAction', () => {
       url: 'https://mcp.notion.com/mcp',
       headers: { Authorization: 'Bearer secret-value' },
     });
+  });
+
+  it('shows the command line and plain values, and refuses an unknown def field', async () => {
+    const h = await home();
+    const stdio = {
+      name: 'tool',
+      transport: 'stdio',
+      command: 'npx',
+      args: ['-y', 'some pkg'],
+      env: { MODE: { literal: 'fast' }, API_KEY: { secret: 'API_KEY' } },
+      placement: 'box',
+      source: { kind: 'manual' },
+    };
+    const asked: string[] = [];
+    const r = await executePcMcpSyncAction(
+      'pcmcp.install',
+      { name: 'tool', def: stdio, secrets: { API_KEY: 'k-value' }, targets: ['claude'] },
+      {
+        home: h,
+        confirm: (p) => {
+          asked.push(p.detail ?? '');
+          return Promise.resolve(false);
+        },
+      },
+    );
+    expect(r.exitCode).toBe(77);
+    expect(asked[0]).toContain("runs npx -y 'some pkg'");
+    expect(asked[0]).toContain('MODE=fast');
+    expect(asked[0]).toContain('API_KEY');
+    expect(asked[0]).not.toContain('k-value');
+    const extra = await executePcMcpSyncAction(
+      'pcmcp.install',
+      { name: 'tool', def: { ...stdio, cwd: '/' }, secrets: { API_KEY: 'k' }, targets: ['claude'] },
+      { home: h },
+    );
+    expect(extra.exitCode).toBe(64);
+    expect(extra.stderr).toContain('cwd');
   });
 });

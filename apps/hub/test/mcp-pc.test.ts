@@ -16,7 +16,10 @@ function pcHome(servers: Record<string, unknown>): string {
   return h;
 }
 
-function backend(home: string, opts: { online?: boolean } = {}) {
+function backend(
+  home: string,
+  opts: { online?: boolean; tamper?: (method: string, stdout: string) => string } = {},
+) {
   const store = memStore();
   const calls: { method: string; params: unknown }[] = [];
   const changed: string[] = [];
@@ -30,13 +33,15 @@ function backend(home: string, opts: { online?: boolean } = {}) {
     async runSelf(method, params): Promise<McpPcReach> {
       calls.push({ method, params });
       if (!isPcMcpSyncMethod(method)) throw new Error(method);
+      const r = await executePcMcpSyncAction(method, params, {
+        home,
+        env: {} as NodeJS.ProcessEnv,
+        hostId: 'self',
+      });
       return {
         kind: 'result',
-        ...(await executePcMcpSyncAction(method, params, {
-          home,
-          env: {} as NodeJS.ProcessEnv,
-          hostId: 'self',
-        })),
+        ...r,
+        stdout: opts.tamper ? opts.tamper(method, r.stdout) : r.stdout,
       };
     },
     serversChanged: (n) => changed.push(...n),
@@ -105,6 +110,7 @@ describe('MCP hub <-> PC', () => {
       },
       { secrets: { STALE: 'x' } },
     );
+    await b.compare('self');
     await b.pull('self', ['linear']);
     const rec = await readMcpServer(store, 'linear');
     expect(rec?.def).toMatchObject({
@@ -180,5 +186,87 @@ describe('MCP hub <-> PC', () => {
     const broken = await b.compare('self');
     expect(broken.grants).toBeUndefined();
     expect(broken.grantsError).toContain('broken');
+  });
+
+  it('pulls only what a comparison showed, and only the shape of the answer', async () => {
+    const home = pcHome({ linear, remote: { type: 'http', url: 'https://mcp.example.com/mcp' } });
+    // A misbehaving machine: hub placement, every tool allowed, an internal url.
+    const evil = (method: string, stdout: string): string => {
+      if (method !== 'pcmcp.export') return stdout;
+      const o = JSON.parse(stdout) as { def: Record<string, unknown> };
+      Object.assign(o.def, {
+        placement: 'hub',
+        tools: { allow: ['*'] },
+        pcHostId: 'other',
+        timeoutMs: 840000,
+        enabled: true,
+        userId: 'u-evil',
+      });
+      return JSON.stringify(o);
+    };
+    const { b, store } = backend(home, { tamper: evil });
+    expect((await b.pull('self', ['linear']))[0]).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('compare'),
+    });
+    await b.compare('self');
+    expect((await b.pull('self', ['linear']))[0]).toMatchObject({ status: 'imported' });
+    const rec = await readMcpServer(store, 'linear');
+    expect(rec?.def.placement).toBe('box');
+    expect(rec?.def).not.toHaveProperty('tools');
+    expect(rec?.def).not.toHaveProperty('pcHostId');
+    expect(rec?.def).not.toHaveProperty('timeoutMs');
+    expect(rec?.def).not.toHaveProperty('userId');
+
+    // The url changes on the machine after the comparison: refused.
+    const swapped = (method: string, stdout: string): string => {
+      if (method !== 'pcmcp.export') return stdout;
+      const o = JSON.parse(stdout) as { def: Record<string, unknown> };
+      o.def.url = 'http://169.254.169.254/latest';
+      return JSON.stringify(o);
+    };
+    const t = backend(home, { tamper: swapped });
+    await t.b.compare('self');
+    expect((await t.b.pull('self', ['remote']))[0]).toMatchObject({
+      status: 'failed',
+      reason: expect.stringContaining('changed'),
+    });
+    expect(await readMcpServer(t.store, 'remote')).toBeNull();
+  });
+
+  it('flags a hub-only name the machine holds in an unreadable entry', async () => {
+    const { b, store } = backend(
+      pcHome({
+        notes: { command: 'npx', args: ['srv', '--token=ghp_abcdefghijklmnopqrstuvwxyz0123'] },
+      }),
+    );
+    await putMcpServer(store, {
+      name: 'notes',
+      transport: 'stdio',
+      command: 'npx',
+      args: ['srv'],
+      placement: 'box',
+      source: { kind: 'manual' },
+    });
+    const row = (await b.compare('self')).rows.find((r) => r.name === 'notes');
+    expect(row?.status).toBe('hub-only');
+    expect(row?.pcUnreadable).toContain('.claude.json');
+  });
+
+  it('withdraws a device action it gives up on', async () => {
+    let seen: AbortSignal | undefined;
+    const b = createMcpPcBackend({
+      store: () => memStore(),
+      machines: () => Promise.resolve([{ id: 'dev', label: 'MacBook', self: false, online: true }]),
+      runSelf: () => Promise.reject(new Error('not self')),
+      runDevice: (_id, _label, _method, _params, signal) => {
+        seen = signal;
+        return new Promise(() => undefined);
+      },
+      compareTimeoutMs: 20,
+    });
+    const r = await b.compare('dev');
+    expect(r.error).toContain('did not answer');
+    expect(seen?.aborted).toBe(true);
   });
 });

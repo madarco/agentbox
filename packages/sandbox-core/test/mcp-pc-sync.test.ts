@@ -18,7 +18,12 @@ import {
   pcMcpInventory,
   sha256Hex,
 } from '../src/mcp/compare.js';
-import { prepareMcpInstall, readPcMcpServer, type McpResolvedServer } from '../src/mcp/pc-sync.js';
+import {
+  jsonWithoutLayout,
+  prepareMcpInstall,
+  readPcMcpServer,
+  type McpResolvedServer,
+} from '../src/mcp/pc-sync.js';
 
 const KEY = 'lin_api_abcdefghijklmnop1234';
 const NONCE = 'n0nce-0123456789abcdef';
@@ -240,5 +245,54 @@ describe('prepareMcpInstall', () => {
     expect(inline.plans[0]!.action).toBe('refused');
     const sse = { ...server, def: { ...server.def, transport: 'sse' as const, url: 'https://x' } };
     expect((await prepareMcpInstall(sse, ['codex'], { home: h })).plans[0]!.action).toBe('refused');
+  });
+
+  it('refuses a JSON file a rewrite would change beyond whitespace', async () => {
+    for (const text of [
+      '{"a": 1, "a": 2}\n',
+      '{"n": 12345678901234567890}\n',
+      '{"s": "caf\\u00e9"}\n',
+      '{"x": 1.0}\n',
+    ]) {
+      const h = await home({});
+      await writeFile(join(h, '.claude.json'), text);
+      const p = await prepareMcpInstall(server, ['claude'], { home: h });
+      expect(p.plans[0]).toMatchObject({ action: 'refused' });
+      expect(p.plans[0]!.reason).toContain('survive a rewrite');
+    }
+    expect(jsonWithoutLayout('{ "a b" : [1, 2],\n "c": "x\\" y" }')).toBe(
+      '{"a b":[1,2],"c":"x\\" y"}',
+    );
+    const h = await home({});
+    await writeFile(join(h, '.claude.json'), '{"a": [1, 2]}\n');
+    const p = await prepareMcpInstall(server, ['claude'], { home: h });
+    expect(p.plans[0]).toMatchObject({ action: 'install', relaid: true });
+  });
+
+  it('writes a server that is off switched off, or not at all', async () => {
+    const h = await home({});
+    await mkdir(join(h, '.codex'));
+    const off = { ...server, def: { ...server.def, enabled: false } };
+    const p = await prepareMcpInstall(off, ['claude', 'mcp.json', 'codex', 'opencode'], {
+      home: h,
+    });
+    expect(p.plans.map((x) => x.action)).toEqual(['refused', 'refused', 'install', 'install']);
+    await p.apply();
+    const doc = parseToml(await readFile(join(h, '.codex/config.toml'), 'utf8')) as {
+      mcp_servers: Record<string, { enabled?: boolean }>;
+    };
+    expect(doc.mcp_servers.linear!.enabled).toBe(false);
+    const oc = JSON.parse(await readFile(join(h, '.config/opencode/opencode.json'), 'utf8'));
+    expect(oc.mcp.linear.enabled).toBe(false);
+    // The scan reads codex's switch back.
+    const inv = await pcMcpInventory({ hostHome: h, env: {} });
+    expect(inv.servers.find((x) => x.name === 'linear')?.def.enabled).toBe(false);
+  });
+
+  it('handles a server named like an Object.prototype key', async () => {
+    const h = await home({ mcpServers: {} });
+    const ctor = { ...server, def: { ...server.def, name: 'constructor' } };
+    const p = await prepareMcpInstall(ctor, ['claude'], { home: h });
+    expect(p.plans[0]!.action).toBe('install');
   });
 });

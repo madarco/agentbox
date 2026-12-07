@@ -258,6 +258,12 @@ export const mcpCompareRowSchema = z
       .describe(
         '`differs` only: what differs. env and header values (secret or not) are compared by a one-time digest',
       ),
+    pcUnreadable: z
+      .string()
+      .optional()
+      .describe(
+        '`hub-only` only: the machine holds an entry of that name it cannot read as a server (why); a send has to replace it',
+      ),
     agents: z
       .array(z.string())
       .describe('The agents whose machine config holds it (or the hub record says it came from)'),

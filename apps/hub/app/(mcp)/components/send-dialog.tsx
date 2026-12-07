@@ -73,7 +73,10 @@ export function SendDialog({
         ))}
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
           The server&apos;s keys are written into these files in plain text, as the agents read
-          them. A file that does not parse, or that would be reformatted, is left alone and named.
+          them. A file that does not parse, has comments, or would not survive a rewrite unchanged
+          is left alone and named; one whose layout is rewritten (whitespace only) says so. A server
+          that is off on the Hub is written switched off where the agent has a switch (codex,
+          OpenCode) and not at all elsewhere.
           {self
             ? ''
             : ` ${machine} asks before writing (also in Approvals); an unanswered confirm counts as a no after two minutes.`}

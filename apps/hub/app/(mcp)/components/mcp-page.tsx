@@ -212,7 +212,7 @@ export default function McpPage() {
       kind: 'send',
       names: [row.name],
       targets: defaultTargets(row.agents),
-      replace: row.status === 'differs',
+      replace: row.status === 'differs' || Boolean(row.pcUnreadable),
     });
 
   const byName = useMemo(
@@ -633,7 +633,11 @@ function ServerRow({
           </Button>
         ) : action === 'send' ? (
           <Button size="sm" variant="outline" disabled={busy !== null} onClick={onSend}>
-            {moving ? 'Sending…' : `Send to ${machine}`}
+            {moving
+              ? 'Sending…'
+              : cmp?.pcUnreadable
+                ? `Replace on ${machine}`
+                : `Send to ${machine}`}
           </Button>
         ) : action === 'connect' ? (
           <Button size="sm" onClick={onOpen}>

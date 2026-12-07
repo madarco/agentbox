@@ -145,3 +145,16 @@
   both.
 - **`roots/list_changed`** is never sent: a box's checkout on the PC does not
   change while the session lives.
+
+## Phase 1b (Settings > MCP servers)
+
+- **A confirm already open on the PC outlives the hub's timeout.** The hub
+  withdraws a `pcmcp.*` / `pcskills.*` action it gave up on (`AbortSignal`),
+  so one still parked never runs, but one the PC already took keeps its open
+  confirm for up to the PC's 2 min TTL, and a late yes there still writes.
+  Needs a cancel action that runs beside the PC's queue (as `mcp.pc.cancel`
+  does) and a way to close an open prompt in `prompts.ts`.
+- **Project grants in the compare.** The grant state covers the PC's global
+  `mcp.yaml` only; a project grant is per checkout and the page says so.
+- **Test before save for a new `pc` server** cannot pass: the grant needs the
+  stored definition.

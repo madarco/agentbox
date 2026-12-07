@@ -1205,22 +1205,33 @@ Params are checked field by field and an unknown field is refused.
   entry, a plain-field credential), confirms (server, file, agents, key names),
   answers `{def, secrets, agents, file}`. Values travel PC -> hub once, inside
   the host-reach result, and go straight into custody.
-- `pcmcp.install {name, def, secrets, targets, overwrite?}`: the PC
-  re-validates `def` with core's `parseMcpServerInput`, checks that `secrets`
-  holds exactly the keys the definition references, confirms (server, the
-  files it writes, key names; "replaces" when an entry of that name differs),
-  then writes each ticked target: claude user scope (`~/.claude.json`
-  `mcpServers`), codex (`~/.codex/config.toml` `[mcp_servers.<name>]`),
-  opencode (`~/.config/opencode/opencode.json`), `~/.config/mcp/mcp.json`.
-  The ticks are made in the web's Send dialog; the PC's confirm lists exactly
-  those files and is a yes / no for all of them. **Fail closed:** a file that
-  does not parse, a JSON file with comments, or one whose re-serialized form
-  is not its own text (we would reformat it) is not written, and that target
-  says why. TOML is appended as a new table, then re-parsed and checked to be
-  the old document plus exactly that entry; an existing different entry in a
-  TOML file is not replaced (named for the user to edit). Written by temp file
-  + rename, mode kept, `0600` for a new file. An entry that is already
-  identical is `unchanged`; a different one needs `overwrite`.
+- `pcmcp.install {name, def, secrets, targets, overwrite?}`: the PC refuses a
+  `def` field it does not know, re-validates `def` with core's
+  `parseMcpServerInput`, checks that `secrets` holds exactly the keys the
+  definition references, and confirms. The confirm shows what an agent there
+  will run: the command line (or the url), the literal env / header values,
+  the secret key names (never their values), and each file it writes, with
+  "replaces" for an entry of that name and "laid out again" when the write
+  changes the file's whitespace. Then it writes each ticked target: claude user
+  scope (`~/.claude.json` `mcpServers`), codex (`~/.codex/config.toml`
+  `[mcp_servers.<name>]`), opencode (`~/.config/opencode/opencode.json`),
+  `~/.config/mcp/mcp.json`. The ticks are made in the web's Send dialog; the
+  PC's confirm lists exactly those files and is a yes / no for all of them.
+  **Fail closed:** a file that does not parse, or a JSON file with comments,
+  is not written. A JSON rewrite goes through `JSON.parse` + `JSON.stringify`,
+  so it is planned only once proved whitespace-only: the original text with
+  whitespace outside strings removed must equal `JSON.stringify(JSON.parse())`
+  (a duplicate key, an integer past 2^53, a `\u` escape, `1.0` all refuse it,
+  as review round 1 found the read-back check could not see them). TOML is
+  appended as a new table, then re-parsed and checked to be the old document
+  plus exactly that entry; an existing different entry in a TOML file is not
+  replaced (named for the user to edit). Written by temp file + rename at a
+  symlink's target, mode kept, `0600` for a new file, each file planned again
+  after the confirm (an agent rewrites its own config meanwhile; only a change
+  to this server's entry refuses). An entry that runs the same thing is
+  `unchanged`; a different one needs `overwrite`. A server that is off on the
+  hub is written with codex's and opencode's `enabled = false`, and not at all
+  into claude or `mcp.json`, which have no switch.
 - On the hub's own machine the same code runs in-process with no confirm: the
   click in the hub's UI is the owner's act (as `pcskills.*`).
 
@@ -1230,14 +1241,25 @@ Params are checked field by field and an unknown field is refused.
 skills one (`GET /skill-machines`). Routes in `packages/hub-api/src/mcp.ts`:
 
 - `GET /mcp/machines/{id}/compare` -> `{machine, error?, rows, outOfSync,
-  skipped}`; a row is `{name, status, differs?, agents, hub?: {placement,
+  skipped, grants?}`; a row is `{name, status, differs?, pcUnreadable?, agents, hub?: {placement,
   enabled, version, transport, target}, pc?: {transport, target, file,
   secretKeys, placement}}` (`target` is the command line or the url, as the
   Server column shows it). `unknown` rows (hub only) when the PC can not be
   asked. Same guard as the skills compare (owner, admin token, or that device).
 - `POST /mcp/machines/{id}/pull {names}` -> per name `imported | unchanged |
-  failed`. A server the hub already has keeps its placement, pin, policy,
-  enabled and timeout; only the shape, agents, source and secrets change.
+  failed`. Only the shape (transport, command, args, url, env, headers), the
+  agents and the secrets come from the machine's answer, and they must match
+  the last comparison of that machine (shape and value digests, kept 15 min in
+  hub memory), else the pull asks for a fresh compare. Placement, pin, policy,
+  enabled, timeout and owners are the hub's: a server it already has keeps
+  them; a new one gets the seed's default placement, decided on the hub, and
+  nothing else (review round 1: a device answering `placement: hub` with an
+  internal url and `tools.allow: ['*']` would otherwise have the hub call it).
+- A device action the hub gives up on (20 s compare, 3 min pull / send) is
+  withdrawn with an `AbortSignal` through `hostReach.request({signal})`, for
+  skills too: one still parked behind a confirm never runs. One the PC already
+  took and is asking about runs on if answered within the PC's 2 min TTL
+  (backlog: a `pcmcp` cancel that closes the PC's open confirm).
 - `POST /mcp/machines/{id}/send {names, targets, overwrite?}` -> per name
   `{status: sent | failed, targets: [{target, file, status, reason?}]}`.
   Refused before anything is sent when a referenced secret is not set.
@@ -1246,7 +1268,8 @@ skills one (`GET /skill-machines`). Routes in `packages/hub-api/src/mcp.ts`:
 **Web** (`/settings/mcp`, components in `apps/hub/app/(mcp)/components/`):
 the table, search, Agent and Placement filters, machine selector, amber
 banner with _Sync all_ (local-only pulled, hub-only sent to the targets its
-agents name; `differs` is left for the row, since no side is newer), PC
+agents name; `differs`, a server off on the hub and one that would replace an
+unreadable entry on the PC are left for the row), PC
 actions off with "<machine> offline". Add server modal (JSON or form; a
 credential in a plain field comes back as the hub's 400, shown inline; _Test_
 saves a disabled copy first, tests, then enables on save). Drawer: Secrets,
