@@ -292,6 +292,25 @@ export const mcpContract = {
     .input(z.object({ name: serverName }))
     .output(z.object({ ok: z.literal(true), name: z.string() })),
 
+  seed: hubContract
+    .route({
+      method: 'POST',
+      path: '/mcp/seed',
+      tags: ['MCP'],
+      summary: "Seed the MCP library from a PC's agent configs",
+      description: `The first seed only: stores every server given (each with its \`secrets\`) and marks the library seeded. On a library that was seeded already it stores nothing and answers \`seeded: false\`, so a server removed from the hub is never uploaded again. \`agentbox mcp\` and the first create send it. ${ADMIN_WRITE}`,
+      successDescription: 'What was stored',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'backend_unavailable'))
+    .input(z.object({ servers: z.array(asReturned(serverBody)).max(200) }))
+    .output(
+      z.object({
+        seeded: z.boolean(),
+        stored: z.array(z.string()),
+        skipped: z.array(z.object({ name: z.string(), reason: z.string() })),
+      }),
+    ),
+
   putSecrets: hubContract
     .route({
       method: 'PUT',

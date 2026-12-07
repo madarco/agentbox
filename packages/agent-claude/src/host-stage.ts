@@ -41,8 +41,7 @@ import {
   addProjectAlias,
   claudeSettingsEndpointPaths,
   filterHostHooks,
-  hubSecretsOnHost,
-  stripHubMcpServers,
+  stripHostMcpServers,
   setInstallMethodNative,
   trustWorkspace,
 } from './hooks-filter.js';
@@ -113,7 +112,8 @@ async function buildBoxClaudeJsonFromHost(opts: {
     working = defaultBoxClaudeJson(...BOX_WORKSPACE_KEYS);
   } else {
     working = filterHostHooks(working, hostHome).data;
-    working = stripHubMcpServers(working, hubSecretsOnHost(hostHome)).data;
+    // The box's MCP servers come from the hub library, never the host config.
+    working = stripHostMcpServers(working).data;
     working = setInstallMethodNative(working).data;
     for (const key of BOX_WORKSPACE_KEYS) {
       if (hostWorkspace) working = addProjectAlias(working, hostWorkspace, key).data;

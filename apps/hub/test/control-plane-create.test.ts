@@ -286,6 +286,7 @@ describe('the portable key list is the mapping', () => {
     credentialSync: false,
     borrowCredentials: ['codex'],
     skills: { exclude: ['unslop'] },
+    mcp: { include: ['linear'] },
     accounts: { claude: 'work' },
     size: 'cx33',
     location: 'nbg1',

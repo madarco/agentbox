@@ -13,7 +13,7 @@ import {
   resolveDefaultCheckpoint,
   type UserConfig,
 } from '@agentbox/config';
-import { persistentRefusal, type SkillSelection } from '@agentbox/core';
+import { persistentRefusal, type McpSelection, type SkillSelection } from '@agentbox/core';
 import { detectEngine, listBoxes, type BoxRecord } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { spawnSync } from 'node:child_process';
@@ -68,6 +68,8 @@ import {
   skillSelectionFromFlags,
 } from '../lib/skills/selection.js';
 import { autoSeedSkills } from '../lib/skills/auto-seed.js';
+import { autoSeedMcp } from '../lib/mcp/auto-seed.js';
+import { collectMcpNames, MCP_FLAG_HELP, mcpSelectionFromFlags } from '../lib/mcp/selection.js';
 import { checkSkillsDrift, printSkillsNotice, type SkillsDrift } from '../lib/skills/drift.js';
 import { workspaceHub } from '../lib/workspace-ref.js';
 import { readCurrentBranch } from '@agentbox/relay';
@@ -160,6 +162,9 @@ interface CreateOptions {
   /** `--skills <names>` (or false for `--no-skills`) and `--skip-skills <names>`. */
   skills?: string[] | false;
   skipSkills?: string[];
+  /** `--mcp <names>` (or false for `--no-mcp`) and `--skip-mcp <names>`. */
+  mcp?: string[] | false;
+  skipMcp?: string[];
   /** --account <agent=name...>: the named LLM account per agent. */
   account?: string[];
   /** --via-hub: force enqueue the create on the control box instead of building locally. */
@@ -499,6 +504,9 @@ export const createCommand = new Command('create')
   .option('--skills <names>', SKILL_FLAG_HELP.skills, collectSkillNames)
   .option('--no-skills', SKILL_FLAG_HELP.noSkills)
   .option('--skip-skills <names>', SKILL_FLAG_HELP.skipSkills, collectSkillNames)
+  .option('--mcp <names>', MCP_FLAG_HELP.mcp, collectMcpNames)
+  .option('--no-mcp', MCP_FLAG_HELP.noMcp)
+  .option('--skip-mcp <names>', MCP_FLAG_HELP.skipMcp, collectMcpNames)
   .option(
     '--no-resync',
     "when starting from a checkpoint, do not merge the host's current branch + overlay its uncommitted/untracked changes (default: do, keeping the box's version on conflict)",
@@ -654,6 +662,16 @@ export const createCommand = new Command('create')
       announce: (line) => {
         log.info(line);
         cmdLog.write(`skills seed: ${line}`);
+      },
+      debug: (line) => cmdLog.write(line),
+    });
+    // The same for the MCP library: once per hub, this PC's servers and keys.
+    await autoSeedMcp({
+      skip: opts.mcp === false,
+      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && !opts.yes,
+      announce: (line) => {
+        log.info(line);
+        cmdLog.write(`mcp seed: ${line}`);
       },
       debug: (line) => cmdLog.write(line),
     });
@@ -1253,7 +1271,8 @@ export const createCommand = new Command('create')
   });
 
 /** `{ skills }` for a create request when a skill flag was given, else `{}`. */
-function skillsOpt(opts: CreateOptions): { skills?: SkillSelection } {
+function skillsOpt(opts: CreateOptions): { skills?: SkillSelection; mcp?: McpSelection } {
   const skills = skillSelectionFromFlags(opts);
-  return skills ? { skills } : {};
+  const mcp = mcpSelectionFromFlags(opts);
+  return { ...(skills ? { skills } : {}), ...(mcp ? { mcp } : {}) };
 }

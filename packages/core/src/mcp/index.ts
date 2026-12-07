@@ -1,11 +1,15 @@
 export {
   AGENTBOX_MCP_ARGS,
   AGENTBOX_MCP_COMMAND,
+  AGENTBOX_MCP_ENTRIES,
+  AGENTBOX_MCP_ENTRY,
   AGENTBOX_MCP_SERVER_NAME,
+  AGENTBOX_SERVERS_ENTRY,
   applyMcpRegistration,
   mcpJsonEntry,
   parseAgentMcpSpec,
   removeMcpRegistration,
+  type McpCtlEntry,
   type McpRegistrationResult,
 } from './registration.js';
 
@@ -26,6 +30,8 @@ export type {
 } from './types.js';
 
 export {
+  BOX_MCP_RUNNERS,
+  normalizeMcpRunner,
   MCP_DEFAULT_FORWARD_TIMEOUT_MS,
   MCP_FORWARD_MARGIN_MS,
   MCP_MAX_FORWARD_TIMEOUT_MS,
@@ -37,6 +43,10 @@ export {
   canonicalMcpJson,
   computeMcpVersion,
   looksLikeSecretKey,
+  looksLikeMcpSecretValue,
+  mcpPlainSecretProblem,
+  credentialIn,
+  namesASecret,
   mcpForwardTimeoutMs,
   mcpSecretRefs,
   mcpServerNameProblem,
@@ -68,6 +78,8 @@ export {
   putMcpServer,
   readMcpServer,
   resolveMcpValues,
+  seedMcpLibrary,
+  type McpSeedResult,
   setMcpSecrets,
   type McpLibraryErrorCode,
   type McpLibraryStore,
@@ -85,12 +97,7 @@ export {
   type McpInitializeResult,
   type McpUpstreamOptions,
 } from './upstream/client.js';
-export {
-  readSse,
-  SSE_MAX_EVENT_BYTES,
-  SSE_MAX_LINE_BYTES,
-  type SseEvent,
-} from './upstream/sse.js';
+export { readSse, SSE_MAX_EVENT_BYTES, SSE_MAX_LINE_BYTES, type SseEvent } from './upstream/sse.js';
 export { readCappedJson, readCappedText } from './upstream/body.js';
 export {
   checkFetchTarget,

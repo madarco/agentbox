@@ -12,17 +12,66 @@
   members ever get writes, both fields must come from the request context, never
   the body, and a name must be unique per owner (review of #690).
 
+## Phase 1
+
+- **Old docker volumes are scrubbed once.** Claude's `_claude.json` and
+  codex's `config.toml` lose every non-AgentBox MCP server at the first sync
+  after Phase 1 (marker `.agentbox-mcp-scrubbed-v1` in the volume); a server
+  added inside a box after that stays. A server someone added inside a box
+  before Phase 1 is removed by that one scrub too: it cannot be told from a
+  host copy.
+- **The legacy SSE transport in `box` placement.** `agentbox-ctl mcp run`
+  bridges stdio to Streamable HTTP only; a `transport: sse` server is stored
+  but refused when started in a box (`mcp test` says so).
+- **No GET stream for remote `box` servers.** The adapter does not open the
+  optional server-to-client GET stream; Phase 0 found agents work without it.
+- **pi.** No MCP client in the box; the existing `carry:` notice stays. The
+  brief's "pi when its MCP extension is present" needs an extension to detect
+  first.
+- **`agentbox mcp test` does not start a `box` server.** For one it checks
+  the definition (keys set, a command the image has); starting it is
+  `agentbox-ctl mcp test <name>` in a box. `hub` servers are started from the
+  hub (Phase 2).
+- **`agentbox status <box>` has no MCP section yet.** `Box.mcpServers` carries
+  the data; the CLI view, the web box detail and the tray lines are Phases 1b
+  and 5.
+- **A box's served set is recorded only when ctl reads it** (daemon start,
+  `mcp sync`, an agent starting `servers`), not at the create itself.
+- **Per-user library writes.** See Phase 1a above: owner fields from context.
+- **Secret references in `args` and `url`.** Not supported: a server whose
+  command line or url carries a credential is refused (the seed names it;
+  `PUT` answers 400). Supporting `{secret}` inside args and url (resolved by
+  `mcp.env` for `box`, by the hub / PC for `hub` / `pc`) would let such servers
+  in.
+- **e2b memory snapshots.** A paused e2b sandbox snapshots its memory, so a
+  running server's env and the `/dev/shm` env file are in that snapshot until
+  the sandbox is resumed or destroyed. Vercel and hetzner persist disk only.
+- **`boxes/<id>/mcp.json` is not removed on destroy** (nor is the skills
+  record next to it). Harmless, but the hub never cleans them.
+- **Cloud bases baked before Phase 1.** At every cloud create the host drops
+  this PC's MCP server names from the box's codex `config.toml` and OpenCode's
+  synced config (`rewriteBoxFile`), so an old base or checkpoint (with an older
+  ctl) is cleaned too, and a shared Daytona volume keeps the servers added in
+  its boxes. A server the PC had when the base was baked but has since removed
+  stays in that base until it is re-baked. Claude's `_claude.json` is rebuilt
+  from the PC at every create already.
+- **The create-time cloud scrub on a remote control box.** It reads the
+  codex / OpenCode config of the machine that runs the create. A box a control
+  box creates is created on the hub, whose home holds no user's configs, so
+  there it removes nothing from an old base. It should take the server names
+  from the requesting PC (sent with the create, as carry is) or drop every
+  non-ctl entry on a box that does not share its config volume.
+- **A SIGKILLed ctl orphans its servers.** Each stdio server runs detached in
+  its own process group so ctl can end the whole tree on exit (SIGTERM, then
+  SIGKILL); a ctl killed with SIGKILL runs no exit hook, and its servers keep
+  running until the agent's session or the box ends.
+
 ## Phase 2
 
 - **Audit is in memory.** `GET /mcp/servers/{name}/calls` reads the last 200
   calls per server since the hub started; the durable copy is the box's event
   stream (`mcp-call` events), which is a ring too. A durable per-server audit
   (history.db) is open.
-- **Bindings default to included until #693.** `resolveBoxMcpServer`
-  (`packages/relay/src/mcp-route.ts`) applies bindings only, so a `hub` server
-  bound nowhere is reachable from every box; Phase 1's `resolveBoxMcp` (the
-  box's `--mcp` / `--skip-mcp` / `--no-mcp` selection and the owner filter)
-  replaces it when #693 merges.
 - **Any member can answer an MCP approval.** `POST /approvals/:id/answer` is
   member-level, so a member answers a tool call made with the admin's login.
   Approvals need an owner or a minimum role per kind before teams use `hub`
@@ -37,9 +86,6 @@
   the cached list to members (a live list opens a session with the hub's login
   and may refresh it, so it is admin-only); the cache is in memory, empty after
   a hub restart until an admin tests the server or a box lists its tools.
-- **The box side's forward timeout.** ctl's `FORWARD_TIMEOUT_MS` (60 s) still
-  bounds the `agentbox` server; Phase 1's aggregator must wait
-  `mcpForwardTimeoutMs(def) + MCP_FORWARD_MARGIN_MS` per proxied server.
 - **A remote hub with no public HTTPS URL** (reached only over a tunnel): the
   OAuth redirect cannot land on it. `agentbox mcp login` takes the pasted
   callback URL as the fallback; a PC-side loopback listener that hands the code

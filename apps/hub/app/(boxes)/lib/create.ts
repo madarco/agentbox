@@ -529,6 +529,7 @@ export function createBoxCreateBackend({
             vnc: o.vnc,
             persistent,
             ...(o.skills ? { skills: o.skills } : {}),
+            ...(o.mcp ? { mcp: o.mcp } : {}),
             ...(explicitTenant(scope) ? { tenant: scope } : {}),
             ...ownerStampOf(owner),
             resync: o.resync,

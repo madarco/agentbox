@@ -208,6 +208,7 @@ POST   /api/v1/managers/:id/pin                                   member
 POST   /api/v1/managers/:id/resume                                member
 POST   /api/v1/managers/:id/stop                                  member
 POST   /api/v1/managers/detect                                    member
+POST   /api/v1/mcp/seed                                           admin
 POST   /api/v1/mcp/servers/:name/oauth/finish                     admin
 POST   /api/v1/mcp/servers/:name/oauth/start                      admin
 POST   /api/v1/mcp/servers/:name/test                             admin

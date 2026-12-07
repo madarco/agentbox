@@ -85,6 +85,7 @@ export const dockerProvider: Provider = {
       // The library skill selection: same lesson as `agents` above — a hub or
       // control-plane create arrives only as a CreateBoxRequest.
       ...(req.skills ? { skills: req.skills } : {}),
+      ...(req.mcp ? { mcp: req.mcp } : {}),
       ...(req.tenant ? { tenant: req.tenant } : {}),
       ...ownerStampOf(req),
       ...(req.accounts ? { accounts: req.accounts } : {}),

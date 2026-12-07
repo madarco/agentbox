@@ -14,6 +14,7 @@ import {
   patchMcpServer,
   putMcpServer,
   readMcpServer,
+  seedMcpLibrary,
   setMcpSecrets,
   type McpLibraryStore,
 } from '@agentbox/core';
@@ -123,6 +124,18 @@ export const mcpRouter = m.router({
       globalThis.__AGENTBOX_HUB_MCP_PROXY?.proxy.closeServer(input.name);
       return { ok: true as const, name: input.name };
     }),
+  ),
+
+  seed: m.seed.use(withStore).handler(({ context, input }) =>
+    mcpCall('MCP seed failed', () =>
+      seedMcpLibrary(
+        context.store,
+        input.servers.map((entry) => {
+          const { secrets, ...def } = entry;
+          return { def, ...(secrets ? { secrets } : {}) };
+        }),
+      ),
+    ),
   ),
 
   putSecrets: m.putSecrets.use(withStore).handler(({ context, input }) =>

@@ -10,6 +10,7 @@ import { Command } from 'commander';
 import { withHubClient } from '../control-plane/with-hub.js';
 import { openInBrowser } from '../control-plane/ensure-repo-installed.js';
 import type { HubApiClient } from '../control-plane/hub-api-client.js';
+import { mcpServerProblems } from './mcp-library.js';
 
 const POLL_MS = 2_000;
 
@@ -98,13 +99,33 @@ export const mcpLoginCommand = new Command('login')
   });
 
 export const mcpTestCommand = new Command('test')
-  .description('Check a library MCP server from the hub: initialize and list its tools')
+  .description(
+    'Check a library MCP server: a hub or pc server is started from the hub (initialize, list its tools); a box server has its definition checked (keys set, a command the box image has)',
+  )
   .argument('<name>', 'the server, as the hub library names it')
   .option('--url <url>', 'the hub to use (default: the configured control box, else this PC)')
   .option('--local', "use this machine's hub instead of a configured control box")
   .option('--json', 'print the result as JSON')
   .action(async (name: string, opts: HubOpts & { json?: boolean }) => {
     const ok = await withHubClient(hubOpts(opts), async (client) => {
+      // A box-placement server runs in a box, never on the hub: check its
+      // definition instead (keys set, a command the box image has).
+      const rec = await client.getMcpServer(name);
+      if (rec.def.placement === 'box') {
+        const problems = mcpServerProblems(rec);
+        if (opts.json) {
+          process.stdout.write(
+            `${JSON.stringify({ ok: problems.length === 0, name, problems }, null, 2)}\n`,
+          );
+        } else if (problems.length === 0) {
+          process.stdout.write(
+            `ok: ${name} (box placement; start it in a box with \`agentbox-ctl mcp test ${name}\`)\n`,
+          );
+        } else {
+          for (const p of problems) process.stdout.write(`${name}: ${p}\n`);
+        }
+        return problems.length === 0;
+      }
       const r = await client.mcp((api) => api.test({ name }));
       if (opts.json) {
         process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);

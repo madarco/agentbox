@@ -494,6 +494,19 @@ export {
   skillContextForRegistration,
 } from './skills-rpc.js';
 export type { BoxSkill, BoxSkillContext, BoxSkillsRecord, SkillsGetResult } from './skills-rpc.js';
+export {
+  boxMcpRecordPath,
+  isMcpLibraryMethod,
+  parseMcpSelection,
+  resolveBoxMcp,
+  runMcpLibraryRpc,
+} from './mcp-servers-rpc.js';
+export type {
+  BoxMcpRecord,
+  BoxMcpServer,
+  McpEnvResult,
+  McpServersResult,
+} from './mcp-servers-rpc.js';
 export { isLocalRequest, isLoopbackAddress } from './admin-gate.js';
 export { tenantOfBox } from './box-tenant.js';
 export {

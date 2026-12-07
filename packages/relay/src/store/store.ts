@@ -168,6 +168,7 @@ export const PORTABLE_CREATE_OPT_KEYS = [
   'credentialSync',
   'borrowCredentials',
   'skills',
+  'mcp',
   'accounts',
   'size',
   'location',
@@ -214,6 +215,8 @@ export interface CreateJobRequestOpts {
   borrowCredentials?: string[];
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). Portable. */
   skills?: SkillSelection;
+  /** Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`). Portable. */
+  mcp?: SkillSelection;
   /**
    * Named LLM account per agent, resolved by the hub at enqueue against its own
    * account store (llm-accounts Phase 3). Becomes `CreateBoxRequest.accounts`.

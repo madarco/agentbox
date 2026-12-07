@@ -13,15 +13,47 @@ export const AGENTBOX_MCP_SERVER_NAME = 'agentbox';
 export const AGENTBOX_MCP_COMMAND = 'agentbox-ctl';
 export const AGENTBOX_MCP_ARGS: readonly string[] = ['mcp'];
 
+/** One server entry ctl writes into every agent's config: a name and ctl's args. */
+export interface McpCtlEntry {
+  name: string;
+  args: readonly string[];
+}
+
+/** The hub's own server (session history, memory, skills). */
+export const AGENTBOX_MCP_ENTRY: McpCtlEntry = {
+  name: AGENTBOX_MCP_SERVER_NAME,
+  args: AGENTBOX_MCP_ARGS,
+};
+
+/**
+ * The box's library MCP servers behind one stable entry
+ * (docs/mcp-servers-plan.md, Phase 1 notes): the same in every box, so a config
+ * file several docker boxes share stays correct for all of them, and it needs
+ * no launch flag. ctl resolves the box's own set when it starts.
+ */
+export const AGENTBOX_SERVERS_ENTRY: McpCtlEntry = {
+  name: 'servers',
+  args: ['mcp', 'servers'],
+};
+
+/** Every entry ctl registers, in order. */
+export const AGENTBOX_MCP_ENTRIES: readonly McpCtlEntry[] = [
+  AGENTBOX_MCP_ENTRY,
+  AGENTBOX_SERVERS_ENTRY,
+];
+
 export type McpRegistrationResult =
   | { ok: true; changed: boolean; text: string }
   | { ok: false; reason: string };
 
 /** The JSON entry for one `entry` kind. */
-export function mcpJsonEntry(kind: AgentMcpSpec['entry']): Record<string, unknown> {
+export function mcpJsonEntry(
+  kind: AgentMcpSpec['entry'],
+  entry: McpCtlEntry = AGENTBOX_MCP_ENTRY,
+): Record<string, unknown> {
   return kind === 'opencode'
-    ? { type: 'local', command: [AGENTBOX_MCP_COMMAND, ...AGENTBOX_MCP_ARGS], enabled: true }
-    : { type: 'stdio', command: AGENTBOX_MCP_COMMAND, args: [...AGENTBOX_MCP_ARGS] };
+    ? { type: 'local', command: [AGENTBOX_MCP_COMMAND, ...entry.args], enabled: true }
+    : { type: 'stdio', command: AGENTBOX_MCP_COMMAND, args: [...entry.args] };
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -42,9 +74,10 @@ const TOML_KEY = /^[A-Za-z0-9_-]+$/;
 export function applyMcpRegistration(
   text: string | null,
   spec: Pick<AgentMcpSpec, 'format' | 'serversPath' | 'entry'>,
+  entry: McpCtlEntry = AGENTBOX_MCP_ENTRY,
 ): McpRegistrationResult {
   if (spec.serversPath.length === 0) return { ok: false, reason: 'empty serversPath' };
-  if (spec.format === 'toml') return applyToml(text, spec);
+  if (spec.format === 'toml') return applyToml(text, spec, entry);
   let root: unknown = {};
   if (text !== null && text.trim() !== '') {
     try {
@@ -67,11 +100,11 @@ export function applyMcpRegistration(
       return { ok: false, reason: `${spec.serversPath.join('.')} is not an object` };
     }
   }
-  const want = mcpJsonEntry(spec.entry);
-  if (sameJson(node[AGENTBOX_MCP_SERVER_NAME], want)) {
+  const want = mcpJsonEntry(spec.entry, entry);
+  if (sameJson(node[entry.name], want)) {
     return { ok: true, changed: false, text: text ?? '' };
   }
-  node[AGENTBOX_MCP_SERVER_NAME] = want;
+  node[entry.name] = want;
   return { ok: true, changed: true, text: `${JSON.stringify(root, null, 2)}\n` };
 }
 
@@ -83,22 +116,23 @@ export function applyMcpRegistration(
 function applyToml(
   text: string | null,
   spec: Pick<AgentMcpSpec, 'serversPath'>,
+  entry: McpCtlEntry,
 ): McpRegistrationResult {
   if (!spec.serversPath.every((k) => TOML_KEY.test(k))) {
     return { ok: false, reason: 'serversPath has a key that needs quoting' };
   }
   const current = text ?? '';
-  if (tomlDefinesServer(current, spec.serversPath)) {
+  if (tomlDefinesServer(current, spec.serversPath, entry.name)) {
     return { ok: true, changed: false, text: current };
   }
-  const block = tomlBlock(spec.serversPath);
+  const block = tomlBlock(spec.serversPath, entry);
   const sep = current === '' ? '' : current.endsWith('\n') ? '\n' : '\n\n';
   return { ok: true, changed: true, text: `${current}${sep}${block}` };
 }
 
-function tomlBlock(serversPath: readonly string[]): string {
-  const table = [...serversPath, AGENTBOX_MCP_SERVER_NAME].join('.');
-  const args = AGENTBOX_MCP_ARGS.map((a) => JSON.stringify(a)).join(', ');
+function tomlBlock(serversPath: readonly string[], entry: McpCtlEntry): string {
+  const table = [...serversPath, entry.name].join('.');
+  const args = entry.args.map((a) => JSON.stringify(a)).join(', ');
   return `[${table}]\ncommand = ${JSON.stringify(AGENTBOX_MCP_COMMAND)}\nargs = [${args}]\n`;
 }
 
@@ -110,14 +144,12 @@ function tomlBlock(serversPath: readonly string[]): string {
  * `a = { agentbox = … }`. Appending next to any of them would be a duplicate
  * key, which makes the whole file unreadable.
  */
-function tomlDefinesServer(text: string, serversPath: readonly string[]): boolean {
-  const name = `(?:${AGENTBOX_MCP_SERVER_NAME}|"${AGENTBOX_MCP_SERVER_NAME}"|'${AGENTBOX_MCP_SERVER_NAME}')`;
+function tomlDefinesServer(text: string, serversPath: readonly string[], server: string): boolean {
+  const name = `(?:${server}|"${server}"|'${server}')`;
   const path = serversPath.map((k) => `(?:${k}|"${k}"|'${k}')`).join('\\s*\\.\\s*');
   if (new RegExp(`^\\s*\\[\\s*${path}\\s*\\.\\s*${name}\\s*[\\].]`, 'm').test(text)) return true;
   if (new RegExp(`^\\s*${path}\\s*\\.\\s*${name}\\s*[.=]`, 'm').test(text)) return true;
-  if (
-    new RegExp(`^\\s*${path}\\s*=\\s*\\{[^\\n]*\\b${AGENTBOX_MCP_SERVER_NAME}\\b`, 'm').test(text)
-  ) {
+  if (new RegExp(`^\\s*${path}\\s*=\\s*\\{[^\\n]*\\b${server}\\b`, 'm').test(text)) {
     return true;
   }
   // `agentbox = …` as a key of the `[serversPath]` table itself.
@@ -138,9 +170,10 @@ function tomlDefinesServer(text: string, serversPath: readonly string[]): boolea
 export function removeMcpRegistration(
   text: string,
   spec: Pick<AgentMcpSpec, 'format' | 'serversPath' | 'entry'>,
+  entry: McpCtlEntry = AGENTBOX_MCP_ENTRY,
 ): { changed: boolean; text: string } {
   if (spec.format === 'toml') {
-    const block = tomlBlock(spec.serversPath);
+    const block = tomlBlock(spec.serversPath, entry);
     if (!text.includes(block)) return { changed: false, text };
     const out = text.replace(`\n\n${block}`, '\n').replace(`\n${block}`, '\n').replace(block, '');
     return { changed: true, text: out };
@@ -153,10 +186,10 @@ export function removeMcpRegistration(
   }
   let node: unknown = root;
   for (const key of spec.serversPath) node = isRecord(node) ? node[key] : undefined;
-  if (!isRecord(node) || !sameJson(node[AGENTBOX_MCP_SERVER_NAME], mcpJsonEntry(spec.entry))) {
+  if (!isRecord(node) || !sameJson(node[entry.name], mcpJsonEntry(spec.entry, entry))) {
     return { changed: false, text };
   }
-  delete node[AGENTBOX_MCP_SERVER_NAME];
+  delete node[entry.name];
   return { changed: true, text: `${JSON.stringify(root, null, 2)}\n` };
 }
 

@@ -108,6 +108,8 @@ export function mcpServerNameProblem(name: unknown): string | null {
     return 'name must be 1-64 lowercase letters, digits, "-" or "_", starting with a letter or digit';
   }
   if (RESERVED_NAMES.has(name)) return `'${name}' is reserved for AgentBox's own entries`;
+  // The aggregator names a tool `<server>__<tool>` and splits on the first `__`.
+  if (name.includes('__')) return 'name must not contain "__"';
   return null;
 }
 
@@ -118,6 +120,165 @@ export function mcpServerNameProblem(name: unknown): string | null {
  */
 export function looksLikeSecretKey(key: string): boolean {
   return /key|token|secret|passw(or)?d|credential|auth|cookie|session|private/i.test(key);
+}
+
+function entropy(s: string): number {
+  const counts = new Map<string, number>();
+  for (const ch of s) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  let h = 0;
+  for (const c of counts.values()) {
+    const p = c / s.length;
+    h -= p * Math.log2(p);
+  }
+  return h;
+}
+
+const TOKEN_PREFIX_RE =
+  /^(?:sk-|sk_|pk_|rk_|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abprs]-|lin_api_|ntn_|secret_|AKIA|ASIA|glpat-|npm_|Bearer\s|Basic\s)/;
+
+/** Whether a value looks like a credential even under an innocent key. */
+export function looksLikeMcpSecretValue(value: string): boolean {
+  if (/^\$\{?\w+\}?$/.test(value)) return false; // an env reference, not a value
+  if (TOKEN_PREFIX_RE.test(value)) return true;
+  return value.length >= 20 && !/[\s/]/.test(value) && entropy(value) >= 3.8;
+}
+
+/**
+ * Credential shapes that are unambiguous wherever they appear in a string:
+ * known token prefixes (with a length that rules out prose), an
+ * `Authorization:` header, a `Bearer` / `Basic` scheme, and a url's userinfo
+ * password. No entropy guess: a project ref, a UUID or a version tag is not a
+ * credential, and the rules must say why something is.
+ */
+const CREDENTIAL_PATTERNS: readonly [RegExp, string][] = [
+  // No separator required before it: `xghp_...` (pasted after a prefix) still is one.
+  [/gh[pousr]_[A-Za-z0-9]{20,}/, 'a GitHub token'],
+  [/github_pat_[A-Za-z0-9_]{20,}/, 'a GitHub token'],
+  [/(?:^|[^A-Za-z0-9])sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}/, 'an API key (sk-)'],
+  [/(?:^|[^A-Za-z0-9])[sr]k_(?:live|test)_[A-Za-z0-9]{10,}/, 'a Stripe key'],
+  [/(?:^|[^A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
+  [/(?:^|[^A-Za-z0-9])glpat-[A-Za-z0-9_-]{16,}/, 'a GitLab token'],
+  [/(?:^|[^A-Za-z0-9])lin_api_[A-Za-z0-9]{16,}/, 'a Linear key'],
+  [/(?:^|[^A-Za-z0-9])ntn_[A-Za-z0-9]{16,}/, 'a Notion token'],
+  [/(?:^|[^A-Za-z0-9])npm_[A-Za-z0-9]{20,}/, 'an npm token'],
+  [/(?:^|[^A-Z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Z])/, 'an AWS access key'],
+  [/authorization\s*:/i, 'an Authorization header'],
+  [/(?:^|[\s"'])(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{4,}/, 'a Bearer or Basic credential'],
+  [/[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^@\s/]+@/i, 'a password in a url'],
+];
+
+/** What credential a string visibly holds, or null. */
+export function credentialIn(value: string): string | null {
+  for (const [re, what] of CREDENTIAL_PATTERNS) if (re.test(value)) return what;
+  return null;
+}
+
+/**
+ * Whether a name (a flag, an env var, a query parameter) names a secret, by
+ * whole words: `token`, `secret`, `password`, `passwd`, `apikey`,
+ * `credential(s)`, or the pairs api+key, access+key, private+key, client+secret,
+ * auth+token. `--keyword`, `--session-timeout`, `--no-auth` and
+ * `--project-ref` do not.
+ */
+export function namesASecret(name: string): boolean {
+  const words = name
+    .replace(/^-+/, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  // `--token-file`, `TOKEN_PATH`, `--secret-env`: it names where a secret is,
+  // not the secret.
+  if (['file', 'path', 'env', 'var', 'dir'].includes(words[words.length - 1] ?? '')) return false;
+  const single = new Set([
+    'token',
+    'secret',
+    'password',
+    'passwd',
+    'apikey',
+    'credential',
+    'credentials',
+    'pat',
+  ]);
+  if (words.some((w) => single.has(w))) return true;
+  const pairs = new Set(['api key', 'access key', 'private key', 'client secret', 'auth token']);
+  return words.some((w, i) => i > 0 && pairs.has(`${words[i - 1]!} ${w}`));
+}
+
+const ENV_REF = /^\$\{?\w+\}?$/;
+
+/**
+ * Why a definition's plain fields would carry a credential, or null. The rule:
+ * no secret value is ever in a plain field (`command`, `args`, `url`, a
+ * literal env value or header), because those are listed to every member,
+ * served to every bound box and visible in `ps`. Secrets go in `env` /
+ * `headers` as `{secret}` references only.
+ */
+export function mcpPlainSecretProblem(
+  def: Pick<McpServerInput, 'command' | 'args' | 'url' | 'env' | 'headers'>,
+): string | null {
+  if (def.command) {
+    const c = credentialIn(def.command);
+    if (c) return `command holds ${c}`;
+  }
+  const args = def.args ?? [];
+  for (const [i, a] of args.entries()) {
+    const at = `args[${String(i)}]`;
+    const c = credentialIn(a);
+    if (c) return `${at} holds ${c}`;
+    // `--token=abc`, `--api-key=x`, and docker's `-e API_KEY=x`: a value
+    // after a secret-named key. A bare `-e GITHUB_TOKEN` is a name, not a value.
+    const eq = a.indexOf('=');
+    if (eq > 0) {
+      const key = a.slice(0, eq);
+      const value = a.slice(eq + 1);
+      if (value && !ENV_REF.test(value) && namesASecret(key)) {
+        return `${at} sets ${key.replace(/^-+/, '')} to a value: a credential`;
+      }
+    }
+    // A header passed as an argument (`-H "X-Api-Key: abc"`).
+    const header = /^([A-Za-z][A-Za-z0-9-]*)\s*:\s*\S/.exec(a);
+    if (header && namesASecret(header[1]!)) {
+      return `${at} is a ${header[1]!} header: a credential`;
+    }
+    const prev = i > 0 ? args[i - 1]! : '';
+    if (
+      prev.startsWith('-') &&
+      !prev.includes('=') &&
+      namesASecret(prev) &&
+      a &&
+      !a.startsWith('-')
+    ) {
+      return `${at} follows ${prev}, so it reads as a credential`;
+    }
+  }
+  if (def.url) {
+    const c = credentialIn(def.url);
+    if (c) return `url holds ${c}`;
+    try {
+      for (const [k, v] of new URL(def.url).searchParams) {
+        // `?key=` is how many APIs take theirs.
+        if (v && (namesASecret(k) || /^key$/i.test(k))) {
+          return `url query parameter '${k}' looks like a credential`;
+        }
+      }
+    } catch {
+      // parseUrl reports a bad url
+    }
+  }
+  for (const [what, map] of [
+    ['env', def.env],
+    ['headers', def.headers],
+  ] as const) {
+    for (const [k, v] of Object.entries(map ?? {})) {
+      if (!('literal' in v) || v.literal === '') continue;
+      const c = credentialIn(v.literal);
+      if (c || namesASecret(k) || (what === 'headers' && /^authorization$/i.test(k))) {
+        return `${what}.${k} is a plain value that reads as a credential: store it as a secret`;
+      }
+    }
+  }
+  return null;
 }
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -203,7 +364,16 @@ function parseUrl(raw: unknown): Result<string> {
  * Validate a definition a client sent (API body, seed upload). Unknown fields
  * are dropped; `version` is ignored, the library computes it.
  */
-export function parseMcpServerInput(raw: unknown): Result<McpServerInput> {
+export function parseMcpServerInput(
+  raw: unknown,
+  opts: {
+    /**
+     * Skip the plain-field credential check: a definition stored before the
+     * check, read back or patched in fields that cannot add a credential.
+     */
+    allowPlainSecrets?: boolean;
+  } = {},
+): Result<McpServerInput> {
   if (!isRecord(raw)) return { ok: false, error: 'a server definition must be an object' };
   const nameProblem = mcpServerNameProblem(raw.name);
   if (nameProblem) return { ok: false, error: nameProblem };
@@ -287,6 +457,8 @@ export function parseMcpServerInput(raw: unknown): Result<McpServerInput> {
   const source = parseSource(raw.source);
   if (!source.ok) return source;
   out.source = source.value;
+  const leak = opts.allowPlainSecrets ? null : mcpPlainSecretProblem(out);
+  if (leak) return { ok: false, error: leak };
   if (raw.userId !== undefined) out.userId = typeof raw.userId === 'string' ? raw.userId : null;
   if (raw.teamId !== undefined) out.teamId = typeof raw.teamId === 'string' ? raw.teamId : null;
   return { ok: true, value: out };
@@ -338,4 +510,25 @@ export function computeMcpVersion(
     .update(canonicalMcpJson({ def: rest, secrets }))
     .digest('hex')
     .slice(0, 16);
+}
+
+/**
+ * Runners a box image has on its PATH (Phase 0: `uv` / `uvx` are not baked in,
+ * so they are not here). A scan may carry an absolute host path to one of them
+ * (`~/.nvm/versions/node/v22/bin/npx`); the box runs it by name.
+ */
+export const BOX_MCP_RUNNERS: readonly string[] = [
+  'npx',
+  'node',
+  'npm',
+  'pnpm',
+  'python3',
+  'python',
+];
+
+/** The command a box runs: an absolute path to a known runner becomes its basename. */
+export function normalizeMcpRunner(command: string): string {
+  if (!command.includes('/')) return command;
+  const base = command.slice(command.lastIndexOf('/') + 1);
+  return BOX_MCP_RUNNERS.includes(base) ? base : command;
 }

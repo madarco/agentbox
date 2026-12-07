@@ -64,6 +64,8 @@ export type {
   SshTargetRecord,
   StateFile,
   SkillSelection,
+  McpSelection,
+  BoxMcpServerRecord,
 } from './box-record.js';
 export {
   ACCOUNT_SWITCH_HISTORY,

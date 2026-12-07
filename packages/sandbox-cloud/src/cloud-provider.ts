@@ -791,6 +791,7 @@ export function createCloudProvider(
             autoApproveHostActions: box.autoApproveHostActions,
             autoApproveSafeHostActions: box.autoApproveSafeHostActions,
             ...(box.skills ? { skills: box.skills } : {}),
+            ...(box.mcp ? { mcp: box.mcp } : {}),
             ...(box.tenant ? { tenant: box.tenant } : {}),
             ...ownerStampOf(box),
             // Keep the adoption material fresh across resumes. The VM's public
@@ -1611,6 +1612,7 @@ export function createCloudProvider(
                 autoApproveHostActions,
                 autoApproveSafeHostActions,
                 ...(req.skills ? { skills: req.skills } : {}),
+                ...(req.mcp ? { mcp: req.mcp } : {}),
                 ...(req.tenant ? { tenant: req.tenant } : {}),
                 ...ownerStampOf(req),
                 // Adoption material: everything a PC needs to rebuild this
@@ -1711,6 +1713,7 @@ export function createCloudProvider(
               autoApproveHostActions,
               autoApproveSafeHostActions,
               ...(req.skills ? { skills: req.skills } : {}),
+              ...(req.mcp ? { mcp: req.mcp } : {}),
               ...(req.tenant ? { tenant: req.tenant } : {}),
               ...ownerStampOf(req),
               // Repo identity so a thin client can map this box to a local
@@ -1779,6 +1782,7 @@ export function createCloudProvider(
           autoApproveHostActions: autoApproveHostActions ? true : undefined,
           autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
           ...(req.skills ? { skills: req.skills } : {}),
+          ...(req.mcp ? { mcp: req.mcp } : {}),
           ...(req.tenant ? { tenant: req.tenant } : {}),
           ...ownerStampOf(req),
           persistent: persistent ? true : undefined,

@@ -352,6 +352,15 @@ export interface SkillSelection {
   exclude?: string[];
 }
 
+/** A box's choice of the hub's library MCP servers (`--mcp`, `--skip-mcp`, `--no-mcp`). */
+export type McpSelection = SkillSelection;
+
+/** A library MCP server a box was given, as `Box.mcpServers` shows it. */
+export interface BoxMcpServerRecord {
+  name: string;
+  placement: 'box' | 'hub' | 'pc';
+}
+
 /** One account switch of a box's agent (hub settings Phase 3c). */
 export interface AccountSwitchRecord {
   at: string; // ISO-8601
@@ -456,6 +465,8 @@ export interface BoxRecord {
    * relay's registration, which resolves it on each `skills.get`.
    */
   skills?: SkillSelection;
+  /** Which of the hub's library MCP servers this box gets; absent = its bindings alone. */
+  mcp?: McpSelection;
   /**
    * The organization and team the box is registered under, when it is not the
    * default one. A box never moves: this is what a registry rebuilt from the records restores.
@@ -729,7 +740,7 @@ export function primaryAgent(box: {
  *    gateway `agents.list` hands only to a box that names it);
  *  - the repo identity and origin stamp: the MCP history scope, skill
  *    bindings and host-reach routing are keyed by them;
- *  - skills, accounts and the egress proxy: the box's create-time choices.
+ *  - skills, MCP servers, accounts and the egress proxy: the box's create-time choices.
  */
 export function registrationFromRecord(
   box: Pick<
@@ -743,6 +754,7 @@ export function registrationFromRecord(
     | 'originFolder'
     | 'projectId'
     | 'skills'
+    | 'mcp'
     | 'tenant'
     | 'ownerUserId'
     | 'createdByUserId'
@@ -760,6 +772,7 @@ export function registrationFromRecord(
   originFolder?: string;
   projectId?: string;
   skills?: BoxRecord['skills'];
+  mcp?: BoxRecord['mcp'];
   tenant?: TenantScope;
   ownerUserId?: string;
   createdByUserId?: string;
@@ -783,6 +796,7 @@ export function registrationFromRecord(
       : {}),
     ...(box.projectId ? { projectId: box.projectId } : {}),
     ...(box.skills ? { skills: box.skills } : {}),
+    ...(box.mcp ? { mcp: box.mcp } : {}),
     ...(box.tenant ? { tenant: box.tenant } : {}),
     ...ownerStampOf(box),
     ...(box.accounts && Object.keys(box.accounts).length > 0 ? { accounts: box.accounts } : {}),

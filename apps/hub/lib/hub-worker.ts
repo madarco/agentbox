@@ -983,6 +983,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // here; without this the box registers with no selection and gets the
         // whole library.
         ...(createOpts?.skills ? { skills: createOpts.skills } : {}),
+        ...(createOpts?.mcp ? { mcp: createOpts.mcp } : {}),
         // The job's organization: the box registers, and its record says so.
         ...(explicitTenant(tenant) ? { tenant } : {}),
         // Whose box it is and who asked: recorded and registered with the box.

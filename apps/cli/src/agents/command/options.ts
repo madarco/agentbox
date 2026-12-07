@@ -9,6 +9,7 @@
  */
 import { LLM_PROXY_FLAG_HELP } from '../../lib/llm-proxy-flag.js';
 import { collectSkillNames, SKILL_FLAG_HELP } from '../../lib/skills/selection.js';
+import { collectMcpNames, MCP_FLAG_HELP } from '../../lib/mcp/selection.js';
 import { Command } from 'commander';
 import { agentAccountKinds } from '@agentbox/core';
 import { ATTACH_IN_HELP, INLINE_HELP, NO_ATTACH_HELP } from '../../commands/_attach-in.js';
@@ -47,6 +48,9 @@ export interface AgentCreateOptions {
   /** `--skills <names>` (or false for `--no-skills`) and `--skip-skills <names>`. */
   skills?: string[] | false;
   skipSkills?: string[];
+  /** `--mcp <names>` (or false for `--no-mcp`) and `--skip-mcp <names>`. */
+  mcp?: string[] | false;
+  skipMcp?: string[];
   /** `--account <name>` (or `<agent>=<name>` for a borrowed lender): the named
    *  LLM account the box runs on. Only for an agent whose row declares
    *  `accountKinds`. */
@@ -200,6 +204,9 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
     .option('--skills <names>', SKILL_FLAG_HELP.skills, collectSkillNames)
     .option('--no-skills', SKILL_FLAG_HELP.noSkills)
     .option('--skip-skills <names>', SKILL_FLAG_HELP.skipSkills, collectSkillNames)
+    .option('--mcp <names>', MCP_FLAG_HELP.mcp, collectMcpNames)
+    .option('--no-mcp', MCP_FLAG_HELP.noMcp)
+    .option('--skip-mcp <names>', MCP_FLAG_HELP.skipMcp, collectMcpNames)
     .option(
       '--no-resync',
       "do not sync the box with the host on start (default: merge the host's current branch + overlay its uncommitted/untracked changes, keeping the box's version on conflict)",

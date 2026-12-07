@@ -182,6 +182,27 @@
         "negate": false
       },
       {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--no-resync",
         "description": "do not sync the box with the host on start (default: merge the host's current branch + overlay its uncommitted/untracked changes, keeping the box's version on conflict)",
         "defaultValue": null,
@@ -715,6 +736,27 @@
       {
         "flags": "--skip-skills <names>",
         "description": "give the box every library skill except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -1507,6 +1549,27 @@
         "negate": false
       },
       {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--no-resync",
         "description": "do not sync the box with the host on start (default: merge the host's current branch + overlay its uncommitted/untracked changes, keeping the box's version on conflict)",
         "defaultValue": null,
@@ -2012,6 +2075,27 @@
       {
         "flags": "--skip-skills <names>",
         "description": "give the box every library skill except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false

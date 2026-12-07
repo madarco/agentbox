@@ -2,8 +2,10 @@
 
 > Part of the AgentBox docs. Start at [CLAUDE.md](../CLAUDE.md). Status:
 > Phase 0 done (2026-12-07): no return stream; see [Phase 0 results](#phase-0-results-2026-12-07).
-> Phase 1a done. Phase 2 (`hub` placement) done apart from the web drawer, which
-> waits for Phase 1b's page: see [Phase 2 implementation notes](#phase-2-implementation-notes).
+> Phase 1 (library, seed, `box` placement, the leak closed) done: see "Phase 1
+> implementation notes". Phase 2 (`hub` placement) done apart from the web
+> drawer, which waits for Phase 1b's page: see [Phase 2 implementation notes](#phase-2-implementation-notes).
+> Phases 1b and 3-6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
 
 ## Goal
 
@@ -690,10 +692,34 @@ that fails to start is left out of the lists and reported once. `servers` is a
 reserved library name. The same entry serves claude, codex and opencode; pi
 gets the existing notice (no MCP client).
 
-**Secrets in the box.** `agentbox-ctl mcp run <name>` (what the aggregator
-spawns per server, and usable alone) asks `mcp.env`, writes
-`/run/agentbox/mcp/<name>.env` (`0600`, tmpfs; on docker ctl mounts a tmpfs
-there when `/run` is not one) and execs the command with that env. A remote
+**`hub` and `pc` servers go through the same entry.** A server in the box's
+set with `hub` or `pc` placement is not spawned: the aggregator reaches it
+through the relay's `mcp.message {server: <name>}`, the channel the `agentbox`
+entry already uses, and merges its tools, prompts and resources like any other
+child. In Phase 1 the relay refuses those with `-32601`, so such a server fails
+to initialize, is reported once on ctl's stderr and is left out of the lists.
+Phases 2 and 3 only have to make the relay answer: no ctl change. Each relay-forwarded
+message waits `mcpForwardTimeoutMs(def) + MCP_FORWARD_MARGIN_MS` (the
+server's `timeoutMs` comes with `mcp.servers`), so the relay's own timeout
+answer always arrives first; McpChild's caps sit just past that for these
+servers. The relay's router (`resolveBoxMcpServer`, #691) now resolves through
+the same set as `mcp.servers`, so the box's `--mcp` / `--skip-mcp` /
+`--no-mcp` gate a hub server exactly as they gate a box one.
+
+**Secrets in the box.** The aggregator (or `agentbox-ctl mcp run <name>`
+alone) asks `mcp.env` for one server and spawns it with those values in its
+env; they also go to a `0600` file, `<name>.<pid>-<n>.env`, on a tmpfs
+(`/run/agentbox/mcp` when that is one, else `/dev/shm/agentbox-mcp`: a docker
+box's `/run/agentbox` is a host bind mount), removed when the session ends.
+So a value lives in the child's env and that file only: never in config,
+argv or logs. No secret is ever in a definition's plain fields
+(`mcpPlainSecretProblem` in core refuses one), so `args` and `url` cannot
+carry one; the seed refuses such a server by name (the rules are explicit, no
+entropy guess, and tested against a table of real configs). Each stdio server
+runs in its own process group, ended on ctl's exit (SIGTERM, then SIGKILL).
+Each child's readiness is its own: a list or a call answers from the servers
+that are up, waits at most 15 s on a first start and never on a retry, so one
+hung server (a remote waiting on a browser login) holds up no other. A remote
 `box` server runs through the same command as a stdio-to-Streamable-HTTP
 adapter that reads its headers from that file. `mcp sync` re-pulls the set and
 makes sure the entry is registered; a running aggregator re-reads the set and
@@ -701,14 +727,24 @@ sends `notifications/tools/list_changed`.
 
 **Stop the leak.** Claude: the docker filter and `buildBoxClaudeJsonFromHost`
 drop `mcpServers` at user and project scope (the hub strip becomes a subset).
-Codex: `sanitizeCodexConfigForBox` drops `mcp_servers` whole, and the merge
-stops keeping box-only `mcp_servers` from earlier syncs, except the `agentbox`
-entry. Opencode: the docker overlay and the cloud stage rewrite
-`opencode.json[c]` without `mcp`. Existing docker volumes still hold what was
-copied before: `docs/mcp-servers-backlog.md` tracks a one-time scrub.
+Codex: `sanitizeCodexConfigForBox` drops `mcp_servers` whole. Opencode: the
+docker overlay and the cloud stage rewrite `opencode.json[c]` without `mcp`.
+A host file that does not parse fails closed everywhere (codex: the minimal
+trusted config; claude: the default `_claude.json`; opencode: left out of the
+box, with a warning). Old docker volumes are scrubbed once (claude and codex,
+a marker in the volume), after which servers added in a box stay. Old cloud
+bases: at every create the host drops this PC's MCP server names from the
+box's codex and OpenCode configs (`afterDeclaredSeeds`, `rewriteBoxFile`), so
+it works with whatever ctl the base ships and leaves a shared Daytona volume's
+box-added servers alone. It reads the configs of the machine that runs the create, so on a
+remote control box (the hub's home) it removes nothing; the backlog tracks
+taking the names from the requesting PC.
 
 **Seed.** `packages/sandbox-core/src/mcp/scan.ts` reads claude user + project
-scope + `.mcp.json`, codex `config.toml`, opencode, `~/.config/mcp/mcp.json`,
+scope + `.mcp.json`, codex `config.toml`, opencode, `~/.config/mcp/mcp.json`
+(the first-create offer reads user scope only and asks first, listing key
+names, never values; project-scope servers are uploaded only by an explicit
+pick in `agentbox mcp`, Phase 4 makes them requests),
 applies the default-placement rules (with Phase 0's corrections: `uvx` / `uv`
 are not in the box image, so a uv-run server defaults to `pc` like any
 host-only runner; an absolute runner path such as `~/.nvm/.../bin/npx` is

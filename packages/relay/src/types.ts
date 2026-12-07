@@ -114,6 +114,11 @@ export interface BoxRegistration {
    */
   skills?: SkillSelection;
   /**
+   * Which of the hub's library MCP servers this box gets (`--mcp`, `--skip-mcp`,
+   * `--no-mcp` at create), on top of the MCP bindings. Absent = its bindings alone.
+   */
+  mcp?: SkillSelection;
+  /**
    * The box repo's origin remote URL (any git URL shape). The hosted control
    * plane resolves owner/repo from THIS registered value when leasing a
    * GitHub-App token (never from box-supplied RPC params). Absent for boxes
@@ -299,6 +304,8 @@ export interface RegisterBoxBody {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection (see `BoxRegistration.skills`). */
   skills?: SkillSelection;
+  /** Library MCP server selection (see `BoxRegistration.mcp`). */
+  mcp?: SkillSelection;
   /**
    * The organization and team a new box registers under; absent = the default.
    * Ignored on a re-register: a box never moves.

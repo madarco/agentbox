@@ -409,6 +409,28 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
     }
     out.skills = skills;
   }
+  // Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`).
+  if (v.mcp !== undefined) {
+    if (!isObject(v.mcp)) return { ok: false, message: 'opts.mcp must be a JSON object' };
+    const m = v.mcp;
+    const mcp: NonNullable<CreateBoxOpts['mcp']> = {};
+    if (m.none !== undefined) {
+      if (typeof m.none !== 'boolean')
+        return { ok: false, message: 'opts.mcp.none must be a boolean' };
+      if (m.none) mcp.none = true;
+    }
+    for (const key of ['include', 'exclude'] as const) {
+      const list = optionalStringArray(m[key], `opts.mcp.${key}`);
+      if (!list.ok) return list;
+      if (list.value !== undefined) {
+        const bad = list.value.find((n) => !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(n));
+        if (bad !== undefined)
+          return { ok: false, message: `opts.mcp.${key}: invalid MCP server name '${bad}'` };
+        mcp[key] = list.value;
+      }
+    }
+    out.mcp = mcp;
+  }
   // Named LLM account per agent (`{ "claude": "work" }`). Only the shape here:
   // the backend resolves it against this machine's account store.
   if (v.accounts !== undefined) {

@@ -55,6 +55,8 @@ export interface RegisterBoxWithPlaneArgs {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection from the create flags (`BoxRecord.skills`). */
   skills?: SkillSelection;
+  /** Library MCP server selection from the create flags (`BoxRecord.mcp`). */
+  mcp?: SkillSelection;
   /** See `CreateBoxRequest.tenant` in @agentbox/core. */
   tenant?: TenantScope;
   /** See `CreateBoxRequest.ownerUserId` in @agentbox/core. */
@@ -143,6 +145,7 @@ export async function registerBoxWithPlane(args: RegisterBoxWithPlaneArgs): Prom
       autoApproveHostActions: args.autoApproveHostActions,
       autoApproveSafeHostActions: args.autoApproveSafeHostActions,
       ...(args.skills ? { skills: args.skills } : {}),
+      ...(args.mcp ? { mcp: args.mcp } : {}),
       ...(args.tenant ? { tenant: args.tenant } : {}),
       ...ownerStampOf(args),
       publicHost: args.publicHost,

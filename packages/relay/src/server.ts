@@ -110,6 +110,7 @@ import { handleRemoteBoxesRequest, isRemoteBoxesPath } from './remote-boxes.js';
 import { readCreateJobLog } from './job-log-tail.js';
 import { handleStoreRpcRequest, isStoreRpcPath } from './store/store-rpc-routes.js';
 import { parseSkillSelection, runSkillsRpc, skillContextForRegistration } from './skills-rpc.js';
+import { isMcpLibraryMethod, parseMcpSelection, runMcpLibraryRpc } from './mcp-servers-rpc.js';
 import type { CustodyStore } from './custody/store.js';
 import {
   custodySlugCandidates,
@@ -634,12 +635,17 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     redact: (bytes) => (historyRelay ? historyRelay.redact(bytes) : Promise.resolve(bytes)),
     skills: mcpSkills(reg),
   });
+  // `mcp.servers` / `mcp.env` are the box's share of the MCP library (custody);
+  // `mcp.message` is the hub's own server.
   const mcpRpc = (reg: BoxRegistration) => (method: string, params: unknown) =>
-    runMcpRpc(opts.mcp ?? null, mcpScope(reg), method, params, {
-      library: custody,
-      context: skillContextForRegistration(reg),
-      handlers: { ...(opts.mcpUpstream ? { hub: opts.mcpUpstream } : {}) },
-    });
+    isMcpLibraryMethod(method)
+      ? runMcpLibraryRpc(custody, reg.mcp, method, params, skillContextForRegistration(reg))
+      : runMcpRpc(opts.mcp ?? null, mcpScope(reg), method, params, {
+          library: custody,
+          context: skillContextForRegistration(reg),
+          ...(reg.mcp ? { selection: reg.mcp } : {}),
+          handlers: { ...(opts.mcpUpstream ? { hub: opts.mcpUpstream } : {}) },
+        });
   const events = new EventBuffer();
   const statusStore = new BoxStatusStore();
   const prompts = new PendingPrompts();
@@ -2429,6 +2435,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       }
       const existingReg = await store.getBox(body.boxId, ALL_ORGANIZATIONS).catch(() => undefined);
       const skillSelection = parseSkillSelection(body.skills);
+      const mcpSelection = parseMcpSelection(body.mcp);
       const reg: BoxRegistration = {
         boxId: body.boxId,
         token: body.token,
@@ -2468,6 +2475,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // older wire body without the field stays relaxed.
         autoApproveSafeHostActions: body.autoApproveSafeHostActions !== false,
         ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(mcpSelection ? { mcp: mcpSelection } : {}),
         // Kept from the stored registration when a re-register omits it (like
         // `repoKey` in `mergeRegistrationOrigin`): the box's MCP history scope
         // and skill bindings are keyed by it.

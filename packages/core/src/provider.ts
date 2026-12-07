@@ -256,6 +256,11 @@ export interface CreateBoxRequest {
    */
   skills?: SkillSelection;
   /**
+   * Which of the hub's library MCP servers this box gets (`--mcp`, `--skip-mcp`,
+   * `--no-mcp`). Absent = its bindings alone. Recorded on the box and its registration.
+   */
+  mcp?: SkillSelection;
+  /**
    * The organization and team the box registers under, when it is not the
    * default one. A box never moves: only the first registration reads it.
    */
