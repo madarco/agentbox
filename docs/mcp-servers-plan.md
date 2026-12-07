@@ -1422,8 +1422,7 @@ mounts it.
   no unbound server behind.
 - **Left as is:** a yes from the approvals mailbox records no `answeredBy` (the
   mailbox's resolution carries no user); a dismissed approval stays pending and
-  is parked again at the next report, answer or hub start; the Settings page
-  component is built but mounted by Phase 1b.
+  is parked again at the next report, answer or hub start.
 
 **Review of #698, round 1 (as built).**
 
@@ -1462,3 +1461,7 @@ mounts it.
   command for an admin and "a hub admin sets its keys" for a member.
 - **Control characters** (and bidi overrides) are replaced in everything a
   prompt or approval shows from a repo (`printableMcpText`).
+
+**Rebased on Phase 1b (#697).** `McpRequests` fills the slot 1b left in
+`components/requests.tsx`, which `mcp-page.tsx` renders above the table:
+pending requests with Approve / Deny / Not now, refreshed every 15 s.

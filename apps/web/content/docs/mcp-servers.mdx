@@ -106,7 +106,7 @@ The rules that keep a repo from reaching your secrets:
 - On a hub with members, a member answers only for a project the hub knows in their organization: one with a box there, or a repo project registered with `agentbox hub project push`. Anything else waits for an admin.
 - A request sets only the command or url, args, env and headers. The hub decides placement by the default rules above. A `pc` server still needs `agentbox mcp grant` on that PC.
 
-Every pending request is also an approval, on the hub's approvals page and in the tray: Approve answers yes, Deny answers no, and dismissing it leaves it pending. An approval that a conflict refuses says why, where you answered. When an admin removes a server from the library, the projects that asked for it are asked again.
+Every pending request is also an approval, on the hub's approvals page and in the tray, and is listed above the table on Settings > MCP servers: Approve answers yes, Deny answers no, and dismissing it leaves it pending. An approval that a conflict refuses says why, where you answered. When an admin removes a server from the library, the projects that asked for it are asked again.
 
 ```bash
 agentbox mcp requests [--state pending|approved|declined|all] [--project <repoKey>] [--json]
