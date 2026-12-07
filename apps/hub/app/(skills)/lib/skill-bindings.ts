@@ -11,6 +11,7 @@ import {
   bindingsPath,
   mcpServerNameProblem,
   type BindingsKind,
+  withBindingsLock,
   applyBindingChanges,
   bindingsAt,
   readBindings,
@@ -91,16 +92,10 @@ export async function getSkillBindings(
   return readBindings(store, { kind });
 }
 
-// One writer at a time per hub process: every write is read-modify-write of one
-// file. Kept on globalThis because Next can load this module more than once.
-const g = globalThis as { __AGENTBOX_SKILL_BINDINGS_CHAIN?: Promise<unknown> };
-
-function serialized<T>(fn: () => Promise<T>): Promise<T> {
-  const prev = g.__AGENTBOX_SKILL_BINDINGS_CHAIN ?? Promise.resolve();
-  const run = prev.then(fn, fn);
-  g.__AGENTBOX_SKILL_BINDINGS_CHAIN = run.catch(() => undefined);
-  return run;
-}
+// One writer at a time per hub process: every write is a read-modify-write of
+// one file, and an MCP server delete rewrites the MCP bindings too, so all of
+// them share core's one bindings queue.
+const serialized = withBindingsLock;
 
 async function writeBindings(
   store: SkillsStore,

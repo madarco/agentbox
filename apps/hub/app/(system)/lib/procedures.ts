@@ -14,7 +14,8 @@ import { hub } from '@/lib/orpc';
 import { markDefaultProvider } from './provider-default';
 import { systemView } from './system-view';
 import { custodyAddressProblem, slotCustody } from '@agentbox/core';
-import { normalizeCustodyPrefix } from './custody-path';
+import { custodyListableByMember, normalizeCustodyPrefix } from './custody-path';
+import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { custodySlotFor } from './custody-slots';
 import {
   describeBoxInstructions,
@@ -289,7 +290,13 @@ export const systemRouter = hub.system.router({
         const slot = await custodySlotFor(context);
         const refused = prefix ? custodyAddressProblem(prefix, slot) : null;
         if (refused) throw apiError('forbidden', refused);
-        return { enabled: true, entries: await slotCustody(custody, slot).list(prefix) };
+        const entries = await slotCustody(custody, slot).list(prefix);
+        return {
+          enabled: true,
+          entries: isRoleHigherOrEqual(context.role, 'admin')
+            ? entries
+            : entries.filter((e) => custodyListableByMember(e.path)),
+        };
       } catch (err) {
         throw apiError('internal', err instanceof Error ? err.message : 'custody list failed');
       }

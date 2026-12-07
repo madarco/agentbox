@@ -44,6 +44,7 @@ export {
   MCP_SCOPE,
   MCP_SECRETS_PREFIX,
   MCP_SEEDED_MARKER,
+  MCP_VERSION_KEY_PATH,
   MCP_SERVERS_PREFIX,
   McpLibraryError,
   deleteMcpServer,

@@ -3,7 +3,7 @@
  * holds no secret value, only references to keys stored next to it in custody
  * (`mcp/secrets/<name>/<KEY>`). Pure: validation, canonical form, version.
  */
-import { createHash } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 export type McpTransport = 'stdio' | 'http' | 'sse';
 export type McpPlacement = 'box' | 'hub' | 'pc';
@@ -60,8 +60,12 @@ export interface McpSecretStatus {
   updatedAt?: string;
 }
 
-/** A config key in claude, codex (a bare TOML key) and opencode alike. */
-export const MCP_SERVER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+/**
+ * A config key in claude, codex (a bare TOML key) and opencode alike. Lowercase
+ * only, like skill names: the name is a custody path segment, and on a
+ * case-insensitive disk (a macOS hub) `Linear` and `linear` are one file.
+ */
+export const MCP_SERVER_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 /** An env var or an HTTP header name; also one custody path segment. */
 export const MCP_SECRET_KEY_RE = /^[A-Za-z_][A-Za-z0-9_-]{0,127}$/;
 
@@ -75,10 +79,9 @@ const RESERVED_NAMES = new Set(['agentbox', 'servers']);
 
 export function mcpServerNameProblem(name: unknown): string | null {
   if (typeof name !== 'string' || !MCP_SERVER_NAME_RE.test(name)) {
-    return 'name must be 1-64 letters, digits, "-" or "_", starting with a letter or digit';
+    return 'name must be 1-64 lowercase letters, digits, "-" or "_", starting with a letter or digit';
   }
-  if (RESERVED_NAMES.has(name.toLowerCase()))
-    return `'${name}' is reserved for AgentBox's own entries`;
+  if (RESERVED_NAMES.has(name)) return `'${name}' is reserved for AgentBox's own entries`;
   return null;
 }
 
@@ -273,18 +276,23 @@ export function canonicalMcpJson(v: unknown): string {
 }
 
 /**
- * The version: what a box would run changes exactly when this does. Secret
- * values enter only as their sha256 (the store's own digest), so the version
- * can be shown and compared anywhere.
+ * The version: what a box would run changes exactly when this does. A secret
+ * enters only as an HMAC of its sha256 under a key that never leaves the hub
+ * (`mcp/.version-key`): the version is shown to members and boxes, and a bare
+ * hash of a weak secret could be checked against guesses.
  */
 export function computeMcpVersion(
   def: McpServerInput | McpServerDef,
   secretSha256: Readonly<Record<string, string>>,
+  key: Buffer,
 ): string {
   const rest: Record<string, unknown> = { ...def };
   delete rest.version;
   const secrets: Record<string, string> = {};
-  for (const key of mcpSecretRefs(def)) secrets[key] = secretSha256[key] ?? '';
+  for (const k of mcpSecretRefs(def)) {
+    const sha = secretSha256[k];
+    secrets[k] = sha ? createHmac('sha256', key).update(sha).digest('hex') : '';
+  }
   return createHash('sha256')
     .update(canonicalMcpJson({ def: rest, secrets }))
     .digest('hex')

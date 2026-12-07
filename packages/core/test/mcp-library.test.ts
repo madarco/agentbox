@@ -103,6 +103,7 @@ describe('the mcp custody library', () => {
       { key: 'LINEAR_API_KEY', set: true, updatedAt: expect.any(String) as string },
     ]);
     expect([...store.files.keys()].sort()).toEqual([
+      'mcp/.version-key',
       'mcp/secrets/linear/LINEAR_API_KEY',
       'mcp/servers/linear.json',
     ]);
@@ -126,6 +127,26 @@ describe('the mcp custody library', () => {
     const c = await setMcpSecrets(store, 'linear', { LINEAR_API_KEY: null });
     expect(c.secrets).toEqual([{ key: 'LINEAR_API_KEY', set: false }]);
     expect(await resolveMcpValues(store, c.def)).toMatchObject({ missing: ['LINEAR_API_KEY'] });
+  });
+
+  it('keys the secret part of the version with a hub-local HMAC key', async () => {
+    const a = new MemStore();
+    const b = new MemStore();
+    const ra = await putMcpServer(a, linear, { secrets: { LINEAR_API_KEY: 'same' } });
+    const rb = await putMcpServer(b, linear, { secrets: { LINEAR_API_KEY: 'same' } });
+    // Same definition and value, different hubs: an outsider can't recompute it.
+    expect(ra.def.version).not.toBe(rb.def.version);
+    expect((await a.get('mcp/.version-key'))!.data.length).toBe(32);
+    expect((await listMcpServers(a)).servers.map((s) => s.def.name)).toEqual(['linear']);
+  });
+
+  it('stops a delete before anything is removed when the bindings file is corrupt', async () => {
+    const store = new MemStore();
+    await putMcpServer(store, linear, { secrets: { LINEAR_API_KEY: 'k' } });
+    await store.put(MCP_BINDINGS_PATH, Buffer.from('{not json'));
+    await expect(deleteMcpServer(store, 'linear')).rejects.toThrow(/not valid JSON/);
+    expect(await readMcpServer(store, 'linear')).not.toBeNull();
+    expect(await store.get('mcp/secrets/linear/LINEAR_API_KEY')).not.toBeNull();
   });
 
   it('patches allowed fields only and validates the result', async () => {
@@ -159,7 +180,7 @@ describe('the mcp custody library', () => {
     await store.put(MCP_BINDINGS_PATH, Buffer.from(JSON.stringify(doc)));
     expect(await deleteMcpServer(store, 'linear')).toBe(true);
     expect(await readMcpServer(store, 'linear')).toBeNull();
-    expect([...store.files.keys()]).toEqual([MCP_BINDINGS_PATH]);
+    expect([...store.files.keys()].sort()).toEqual([MCP_BINDINGS_PATH, 'mcp/.version-key']);
     expect((await readBindings(store, { kind: 'mcp' })).global).toEqual({ other: 'include' });
   });
 
@@ -170,9 +191,18 @@ describe('the mcp custody library', () => {
     expect(await listMcpServers(store)).toEqual({ seeded: true, servers: [] });
   });
 
-  it('mcp bindings accept server names skills would refuse', () => {
-    const raw = { global: { Linear_Prod: 'include' } };
-    expect(parseBindings(raw, 'mcp').global).toEqual({ Linear_Prod: 'include' });
+  it('mcp bindings accept server names skills would refuse, never mixed case', () => {
+    const raw = { global: { linear_prod: 'include', Linear: 'include' } };
+    expect(parseBindings(raw, 'mcp').global).toEqual({ linear_prod: 'include' });
     expect(parseBindings(raw).global).toEqual({});
+  });
+
+  it('refuses a mixed-case name, so two spellings never share one file', async () => {
+    expect(parseMcpServerInput({ ...linear, name: 'Linear' }).ok).toBe(false);
+    await expect(putMcpServer(new MemStore(), { ...linear, name: 'Linear' })).rejects.toMatchObject(
+      {
+        code: 'invalid_request',
+      },
+    );
   });
 });

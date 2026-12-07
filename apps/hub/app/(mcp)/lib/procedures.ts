@@ -16,7 +16,7 @@ import {
   type McpLibraryStore,
 } from '@agentbox/core';
 import { hub } from '@/lib/orpc';
-import { CUSTODY_UNAVAILABLE } from '@/app/(skills)/lib/http';
+import { CUSTODY_UNAVAILABLE } from '@/lib/envelope';
 
 async function mcpCall<T>(fallback: string, fn: () => Promise<T>): Promise<T> {
   try {
@@ -34,6 +34,10 @@ const withStore = hub.middleware(async ({ next }) => {
   if (!store) throw apiError('backend_unavailable', CUSTODY_UNAVAILABLE);
   return next({ context: { store } });
 });
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
 
 const m = hub.mcp;
 
@@ -53,8 +57,8 @@ export const mcpRouter = m.router({
   ),
 
   put: m.put.use(withStore).handler(({ context, input }) => {
-    // An empty or unparseable body reaches the handler as undefined.
-    if (input.body === undefined) throw apiError('invalid_request', 'body must be JSON');
+    // An empty or unparseable body reaches the handler as undefined, a JSON null as null.
+    if (!isPlainObject(input.body)) throw apiError('invalid_request', 'body must be a JSON object');
     const { secrets, ...def } = input.body;
     return mcpCall('MCP server write failed', () =>
       putMcpServer(context.store, def, {
@@ -65,7 +69,7 @@ export const mcpRouter = m.router({
   }),
 
   patch: m.patch.use(withStore).handler(({ context, input }) => {
-    if (input.body === undefined) throw apiError('invalid_request', 'body must be JSON');
+    if (!isPlainObject(input.body)) throw apiError('invalid_request', 'body must be a JSON object');
     return mcpCall('MCP server write failed', () =>
       patchMcpServer(context.store, input.params.name, input.body),
     );
@@ -82,6 +86,9 @@ export const mcpRouter = m.router({
 
   putSecrets: m.putSecrets.use(withStore).handler(({ context, input }) =>
     mcpCall('MCP secrets write failed', async () => {
+      if (!isPlainObject(input.body)) {
+        throw apiError('invalid_request', 'body must be a JSON object {KEY: value | null}');
+      }
       const rec = await setMcpSecrets(context.store, input.params.name, input.body);
       return { name: rec.def.name, version: rec.def.version, secrets: rec.secrets };
     }),

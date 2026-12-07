@@ -120,6 +120,24 @@ describe('/api/v1/mcp/servers', () => {
     ).toBe(400);
   });
 
+  it('answers 400, not 500, to a JSON null or array body', async () => {
+    for (const [method, path] of [
+      ['PUT', '/mcp/servers/linear'],
+      ['PATCH', '/mcp/servers/linear'],
+      ['PUT', '/mcp/servers/linear/secrets'],
+    ] as const) {
+      for (const body of [null, []]) {
+        const r = await call(method, path, body);
+        expect(r.status, `${method} ${path} ${JSON.stringify(body)}`).toBe(400);
+      }
+    }
+  });
+
+  it('refuses a mixed-case name', async () => {
+    const r = await call('PUT', '/mcp/servers/Linear', { ...linear, name: 'Linear' });
+    expect(r.status).toBe(400);
+  });
+
   it('binds MCP servers through the skill-bindings routes with kind=mcp', async () => {
     const put = await call('PUT', '/skill-bindings?kind=mcp&scope=global', {
       bindings: { linear: 'exclude' },

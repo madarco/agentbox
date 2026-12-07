@@ -12,7 +12,13 @@
  * A secret value is read only by {@link resolveMcpValues}; everything else
  * reports `{key, set, updatedAt}`.
  */
-import { MCP_BINDINGS_PATH, readBindings, withoutSkill } from '../skill-bindings.js';
+import { randomBytes } from 'node:crypto';
+import {
+  MCP_BINDINGS_PATH,
+  readBindings,
+  withBindingsLock,
+  withoutSkill,
+} from '../skill-bindings.js';
 import {
   computeMcpVersion,
   mcpSecretRefs,
@@ -29,6 +35,8 @@ export const MCP_SERVERS_PREFIX = 'mcp/servers/';
 export const MCP_SECRETS_PREFIX = 'mcp/secrets/';
 export const MCP_OAUTH_PREFIX = 'mcp/oauth/';
 export const MCP_SEEDED_MARKER = 'mcp/.seeded';
+/** The hub-local HMAC key behind each server's `version` (never served). */
+export const MCP_VERSION_KEY_PATH = 'mcp/.version-key';
 
 export function mcpServerPath(name: string): string {
   return `${MCP_SERVERS_PREFIX}${name}.json`;
@@ -174,12 +182,34 @@ export async function listMcpServers(store: McpLibraryStore): Promise<McpListing
   return { seeded: seeded || servers.length > 0, servers };
 }
 
+let keyCreation: Promise<Buffer> | null = null;
+
+/** The version key, created on first use. */
+async function versionKey(store: McpLibraryStore): Promise<Buffer> {
+  const found = await store.get(MCP_VERSION_KEY_PATH);
+  if (found && found.data.length >= 32) return found.data;
+  // One creation per process: two first writes must not mint two keys.
+  keyCreation ??= (async () => {
+    const again = await store.get(MCP_VERSION_KEY_PATH);
+    if (again && again.data.length >= 32) return again.data;
+    const key = randomBytes(32);
+    await store.put(MCP_VERSION_KEY_PATH, key);
+    return key;
+  })().finally(() => {
+    keyCreation = null;
+  });
+  return keyCreation;
+}
+
 async function writeDef(
   store: McpLibraryStore,
   input: McpServerInput,
   stored: Map<string, { sha256: string; updatedAt: string }>,
 ): Promise<McpServerRecord> {
-  const def: McpServerDef = { ...input, version: computeMcpVersion(input, sha256Map(stored)) };
+  const def: McpServerDef = {
+    ...input,
+    version: computeMcpVersion(input, sha256Map(stored), await versionKey(store)),
+  };
   await store.put(
     mcpServerPath(def.name),
     Buffer.from(`${JSON.stringify(def, null, 2)}\n`, 'utf8'),
@@ -302,22 +332,29 @@ export async function setMcpSecrets(
   });
 }
 
-/** Remove a server, its secrets, its OAuth tokens and every binding naming it. */
+/**
+ * Remove a server, its secrets, its OAuth tokens and every binding naming it.
+ * The bindings are read (strictly) before anything is deleted, so a corrupt
+ * bindings file stops the delete instead of leaving half a server behind; and
+ * they are rewritten under the one bindings lock the bindings routes use.
+ */
 export async function deleteMcpServer(store: McpLibraryStore, name: string): Promise<boolean> {
   checkName(name);
-  return withLock(name, async () => {
-    const existed = await store.delete(mcpServerPath(name));
-    for (const key of (await secretEntries(store, name)).keys()) {
-      await store.delete(mcpSecretPath(name, key));
-    }
-    await store.delete(mcpOauthPath(name));
-    const doc = await readBindings(store, { kind: 'mcp', strict: true });
-    const next = withoutSkill(doc, name);
-    if (next !== doc) {
-      await store.put(MCP_BINDINGS_PATH, Buffer.from(JSON.stringify(next, null, 2), 'utf8'));
-    }
-    return existed;
-  });
+  return withLock(name, () =>
+    withBindingsLock(async () => {
+      const doc = await readBindings(store, { kind: 'mcp', strict: true });
+      const existed = await store.delete(mcpServerPath(name));
+      for (const key of (await secretEntries(store, name)).keys()) {
+        await store.delete(mcpSecretPath(name, key));
+      }
+      await store.delete(mcpOauthPath(name));
+      const next = withoutSkill(doc, name);
+      if (JSON.stringify(next) !== JSON.stringify(doc)) {
+        await store.put(MCP_BINDINGS_PATH, Buffer.from(JSON.stringify(next, null, 2), 'utf8'));
+      }
+      return existed;
+    }),
+  );
 }
 
 /** Mark the library seeded (the first upload from a PC, even an empty one). */

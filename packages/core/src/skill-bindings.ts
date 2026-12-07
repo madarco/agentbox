@@ -156,6 +156,19 @@ export function parseBindings(raw: unknown, kind: BindingsKind = 'skill'): Skill
   };
 }
 
+// Every read-modify-write of a bindings file in this process goes through one
+// queue: the hub's bindings routes and an MCP server delete write the same
+// file. On globalThis because Next can load a module more than once.
+const lockHost = globalThis as { __AGENTBOX_BINDINGS_CHAIN?: Promise<unknown> };
+
+/** Run `fn` after every earlier bindings write in this process. */
+export function withBindingsLock<T>(fn: () => Promise<T>): Promise<T> {
+  const prev = lockHost.__AGENTBOX_BINDINGS_CHAIN ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  lockHost.__AGENTBOX_BINDINGS_CHAIN = run.catch(() => undefined);
+  return run;
+}
+
 /** The structural custody slice bindings need (`FsCustodyStore` satisfies it). */
 export interface BindingsStore {
   get(path: string): Promise<{ data: Buffer } | null>;

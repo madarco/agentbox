@@ -29,6 +29,7 @@ const { FsCustodyStore } = await import('@agentbox/relay');
 const { CUSTODY_SLOTS_MARKER, firstOwnerCustody, migrateCustodySlots } =
   await import('../app/(system)/lib/custody-slots');
 const route = await import('../app/(system)/api/v1/custody/[...path]/route');
+const listRoute = await import('../app/(system)/api/v1/custody/route');
 const blobRoute = await import('../app/(system)/api/v1/custody/blob/[...path]/route');
 const { resolveOwnerWorkerAccounts, seedHostBackupsFromCustody } =
   await import('../lib/hub-worker');
@@ -158,6 +159,38 @@ describe('/api/v1/custody with users', () => {
       expect((await blobRoute.GET(...request('GET', path, B))).status, path).toBe(403);
       expect((await route.GET(...request('GET', path, admin))).status, path).toBe(200);
     }
+  });
+
+  it('keeps the MCP library from members: no bytes, no listing (a member device token too)', async () => {
+    const admin = { ...A, role: 'admin' };
+    const device = { user: 'userB', role: 'member', actor: 'device' };
+    for (const path of [
+      'mcp/secrets/linear/LINEAR_API_KEY',
+      'mcp/oauth/linear.json',
+      'mcp/servers/linear.json',
+    ]) {
+      expect((await route.PUT(...request('PUT', path, admin, 'secret-value'))).status, path).toBe(
+        200,
+      );
+      for (const who of [B, device]) {
+        expect((await route.GET(...request('GET', path, who))).status, path).toBe(403);
+        expect((await blobRoute.GET(...request('GET', path, who))).status, path).toBe(403);
+      }
+      expect((await route.GET(...request('GET', path, admin))).status, path).toBe(200);
+    }
+    const list = async (who: { user?: string; role?: string; actor?: string }, prefix?: string) => {
+      const [req] = request('GET', '', who);
+      const url = `http://hub/api/v1/custody${prefix ? `?prefix=${prefix}` : ''}`;
+      const res = (await listRoute.GET(new Request(url, { headers: req.headers }))) as Response;
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { entries: { path: string }[] };
+      return body.entries.map((e) => e.path);
+    };
+    for (const who of [B, device]) {
+      expect(await list(who, 'mcp')).toEqual([]);
+      expect((await list(who)).filter((p) => p.startsWith('mcp/'))).toEqual([]);
+    }
+    expect(await list(admin, 'mcp')).toContain('mcp/secrets/linear/LINEAR_API_KEY');
   });
 
   it('refuses a name that is too long once it is filed under the person', async () => {

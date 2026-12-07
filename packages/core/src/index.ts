@@ -234,6 +234,7 @@ export {
   resolveSkillDecisions,
   resolveSkillNames,
   scopeIdProblem,
+  withBindingsLock,
   withoutSkill,
 } from './skill-bindings.js';
 export type {
