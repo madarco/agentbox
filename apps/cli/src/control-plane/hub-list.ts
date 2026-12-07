@@ -323,6 +323,10 @@ async function fetchFrom(
   target: { url: string; apiKey: string },
   live: boolean | undefined,
 ): Promise<{ boxes: HubApiBox[]; fetchedAt: string } | null> {
+  // The client loads the hub contract lazily on its first call. Load it before the
+  // clock starts: on a cold or busy machine that import alone can outlast the ceiling,
+  // and `ls` would show a reachable hub's cache as stale (or miss a 401).
+  await import('./hub-contract-client.js');
   const ceiling = live ? HUB_LIST_LIVE_TIMEOUT_MS : HUB_LIST_TIMEOUT_MS;
   const deadline = Date.now() + ceiling;
   const remaining = (): number => deadline - Date.now();
