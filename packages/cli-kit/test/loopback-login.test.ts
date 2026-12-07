@@ -167,6 +167,23 @@ describe('runLoopbackLogin', () => {
     expect(h.removed).toEqual(['agentbox-codex-login-test']);
   });
 
+  it('a cancel while the port is being bound shows no URL', async () => {
+    const abort = new AbortController();
+    const h = harness({ signal: abort.signal });
+    const open = h.opts.openForward!;
+    h.opts.openForward = async (o) => {
+      abort.abort();
+      return open(o);
+    };
+    const done = runLoopbackLogin(h.opts);
+    await tick();
+    h.proc.print(BANNER);
+    await expect(done).resolves.toMatchObject({ ok: false, reason: 'cancelled' });
+    expect(h.shown).toEqual([]);
+    expect(h.forwards[0]?.fwd.closedFlag).toBe(true);
+    expect(h.removed).toHaveLength(1);
+  });
+
   it('a bind failure other than in-use is its own reason', async () => {
     const h = harness({
       openForward: () => Promise.resolve({ ok: false, reason: 'bind-failed', message: 'EPERM' }),
@@ -370,13 +387,13 @@ describe('runLoopbackLogin with the real callback forward', () => {
     const callbackPort = await freePort();
     // The "container": codex's login server, reached through the dial.
     const hits: string[] = [];
-    let proc!: FakeProc;
+    const ref: { proc?: FakeProc } = {};
     const inner = createServer((sock) => {
       sock.once('data', (b: Buffer) => {
         hits.push(b.toString('latin1').split('\r\n', 1)[0] ?? '');
         sock.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok');
         // codex writes auth.json and exits once its callback is served.
-        setTimeout(() => proc.exit(0), 10);
+        setTimeout(() => ref.proc?.exit(0), 10);
       });
     });
     await new Promise<void>((r) => inner.listen(0, '127.0.0.1', () => r()));
@@ -392,7 +409,7 @@ describe('runLoopbackLogin with the real callback forward', () => {
         }),
     });
     delete (h.opts as Partial<LoopbackLoginOptions>).openForward;
-    proc = h.proc;
+    ref.proc = h.proc;
     const done = runLoopbackLogin(h.opts);
     await tick();
     h.proc.print(`${urlFor(callbackPort)}\n`);
