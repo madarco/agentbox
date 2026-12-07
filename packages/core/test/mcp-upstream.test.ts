@@ -409,3 +409,46 @@ describe('OAuth', () => {
     expect(next).toMatchObject({ accessToken: 'AT2', refreshToken: 'RT1' });
   });
 });
+
+describe('McpUpstreamSession (legacy SSE stream drop)', () => {
+  it('fails the waiting call and every later one as session-gone, so the caller reopens', async () => {
+    let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const enc = new TextEncoder();
+    const s = new McpUpstreamSession({
+      url: 'https://legacy.example/sse',
+      transport: 'sse',
+      headers: async () => ({}),
+      fetch: async (_url, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(c) {
+                ctrl = c;
+                c.enqueue(enc.encode('event: endpoint\ndata: /messages\n\n'));
+              },
+            }),
+          );
+        }
+        const msg = JSON.parse(String(init?.body)) as { id?: number; method?: string };
+        if (msg.method === 'initialize') {
+          setTimeout(
+            () =>
+              ctrl!.enqueue(
+                enc.encode(
+                  `data: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: {} } })}\n\n`,
+                ),
+              ),
+            1,
+          );
+        }
+        if (msg.method === 'tools/list') setTimeout(() => ctrl!.close(), 1);
+        return new Response(null, { status: 202 });
+      },
+    });
+    await s.initialize();
+    const first = await s.request('tools/list', {}).catch((e: unknown) => e);
+    expect((first as McpUpstreamError).sessionGone).toBe(true);
+    const later = await s.request('tools/list', {}).catch((e: unknown) => e);
+    expect((later as McpUpstreamError).sessionGone).toBe(true);
+  });
+});

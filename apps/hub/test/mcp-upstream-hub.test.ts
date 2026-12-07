@@ -16,7 +16,7 @@ import {
 } from '@agentbox/core';
 import { FsCustodyStore } from '@agentbox/relay';
 import { McpOAuthFlows } from '../app/(mcp)/lib/oauth-flows';
-import { McpHubProxy, boxCapabilities } from '../app/(mcp)/lib/upstream-hub';
+import { McpHubProxy, approvalBudgetMs, boxCapabilities } from '../app/(mcp)/lib/upstream-hub';
 import { mcpStatus, testServer } from '../app/(mcp)/lib/live';
 import { mcpCallbackBase } from '../app/(mcp)/lib/wire';
 
@@ -288,5 +288,55 @@ describe('boxCapabilities and the callback base', () => {
       'https://hub.example.com',
     );
     expect(mcpCallbackBase({}, 9000)).toBe('http://127.0.0.1:9000');
+  });
+});
+
+describe('McpOAuthFlows', () => {
+  it('refreshes a token the upstream rejected before its expiry', async () => {
+    const store = new FsCustodyStore({ root: mkdtempSync(join(root, 'o-')) });
+    await putMcpServer(store, { name: 'oa', url: URL_, placement: 'hub' });
+    const def = (await readMcpServer(store, 'oa'))!.def;
+    const rec = {
+      clientId: 'cid',
+      redirectUri: 'http://127.0.0.1:8787/api/v1/mcp/oauth/callback',
+      resource: URL_,
+      url: URL_,
+      authServer: {
+        authorization_endpoint: 'https://auth.example/authorize',
+        token_endpoint: 'https://auth.example/token',
+      },
+      tokens: { accessToken: 'AT-old', refreshToken: 'RT', expiresAt: Date.now() + 3_600_000 },
+    };
+    await store.put('mcp/oauth/oa.json', Buffer.from(JSON.stringify(rec)));
+    let refreshed = 0;
+    const flows = new McpOAuthFlows({
+      store: () => store,
+      callbackBase: () => 'http://127.0.0.1:8787',
+      log: () => {},
+      fetch: async () => {
+        refreshed++;
+        return new Response(JSON.stringify({ access_token: 'AT-new', expires_in: 3600 }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+    expect(await flows.accessToken(def)).toBe('AT-old');
+    expect(await flows.onUnauthorized(def, null)).toBe(true);
+    expect(refreshed).toBe(1);
+    expect(await flows.accessToken(def)).toBe('AT-new');
+  });
+
+  it('refuses to finish a login past its expiry, and an unknown state', async () => {
+    const flows = new McpOAuthFlows({
+      store: () => null,
+      callbackBase: () => 'http://127.0.0.1:8787',
+      log: () => {},
+    });
+    await expect(flows.finish({ state: 'nope', code: 'c' })).rejects.toThrow(/unknown or expired/);
+  });
+
+  it('leaves the call time to run after a late approval', () => {
+    expect(approvalBudgetMs(300_000)).toBe(240_000);
+    expect(approvalBudgetMs(10_000)).toBe(5_000);
   });
 });

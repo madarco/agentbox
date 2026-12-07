@@ -25,6 +25,32 @@ import type { McpOAuthFlows } from './oauth-flows';
 /** Close a box's session after this long without a message. */
 export const MCP_SESSION_IDLE_MS = 10 * 60_000;
 const SWEEP_MS = 60_000;
+/**
+ * Opening a session is shared by every message that arrives meanwhile, so it
+ * runs on its own bound, not on the signal of whichever message came first.
+ */
+const OPEN_TIMEOUT_MS = 60_000;
+/** Probe sessions (`test`, the tools route) are keyed under this box id. */
+const PROBE_PREFIX = 'test:';
+
+/** `p`, unless `signal` aborts first. */
+function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(new Error('aborted'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new Error('aborted'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
+/**
+ * How long a person may take to answer a tool's approval: the server's
+ * forward timeout less the time the call itself needs once approved.
+ */
+export function approvalBudgetMs(forwardMs: number): number {
+  return forwardMs - Math.min(60_000, Math.floor(forwardMs / 2));
+}
 const CALLS_KEPT = 200;
 
 export type McpCallDecision = 'allowed' | 'approved' | 'refused' | 'denied';
@@ -128,13 +154,15 @@ function toolError(id: string | number, text: string): JsonRpcMessage {
 
 export class McpHubProxy {
   private readonly sessions = new Map<string, Promise<SessionEntry>>();
+  /** The sessions whose open has settled: the sweep never waits on one still opening. */
+  private readonly ready = new Map<string, SessionEntry>();
   private readonly calls = new Map<string, McpCallRecord[]>();
   private readonly sweeper: NodeJS.Timeout;
   /** server -> the credential values last sent to it, to scrub out of error text. */
   private readonly lastSecrets = new Map<string, string[]>();
 
   constructor(private readonly deps: McpHubProxyDeps) {
-    this.sweeper = setInterval(() => void this.sweep(), SWEEP_MS);
+    this.sweeper = setInterval(() => this.sweep(), SWEEP_MS);
     this.sweeper.unref();
   }
 
@@ -240,26 +268,38 @@ export class McpHubProxy {
     const k = this.key(boxId, def.name);
     const existing = this.sessions.get(k);
     if (existing) {
-      const e = await existing.catch(() => null);
+      const e = await untilAborted(existing, signal).catch((err: unknown) => {
+        if (signal?.aborted) throw err;
+        return null;
+      });
       if (e && e.version === def.version) {
         e.lastUsed = Date.now();
         return e;
       }
-      if (this.sessions.get(k) === existing) this.sessions.delete(k);
+      if (this.sessions.get(k) === existing) {
+        this.sessions.delete(k);
+        this.ready.delete(k);
+      }
       if (e) void e.session.close();
     }
-    const opening = this.open(def, signal);
+    const opening = this.open(def, AbortSignal.timeout(OPEN_TIMEOUT_MS));
     this.sessions.set(k, opening);
-    opening.catch(() => {
-      if (this.sessions.get(k) === opening) this.sessions.delete(k);
-    });
-    return opening;
+    opening.then(
+      (e) => {
+        if (this.sessions.get(k) === opening) this.ready.set(k, e);
+      },
+      () => {
+        if (this.sessions.get(k) === opening) this.sessions.delete(k);
+      },
+    );
+    return untilAborted(opening, signal);
   }
 
   private drop(boxId: string, name: string): void {
     const k = this.key(boxId, name);
     const p = this.sessions.get(k);
     this.sessions.delete(k);
+    this.ready.delete(k);
     void p?.then((e) => e.session.close()).catch(() => undefined);
   }
 
@@ -397,7 +437,15 @@ export class McpHubProxy {
     const started = Date.now();
     const name = isObject(params) && typeof params.name === 'string' ? params.name : '';
     const record = (decision: McpCallDecision, why: McpCallRecord['why'], error?: string): void =>
-      this.audit(scope, def.name, name, decision, why, Date.now() - started, error);
+      this.audit(
+        scope,
+        def.name,
+        name,
+        decision,
+        why,
+        Date.now() - started,
+        error === undefined ? undefined : this.scrub(def.name, error),
+      );
     if (!name) return rpcError(id, -32602, 'tools/call needs a tool name')!;
     let entry = await this.entryFor(scope.boxId, def, signal);
     // Annotations decide the policy: list first if this session has not.
@@ -425,11 +473,15 @@ export class McpHubProxy {
         detail: summary,
         command: `mcp ${def.name}.${name}`,
         ...(policy.readOnly ? { safe: true } : {}),
-        ttlMs: mcpForwardTimeoutMs(def),
+        ttlMs: approvalBudgetMs(mcpForwardTimeoutMs(def)),
         signal,
       });
       if (!yes) {
-        record('refused', policy.why);
+        record(
+          'refused',
+          policy.why,
+          signal.aborted ? 'no answer before the server timeout' : undefined,
+        );
         return toolError(id, `The call to '${name}' on MCP server '${def.name}' was not approved.`);
       }
       decision = 'approved';
@@ -503,7 +555,7 @@ export class McpHubProxy {
     def: McpServerDef,
     signal: AbortSignal,
   ): Promise<{ init: McpInitializeResult; tools: McpLiveTool[] }> {
-    const probe = `test:${Math.random().toString(36).slice(2)}`;
+    const probe = `${PROBE_PREFIX}${Math.random().toString(36).slice(2)}`;
     try {
       const entry = await this.listAll(probe, def, signal);
       return {
@@ -533,12 +585,12 @@ export class McpHubProxy {
     }
   }
 
-  private async sweep(): Promise<void> {
+  private sweep(): void {
     const now = Date.now();
-    for (const [k, p] of [...this.sessions]) {
+    for (const [k, e] of [...this.ready]) {
       const [boxId, server] = k.split('\0') as [string, string];
-      const e = await p.catch(() => null);
-      if (!e) continue;
+      // A probe closes its own session; it is not a box.
+      if (boxId.startsWith(PROBE_PREFIX)) continue;
       if (now - e.lastUsed > MCP_SESSION_IDLE_MS || !this.deps.boxAlive(boxId)) {
         this.drop(boxId, server);
       }

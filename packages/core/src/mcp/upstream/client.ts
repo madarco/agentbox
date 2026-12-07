@@ -15,6 +15,8 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 
 /** The protocol version this client asks for; the server may answer an older one. */
 export const MCP_CLIENT_PROTOCOL_VERSION = '2025-06-18';
+/** How long a legacy SSE stream may take to announce its POST endpoint. */
+const SSE_ENDPOINT_TIMEOUT_MS = 15_000;
 
 export interface JsonRpcMessage {
   jsonrpc: '2.0';
@@ -106,11 +108,13 @@ export class McpUpstreamSession {
     | {
         ctrl: AbortController;
         endpoint: string;
-        pending: Map<string | number, (m: JsonRpcMessage) => void>;
+        pending: Map<string | number, (m: JsonRpcMessage | McpUpstreamError) => void>;
         closed: Promise<void>;
       }
     | undefined;
   private closed = false;
+  /** Legacy SSE: the stream (and with it the server's session) ended. */
+  private sseGone = false;
 
   constructor(private readonly opts: McpUpstreamOptions) {
     this.fetch = opts.fetch ?? ((input, init) => fetch(input, init));
@@ -184,7 +188,7 @@ export class McpUpstreamSession {
     if (this.sse) {
       this.sse.ctrl.abort();
       for (const done of this.sse.pending.values()) {
-        done({ jsonrpc: '2.0', error: { code: -32000, message: 'the upstream session closed' } });
+        done(new McpUpstreamError('the upstream session closed'));
       }
       this.sse = undefined;
       return;
@@ -293,38 +297,51 @@ export class McpUpstreamSession {
   private async openSse(signal?: AbortSignal): Promise<void> {
     if (this.sse) return;
     const ctrl = new AbortController();
+    // The caller's signal and a bound both hold until the endpoint arrives: a
+    // server that never announces one must not hang the open.
     const onAbort = (): void => ctrl.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
-    let res: Response;
+    const bound = setTimeout(() => ctrl.abort(), SSE_ENDPOINT_TIMEOUT_MS);
+    let events: AsyncGenerator<{ event: string; data: string }>;
+    let endpoint: string | undefined;
     try {
-      res = await this.fetch(this.opts.url, {
+      const res = await this.fetch(this.opts.url, {
         method: 'GET',
         headers: { ...(await this.opts.headers()), accept: 'text/event-stream' },
         signal: ctrl.signal,
       });
-    } finally {
-      signal?.removeEventListener('abort', onAbort);
-    }
-    if (!res.ok || !res.body) throw await readError(res);
-    const events = readSse(res.body, ctrl.signal);
-    let endpoint: string | undefined;
-    for (;;) {
-      const next = await events.next();
-      if (next.done)
-        throw new McpUpstreamError('the SSE stream ended before announcing its endpoint');
-      if (next.value.event === 'endpoint') {
-        endpoint = new URL(next.value.data.trim(), this.opts.url).toString();
-        break;
+      if (!res.ok || !res.body) throw await readError(res);
+      events = readSse(res.body, ctrl.signal);
+      for (;;) {
+        const next = await events.next();
+        if (next.done) {
+          throw new McpUpstreamError(
+            ctrl.signal.aborted
+              ? 'the SSE stream announced no endpoint in time'
+              : 'the SSE stream ended before announcing its endpoint',
+          );
+        }
+        if (next.value.event === 'endpoint') {
+          endpoint = new URL(next.value.data.trim(), this.opts.url).toString();
+          break;
+        }
       }
+    } catch (err) {
+      ctrl.abort();
+      throw err;
+    } finally {
+      clearTimeout(bound);
+      signal?.removeEventListener('abort', onAbort);
     }
     if (new URL(endpoint).origin !== new URL(this.opts.url).origin) {
       ctrl.abort();
       throw new McpUpstreamError('the SSE endpoint is on another origin');
     }
-    const pending = new Map<string | number, (m: JsonRpcMessage) => void>();
+    const pending = new Map<string | number, (m: JsonRpcMessage | McpUpstreamError) => void>();
+    const stream = events;
     const closed = (async () => {
       try {
-        for await (const ev of { [Symbol.asyncIterator]: () => events }) {
+        for await (const ev of { [Symbol.asyncIterator]: () => stream }) {
           if (ev.event !== 'message') continue;
           let parsed: unknown;
           try {
@@ -340,12 +357,16 @@ export class McpUpstreamSession {
       } catch {
         // Aborted or dropped: the waiting calls fail below.
       } finally {
+        // The server's session went with its stream: a new stream would be an
+        // uninitialized session, so this one is over and the caller reopens.
+        this.sseGone = true;
         for (const done of pending.values()) {
-          done({ jsonrpc: '2.0', error: { code: -32000, message: 'the SSE stream closed' } });
+          const gone = new McpUpstreamError('the SSE stream closed');
+          gone.sessionGone = true;
+          done(gone);
         }
         pending.clear();
         if (this.sse?.ctrl === ctrl) this.sse = undefined;
-        this.initialized = undefined;
       }
     })();
     this.sse = { ctrl, endpoint, pending, closed };
@@ -364,6 +385,11 @@ export class McpUpstreamSession {
   }
 
   private async requestSse(message: JsonRpcMessage, signal?: AbortSignal): Promise<JsonRpcMessage> {
+    if (this.sseGone) {
+      const gone = new McpUpstreamError('the SSE stream closed');
+      gone.sessionGone = true;
+      throw gone;
+    }
     if (!this.sse) await this.openSse(signal);
     const sse = this.sse!;
     const id = message.id!;
@@ -376,7 +402,8 @@ export class McpUpstreamSession {
       sse.pending.set(id, (m) => {
         sse.pending.delete(id);
         signal?.removeEventListener('abort', onAbort);
-        resolve(m);
+        if (m instanceof McpUpstreamError) reject(m);
+        else resolve(m);
       });
     });
     try {

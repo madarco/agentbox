@@ -97,13 +97,27 @@ export class McpOAuthFlows {
     return this.refresh(def, rec);
   }
 
-  private refresh(def: McpServerDef, rec: McpOAuthRecord): Promise<string | null> {
+  /**
+   * `rejected`: the access token the upstream just answered 401 to. It is
+   * refreshed even though its expiry has not come (revoked, rotated early).
+   */
+  private refresh(
+    def: McpServerDef,
+    rec: McpOAuthRecord,
+    rejected?: string,
+  ): Promise<string | null> {
     const running = this.refreshing.get(def.name);
     if (running) return running;
     const p = (async () => {
       // Another caller may have refreshed while this one waited for the lock.
       const current = (await this.read(def.name)) ?? rec;
-      if (current.tokens && !oauthTokenExpired(current.tokens)) return current.tokens.accessToken;
+      if (
+        current.tokens &&
+        !oauthTokenExpired(current.tokens) &&
+        current.tokens.accessToken !== rejected
+      ) {
+        return current.tokens.accessToken;
+      }
       if (!current.tokens?.refreshToken) {
         this.needs.set(def.name, 'expired');
         return null;
@@ -134,8 +148,7 @@ export class McpOAuthFlows {
     this.challenges.set(def.name, challenge);
     const rec = await this.read(def.name).catch(() => null);
     if (rec?.tokens?.refreshToken && rec.url === def.url) {
-      const forced: McpOAuthRecord = { ...rec, tokens: { ...rec.tokens, expiresAt: 0 } };
-      if (await this.refresh(def, forced)) return true;
+      if (await this.refresh(def, rec, rec.tokens.accessToken)) return true;
     }
     this.needs.set(def.name, rec?.tokens ? 'expired' : 'login');
     return false;
@@ -262,7 +275,6 @@ export class McpOAuthFlows {
     };
     const expiresAt = Date.now() + MCP_OAUTH_FLOW_TTL_MS;
     this.pending.set(state, { name: def.name, verifier: pkce.verifier, record, expiresAt });
-    const scopes = discovery.scopes ?? discovery.authServer.scopes_supported;
     return {
       authorizeUrl: buildAuthorizeUrl({
         meta: discovery.authServer,
@@ -271,7 +283,9 @@ export class McpOAuthFlows {
         state,
         challenge: pkce.challenge,
         resource: discovery.resource,
-        ...(discovery.scopes ? { scopes } : {}),
+        // Only what the resource asks for: requesting every scope the
+        // authorization server supports over-asks, and some refuse it.
+        ...(discovery.scopes ? { scopes: discovery.scopes } : {}),
       }),
       state,
       redirectUri,
@@ -291,8 +305,9 @@ export class McpOAuthFlows {
   }): Promise<{ name: string }> {
     this.expire();
     const flow = this.pending.get(input.state);
-    if (!flow || flow.done)
+    if (!flow || flow.done || flow.expiresAt <= Date.now()) {
       throw new McpOAuthError('this login is unknown or expired: start it again');
+    }
     if (input.name !== undefined && input.name !== flow.name) {
       throw new McpOAuthError(`this login is for '${flow.name}', not '${input.name}'`);
     }
@@ -322,9 +337,7 @@ export class McpOAuthFlows {
   }
 
   /** Where a started login stands (the CLI polls this). */
-  status(
-    state: string,
-  ): {
+  status(state: string): {
     name: string;
     status: 'waiting' | 'connected' | 'failed' | 'expired';
     error?: string;
