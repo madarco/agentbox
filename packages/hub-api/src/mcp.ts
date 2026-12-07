@@ -12,7 +12,7 @@ export const mcpTransportSchema = z.enum(['stdio', 'http', 'sse']);
 export const mcpPlacementSchema = z
   .enum(['box', 'hub', 'pc'])
   .describe(
-    '`box`: runs in the box, its secrets land in the box (only for that server). `hub`: the hub calls it with the real credentials (Phase 2). `pc`: runs on an enrolled PC (Phase 3).',
+    "`box`: runs in the box, its secrets land in the box (only for that server). `hub`: the hub calls it with the real credentials. `pc`: runs on a PC (the box's origin PC, or `pcHostId`), only once that PC grants it with `agentbox mcp grant`.",
   );
 
 export const mcpValueSchema = z
@@ -41,7 +41,12 @@ export const mcpServerDefSchema = z
     env: z.record(z.string(), mcpValueSchema).optional(),
     headers: z.record(z.string(), mcpValueSchema).optional(),
     placement: mcpPlacementSchema,
-    pcHostId: z.string().optional(),
+    pcHostId: z
+      .string()
+      .optional()
+      .describe(
+        "pc placement: the enrolled PC (or the hub's own machine) that runs it, an id from GET /skill-machines. Absent: the box's origin PC. A write naming an unknown machine is refused.",
+      ),
     tools: mcpToolPolicySchema.optional(),
     enabled: z.boolean().optional().describe('Absent = on'),
     timeoutMs: z
@@ -83,10 +88,26 @@ export const mcpAuthStateSchema = z
     'hub placement: `oauth` once the server asked for (or got) a hub login. Never the token.',
   );
 
+export const mcpPcHostSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    self: z.boolean().describe("The hub's own machine"),
+    online: z.boolean().describe('Its AgentBox relay is connected to this hub now'),
+    known: z
+      .boolean()
+      .describe('False when the id names no enrolled PC (revoked, or never enrolled)'),
+  })
+  .describe(
+    "pc placement with a pcHostId: the PC that runs the server and whether it is connected. Absent: the box's origin PC runs it.",
+  );
+export type McpPcHostView = z.infer<typeof mcpPcHostSchema>;
+
 export const mcpServerRecordSchema = z.object({
   def: mcpServerDefSchema,
   secrets: z.array(mcpSecretStatusSchema),
   auth: mcpAuthStateSchema.optional(),
+  pcHost: mcpPcHostSchema.optional(),
 });
 export type McpServerRecordView = z.infer<typeof mcpServerRecordSchema>;
 

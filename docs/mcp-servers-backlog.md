@@ -100,3 +100,51 @@
   Phase 1b's Settings > MCP servers page; the routes are in place.
 - **Server-sent notifications are dropped** (`list_changed`, progress), as
   Phase 0 measured; a server request is answered `-32601`.
+
+## Phase 3 (`pc` placement)
+
+- **Web UI.** The `PC <device>` placement in the Add server modal and the
+  drawer, and the row disabled with "MacBook offline", wait for the Settings >
+  MCP servers page (Phase 1b). The API side is done: `pcHost: {id, label,
+  online, self, known}` on `GET /mcp/servers[/{name}]`, and `PUT` / `PATCH`
+  refuse an unknown `pcHostId`.
+- **Remote `pc` servers use a small Streamable HTTP client** in `pc-mcp.ts`.
+  Phase 2's `McpUpstreamSession` (now on nightly) should replace it; that also
+  brings the legacy SSE transport (refused today) and OAuth for a `pc` remote
+  server.
+- **Result size.** A control box accepts at most 1 MiB per host-reach result
+  (`MAX_BODY_BYTES`), so a `pc` tool answer larger than that fails as "too
+  large". Raise the cap for `mcp.pc` the way `pcskills.export` has its own.
+- **Orphans after a relay crash.** A server process is killed with its process
+  group on idle, destroy, relay stop and process exit; a `SIGKILL`ed relay
+  leaves it to notice stdin closing (well-behaved stdio servers exit then).
+- **Destroy on a PC that was offline.** A control box parks `mcp.pc.close` for
+  every PC it routed the box's servers to, but the queue drops it after its
+  grace window (60 s); a PC away longer reaps the box's process after 10 idle
+  minutes instead. A PC-side liveness check against the hub would close it on
+  reconnect.
+- **A call the PC already took keeps running after the box gave up.** The
+  control box withdraws a parked `mcp.pc` when the router times out and never
+  re-offers a `tools/call`, but a call already running on the PC stops only at
+  the PC's own `timeoutMs` (no cancel travels to it).
+- **Approvals on a PC serving a control box** ignore the box's
+  `autoApproveHostActions` (the PC has no record of it) and use
+  `autoApproveSafeHostActions` only when the PC is the box's origin: more asks
+  than on a local hub, never fewer.
+- **Ownerless boxes reach no PC on a control box** (their `originMachineId` is
+  client-supplied, `docs/multi-pc-host-reach-backlog.md`): a hub whose boxes are
+  all created with the shared admin token cannot use `pc` servers until boxes
+  carry an owner.
+- **`pcMcpDevices` is in memory.** The control box remembers which PCs it routed
+  a box's `pc` servers to only until it restarts; after a restart `forget-box`
+  sends no `mcp.pc.close` and those PCs reap the box's processes when idle.
+- **The per-server work folder is shared and never emptied.**
+  `~/.agentbox/mcp/cwd/<server>` is one folder for every box that runs that
+  server on the PC, so one box's server can leave files another box's server
+  reads; nothing cleans it. A per-(box, server) folder removed on close would fix
+  both.
+- **The box side of client ids.** The relay and PC key calls by `mcp.message
+  {client}`, but until Phase 1's `relayConnection` sends one per connection, all
+  clients of a box share the empty client id (the collision the key exists for).
+- **`roots/list_changed`** is never sent: a box's checkout on the PC does not
+  change while the session lives.

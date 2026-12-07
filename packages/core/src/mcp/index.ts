@@ -26,6 +26,8 @@ export type {
   McpBoxHandler,
   McpBoxScope,
   McpBoxSkills,
+  McpCallAudit,
+  McpCallDecision,
   McpProxyHandler,
 } from './types.js';
 
@@ -47,6 +49,7 @@ export {
   mcpPlainSecretProblem,
   credentialIn,
   namesASecret,
+  mcpApprovalBudgetMs,
   mcpForwardTimeoutMs,
   mcpSecretRefs,
   mcpServerNameProblem,

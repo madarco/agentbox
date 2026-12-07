@@ -148,6 +148,8 @@ interface Pending {
   timer?: ReturnType<typeof setTimeout>;
   /** Routed actions only: the candidates, and the devices already tried. */
   route?: HostReachRoute;
+  /** Settle as gone instead of re-offering when its owner disappears (see `request`). */
+  noReoffer?: boolean;
   tried?: Map<string, { reason: 'declined' | 'went-away'; detail?: string }>;
 }
 
@@ -177,6 +179,8 @@ export class HostReachQueue {
   private lastPollAtMs: number | null = null;
   /** pollerId → last poll time, so "did the owner of this copy go away?" is answerable. */
   private readonly pollerSeen = new Map<string, number>();
+  /** pollerId -> when its event stream closed; cleared by its next poll or stream. */
+  private readonly streamClosedAt = new Map<string, number>();
   /**
    * pollerId → the device (machine id) that poller runs on. The seam for routing
    * an action to the PC a box came from (multi-PC Phase 4): today every eligible
@@ -215,7 +219,26 @@ export class HostReachQueue {
     boxId: string,
     method: string,
     params: unknown,
-    opts: { cachePrefix?: string; route?: HostReachRoute } = {},
+    opts: {
+      cachePrefix?: string;
+      route?: HostReachRoute;
+      /**
+       * The caller gave up: the action is withdrawn (a PC that has not taken it
+       * never will, a late result finds nothing) and the request settles.
+       */
+      signal?: AbortSignal;
+      /**
+       * Never hand it to another poller once one took it (a restarted relay, a
+       * PC that came back): an action that may have run already, such as an MCP
+       * tool call, must not run twice. It settles as `went-away` instead.
+       */
+      noReoffer?: boolean;
+      /**
+       * Withdrawn (`signal`) after a machine took it: that machine may be running
+       * it now, so the caller can tell it to stop.
+       */
+      onWithdrawnDelivered?: (actionId: string, deviceId: string | undefined) => void;
+    } = {},
   ): Promise<HostReachOutcome> {
     const id = randomUUID();
     const action: HostAction = {
@@ -231,7 +254,35 @@ export class HostReachQueue {
         done(outcome);
         this.onSettle?.(id);
       };
-      const pending: Pending = { action, settle: resolve, delivered: false };
+      const pending: Pending = {
+        action,
+        settle: resolve,
+        delivered: false,
+        ...(opts.noReoffer ? { noReoffer: true } : {}),
+      };
+      if (opts.signal) {
+        if (opts.signal.aborted) {
+          resolve({ kind: 'unreachable', reason: 'never-connected' });
+          return;
+        }
+        opts.signal.addEventListener(
+          'abort',
+          () => {
+            if (this.map.get(id) !== pending) return;
+            this.map.delete(id);
+            if (pending.timer) clearTimeout(pending.timer);
+            if (pending.delivered) {
+              const owner = pending.deliveredTo;
+              opts.onWithdrawnDelivered?.(
+                id,
+                owner === undefined ? undefined : this.pollerDevice.get(owner),
+              );
+            }
+            pending.settle({ kind: 'unreachable', reason: 'never-connected' });
+          },
+          { once: true },
+        );
+      }
       if (opts.route) {
         pending.route = opts.route;
         pending.tried = new Map();
@@ -259,7 +310,10 @@ export class HostReachQueue {
    */
   poll(timeoutMs: number, pollerId?: string): Promise<HostAction[]> {
     this.lastPollAtMs = this.now();
-    if (pollerId !== undefined) this.pollerSeen.set(pollerId, this.lastPollAtMs);
+    if (pollerId !== undefined) {
+      this.pollerSeen.set(pollerId, this.lastPollAtMs);
+      this.streamClosedAt.delete(pollerId);
+    }
     const ready = this.takeUndelivered(pollerId);
     if (ready.length > 0) return Promise.resolve(ready);
     return new Promise<HostAction[]>((resolve) => {
@@ -301,6 +355,7 @@ export class HostReachQueue {
     if (ready.length > 0) deliver(ready);
     return () => {
       this.subscribers.delete(subscriber);
+      this.streamClosedAt.set(pollerId, this.now());
     };
   }
 
@@ -348,6 +403,23 @@ export class HostReachQueue {
    * connection IS its presence, whatever the heartbeat interval), or a poller
    * of it polled within the reachability window.
    */
+  isDevicePresent(deviceId: string): boolean {
+    for (const sub of this.subscribers) {
+      if (this.pollerDevice.get(sub.pollerId) === deviceId) return true;
+    }
+    // Unlike the routing rule below, a poller whose stream just closed counts
+    // as gone: a live PC reconnects at once, and a caller that must fail fast
+    // (an MCP call) should not wait out the reachability window for a PC that
+    // shut down. A long-polling PC has no stream and is judged by its polls.
+    const now = this.now();
+    for (const [pollerId, dev] of this.pollerDevice) {
+      if (dev !== deviceId || this.streamClosedAt.has(pollerId)) continue;
+      const seen = this.pollerSeen.get(pollerId);
+      if (seen !== undefined && now - seen <= this.reachTimeoutMs) return true;
+    }
+    return false;
+  }
+
   private devicePresent(deviceId: string): boolean {
     for (const sub of this.subscribers) {
       if (this.pollerDevice.get(sub.pollerId) === deviceId) return true;
@@ -431,6 +503,7 @@ export class HostReachQueue {
     for (const [pollerId, seen] of this.pollerSeen) {
       if (seen >= cutoff || owners.has(pollerId)) continue;
       this.pollerSeen.delete(pollerId);
+      this.streamClosedAt.delete(pollerId);
       this.pollerDevice.delete(pollerId);
     }
   }
@@ -450,6 +523,7 @@ export class HostReachQueue {
     const now = this.now();
     this.lastPollAtMs = now;
     this.pollerSeen.set(pollerId, now);
+    this.streamClosedAt.delete(pollerId);
   }
 
   /**
@@ -644,6 +718,11 @@ export class HostReachQueue {
       if (orphaned) {
         this.noteOwnerGone(pending);
         this.onReoffer?.(pending.action.id, owner);
+        if (pending.noReoffer) {
+          this.map.delete(pending.action.id);
+          pending.settle(this.unreachable(pending, 'went-away'));
+          continue;
+        }
       }
       // A machine that already refused this action does not get asked twice,
       // and a routed one goes only to its current target device.
@@ -746,6 +825,11 @@ export class HostReachQueue {
       // unclaimed while an eligible machine is still listening.
       this.noteOwnerGone(pending);
       if (owner !== undefined) this.onReoffer?.(id, owner);
+      if (pending.noReoffer) {
+        this.map.delete(id);
+        pending.settle(this.unreachable(pending, 'went-away'));
+        continue;
+      }
       pending.delivered = false;
       pending.deliveredTo = undefined;
       if (!this.exhausted(pending) && this.offerToWaiter(pending)) continue;

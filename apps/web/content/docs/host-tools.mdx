@@ -162,3 +162,7 @@ That means host tools need your machine up and running AgentBox (`agentbox relay
 [`cp`](/docs/deployed-hub#copying-between-a-box-and-your-files), there is no cached fallback,
 because a same-named binary on another machine is a different program, not an older copy of the
 same one.
+
+## MCP servers on your PC
+
+An MCP server that only works on your computer (a desktop app's server, a database on `localhost`) follows the same model: the box asks, your machine runs it with its own credentials, and a grant on your machine decides. See [MCP servers](/docs/mcp-servers#servers-on-your-pc-pc-placement) and `agentbox mcp grant`.

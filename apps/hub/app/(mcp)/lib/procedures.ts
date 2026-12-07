@@ -23,6 +23,7 @@ import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { CUSTODY_UNAVAILABLE } from '@/lib/envelope';
 import { mcpStatus, testServer } from './live';
 import type { McpAuthState } from './oauth-flows';
+import { pcHostIdProblem, withPcHosts, type McpPcHostDeps } from './pc-hosts';
 import { needsAuthReason } from './upstream-hub';
 
 const PROXY_UNAVAILABLE = 'the MCP proxy is not running on this hub';
@@ -75,6 +76,20 @@ async function withAuth(rec: McpServerRecord): Promise<McpServerRecord & { auth?
   }
 }
 
+/** The machines a `pc` server may name: the skills page's list (devices + this hub's machine). */
+const pcHosts: McpPcHostDeps = {
+  async machines() {
+    const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+    if (!backend) return null;
+    return (await backend.skillMachines()).machines;
+  },
+};
+
+async function refusePcHostId(value: unknown): Promise<void> {
+  const problem = await pcHostIdProblem(value, pcHosts);
+  if (problem) throw apiError('invalid_request', problem);
+}
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
@@ -85,7 +100,8 @@ export const mcpRouter = m.router({
   list: m.list.use(withStore).handler(({ context }) =>
     mcpCall('MCP library read failed', async () => {
       const listing = await listLibrary(context.store);
-      return { ...listing, servers: await Promise.all(listing.servers.map(withAuth)) };
+      const servers = await Promise.all(listing.servers.map(withAuth));
+      return { ...listing, servers: await withPcHosts(servers, pcHosts) };
     }),
   ),
 
@@ -93,7 +109,8 @@ export const mcpRouter = m.router({
     mcpCall('MCP server read failed', async () => {
       const rec = await readMcpServer(context.store, input.name);
       if (!rec) throw apiError('not_found', `no MCP server '${input.name}'`);
-      return withAuth(rec);
+      const [withHost] = await withPcHosts([await withAuth(rec)], pcHosts);
+      return withHost!;
     }),
   ),
 
@@ -101,19 +118,22 @@ export const mcpRouter = m.router({
     // An empty or unparseable body reaches the handler as undefined, a JSON null as null.
     if (!isPlainObject(input.body)) throw apiError('invalid_request', 'body must be a JSON object');
     const { secrets, ...def } = input.body;
-    return mcpCall('MCP server write failed', () =>
-      putMcpServer(context.store, def, {
+    return mcpCall('MCP server write failed', async () => {
+      await refusePcHostId(def.pcHostId);
+      return putMcpServer(context.store, def, {
         name: input.params.name,
         ...(secrets ? { secrets } : {}),
-      }),
-    );
+      });
+    });
   }),
 
   patch: m.patch.use(withStore).handler(({ context, input }) => {
     if (!isPlainObject(input.body)) throw apiError('invalid_request', 'body must be a JSON object');
-    return mcpCall('MCP server write failed', () =>
-      patchMcpServer(context.store, input.params.name, input.body),
-    );
+    const body = input.body;
+    return mcpCall('MCP server write failed', async () => {
+      await refusePcHostId(body.pcHostId);
+      return patchMcpServer(context.store, input.params.name, body);
+    });
   }),
 
   remove: m.remove.use(withStore).handler(({ context, input }) =>

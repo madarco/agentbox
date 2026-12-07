@@ -478,7 +478,27 @@ agentbox mcp test linear           # initialize + tools/list from the hub; --jso
 agentbox mcp test fake             # a box-placement server: its definition is checked instead
 ```
 
-Both take `--local` (this machine's hub when a control box is configured) and `--url <hub>`.
+Both take `--local` (this machine's hub when a control box is configured) and `--url <hub>`. For a `pc` server, `mcp test` starts it on this PC instead, as a box would (grant check included).
+
+### MCP servers on this PC (`mcp grant`, `mcp revoke`, `mcp grants`)
+
+`agentbox mcp grant` lets a library server in `pc` placement run on this PC for boxes ([MCP servers](/docs/mcp-servers#servers-on-your-pc-pc-placement)). These commands write host-only files on this machine; they only read the library from the hub.
+
+```bash
+agentbox mcp grant <name>                      # this project's boxes; shows what runs, then asks
+agentbox mcp grant <name> --global             # every project's boxes
+agentbox mcp grant <name> --env 'KEY=$KEY'     # a PC-side env value ($NAME read at start)
+agentbox mcp grant <name> --header 'Authorization: Bearer $TOKEN'   # remote server
+agentbox mcp grant <name> --allow-env NODE_OPTIONS   # let it receive a sensitive key its definition sets
+agentbox mcp grant <name> --tool-deny 'delete_*'     # this PC's own tool policy, on top of the hub's
+agentbox mcp grant <name> --cwd-checkout       # run in the box's checkout (default: an empty folder)
+agentbox mcp grant <name> --clear-tools --clear-allow-env --no-cwd-checkout  # drop settings an earlier grant set
+agentbox mcp grant <name> --yes                # no question (scripts)
+agentbox mcp grants                            # grants that apply here; names a broken grant file
+agentbox mcp revoke <name> [--global]
+```
+
+A re-grant keeps this PC's settings from the last grant (allowed env keys, tool policy, working folder) unless a flag changes them, and lists what changed. `--local` on `grant` reads the library from this machine's hub when a control box is configured.
 
 Boxes do not receive the MCP servers from your agents' configs on the PC: your own servers reach a
 box through the hub's [MCP server library](/docs/mcp-servers) and its `servers` entry. On a

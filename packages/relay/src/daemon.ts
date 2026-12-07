@@ -5,7 +5,7 @@ import {
   readState,
   recordHostFolder,
 } from '@agentbox/sandbox-core';
-import { loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
+import { getMachineLabel, loadEffectiveConfig, tryGetMachineId } from '@agentbox/config';
 import { homedir } from 'node:os';
 import { askPrompt } from './prompts.js';
 import {
@@ -24,7 +24,11 @@ import { startPersistentBoxLoop } from './persistent-boxes.js';
 import { startQueueLoop } from './queue.js';
 import { startRetentionLoop } from './retention.js';
 import { HostReachPoller, type HostReachDecline } from './host-reach-poller.js';
-import { mirrorHostReachPrompts, type HostReachPromptClient } from './host-reach-prompts.js';
+import {
+  hostReachPromptMirror,
+  mirrorHostReachPrompts,
+  type HostReachPromptClient,
+} from './host-reach-prompts.js';
 import { HostSessionWatcher, defaultHostSinkResolver } from './history/host-watcher.js';
 import { existsSync, realpathSync } from 'node:fs';
 import { execa } from 'execa';
@@ -39,6 +43,22 @@ import {
   type CloudBoxOwner,
 } from './host-actions.js';
 import { normalizeCpParams, type CpMethod } from './cp-rpc.js';
+import {
+  createRedactor,
+  mcpForwardTimeoutMs,
+  type McpCallAudit,
+  type McpServerDef,
+  type Redactor,
+} from '@agentbox/core';
+import { collectHostSecrets } from './history/host-secrets.js';
+import { askMcpApproval, MCP_CLIENT_ID_RE } from './mcp-rpc.js';
+import {
+  encodeMcpPcResult,
+  isMcpPcMethod,
+  MCP_PC_CANCEL_METHOD,
+  MCP_PC_CLOSE_METHOD,
+} from './mcp-pc-route.js';
+import { PcMcpError, type PcMcpHost } from './pc-mcp.js';
 import type { CpRpcParams } from './types.js';
 import type { HostAction, HostActionResult } from './types.js';
 
@@ -123,6 +143,7 @@ export async function startRelayDaemon(opts: RelayDaemonOptions): Promise<RelayD
               log,
               cache: { controlPlaneUrl, adminToken: hostReachToken },
               hub,
+              ...(handle.pcMcp ? { pcMcp: handle.pcMcp } : {}),
             }),
           drainOutbox: () =>
             drainCpOutbox({
@@ -250,9 +271,12 @@ export async function executeHostReachAction(
     machineId?: () => string | undefined;
     /** A folder on this machine that is a checkout of `repoKey` (tests stub it). */
     localCheckoutOf?: (repoKey: string) => Promise<string | undefined>;
+    /** This relay's `pc`-placement MCP servers. */
+    pcMcp?: PcMcpHost;
   },
 ): Promise<HostActionResult | HostReachDecline> {
   if (isPcSkillsMethod(action.method)) return executePcSkillsReach(action, deps);
+  if (isMcpPcMethod(action.method)) return executeMcpPcReach(action, deps);
   const route = action.route;
   const repoKeyOf = deps.repoKeyOf ?? defaultRepoKeyOf;
   // A PC with its OWN record of the box, pointing at a real checkout of this
@@ -414,6 +438,180 @@ export async function executeHostReachAction(
     );
   }
   return result;
+}
+
+/**
+ * An `mcp.pc` action: one message from a box on the control box to a library
+ * MCP server in `pc` placement that runs here. Served only when routed to this
+ * machine. The grant check, the pin and the process are {@link PcMcpHost}'s;
+ * this only works out which folder of this machine the box's project is (the
+ * project grant file and the server's cwd hang off it), checked as `cp` checks
+ * it: this machine's own record of the box, else the routed folder if it is a
+ * checkout of the box's repo, else a checkout it finds itself. A folder that
+ * fails the check is not used (global grants only, neutral cwd).
+ */
+async function executeMcpPcReach(
+  action: HostAction,
+  deps: Parameters<typeof executeHostReachAction>[1],
+): Promise<HostActionResult | HostReachDecline> {
+  if (!action.route) return { decline: 'an MCP action must name the machine it is for' };
+  const host = deps.pcMcp;
+  if (!host) return { decline: 'this relay runs no MCP servers' };
+  if (action.method === MCP_PC_CLOSE_METHOD) {
+    await host.closeBox(action.boxId, { routedOnly: true });
+    return encodeMcpPcResult({ message: null });
+  }
+  if (action.method === MCP_PC_CANCEL_METHOD) {
+    const target = (action.params as { actionId?: unknown } | null)?.actionId;
+    if (typeof target === 'string') cancelMcpPcAction(target, action.boxId);
+    return encodeMcpPcResult({ message: null });
+  }
+  const p = (action.params ?? {}) as { def?: McpServerDef; message?: unknown; client?: unknown };
+  const clientId =
+    typeof p.client === 'string' && MCP_CLIENT_ID_RE.test(p.client) ? p.client : undefined;
+  const def = p.def;
+  if (!def || typeof def !== 'object' || typeof def.name !== 'string') {
+    return { exitCode: 64, stdout: '', stderr: 'mcp.pc: a server definition is required\n' };
+  }
+  const route = action.route;
+  const repoKeyOf = deps.repoKeyOf ?? defaultRepoKeyOf;
+  let folder: string | undefined;
+  // Only a folder proven to be a checkout of the box's repo: with no repo key
+  // to prove it by, none (the neutral folder, and the global grant only).
+  if (route.repoKey) {
+    const recordPath = await boxWorkspacePath(action.boxId).catch(() => undefined);
+    if (recordPath && existsSync(recordPath) && (await repoKeyOf(recordPath)) === route.repoKey) {
+      folder = recordPath;
+    } else if (route.folder && existsSync(route.folder)) {
+      if ((await repoKeyOf(route.folder)) === route.repoKey) folder = route.folder;
+    } else if (!route.folder) {
+      folder = await (deps.localCheckoutOf ?? defaultLocalCheckoutOf)(route.repoKey);
+    }
+  }
+  // An ask is this PC's confirm, mirrored to the hub's approvals like a `cp`
+  // one. Only the box's origin PC applies its `autoApproveSafeHostActions`; this
+  // PC has no record of the box's other settings, so it asks rather than guess.
+  const isOrigin =
+    route.role === 'origin' &&
+    route.box?.originMachineId !== undefined &&
+    route.box.originMachineId === (deps.machineId ?? tryGetMachineId)();
+  // Each ask carries its own mirror: several MCP calls of one box run at once,
+  // and the box's single mirror slot belongs to its `cp` / git confirms.
+  const mirror = deps.hub
+    ? hostReachPromptMirror({
+        subscribers: deps.subscribers,
+        boxId: action.boxId,
+        actionId: action.id,
+        client: deps.hub,
+        log: deps.log,
+      })
+    : undefined;
+  let audit: McpCallAudit | undefined;
+  let label: string | undefined;
+  try {
+    label = getMachineLabel();
+  } catch {
+    label = undefined;
+  }
+  const cancel = startMcpPcAction(action.id, action.boxId);
+  try {
+    const message = await host.handle(
+      {
+        boxId: action.boxId,
+        def,
+        message: p.message,
+        ...(folder ? { folder } : {}),
+        routed: true,
+        ...(clientId ? { clientId } : {}),
+        ...(route.box?.name ? { boxName: route.box.name } : {}),
+        ...(label ? { machineLabel: label } : {}),
+        approve: (req) =>
+          askMcpApproval(deps.prompts, deps.subscribers, action.boxId, req, {
+            autoApproveSafe: isOrigin && route.box?.autoApproveSafeHostActions === true,
+            ...(mirror ? { mirror } : {}),
+          }),
+        // The summary goes to the hub's approvals: this PC's secrets come out first.
+        redact: pcRedact,
+        audit: (rec) => {
+          audit = rec;
+        },
+      },
+      AbortSignal.any([AbortSignal.timeout(mcpForwardTimeoutMs(def)), cancel.signal]),
+    );
+    return encodeMcpPcResult({ message, ...(audit ? { audit } : {}) });
+  } catch (err) {
+    const error =
+      err instanceof PcMcpError
+        ? { code: err.code, message: err.message }
+        : { code: -32603, message: err instanceof Error ? err.message : String(err) };
+    return encodeMcpPcResult({ error, ...(audit ? { audit } : {}) });
+  } finally {
+    runningMcpPc.delete(action.id);
+    noteFinished(action.id);
+  }
+}
+
+/** `mcp.pc` actions running here, by action id, so `mcp.pc.cancel` can stop one. */
+const runningMcpPc = new Map<string, { boxId: string; ctrl: AbortController }>();
+/**
+ * Cancels that arrived before their action (they run side by side), by action
+ * id. Bounded: a cancel names an id the hub minted, so a flood from a hub, or
+ * cancels for actions that never come, cannot grow it.
+ */
+const earlyMcpPcCancels = new Map<string, { boxId: string; at: number }>();
+/** Actions that already ended here, so a late cancel for one is not kept. */
+const finishedMcpPc = new Set<string>();
+const EARLY_CANCEL_KEEP_MS = 15 * 60_000;
+const MAX_EARLY_CANCELS = 256;
+const MAX_FINISHED_KEPT = 256;
+const MAX_ACTION_ID = 128;
+
+function noteFinished(actionId: string): void {
+  finishedMcpPc.add(actionId);
+  if (finishedMcpPc.size > MAX_FINISHED_KEPT) {
+    finishedMcpPc.delete(finishedMcpPc.values().next().value!);
+  }
+}
+
+function startMcpPcAction(actionId: string, boxId: string): AbortController {
+  const ctrl = new AbortController();
+  runningMcpPc.set(actionId, { boxId, ctrl });
+  const early = earlyMcpPcCancels.get(actionId);
+  if (early && early.boxId === boxId) {
+    earlyMcpPcCancels.delete(actionId);
+    ctrl.abort();
+  }
+  return ctrl;
+}
+
+/** Stop a running `mcp.pc` action of `boxId`, or remember the cancel for it. */
+export function cancelMcpPcAction(actionId: string, boxId: string): void {
+  if (actionId.length === 0 || actionId.length > MAX_ACTION_ID) return;
+  const running = runningMcpPc.get(actionId);
+  if (running) {
+    if (running.boxId === boxId) running.ctrl.abort();
+    return;
+  }
+  if (finishedMcpPc.has(actionId)) return;
+  const now = Date.now();
+  for (const [id, e] of earlyMcpPcCancels) {
+    if (now - e.at > EARLY_CANCEL_KEEP_MS) earlyMcpPcCancels.delete(id);
+  }
+  if (earlyMcpPcCancels.size >= MAX_EARLY_CANCELS) {
+    earlyMcpPcCancels.delete(earlyMcpPcCancels.keys().next().value!);
+  }
+  earlyMcpPcCancels.set(actionId, { boxId, at: now });
+}
+
+let pcRedactor: { at: number; redactor: Redactor } | null = null;
+
+/** This PC's host secrets out of an approval summary (refreshed every 5 min). */
+async function pcRedact(bytes: Uint8Array): Promise<Uint8Array> {
+  if (!pcRedactor || Date.now() - pcRedactor.at > 5 * 60_000) {
+    const secrets = await collectHostSecrets().catch(() => []);
+    pcRedactor = { at: Date.now(), redactor: createRedactor({ secrets }) };
+  }
+  return pcRedactor.redactor.redact(bytes).bytes;
 }
 
 /**

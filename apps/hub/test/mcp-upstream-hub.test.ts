@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  mcpApprovalBudgetMs,
   putMcpServer,
   readMcpServer,
   type FetchLike,
@@ -16,7 +17,7 @@ import {
 } from '@agentbox/core';
 import { FsCustodyStore } from '@agentbox/relay';
 import { McpOAuthFlows } from '../app/(mcp)/lib/oauth-flows';
-import { McpHubProxy, approvalBudgetMs, boxCapabilities } from '../app/(mcp)/lib/upstream-hub';
+import { McpHubProxy, boxCapabilities } from '../app/(mcp)/lib/upstream-hub';
 import { mcpStatus, testServer } from '../app/(mcp)/lib/live';
 import { mcpCallbackBase } from '../app/(mcp)/lib/wire';
 
@@ -338,8 +339,8 @@ describe('McpOAuthFlows', () => {
   });
 
   it('leaves the call time to run after a late approval', () => {
-    expect(approvalBudgetMs(300_000)).toBe(240_000);
-    expect(approvalBudgetMs(10_000)).toBe(5_000);
+    expect(mcpApprovalBudgetMs(300_000)).toBe(240_000);
+    expect(mcpApprovalBudgetMs(10_000)).toBe(5_000);
   });
 });
 

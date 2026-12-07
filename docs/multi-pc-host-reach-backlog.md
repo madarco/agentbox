@@ -44,6 +44,16 @@ hub sign-in `…/{agent}/{id}/login` + `…/login/code`) take any authenticated
 caller, with no device or owner gate: a device can renew, replace or remove the
 hub's subscriptions. Fix with Stage 2's users: only the owner manages accounts.
 
+### An ownerless box's origin machine vouches for nothing
+
+A box's `originMachineId` comes from whoever created it, so for a box with no
+`ownerUserId` it proves nothing about which PC is "its own". `cp` and host
+tools still route an ownerless box to its claimed origin. MCP servers in `pc`
+placement (`docs/mcp-servers-plan.md`, Phase 3) refuse ownerless boxes on a
+control box outright, since they run a program on that PC; the same rule (or an
+origin proven at registration) should apply to the other host-reach methods
+before teams use them.
+
 ## Remaining from review item 7 (double execution on re-offer)
 
 - **Mostly pre-existing**: an owner PC partitioned for longer than

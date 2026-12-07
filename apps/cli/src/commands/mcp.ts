@@ -3,6 +3,7 @@ import { runMcpStdioBridge, type McpForward } from '@agentbox/core';
 import { resolveHubApiTarget } from './control-plane.js';
 import { mcpLoginCommand, mcpTestCommand } from './mcp-hub.js';
 import { addMcpLibraryCommands, runMcpTui } from './mcp-library.js';
+import { mcpGrantCommand, mcpGrantsCommand, mcpRevokeCommand } from './mcp-pc.js';
 
 /** A tool call reads the hub's store; anything slower is a hub that is not there. */
 const REQUEST_TIMEOUT_MS = 60_000;
@@ -77,4 +78,9 @@ export const mcpCommand = new Command('mcp')
   });
 
 addMcpLibraryCommands(mcpCommand);
-mcpCommand.addCommand(mcpLoginCommand).addCommand(mcpTestCommand);
+mcpCommand
+  .addCommand(mcpLoginCommand)
+  .addCommand(mcpTestCommand)
+  .addCommand(mcpGrantCommand)
+  .addCommand(mcpRevokeCommand)
+  .addCommand(mcpGrantsCommand);

@@ -67,6 +67,14 @@ export {
   type PcSkillsInstallParams,
   type PcSkillsMethod,
 } from './pc-skills.js';
+export {
+  PcMcpError,
+  PcMcpHost,
+  pcGrantToolGate,
+  type PcMcpCall,
+  type PcMcpHostOptions,
+} from './pc-mcp.js';
+export { isMcpPcMethod, MCP_PC_CLOSE_METHOD, MCP_PC_METHOD } from './mcp-pc-route.js';
 export { SseFrameReader, type SseFrame } from './sse-read.js';
 export {
   cpCacheKey,

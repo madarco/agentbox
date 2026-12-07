@@ -5,7 +5,8 @@
 > Phase 1 (library, seed, `box` placement, the leak closed) done: see "Phase 1
 > implementation notes". Phase 2 (`hub` placement) done apart from the web
 > drawer, which waits for Phase 1b's page: see [Phase 2 implementation notes](#phase-2-implementation-notes).
-> Phases 1b and 3-6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
+> Phase 3 (`pc` placement) in review: [Phase 3 implementation notes](#phase-3-implementation-notes).
+> Phases 1b and 4-6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
 
 ## Goal
 
@@ -900,7 +901,7 @@ it is not on nightly, Phase 2 ships the routes and the approvals label only.
 review and the live check:
 
 - An approval waits at most the forward timeout less the call's own time
-  (`approvalBudgetMs`: the smaller of 60 s and half the timeout is kept for the
+  (`mcpApprovalBudgetMs` in core: the smaller of 60 s and half the timeout is kept for the
   call), so a late yes does not leave the upstream call to be cut off. A server
   whose tools are routinely asked about wants a larger `timeoutMs`.
 - A session open is shared by the messages that arrive meanwhile, on its own
@@ -917,3 +918,237 @@ review and the live check:
   `examples/mcp-oauth-mock/box-proxy.mjs`, a stand-in for Phase 1's `servers`
   entry, registered in claude by hand.
 
+## Phase 3 implementation notes
+
+Written before coding (2026-12-07); kept current as the work lands. Phase 1
+(`feat/mcp-p1`, the box's `servers` aggregator) and Phase 2 (`feat/mcp-p2`, the
+hub upstream client and the tool policy module) are not merged, so Phase 3
+builds on 2a only and marks each seam.
+
+**One PR** (`feat/mcp-p3`): the `pc` handler, the PC relay's server
+processes, `mcp.yaml` grants, `agentbox mcp grant` / `mcp test`, the API side of
+the `PC <device>` placement, docs.
+
+**The relay-side `pc` handler** (`packages/relay/src/mcp-pc-route.ts`), the
+`pc` entry of `McpRouteDeps.handlers`, built per box in `server.ts` `mcpRpc`, so
+docker `/rpc` and the cloud executor (`executeCloudAction` → `deps.mcp`) both
+get it with no second copy. It decides where the server runs; the box only ever
+names the server:
+
+- **The target PC** is `def.pcHostId`, else the box's `originMachineId`. Nothing
+  in the box's params can change it. On a hub with users the target must be a
+  computer of the box's owner, or the box's own origin while that is not
+  someone else's; an ownerless box, or a computer of nobody, reaches no other
+  PC. No target at all is refused naming `pcHostId`.
+- **A local hub** (no host-reach queue: the relay runs on the PC) runs it
+  in-process when the target is this machine (or there is no origin recorded:
+  a local docker box's origin is this machine by construction), and refuses
+  naming the PC when the server is pinned to another machine: a local hub
+  cannot reach other PCs.
+- **A control box** parks `mcp.pc {server, def, message}` on the
+  `HostReachQueue`, routed to that one device (`role: 'origin'` when it is the
+  box's origin, its checkout from the checkouts registry as `folder`), exactly
+  as `tool.run` does. **Offline fails at once:** before parking, the handler
+  asks the queue whether that device is present (`HostReachQueue.isDevicePresent`,
+  new: an open stream, or a poll within the reach window from a poller whose
+  stream has not just closed: a PC that shuts its relay down is offline at
+  once, not after the 60 s window, while a live PC reconnects in milliseconds);
+  absent, it answers `-32001` "MCP server '<name>' runs on PC '<label>', which
+  is offline" without waiting for the grace window. A device that goes away mid-call is the
+  queue's `went-away`, also answered with the PC named. The router's per-server
+  timeout still caps the whole call.
+- **Box destroy:** `/admin/forget-box` closes the box's processes on this
+  machine, and on a control box parks `mcp.pc.close {boxId}` for every device
+  it routed that box's `pc` servers to, connected or not (the queue holds it
+  for its grace window; idle reaping covers a PC that stays away longer).
+
+**The PC side** (`packages/relay/src/pc-mcp.ts`), one `PcMcpHost` per relay
+process (created in `startRelayServer`, exposed on the handle, closed with it),
+used by the local path and by the daemon's `executeHostReachAction` for
+`mcp.pc` / `mcp.pc.close`. The host-reach poller runs `mcp.*` actions beside
+its sequential queue, not in it: an MCP call can be long and opens no confirm
+here, and holding a `cp` confirm behind it (or the reverse) would stall both.
+
+1. **Grant check first, re-read every call** (below). Ungranted: `-32601`
+   naming the exact `agentbox mcp grant <name>` command to run on that PC (with
+   `--global` as the alternative when no project folder is known).
+2. **The pin.** A grant records what the user approved: transport, command,
+   args, url and the literal env values (`mcpGrantPin`). The PC compares the
+   definition the hub sent with the pin and refuses on any difference ("the
+   definition changed since it was granted: run `agentbox mcp grant` again").
+   Without this a hub admin, or anyone who can write the library, could turn a
+   granted `figma` into any command on the PC.
+3. **Tool policy:** `tools.deny` and `tools.allow` (globs `*` `?`) applied on
+   `tools/list` (dropped) and `tools/call` (an `isError` tool result "refused by
+   the server's tool policy"). `confirm`, annotations, approvals and audit are
+   one named seam, `pcToolGate`, which Phase 2's policy module replaces when it
+   merges (it then also asks through the box's prompt mailbox, mirrored to the
+   hub like a `cp` confirm). Done after #694 merged: see "Review of #695" below.
+4. **Stdio servers:** one process per `(box, server)`, keyed also by the def's
+   `version` (a changed definition restarts it). Spawned `detached` (its own
+   process group, so `npx` children die with it; the group is killed when the
+   leader exits on its own too). Env (changed in review): not the relay's whole
+   env, since the relay may be the hub process holding its database URL, git
+   credential wiring and tokens, but a small allowlist (`PATH`, `HOME`, locale,
+   `TMPDIR`, desktop session, proxies, runtime homes), plus the PC's values of
+   the keys the definition marks `{secret}`, plus the definition's literal env,
+   plus the grant's `env`. Definition `{secret}` values are **not** resolved
+   from the hub for `pc` placement: hub secrets never travel to a PC. cwd: the box's host checkout when there is one (the PC's own record
+   of the box, else the routed `folder` after checking it is a checkout of the
+   box's repo, as `cp` does), else `~/.agentbox/mcp/cwd` (an empty dir).
+   stderr goes to the relay log only, never to the box (it may print env).
+5. **The relay is the MCP client of that process.** Request ids are remapped
+   (several agent sessions of one box share the process). The first box
+   `initialize` is forwarded with `capabilities` replaced: `roots` only when
+   there is a checkout, nothing else (Phase 0: no sampling, no elicitation);
+   later `initialize`s are answered from the cached result, and
+   `notifications/initialized` is forwarded once. Server requests are answered
+   at once: `roots/list` with the checkout as a `file://` root, anything else
+   `-32601`. Server notifications are dropped (no return stream).
+6. **Remote servers in `pc` placement** (a localhost url, a server on the PC's
+   network): the PC relay is the MCP client, Streamable HTTP only (POST, JSON or
+   SSE answer, `Mcp-Session-Id`), one session per `(box, server)`. **Headers
+   come from the PC side:** the definition's literal headers plus the grant's
+   `headers`, where a value `$NAME` / `${NAME}` is read from the PC relay's env
+   at call time. A grant file is host-only, so a token written there never
+   leaves the PC; hub `{secret}` headers are ignored for the same reason as
+   env. The legacy SSE transport is refused with a clear error; when Phase 2
+   merges, its `McpUpstreamSession` replaces this small client (backlog).
+7. **Reaping:** idle 10 min (sweep every 60 s), `closeBox` on destroy, all on
+   relay stop (SIGTERM to the group, SIGKILL after 3 s, and a synchronous
+   SIGKILL of every group on process exit). A process that exits on its own
+   fails its in-flight calls at once (`-32603` "exited with code N") and is
+   respawned on the next call.
+
+**Grants** (`packages/config/src/mcp-grants.ts`, modelled on `tools.ts`):
+`~/.agentbox/projects/<hash>/mcp.yaml` and `~/.agentbox/mcp.yaml`, project
+over global on a name collision:
+
+```yaml
+servers:
+  figma:
+    pin: { transport: stdio, command: npx, args: [-y, figma-mcp], env: {} }
+    env: { FIGMA_TOKEN: $FIGMA_TOKEN }     # optional, PC-side values
+    headers: { Authorization: Bearer ${LOCAL_TOKEN} }   # optional, remote only
+    approvedAt: 2026-12-07T10:00:00Z
+```
+
+Unlike `tools.yaml`, a parse error does not read as "no grants": the call
+fails naming the broken file, so a typo never looks like a revoked grant and
+never silently falls back to the other file. Written `0600`.
+
+**CLI** (`apps/cli/src/commands/mcp.ts`), host-only, never through the hub's
+write routes: `agentbox mcp grant <name> [--global]` reads the definition from
+the hub (`GET /api/v1/mcp/servers/{name}`, read-only), shows what will run, and
+writes the pin; `mcp revoke <name> [--global]`; `mcp grants` (renamed in
+review from `grant rm` / `grant ls`, which collided with server names). `mcp test
+<name>` for a `pc` server runs locally: grant check, spawn, `initialize` +
+`tools/list`, prints the server info and tool count, closes. Other placements
+point at the hub test route (Phase 2). Unknown flags are refused (commander's
+default), and `--global` is the only scope flag.
+
+**API side of `PC <device>`** (the Settings page itself is Phase 1b): `GET
+/mcp/servers` and `GET /mcp/servers/{name}` carry `pcHost: {id, label, online,
+self}` for a `pc` server (from the enrolled devices and the queue's presence,
+or the hub's own machine), so the row can show "MacBook offline"; `PUT` /
+`PATCH` refuse a `pcHostId` that is not an enrolled, non-revoked device or the
+hub's own machine. The device picker reuses `GET /skill-machines`. Both live in
+the `(mcp)` slice with a narrow deps object; `hub-backend.ts` is untouched.
+
+**Review of #695 (as built, after #694 merged).**
+
+- **Phase 2's policy on the `pc` path.** The PC runs `resolveToolPolicy` (the
+  definition's `tools`, with the tool's annotations from the session's last
+  `tools/list`), after this PC's own `tools.allow` / `tools.deny` from the grant,
+  which the hub cannot loosen (`pcGrantToolGate`). An ask goes to the box's
+  `scope.approve` on a local hub; on a PC serving a control box it is a confirm in
+  the PC's prompt mailbox mirrored to the hub's approvals (only the box's origin
+  PC applies `autoApproveSafeHostActions`; nobody to ask is a no). Each call
+  yields one `McpCallAudit` (core), recorded through `RelayServerOptions.mcpAudit`
+  in the hub's call ring and the box's `mcp-call` event; from a PC it rides back
+  in the `mcp.pc` result. `mcpApprovalBudgetMs` moved to core for both
+  placements. `resources/*`, `prompts/*` and `completion/*` are forwarded
+  unchecked, documented as for `hub`. A client notification other than
+  `initialized` / `cancelled` is dropped (a `tools/call` without an id would skip
+  the gate).
+- **The pin grew:** the secret env key names, literal and secret header names,
+  and the tool policy, so a hub edit cannot hand the server another PC variable
+  or loosen its policy without a new grant. Keys that change how a program loads
+  or what it reaches (`SSH_AUTH_SOCK`, `NODE_OPTIONS`, `GIT_CONFIG_*`, `LD_*`,
+  `DYLD_*`, ...) are refused unless the grant lists them in `allowEnv`
+  (`--allow-env`). A grant file with an unknown key is broken, and a broken file
+  is reported to the box as "a grant file is broken" only; the detail is logged
+  on the PC and shown by `agentbox mcp grants`. The ungranted error names the
+  project, not the checkout path.
+- **cwd:** an empty per-server folder (`~/.agentbox/mcp/cwd/<server>`) by
+  default, because the checkout's box-written files (`.npmrc`, `node_modules/.bin`,
+  `uv.toml`) can change what a pinned `npx` / `uvx` runs; the grant's
+  `cwd: checkout` (`--cwd-checkout`) opts in. The checkout is still the root.
+- **Routed sessions** (`PcMcpCall.routed`) are never closed by the box-exists
+  sweep, whose store does not hold a control box's boxes. The reaper skips a
+  session with a call in flight, and `lastUsed` moves on completion.
+- **Caps:** 32 sessions and 16 in-flight messages per PC, with a clear error.
+- **Timeouts:** the router's signal withdraws the parked `mcp.pc` action
+  (`HostReachQueue.request({signal})`), and a `tools/call` is never re-offered to
+  a restarted relay (`noReoffer`): it settles as `went-away`.
+- **Routing:** on a control box an ownerless box reaches no PC, and the control
+  box's own machine is never the PC.
+- **CLI:** `mcp grant`, `mcp revoke`, `mcp grants` (no subcommand of `grant`
+  can collide with a server name), arguments shell-quoted and literal env values
+  shown, extra positionals refused. `mcp test` (Phase 2's) starts a `pc` server
+  on this PC instead of asking the hub.
+
+**Review of #695, round 2.**
+
+- **The PC re-validates the definition** with core's `parseMcpServerInput`
+  (placement must be `pc`) before it pins, spawns or reads anything; `spawn`
+  gets a copied string argv and options built by the PC only. A hub-sent `args`
+  object would otherwise have become spawn's options (and been left out of the
+  pin).
+- **Approval mirrors are per prompt for MCP.** `PendingPrompts.add` /
+  `askPrompt` take a `mirror` for one prompt; a PC's MCP ask passes its own
+  (`hostReachPromptMirror`, tied to its action), so asks running side by side
+  never take each other's mirror and the box's slot stays with `cp` / git
+  confirms. The summary is redacted with the PC's host secrets first.
+- **An empty `allow` is pinned** (it allows no tool), in the definition and in
+  the grant's own policy.
+- **Cancel:** a withdrawn action that a PC already took gets an
+  `mcp.pc.cancel {actionId}` (`onWithdrawnDelivered`); the PC aborts it, or
+  remembers a cancel that arrives first. A box `notifications/cancelled` aborts
+  a `tools/call` in progress, approval wait included. A session replaced by a
+  new definition (`version` changes on any secret rotation) is retired: its
+  calls finish, then it closes.
+- **`tools/list` paging:** the session's tool map follows the box's pages, and a
+  call for an unknown tool relists every page (up to 20).
+- **Re-grant** keeps `allowEnv`, `tools` and `cwd` unless a flag changes them
+  (`--clear-allow-env`, `--clear-tools`, `--no-cwd-checkout`) and says what
+  changed.
+- **Smaller:** the work-folder error keeps the PC's paths in its log; more
+  sensitive env keys (`PATH`, `NODE_PATH`, `PYTHONPATH`, `npm_config_*`,
+  `GIT_SSH_COMMAND`, `JAVA_TOOL_OPTIONS`); `mcp test` refuses a server pinned
+  to another PC; a control box with no machine id refuses `pc` routing.
+
+**Review of #695, round 3.**
+
+- **Client ids.** `mcp.message` takes an optional `client` (`[A-Za-z0-9_-]{1,64}`),
+  carried by the router (`McpProxyHandler` opts), `mcp.pc` and `PcMcpCall`; the
+  PC keys in-flight calls and cancels by client and request id, so two agent
+  clients of one box sharing a server session cannot cancel each other's calls.
+  The box side sends it from Phase 1's `relayConnection` (one id per connection).
+- **Cancels** skip the in-flight cap, the grant check and session lookup: they
+  only stop a call in the session holding it (current or retired). Early cancels
+  on the PC are bounded (256, ids up to 128 chars), matched on `boxId`, and a
+  cancel for an action that already ended is dropped. An HTTP-wire call that is
+  aborted sends the upstream `notifications/cancelled`.
+- **Sessions** are fingerprinted on the PC-parsed pin (plus `timeoutMs`), not
+  the hub's `version`: a secret rotation the PC never sees keeps the process.
+- **Re-grant** across a pin change drops `allowEnv` and prints the pin diff
+  (with `-y` too); `--tool-allow` / `--tool-deny` change only their own list.
+- **Smaller:** `handle()` refuses a definition pinned to another PC;
+  `mcp.pc.close` closes only routed sessions; with no repo key in the route the
+  PC uses no folder (neutral dir, global grant only).
+
+**What is left for later:** the web parts (Add server modal placement and
+device, drawer, the offline row), Phase 2's `McpUpstreamSession` for `pc`
+remote servers (legacy SSE, OAuth), and a PC-side `roots/list_changed`; the
+rest is in `mcp-servers-backlog.md`.

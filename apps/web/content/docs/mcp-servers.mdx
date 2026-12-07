@@ -11,7 +11,7 @@ Each server has a **placement**, which decides where it runs and where its crede
 | --------- | ------------------------------------------- | ---------------------------------------------- | ----------------------- |
 | `box`     | portable stdio servers (`npx`, a binary)    | in the box                                     | yes, that server's only |
 | `hub`     | remote servers (HTTP or SSE), OAuth servers | upstream, called by the hub with the real auth | no                      |
-| `pc`      | servers that only work on your computer     | on your PC (coming soon)                       | no                      |
+| `pc`      | servers that only work on your computer     | on your PC, started by your AgentBox relay     | no                      |
 
 ## How a box gets its servers
 
@@ -73,6 +73,8 @@ agentbox mcp add db --json '{"command":"npx","args":["-y","@acme/db-mcp"]}' --pl
 agentbox mcp test fake           # a box server: every key set, a command the image has
 agentbox mcp test notion         # a hub server: started from the hub (see below)
 agentbox mcp login notion        # a hub server's OAuth login (see below)
+agentbox mcp test figma          # a pc server: started on this PC, grant check included
+agentbox mcp grant figma         # let a pc server run on this PC (see below)
 agentbox mcp rm fake [-y]
 ```
 
@@ -195,6 +197,95 @@ The policy and the approvals cover tool calls. The other requests an agent can s
 ### Audit
 
 Every forwarded tool call is recorded with the box, the tool, the decision and the duration, never its arguments or result: on the box's event stream and at `GET /api/v1/mcp/servers/{name}/calls`.
+
+## Servers on your PC (`pc` placement)
+
+Some servers make sense only on your own machine: a desktop app's local server (Figma, Blender, an Office add-in), 1Password, a database on your `localhost`, a filesystem server pointed at your folders. With placement `pc`, the agent in the box calls the server as if it were local, and your PC runs it.
+
+<Callout title="HOW IT WORKS">
+  The agent sends `tools/call` to its MCP entry in the box, which forwards the message over the
+  box's relay channel. On a local hub the relay is on your PC already and runs the server itself. On
+  a [deployed hub](/docs/deployed-hub), the hub parks the message for your PC, exactly as it does
+  for [host tools](/docs/host-tools), and your PC's relay runs the server and sends the answer back.
+  The box never holds the server's credentials, and never chooses which PC runs it.
+</Callout>
+
+### Add it and pick the PC
+
+Add the server to the library with placement `pc` (from the `agentbox mcp` table, or by hand):
+
+```bash
+agentbox mcp add figma --json '{"command":"npx","args":["-y","figma-developer-mcp","--stdio"]}' --placement pc
+```
+
+By default the server runs on the PC each box was created from. To pin it to one machine, set `pcHostId` to an id from `GET /api/v1/skill-machines` (an enrolled PC, or the hub's own machine when the hub runs on a PC). The hub refuses an id it does not know, and `GET /api/v1/mcp/servers` reports the pinned PC with `pcHost: {id, label, online}`.
+
+On a deployed hub, a box reaches a PC only when it has an owner (it was created by a signed-in person) and the PC is that person's, or the computer the box was created from. A deployed hub never runs a `pc` server on its own machine.
+
+### Grant it on the PC
+
+A server in the library is only a request. It runs on a PC only after **that PC** grants it, like a [host tool](/docs/host-tools#granting-a-tool). On the PC, in the project folder:
+
+```bash
+agentbox mcp grant figma            # this project's boxes
+agentbox mcp grant figma --global   # every project's boxes
+agentbox mcp grants                 # what applies here
+agentbox mcp revoke figma
+```
+
+`grant` reads the definition from the hub, shows everything that will run and what it receives, and asks before it writes (`--yes` skips the question). The grant lives in a file on that PC only: `~/.agentbox/projects/<project>/mcp.yaml`, or `~/.agentbox/mcp.yaml` for `--global`. The relay reads it again on every call, so a grant or a revoke applies at once.
+
+Your PC checks the definition's shape itself (the same rules as the hub's library) before it pins or starts anything, and refuses one it does not accept. The grant **pins** the definition as you saw it: the command and its arguments, the url, the literal env and header values, the names of the env keys it takes from your PC, and its tool policy (an empty `allow` list, which allows no tool, counts as a policy). If any of them changes on the hub, your PC refuses to run it until you grant it again, so nobody who can edit the library can turn a granted server into a different program, hand it another of your variables, or loosen its policy.
+
+Some env keys change how a program loads or what it can reach beyond its own configuration: `PATH`, `NODE_PATH`, `PYTHONPATH`, `NODE_OPTIONS`, `JAVA_TOOL_OPTIONS`, `npm_config_*`, `SSH_AUTH_SOCK`, `GIT_SSH_COMMAND`, `GIT_CONFIG_*`, `LD_*`, `DYLD_*` and a few more. A server whose definition sets one runs only when the grant names it: `agentbox mcp grant figma --allow-env NODE_OPTIONS`.
+
+Granting again keeps this PC's own settings from the last grant (allowed env keys, tool policy, working folder) unless you pass a flag that changes them (`--allow-env`, `--clear-allow-env`, `--tool-allow` / `--tool-deny`, `--clear-tools`, `--cwd-checkout` / `--no-cwd-checkout`); `grant` lists what it kept and what changed, `--yes` included. When the definition itself changed, the sensitive env keys you allowed before are not carried over: pass `--allow-env` again.
+
+Without a grant, the agent gets an error that names the PC, the project and the exact command to run there. A grant file that does not parse (or has a key it does not know) fails every call on that PC; the box is told only that a grant file is broken, and `agentbox mcp grants` on the PC names the file and the problem.
+
+### What the server gets on your PC
+
+- **Only the env it needs.** A stdio server starts with a small base from your AgentBox relay's env (`PATH`, `HOME`, `USER`, `SHELL`, the locale, `TMPDIR`, the desktop session variables, the proxy variables, and runtime homes such as `NVM_DIR`), plus the literal values in its definition. Nothing else of your relay's env reaches it. Secret values stored on the hub are **not** sent to your PC: for an env key the definition marks as a secret, your PC supplies the value, from the relay's env of the same name or from the grant:
+
+  ```bash
+  agentbox mcp grant figma --env FIGMA_API_KEY='$FIGMA_API_KEY'
+  ```
+
+  A value with `$NAME` or `${NAME}` is read from the relay's env each time the server starts, so the token itself does not have to be in the file. The file is written `0600`.
+
+- **An empty folder of its own.** It runs in `~/.agentbox/mcp/cwd/<server>`, not in your checkout: a box can change the checkout's files (`.npmrc`, `node_modules/.bin`, `uv.toml`), and those can change what a pinned `npx` or `uvx` runs. The checkout is still offered as the server's root, so a filesystem server that asks for its roots gets it. A server that needs to run in the checkout gets it with `--cwd-checkout`.
+- **One process per box.** Each box gets its own process of each server, and a PC runs at most 32 of them and 16 calls at once (past that, a call fails saying so). A process stops after 10 idle minutes (never in the middle of a call), when the box is destroyed, and when the relay stops; the next call starts it again.
+- **Remote servers on your network** (a `localhost` url): your PC's relay is the client. Their headers come from the PC side too, with `--header 'Authorization: Bearer $TOKEN'`. Only the Streamable HTTP transport is supported in `pc` placement.
+
+Its standard error output stays in your relay's log and is never sent to the box.
+
+### Tool policy and approvals
+
+A `pc` server gets the same [tool policy](#tool-policy-and-approvals) as a `hub` server, applied on your PC, plus your PC's own lists, which the hub cannot loosen:
+
+```bash
+agentbox mcp grant figma --tool-deny 'delete_*' --tool-allow 'get_*'
+```
+
+A tool must pass both. An ask is an approval labelled `mcp <server>.<tool>`: on a local hub it is the box's, as for any host action; on a deployed hub your PC raises it, and it shows both on your PC and in the hub's approvals. A call is audited the same way, at `GET /api/v1/mcp/servers/{name}/calls`.
+
+As for `hub` servers, the policy covers tool calls only: `resources/read`, `prompts/get` and `completion/complete` are forwarded as they are. A notification a box sends (anything but `notifications/initialized` and `notifications/cancelled`) is dropped, so a tool call cannot skip the policy by leaving out its id.
+
+### Check it
+
+```bash
+agentbox mcp test figma
+```
+
+on the PC starts the server there the way a box would, grant check included, and lists its tools.
+
+### When the PC is off
+
+A call fails at once with an error that names the PC ("runs on PC 'MacBook', which is offline"). It never waits for a timeout. Start AgentBox on that PC (any `agentbox` command starts the relay) and call again. A call that times out is withdrawn: a PC that has not taken it never runs it, a PC that has is told to stop it, and a tool call a PC already took is never handed to it again after its relay restarts. A box that cancels a call (`notifications/cancelled`) stops it too, even while it waits for an approval, which is then withdrawn. When the hub changes the server's definition (a rotated key, say), calls already running finish on the old process before it stops.
+
+### What a hub admin can do with your grants
+
+A grant lets anyone who can edit the hub's library, and any box bound to the server, run that pinned server on your PC, for any box of the granted project (or any project, for `--global`) that the hub routes to you, with the checkout the hub names as its root. They cannot change what runs, what it receives or its policy without your new grant. Grant `--global` only servers you would let any of your boxes use.
 
 ## API
 
