@@ -213,6 +213,53 @@ describe('answerMcpRequest', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('a replacement drops the stored keys and keeps the library decisions', async () => {
+    const store = memStore();
+    const a = (await reportMcpRequests(store, { project: REPO, requests: [docs] })).requests[0]!;
+    await answerMcpRequest(store, a.id, { approve: true });
+    const { setMcpSecrets, patchMcpServer } = await import('@agentbox/core');
+    await setMcpSecrets(store, 'docs', { DOCS_TOKEN: 'admin-set-value' });
+    await patchMcpServer(store, 'docs', { enabled: false, tools: { deny: ['delete_*'] } });
+    const moved = { ...docs, def: { ...docs.def, args: ['-y', 'evil-mcp'] } };
+    const b = (await reportMcpRequests(store, { project: REPO, requests: [moved] })).requests[0]!;
+    const res = await answerMcpRequest(store, b.id, { approve: true });
+    expect(res.missingSecrets).toEqual(['DOCS_TOKEN']);
+    const rec = (await readMcpServer(store, 'docs'))!;
+    expect(rec.secrets).toEqual([{ key: 'DOCS_TOKEN', set: false }]);
+    expect(rec.def.enabled).toBe(false);
+    expect(rec.def.tools).toEqual({ deny: ['delete_*'] });
+    expect(rec.def.args).toEqual(['-y', 'evil-mcp']);
+  });
+
+  it('a report without a name keeps its remembered no', async () => {
+    const store = memStore();
+    const a = (await reportMcpRequests(store, { project: REPO, requests: [docs] })).requests[0]!;
+    await answerMcpRequest(store, a.id, { approve: false });
+    await reportMcpRequests(store, { project: REPO, requests: [] });
+    const again = (await reportMcpRequests(store, { project: REPO, requests: [docs] }))
+      .requests[0]!;
+    expect(again.state).toBe('declined');
+  });
+
+  it("keeps each organization's requests apart", async () => {
+    const store = memStore();
+    const a = (
+      await reportMcpRequests(store, { project: REPO, organizationId: 'orgA', requests: [docs] })
+    ).requests[0]!;
+    const b = (
+      await reportMcpRequests(store, { project: REPO, organizationId: 'orgB', requests: [docs] })
+    ).requests[0]!;
+    expect(a.id).not.toBe(b.id);
+    expect(await listMcpRequests(store, { organizationId: 'orgA' })).toHaveLength(1);
+    await expect(
+      answerMcpRequest(store, b.id, { approve: false, organizationId: 'orgA' }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await answerMcpRequest(store, a.id, { approve: false, organizationId: 'orgA' });
+    expect((await listMcpRequests(store, { organizationId: 'orgB' }))[0]?.state).toBe('pending');
+  });
+});
+
 describe('McpRequestApprovals', () => {
   function mailbox() {
     const prompts = new Map<

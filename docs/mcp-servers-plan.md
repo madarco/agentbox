@@ -1400,3 +1400,27 @@ prompt or stdin).
 **Web.** `apps/hub/app/(mcp)/components/requests.tsx`: the pending requests with
 the approval buttons, self-contained against the API until Phase 1b's page
 mounts it.
+
+**Review of Phase 4 (as built).**
+
+- **Requests are per organization.** The file is keyed by `(organizationId,
+  repoKey)` and the request id includes the organization, so another
+  organization's creates of the same repo never see, answer or reset them;
+  `GET /mcp/requests`, the answer route and `mcp-status` read the caller's
+  organization only. Bindings and the library stay hub-wide, as they were.
+- **A replacement keeps the library's decisions and drops the keys.** When a
+  yes replaces this project's earlier version, what runs (transport, command,
+  args, url, env, headers, placement) comes from the request; `enabled`, the
+  tool policy, `timeoutMs`, `agents` and (for `pc`) `pcHostId` stay; every
+  stored secret value is removed, so an admin-set key never follows a server
+  a member re-pointed to another url or command. The answer lists them as
+  missing.
+- **An answered request survives a report that lacks it.** What a project asks
+  for depends on the PC (claude's per-project servers), so a report drops only
+  the pending requests it no longer carries; an approved or declined one stays.
+- **The binding is written before the library server**, so a failed bind leaves
+  no unbound server behind.
+- **Left as is:** a yes from the approvals mailbox records no `answeredBy` (the
+  mailbox's resolution carries no user); a dismissed approval stays pending and
+  is parked again at the next report, answer or hub start; the Settings page
+  component is built but mounted by Phase 1b.

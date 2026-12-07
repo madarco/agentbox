@@ -375,7 +375,9 @@ export const mcpRouter = m.router({
   status: m.status
     .use(withProxy)
     .handler(({ context }) =>
-      mcpCall('MCP status failed', () => mcpStatus(context.store, context.live)),
+      mcpCall('MCP status failed', () =>
+        mcpStatus(context.store, context.live, context.organizationId),
+      ),
     ),
 
   requestsReport: m.requestsReport.use(withStore).handler(({ context, input }) =>
@@ -396,6 +398,7 @@ export const mcpRouter = m.router({
       requests: await listMcpRequests(context.store, {
         ...(input.state ? { state: input.state } : {}),
         ...(input.project ? { project: input.project } : {}),
+        organizationId: context.organizationId,
       }),
     })),
   ),
@@ -406,6 +409,7 @@ export const mcpRouter = m.router({
         approve: input.body.approve,
         ...(input.body.remember !== undefined ? { remember: input.body.remember } : {}),
         answeredBy: context.userId ?? null,
+        organizationId: context.organizationId,
       });
       syncRequestApprovals();
       return res;

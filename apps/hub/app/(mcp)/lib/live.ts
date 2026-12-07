@@ -4,7 +4,7 @@ import { listMcpServers, type McpLibraryStore, type McpServerDef } from '@agentb
 import type { McpStatusView, McpTestResultView } from '@agentbox/hub-api';
 import type { McpOAuthFlows } from './oauth-flows';
 import type { McpRequestApprovals } from './request-approvals';
-import { pendingMcpRequests } from './requests';
+import { pendingMcpRequestNames } from './requests';
 import { needsAuthReason, type McpHubProxy } from './upstream-hub';
 
 export interface McpLive {
@@ -60,6 +60,7 @@ export async function testServer(
 export async function mcpStatus(
   store: McpLibraryStore,
   live: Pick<McpLive, 'oauth'>,
+  organizationId?: string,
 ): Promise<McpStatusView> {
   const { servers } = await listMcpServers(store);
   const needsAuth: McpStatusView['needsAuth'] = [];
@@ -68,9 +69,6 @@ export async function mcpStatus(
     const reason = await live.oauth.needsAuth(def).catch(() => null);
     if (reason) needsAuth.push({ name: def.name, reason });
   }
-  const requests = (await pendingMcpRequests(store)).map(({ view }) => ({
-    name: view.name,
-    project: view.project,
-  }));
+  const requests = await pendingMcpRequestNames(store, organizationId);
   return { needsAuth, requests, boxes: [] };
 }

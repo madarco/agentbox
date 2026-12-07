@@ -67,6 +67,17 @@ describe('parseMcpRequestEntry', () => {
     expect(b.ok && b.value.placement).toBe('pc');
   });
 
+  it("keeps a repo's own script under /workspace in the box", () => {
+    const a = parseMcpRequestEntry(
+      'a',
+      { command: 'node', args: ['/workspace/tools/mcp.mjs'] },
+      REPO,
+    );
+    expect(a.ok && a.value.placement).toBe('box');
+    const b = parseMcpRequestEntry('b', { command: 'node', args: ['/home/me/mcp.mjs'] }, REPO);
+    expect(b.ok && b.value.placement).toBe('pc');
+  });
+
   it('refuses unknown fields and AgentBox own names', () => {
     expect(parseMcpRequestEntry('a', { command: 'npx', cwd: '/' }, REPO).ok).toBe(false);
     expect(parseMcpRequestEntry('agentbox', { command: 'npx' }, REPO).ok).toBe(false);

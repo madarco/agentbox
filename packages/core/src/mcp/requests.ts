@@ -60,6 +60,15 @@ export function mcpLibraryName(hostName: string): string {
 }
 
 const VAR_REF = /\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}|\$[A-Za-z_][A-Za-z0-9_]*/;
+const HOST_ONLY_ROOTS = [
+  '/Applications/',
+  '/Users/',
+  '/home/',
+  '/opt/homebrew/',
+  '/Library/',
+  '/System/',
+  '/private/',
+];
 const BOX_COMMANDS = new Set([...BOX_MCP_RUNNERS, 'docker', 'bash', 'sh', 'git']);
 const LOCAL_HOSTS = new Set([
   'localhost',
@@ -85,7 +94,9 @@ export function requestMcpPlacement(
       return 'pc';
     }
   }
-  if ((def.args ?? []).some((a) => a.startsWith('/') || a.startsWith('~'))) return 'pc';
+  // A repo's own server under `/workspace/...` is in the box; a PC path is not.
+  const onPc = (p: string) => p.startsWith('~') || HOST_ONLY_ROOTS.some((r) => p.startsWith(r));
+  if ((def.args ?? []).some((a) => onPc(a) || onPc(a.slice(a.indexOf('=') + 1)))) return 'pc';
   const command = normalizeMcpRunner(def.command ?? '');
   return BOX_COMMANDS.has(command) ? 'box' : 'pc';
 }
@@ -270,17 +281,25 @@ export function mcpRequestFingerprint(req: Pick<McpRequest, 'name' | 'body'>): s
   return createHash('sha256').update(canonicalMcpJson(what)).digest('hex');
 }
 
-/** One version of one request of one project: answers name this, never a bare name. */
-export function mcpRequestId(repoKey: string, name: string, fingerprint: string): string {
+/**
+ * One version of one request of one project in one organization: answers
+ * name this, never a bare name.
+ */
+export function mcpRequestId(
+  repoKey: string,
+  name: string,
+  fingerprint: string,
+  organizationId = '',
+): string {
   return createHash('sha256')
-    .update(`${repoKey}\0${name}\0${fingerprint}`)
+    .update(`${organizationId}\0${repoKey}\0${name}\0${fingerprint}`)
     .digest('hex')
     .slice(0, 24);
 }
 
-/** The custody file holding one project's requests. */
-export function mcpRequestsPath(repoKey: string): string {
-  return `mcp/requests/${createHash('sha256').update(repoKey).digest('hex').slice(0, 32)}.json`;
+/** The custody file holding one organization's requests of one project. */
+export function mcpRequestsPath(repoKey: string, organizationId = ''): string {
+  return `mcp/requests/${createHash('sha256').update(`${organizationId}\0${repoKey}`).digest('hex').slice(0, 32)}.json`;
 }
 
 export const MCP_REQUESTS_DIR = 'mcp/requests';

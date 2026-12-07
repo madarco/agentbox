@@ -102,10 +102,10 @@ The rules that keep a repo from reaching your secrets:
 - A `${VAR}` in an env value or a header stays a reference. The value is never read from your environment; the server gets a secret named after that env key or header, which you set in the library.
 - A credential written into the file (`"API_KEY": "sk-..."`, a token in an argument or the url) refuses the request, with the reason. The value never leaves your PC.
 - A `${VAR}` in the command, its arguments or the url refuses the request.
-- A request can't change a server someone else put in the library. When the library already has a server of that name with a different definition, a yes is refused as a conflict; rename the server in the project's file. A project can only replace a server it added itself.
+- A request can't change a server someone else put in the library. When the library already has a server of that name with a different definition, a yes is refused as a conflict; rename the server in the project's file. A project can only replace a server it added itself. A replacement keeps the server's on/off switch and tool policy, but its stored keys are dropped and must be set again, so a key never follows a server to a new command or url.
 - A request sets only the command or url, args, env and headers. The hub decides placement by the default rules above. A `pc` server still needs `agentbox mcp grant` on that PC.
 
-Every pending request is also an approval. It shows on the hub's approvals page, in the tray and on the Settings > MCP servers page. Approve answers yes and Deny answers no.
+Every pending request is also an approval, on the hub's approvals page and in the tray: Approve answers yes, Deny answers no, and dismissing it leaves it pending.
 
 ```bash
 agentbox mcp requests [--state pending|approved|declined|all] [--project <repoKey>] [--json]

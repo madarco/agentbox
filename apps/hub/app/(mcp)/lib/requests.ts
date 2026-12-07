@@ -24,6 +24,9 @@ import {
   scopeIdProblem,
   withBindingsLock,
   type McpLibraryStore,
+  type McpServerDef,
+  type McpServerInput,
+  type McpServerRecord,
   type McpRequest,
   type McpRequestState,
 } from '@agentbox/core';
@@ -104,7 +107,7 @@ async function readProject(store: McpLibraryStore, path: string): Promise<Projec
       ? s.state
       : 'pending';
     requests[name] = {
-      id: mcpRequestId(r.repoKey, name, fingerprint),
+      id: mcpRequestId(r.repoKey, name, fingerprint, r.organizationId ?? ''),
       fingerprint,
       request: parsed.value,
       // A stored state belongs to the fingerprint it was given for.
@@ -126,7 +129,7 @@ async function readProject(store: McpLibraryStore, path: string): Promise<Projec
 
 async function writeProject(store: McpLibraryStore, doc: ProjectRequests): Promise<void> {
   await store.put(
-    mcpRequestsPath(doc.repoKey),
+    mcpRequestsPath(doc.repoKey, doc.organizationId ?? ''),
     Buffer.from(`${JSON.stringify(doc, null, 2)}\n`, 'utf8'),
   );
 }
@@ -223,10 +226,12 @@ export function reportMcpRequests(
       seen.add(r.value.name);
       parsed.push(r.value);
     }
-    const path = mcpRequestsPath(repoKey);
+    // One file per organization and project: another organization's creates of
+    // the same repo never see, answer or reset these.
+    const organizationId = input.organizationId;
+    const path = mcpRequestsPath(repoKey, organizationId ?? '');
     const prev = await readProject(store, path);
     const label = input.label?.trim().slice(0, 128) || prev?.label;
-    const organizationId = prev?.organizationId ?? input.organizationId;
     const doc: ProjectRequests = {
       schema: 1,
       repoKey,
@@ -242,13 +247,19 @@ export function reportMcpRequests(
         continue;
       }
       doc.requests[req.name] = {
-        id: mcpRequestId(repoKey, req.name, fingerprint),
+        id: mcpRequestId(repoKey, req.name, fingerprint, organizationId ?? ''),
         fingerprint,
         request: req,
         state: 'pending',
         ...(old && (old.state !== 'pending' || old.changed) ? { changed: true } : {}),
         reportedAt: now.toISOString(),
       };
+    }
+    // A name this report does not carry keeps its answer: what a project asks
+    // for depends on the PC (claude's per-project servers), so another PC's
+    // create must not reset a remembered no. Only an unanswered one is dropped.
+    for (const [name, old] of Object.entries(prev?.requests ?? {})) {
+      if (!(name in doc.requests) && old.state !== 'pending') doc.requests[name] = old;
     }
     if (Object.keys(doc.requests).length > 0 || prev) await writeProject(store, doc);
     const views: McpRequestView[] = [];
@@ -259,11 +270,17 @@ export function reportMcpRequests(
 
 export async function listMcpRequests(
   store: McpLibraryStore,
-  filter: { state?: McpRequestState | 'all'; project?: string } = {},
+  filter: {
+    state?: McpRequestState | 'all';
+    project?: string;
+    /** Only this organization's requests (a caller's); absent = every one. */
+    organizationId?: string;
+  } = {},
 ): Promise<McpRequestView[]> {
   const state = filter.state ?? 'pending';
   const out: McpRequestView[] = [];
   for (const doc of await allProjects(store)) {
+    if (!sameOrg(doc, filter.organizationId)) continue;
     if (filter.project && doc.repoKey !== filter.project) continue;
     for (const s of Object.values(doc.requests)) {
       if (state !== 'all' && s.state !== state) continue;
@@ -271,6 +288,25 @@ export async function listMcpRequests(
     }
   }
   return out.sort((a, b) => a.project.localeCompare(b.project) || a.name.localeCompare(b.name));
+}
+
+function sameOrg(doc: ProjectRequests, organizationId: string | undefined): boolean {
+  return organizationId === undefined || (doc.organizationId ?? '') === organizationId;
+}
+
+/** `GET /mcp-status`'s `requests`: names only, no library reads. */
+export async function pendingMcpRequestNames(
+  store: McpLibraryStore,
+  organizationId?: string,
+): Promise<{ name: string; project: string }[]> {
+  const out: { name: string; project: string }[] = [];
+  for (const doc of await allProjects(store)) {
+    if (!sameOrg(doc, organizationId)) continue;
+    for (const s of Object.values(doc.requests)) {
+      if (s.state === 'pending') out.push({ name: s.request.name, project: doc.repoKey });
+    }
+  }
+  return out;
 }
 
 /** Pending requests with the organization that reported them, for the approvals. */
@@ -293,12 +329,41 @@ export async function pendingMcpRequests(
 async function findRequest(
   store: McpLibraryStore,
   id: string,
+  organizationId: string | undefined,
 ): Promise<{ doc: ProjectRequests; s: StoredRequest } | null> {
   if (!/^[0-9a-f]{24}$/.test(id)) return null;
   for (const doc of await allProjects(store)) {
+    if (!sameOrg(doc, organizationId)) continue;
     for (const s of Object.values(doc.requests)) if (s.id === id) return { doc, s };
   }
   return null;
+}
+
+/**
+ * This project's earlier version, changed as the request asks: what runs comes
+ * from the request; the library's own decisions about the server (on or off,
+ * tool policy, timeout, its PC) stay.
+ */
+function replacedDef(current: McpServerDef, requested: McpServerInput): McpServerInput {
+  const next: McpServerInput = { ...current };
+  delete (next as Partial<McpServerDef>).version;
+  for (const k of ['transport', 'command', 'args', 'url', 'env', 'headers', 'placement'] as const) {
+    if (requested[k] === undefined) delete next[k];
+    else (next as unknown as Record<string, unknown>)[k] = requested[k];
+  }
+  if (next.placement !== 'pc') delete next.pcHostId;
+  return next;
+}
+
+/**
+ * Every stored secret goes when a request replaces a server: a value an admin
+ * set for the old command or url must not follow a definition someone else
+ * approved to another one.
+ */
+function droppedSecrets(rec: McpServerRecord): Record<string, null> {
+  const out: Record<string, null> = {};
+  for (const s of rec.secrets) if (s.set) out[s.key] = null;
+  return out;
 }
 
 async function bindToProject(store: McpLibraryStore, repoKey: string, name: string): Promise<void> {
@@ -317,11 +382,17 @@ async function bindToProject(store: McpLibraryStore, repoKey: string, name: stri
 export function answerMcpRequest(
   store: McpLibraryStore,
   id: string,
-  answer: { approve: boolean; remember?: boolean; answeredBy?: string | null },
+  answer: {
+    approve: boolean;
+    remember?: boolean;
+    answeredBy?: string | null;
+    /** The caller's organization: another one's request is not found. Absent = any. */
+    organizationId?: string;
+  },
   now: Date = new Date(),
 ): Promise<{ request: McpRequestView; missingSecrets: string[] }> {
   return withRequestsLock(async () => {
-    const found = await findRequest(store, id);
+    const found = await findRequest(store, id, answer.organizationId);
     if (!found) {
       throw new McpRequestError(
         'not_found',
@@ -345,10 +416,16 @@ export function answerMcpRequest(
       const existing = await readMcpServer(store, req.name);
       const action = mcpRequestLibraryAction(doc.repoKey, req, existing?.def ?? null);
       if (action.action === 'refuse') throw new McpRequestError('conflict', action.reason);
+      // Bound first: a bind that fails leaves no unbound server behind.
+      await bindToProject(store, doc.repoKey, req.name);
       let record = existing;
       if (action.action === 'store' && req.body.kind === 'define') {
         try {
-          record = await putMcpServer(store, req.body.def);
+          record = await putMcpServer(
+            store,
+            existing ? replacedDef(existing.def, req.body.def) : req.body.def,
+            existing ? { secrets: droppedSecrets(existing) } : {},
+          );
         } catch (err) {
           if (err instanceof McpLibraryError) {
             throw new McpRequestError(
@@ -359,7 +436,6 @@ export function answerMcpRequest(
           throw err;
         }
       }
-      await bindToProject(store, doc.repoKey, req.name);
       missingSecrets = (record?.secrets ?? []).filter((x) => !x.set).map((x) => x.key);
       doc.requests[req.name] = { ...s, state: 'approved', ...stamp };
     } else if (answer.remember !== false) {
