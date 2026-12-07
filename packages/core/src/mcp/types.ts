@@ -1,6 +1,7 @@
 import type { TenantScope } from '../tenant.js';
 import type { SkillSelection } from '../box-record.js';
 import type { MemoryOrigin } from '../history/types.js';
+import type { McpServerDef } from './server-def.js';
 
 /** A human approval the MCP server asks for (a `memory_propose`). */
 export interface McpApprovalRequest {
@@ -62,3 +63,16 @@ export interface McpBoxScope {
 
 /** The hub's MCP server, called by the relay with one JSON-RPC message. */
 export type McpBoxHandler = (scope: McpBoxScope, message: unknown) => Promise<unknown>;
+
+/**
+ * A library server proxied for a box (`hub` placement, Phase 2; `pc`, Phase 3):
+ * one JSON-RPC message in, at most one out. The relay has already checked that
+ * the server exists, is enabled and is bound to the box, and aborts `signal` at
+ * the server's forward timeout.
+ */
+export type McpProxyHandler = (
+  scope: McpBoxScope,
+  def: McpServerDef,
+  message: unknown,
+  opts: { signal: AbortSignal },
+) => Promise<unknown>;

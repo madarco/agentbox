@@ -44,6 +44,13 @@ export const mcpServerDefSchema = z
     pcHostId: z.string().optional(),
     tools: mcpToolPolicySchema.optional(),
     enabled: z.boolean().optional().describe('Absent = on'),
+    timeoutMs: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        'hub and pc placement: the time limit for one proxied message, 1000 to 840000 ms. Absent = 300000 (5 min).',
+      ),
     agents: z.array(z.string()).optional().describe('The agents whose PC config it came from'),
     source: mcpServerSourceSchema,
     version: z
@@ -114,6 +121,7 @@ const serverBody = z.looseObject({
   pcHostId: z.string().optional(),
   tools: mcpToolPolicySchema.optional(),
   enabled: z.boolean().optional(),
+  timeoutMs: z.number().int().optional(),
   agents: z.array(z.string()).optional(),
   source: mcpServerSourceSchema.optional(),
   secrets: secretChanges.optional().describe('Stored with the definition in the same call'),
@@ -170,7 +178,7 @@ export const mcpContract = {
       tags: ['MCP'],
       summary: 'Change an MCP server',
       description:
-        'Merges the fields given (command, args, url, env, headers, placement, pcHostId, tools, enabled, agents); a field set to null is removed. The name and source never change.',
+        'Merges the fields given (command, args, url, env, headers, placement, pcHostId, tools, enabled, timeoutMs, agents); a field set to null is removed. The name and source never change.',
       successDescription: 'The stored server',
     })
     .errors(

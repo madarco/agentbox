@@ -158,6 +158,7 @@ import type {
   HistoryMemorySink,
   LlmProxyRecord,
   McpBoxHandler,
+  McpProxyHandler,
   McpBoxScope,
   McpBoxSkills,
 } from '@agentbox/core';
@@ -338,6 +339,12 @@ export interface RelayServerOptions {
    * box; absent (a relay with no hub) ⇒ every request answers a JSON-RPC error.
    */
   mcp?: McpBoxHandler;
+  /**
+   * The hub's upstream client for library servers in `hub` placement
+   * (docs/mcp-servers-plan.md, Phase 2). Absent ⇒ `mcp.message` for such a
+   * server answers a JSON-RPC error naming it.
+   */
+  mcpUpstream?: McpProxyHandler;
   /**
    * Called with every `box-status` snapshot this relay stores (a box's direct
    * post and the cloud poller's), after it is normalized. The hub's perf store
@@ -625,7 +632,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     skills: mcpSkills(reg),
   });
   const mcpRpc = (reg: BoxRegistration) => (method: string, params: unknown) =>
-    runMcpRpc(opts.mcp ?? null, mcpScope(reg), method, params);
+    runMcpRpc(opts.mcp ?? null, mcpScope(reg), method, params, {
+      library: custody,
+      context: skillContextForRegistration(reg),
+      handlers: { ...(opts.mcpUpstream ? { hub: opts.mcpUpstream } : {}) },
+    });
   const events = new EventBuffer();
   const statusStore = new BoxStatusStore();
   const prompts = new PendingPrompts();

@@ -280,6 +280,7 @@ const PATCHABLE = [
   'pcHostId',
   'tools',
   'enabled',
+  'timeoutMs',
   'agents',
 ] as const;
 

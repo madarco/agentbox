@@ -715,3 +715,145 @@ command is written), splits secret-looking values
 (`*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `Authorization`, plus the
 secret scanner) into secrets. `agentbox mcp` uploads through `/api/v1` only;
 the first create seeds once, as skills do.
+
+## Phase 2 implementation notes
+
+Written before coding (2026-12-07); kept current as the work lands. Phase 1
+(`feat/mcp-p1`) is not merged yet, so Phase 2 builds on 1a only and marks each
+seam where Phase 1 plugs in.
+
+**Two PRs.** 2a (`feat/mcp-p2-route`): the placement router and the per-server
+timeout. 2 (`feat/mcp-p2`, stacked): the upstream client, OAuth, tool policy,
+approvals, audit, the live routes, CLI and docs.
+
+**The router (2a), in the relay.** `packages/relay/src/mcp-route.ts`.
+`mcp.message {server}` with `server` absent or `agentbox` is today's path,
+untouched. Any other name is resolved from custody through `@agentbox/core`'s
+library module (the relay already holds the custody store): the server must
+exist, be `enabled !== false`, and be bound to this box. Binding resolution is
+the skills resolver over `mcp/.bindings.json` with the box's skill context
+(box > project > workspace > global). **Seam:** Phase 1 records the create-flag
+`McpSelection` on the registration and serves the resolved set as
+`mcp.servers`; until then the router applies bindings only, and Phase 1 swaps
+its resolver in (one function, `resolveBoxMcpServer`). Then by placement:
+
+- `hub`: the hub's upstream handler (`RelayServerOptions.mcpUpstream`, injected
+  by the hub like `mcp`); a relay without one answers `-32601` naming the server.
+- `pc`: `-32601` "pc placement arrives in Phase 3", naming the server. Phase 3
+  replaces this one handler with the host-reach route.
+- `box`: refused (`-32601`): the box runs that server itself (`agentbox-ctl mcp run`).
+- unknown, disabled or unbound: `-32601` naming the server and the reason.
+
+Errors use `-32601` so an agent reports a missing tool, not a broken transport,
+and every refusal names the server. Docker `/rpc` and the cloud executor both
+call `mcpRpc(reg)`, so the router sits inside `runMcpRpc` and both paths get it.
+
+**Per-server timeout (2a).** `McpServerDef.timeoutMs` (optional, 1 s to 14 min;
+the cap stays under the cloud path's 15 min host-action expiry,
+`DEFAULT_HOST_ACTION_MAX_AGE_MS`). Absent: 5 min for `hub` and `pc`.
+`mcpForwardTimeoutMs(def)` in core is the one reader. The relay races the
+placement handler against it and answers `-32001` "timed out after N s" itself,
+so the box gets an answer before its own forward gives up. **Seam:** the box's
+forward timeout is ctl's (`FORWARD_TIMEOUT_MS`, 60 s, used for `agentbox`).
+Phase 1's aggregator forwards `hub`/`pc` servers and must wait
+`mcpForwardTimeoutMs(def) + MCP_FORWARD_MARGIN_MS` per server; it reads the def
+from `mcp.servers`. Phase 2 does not touch `packages/ctl`.
+
+**Upstream client (core, pure).** `packages/core/src/mcp/upstream/`: a
+hand-written MCP client (the repo has no MCP SDK, and the hub's own server is
+hand-written too) over Streamable HTTP (POST, JSON or SSE answer,
+`Mcp-Session-Id`, `MCP-Protocol-Version`) and the legacy SSE transport (GET
+stream, `endpoint` event, POST to it). Its `initialize` advertises no client
+capabilities, and any server request that still arrives on a stream is answered
+`-32601` at once (Phase 0 item 2). `fetch` is injected, so the tests need no
+network.
+
+**Sessions (hub).** `apps/hub/app/(mcp)/lib/upstream-hub.ts`, a slice with its
+own narrow deps (custody store, relay prompts, the box's tenant), wired in
+`server.ts` next to `mcp`. One upstream session per `(box, server)`, opened on
+the box's first message. The box's own `initialize` is answered from the
+upstream's (server info, capabilities minus anything we drop; `tools`
+`listChanged` is cleared, since the bridge is request/response), and
+`notifications/initialized` is not forwarded (the hub sent its own). Closed
+after 10 min idle, when a sweep (every 60 s) finds the box no longer
+registered, or when the server's definition `version` changes (a new key or url
+takes effect on the next call). Headers resolve from `mcp/secrets/` on every
+session open; the OAuth token is added as `Authorization: Bearer` and refreshed
+when it expires or the upstream answers 401.
+
+**OAuth.** `packages/core/src/mcp/upstream/oauth.ts` (pure, fetch injected):
+the MCP authorization spec. Discovery from the 401's `WWW-Authenticate`
+`resource_metadata`, else `/.well-known/oauth-protected-resource` (path-aware,
+then root); authorization-server metadata from RFC 8414
+(`/.well-known/oauth-authorization-server`, then `openid-configuration`);
+dynamic client registration when `registration_endpoint` exists (public client,
+`token_endpoint_auth_method: none`; a confidential client's secret, when the AS
+issues one, is stored with the tokens); PKCE S256; `resource` on authorize and
+token requests (RFC 8707); refresh. A server without DCR needs a client id set
+by hand: `oauth.clientId` / `oauth.clientSecret` as secrets `OAUTH_CLIENT_ID` /
+`OAUTH_CLIENT_SECRET` on the server (backlog: a field in the drawer).
+
+Custody `mcp/oauth/<name>.json` holds `{clientId, clientSecret?,
+tokens: {access, refresh?, expiresAt?, scope?}, authServer, resource,
+redirectUri, account?}`; it is admin-only (1a), never served, and `GET
+/mcp/servers` reports only `auth: {kind: 'oauth', state: connected|login|expired}`.
+A pending flow (`state`, PKCE verifier, redirect) lives in hub memory for 10 min.
+
+`POST /mcp/servers/{name}/oauth/start` → `{authorizeUrl, state, redirectUri}`;
+`POST /mcp/servers/{name}/oauth/finish {state, code}` or `{callbackUrl}`. Where
+the redirect lands:
+
+- **A hub with a public URL** (`BETTER_AUTH_URL` / `AGENTBOX_HUB_PUBLIC_URL`, a
+  control box): `<public>/api/v1/mcp/oauth/callback`. The browser, wherever it
+  is, lands on the hub, which finishes the flow and shows a one-line page.
+- **A local hub**: `http://127.0.0.1:<hub port>/api/v1/mcp/oauth/callback`. The
+  browser and the hub are on the same machine, so the hub's own listener is the
+  loopback callback. The #675 forwarder (`link-forward.ts`) is not needed: it
+  exists to carry a callback into a *box* whose CLI chose the port, and here no
+  box is involved and the hub chose the port. A remote hub with no public HTTPS
+  URL (reached over a tunnel only) is the one case left: `agentbox mcp login`
+  then prints the authorize URL and takes the pasted callback URL (`finish
+  {callbackUrl}`); backlog.
+
+The callback route is public in `api-surface.ts` (the browser carries no
+bearer): `state` is the proof, single-use, 10 min, and the route answers only
+"connected" or an error, never a token.
+
+**Tool policy (hub only).** `packages/core/src/mcp/upstream/policy.ts`:
+`deny` refuses, `allow` (when set) refuses anything else, `confirm` asks;
+otherwise annotations decide: `readOnlyHint: true` = allow,
+`destructiveHint: true` or no read-only hint = ask. Globs are `*` and `?`.
+`tools/list` drops refused tools. A `tools/call` for a tool the hub has not
+listed yet in this session lists first, so annotations are known. An ask goes
+through the box's prompt mailbox (`askPrompt`, `context.command:
+'mcp <server>.<tool>'`, `richDetail.summary` = the arguments summarized:
+top-level keys, each value truncated to 80 chars, the whole to 600, and the
+server's own secret values plus the host's redaction applied). The box's
+`autoApproveHostActions` answers it as it does every host action;
+`autoApproveSafeHostActions` answers only `readOnlyHint: true` tools, which are
+`allow` already unless listed in `confirm`. A no answers the call with an MCP
+tool error result (`isError: true`, "denied by the user"), not a JSON-RPC error,
+so the agent sees why.
+
+**Audit.** Each forwarded `tools/call` appends a `mcp-call` event on the box's
+event stream (`{server, tool, decision: allowed|asked-yes|asked-no|denied,
+durationMs, error?}`, never arguments or results), and the hub keeps the last
+200 per server in memory for `GET /mcp/servers/{name}/calls?limit`, filtered to
+the caller's organization (backlog: durable).
+
+**Live routes.** `POST /mcp/servers/{name}/test` (admin; `hub`: a throwaway
+session, `initialize` + `tools/list` → `{ok, serverInfo, toolCount, error?}`;
+`pc`: `ok: false` until Phase 3); `GET /mcp/servers/{name}/tools` (member; the
+live list with annotations and each tool's resolved policy and why);
+`GET /mcp-status` (member; `needsAuth` from each enabled `hub` server's
+secrets and OAuth state; `requests: []` until Phase 4; `boxes: []` until Phase 1
+records the box's versions).
+
+**CLI.** `agentbox mcp login <name>` (start, open the URL on the PC, wait for
+the hub to report connected; or paste the callback URL), `agentbox mcp test
+<name>`. Both through `/api/v1` only. If Phase 1's `agentbox mcp` group is not
+on nightly yet, Phase 2 adds the group with these two subcommands and Phase 1
+merges into it.
+
+**Web.** The drawer parts depend on Phase 1b's Settings > MCP servers page; if
+it is not on nightly, Phase 2 ships the routes and the approvals label only.

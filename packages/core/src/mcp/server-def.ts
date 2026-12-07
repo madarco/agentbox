@@ -41,6 +41,11 @@ export interface McpServerDef {
   tools?: McpToolPolicy;
   /** Off = in the library but delivered to no box. Absent = on. */
   enabled?: boolean;
+  /**
+   * hub and pc placement: how long one proxied message may take, in ms
+   * ({@link mcpForwardTimeoutMs}). Absent = {@link MCP_DEFAULT_FORWARD_TIMEOUT_MS}.
+   */
+  timeoutMs?: number;
   /** The agents whose PC config it came from (information only). */
   agents?: string[];
   source: McpServerSource;
@@ -75,6 +80,27 @@ const MAX_ENTRIES = 64;
 const MAX_GLOBS = 128;
 
 /** Entry names ctl writes itself: the hub's own server and the aggregating entry. */
+/** A proxied (hub or pc) message's default time limit. */
+export const MCP_DEFAULT_FORWARD_TIMEOUT_MS = 5 * 60_000;
+export const MCP_MIN_FORWARD_TIMEOUT_MS = 1_000;
+/**
+ * The longest a server may set. A cloud box's RPC is parked on the host-action
+ * queue, which expires a call after 15 min (`DEFAULT_HOST_ACTION_MAX_AGE_MS`).
+ */
+export const MCP_MAX_FORWARD_TIMEOUT_MS = 14 * 60_000;
+/**
+ * What the box's side adds on top of {@link mcpForwardTimeoutMs}: the relay
+ * answers a timeout itself, and that answer still has to travel back.
+ */
+export const MCP_FORWARD_MARGIN_MS = 30_000;
+
+/** How long the relay waits on a proxied server for one message. */
+export function mcpForwardTimeoutMs(def: Pick<McpServerDef, 'timeoutMs'>): number {
+  const t = def.timeoutMs;
+  if (typeof t !== 'number' || !Number.isFinite(t)) return MCP_DEFAULT_FORWARD_TIMEOUT_MS;
+  return Math.min(MCP_MAX_FORWARD_TIMEOUT_MS, Math.max(MCP_MIN_FORWARD_TIMEOUT_MS, Math.round(t)));
+}
+
 const RESERVED_NAMES = new Set(['agentbox', 'servers']);
 
 export function mcpServerNameProblem(name: unknown): string | null {
@@ -239,6 +265,21 @@ export function parseMcpServerInput(raw: unknown): Result<McpServerInput> {
   if (raw.enabled !== undefined) {
     if (typeof raw.enabled !== 'boolean') return { ok: false, error: 'enabled must be a boolean' };
     out.enabled = raw.enabled;
+  }
+  if (raw.timeoutMs !== undefined) {
+    const t = raw.timeoutMs;
+    if (
+      typeof t !== 'number' ||
+      !Number.isInteger(t) ||
+      t < MCP_MIN_FORWARD_TIMEOUT_MS ||
+      t > MCP_MAX_FORWARD_TIMEOUT_MS
+    ) {
+      return {
+        ok: false,
+        error: `timeoutMs must be a whole number of ms from ${String(MCP_MIN_FORWARD_TIMEOUT_MS)} to ${String(MCP_MAX_FORWARD_TIMEOUT_MS)}`,
+      };
+    }
+    out.timeoutMs = t;
   }
   const agents = stringList(raw.agents, 'agents', 16);
   if (!agents.ok) return agents;

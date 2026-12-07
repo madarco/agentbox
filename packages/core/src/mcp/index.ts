@@ -17,9 +17,19 @@ export {
 export const MCP_RPC_METHOD = 'mcp.message';
 
 export { runMcpStdioBridge, type McpForward } from './bridge.js';
-export type { McpApprovalRequest, McpBoxHandler, McpBoxScope, McpBoxSkills } from './types.js';
+export type {
+  McpApprovalRequest,
+  McpBoxHandler,
+  McpBoxScope,
+  McpBoxSkills,
+  McpProxyHandler,
+} from './types.js';
 
 export {
+  MCP_DEFAULT_FORWARD_TIMEOUT_MS,
+  MCP_FORWARD_MARGIN_MS,
+  MCP_MAX_FORWARD_TIMEOUT_MS,
+  MCP_MIN_FORWARD_TIMEOUT_MS,
   MCP_PLACEMENTS,
   MCP_SECRET_KEY_RE,
   MCP_SERVER_NAME_RE,
@@ -27,6 +37,7 @@ export {
   canonicalMcpJson,
   computeMcpVersion,
   looksLikeSecretKey,
+  mcpForwardTimeoutMs,
   mcpSecretRefs,
   mcpServerNameProblem,
   parseMcpServerInput,
