@@ -1152,3 +1152,96 @@ the `(mcp)` slice with a narrow deps object; `hub-backend.ts` is untouched.
 device, drawer, the offline row), Phase 2's `McpUpstreamSession` for `pc`
 remote servers (legacy SSE, OAuth), and a PC-side `roots/list_changed`; the
 rest is in `mcp-servers-backlog.md`.
+
+## Phase 1b implementation notes
+
+Written before coding (2026-12-07), on `origin/nightly` with Phases 1, 2 and 3
+merged; kept current as the work lands. One PR (`feat/mcp-1b`, base
+`nightly`). Two boxes run beside it: mcp-p4 (project requests) adds its
+Requests list through `apps/hub/app/(mcp)/components/requests.tsx`, which this
+phase creates as a stub returning null and renders above the table; mcp-p5 owns
+`(boxes)` and the create modal. The tray's Environment row is the tray repo's
+change; this PR documents the contract it reads.
+
+**The compare module** (`packages/sandbox-core/src/mcp/compare.ts`), one copy
+for the TUI and the hub:
+
+- `mcpShape(def)`: what a box would run (transport, command, args, url, env and
+  headers with literals and secret *references*), canonical JSON. Placement,
+  pin, policy, enabled, timeout and source are the hub's choices, not the PC's,
+  so they never make a row differ.
+- `compareMcpServers(pc, hub)` -> rows `same | differs | local-only | hub-only`,
+  with `differs: ('transport'|'command'|'args'|'url'|'env'|'headers'|'secrets')[]`.
+  A secret is compared only when both sides bring a digest for it.
+- Digests, never hashes that outlive the request: the hub sends a fresh random
+  `nonce` with `pcmcp.inventory`; the PC answers, per secret key,
+  `HMAC-SHA256(nonce, sha256(value))`, and the hub computes the same over
+  custody's stored sha256. A digest is good for one comparison only, so it can
+  not be checked against guesses later, and no route serves it (the row says
+  only that `secrets` differ). The TUI compares shapes and key names (it has no
+  hub values).
+- `pcMcpInventory({nonce})`: the Phase 1 scan, user scope only (Phase 4 owns
+  project scope), as `{servers: [{name, def, agents, file, secretKeys,
+  digests}], skipped: [{name, file, reason}]}`: names, shapes, key names,
+  digests. Never a value.
+
+**Relay host actions** (`packages/relay/src/pc-mcp-sync.ts`, beside
+`pc-skills.ts`; `pc-mcp.ts` is Phase 3's `pc` placement), routed to one
+device as `pc:<deviceId>` and dispatched in `daemon.ts` like `pcskills.*`,
+confirms mirrored to the hub's approvals, `noAutoApprove`, the same 2 min TTL.
+Params are checked field by field and an unknown field is refused.
+
+- `pcmcp.inventory {nonce}`: no confirm (metadata only, as for skills).
+- `pcmcp.export {name}`: rescans, takes the user-scope server of that library
+  name, refuses what the seed refuses (its `skipped` reason, a project-scope
+  entry, a plain-field credential), confirms (server, file, agents, key names),
+  answers `{def, secrets, agents, file}`. Values travel PC -> hub once, inside
+  the host-reach result, and go straight into custody.
+- `pcmcp.install {name, def, secrets, targets, overwrite?}`: the PC
+  re-validates `def` with core's `parseMcpServerInput`, checks that `secrets`
+  holds exactly the keys the definition references, confirms (server, the
+  files it writes, key names; "replaces" when an entry of that name differs),
+  then writes each ticked target: claude user scope (`~/.claude.json`
+  `mcpServers`), codex (`~/.codex/config.toml` `[mcp_servers.<name>]`),
+  opencode (`~/.config/opencode/opencode.json`), `~/.config/mcp/mcp.json`.
+  The ticks are made in the web's Send dialog; the PC's confirm lists exactly
+  those files and is a yes / no for all of them. **Fail closed:** a file that
+  does not parse, a JSON file with comments, or one whose re-serialized form
+  is not its own text (we would reformat it) is not written, and that target
+  says why. TOML is appended as a new table, then re-parsed and checked to be
+  the old document plus exactly that entry; an existing different entry in a
+  TOML file is not replaced (named for the user to edit). Written by temp file
+  + rename, mode kept, `0600` for a new file. An entry that is already
+  identical is `unchanged`; a different one needs `overwrite`.
+- On the hub's own machine the same code runs in-process with no confirm: the
+  click in the hub's UI is the owner's act (as `pcskills.*`).
+
+**Hub** (`apps/hub/app/(mcp)/lib/mcp-pc.ts` with a narrow deps object,
+`mcp-pc-wiring.ts` for the relay seams, published by `server.ts` as
+`__AGENTBOX_HUB_MCP_PC`; `hub-backend.ts` untouched). The machine list is the
+skills one (`GET /skill-machines`). Routes in `packages/hub-api/src/mcp.ts`:
+
+- `GET /mcp/machines/{id}/compare` -> `{machine, error?, rows, outOfSync,
+  skipped}`; a row is `{name, status, differs?, agents, hub?: {placement,
+  enabled, version, transport, target}, pc?: {transport, target, file,
+  secretKeys, placement}}` (`target` is the command line or the url, as the
+  Server column shows it). `unknown` rows (hub only) when the PC can not be
+  asked. Same guard as the skills compare (owner, admin token, or that device).
+- `POST /mcp/machines/{id}/pull {names}` -> per name `imported | unchanged |
+  failed`. A server the hub already has keeps its placement, pin, policy,
+  enabled and timeout; only the shape, agents, source and secrets change.
+- `POST /mcp/machines/{id}/send {names, targets, overwrite?}` -> per name
+  `{status: sent | failed, targets: [{target, file, status, reason?}]}`.
+  Refused before anything is sent when a referenced secret is not set.
+- Both writes: the owner only (the skills `machineAct` guard).
+
+**Web** (`/settings/mcp`, components in `apps/hub/app/(mcp)/components/`):
+the table, search, Agent and Placement filters, machine selector, amber
+banner with _Sync all_ (local-only pulled, hub-only sent to the targets its
+agents name; `differs` is left for the row, since no side is newer), PC
+actions off with "<machine> offline". Add server modal (JSON or form; a
+credential in a plain field comes back as the hub's 400, shown inline; _Test_
+saves a disabled copy first, tests, then enables on save). Drawer: Secrets,
+Connect, Tools (hub placement; `box` gets one line, `pc` points at
+`agentbox mcp grant`), Where it applies (`/skill-bindings?kind=mcp`), Activity,
+and for `pc` the device, its state and the grant command.

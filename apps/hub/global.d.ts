@@ -96,6 +96,11 @@ declare global {
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_MCP_PROXY: import('./app/(mcp)/lib/live').McpLive | undefined;
 
+  // The library beside one machine's agent MCP configs (docs/mcp-servers-plan.md,
+  // Phase 1b): compare, pull, send over `pcmcp.*`. Set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MCP_PC: import('./app/(mcp)/lib/mcp-pc').McpPcBackend | undefined;
+
   // Skill proposals from boxes (docs/hub-skills-plan.md, Phase 7), set by the
   // custom server: it holds the relay's prompt mailbox the approval waits in.
   // eslint-disable-next-line no-var

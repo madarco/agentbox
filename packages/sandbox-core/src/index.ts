@@ -629,6 +629,43 @@ export {
 } from './mcp/scan.js';
 export type { McpScanOptions, McpScanResult, ScannedMcpServer } from './mcp/scan.js';
 export {
+  compareMcpServers,
+  MCP_COMPARE_NONCE_RE,
+  mcpSecretDigest,
+  mcpShape,
+  mcpSideDiff,
+  mcpValueDigestKey,
+  pcMcpInventory,
+  sha256Hex,
+  valueDigests,
+} from './mcp/compare.js';
+export type {
+  McpCompareRow,
+  McpCompareSide,
+  McpCompareStatus,
+  McpShapeDef,
+  McpShapeField,
+  PcMcpInventory,
+  PcMcpInventoryOptions,
+  PcMcpInventoryServer,
+} from './mcp/compare.js';
+export {
+  isMcpInstallTarget,
+  MCP_INSTALL_TARGETS,
+  prepareMcpInstall,
+  readPcMcpServer,
+} from './mcp/pc-sync.js';
+export type {
+  McpInstallAction,
+  McpInstallOptions,
+  McpInstallOutcome,
+  McpInstallPlan,
+  McpInstallTarget,
+  McpResolvedServer,
+  PcMcpReadResult,
+  PreparedMcpInstall,
+} from './mcp/pc-sync.js';
+export {
   detectLoopbackCallback,
   MIN_CALLBACK_PORT,
   type LoopbackCallback,
