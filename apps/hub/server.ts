@@ -190,8 +190,11 @@ function relayDeviceAuth(devices: DeviceService): {
   onRevoked(listener: (deviceId: string) => void): () => void;
   ownerOf(deviceId: string): string | null | undefined;
   devicesOf(userId: string): { id: string; label: string }[];
+  labelOf(deviceId: string): string | undefined;
 } {
   return {
+    labelOf: (deviceId) =>
+      devices.list().find((x) => x.id === deviceId && x.revokedAt === null)?.label,
     // A person's enrolled computers: where an owned box's host requests go
     // when the computer it was created on is not theirs (or there is none).
     devicesOf: (userId) =>
@@ -947,6 +950,7 @@ async function main(): Promise<void> {
     ...(memory ? { memory } : {}),
     mcp: (scope, message) => mcpServer.handle(message, scope),
     mcpUpstream: mcpLive.live.proxy.handle,
+    mcpAudit: (scope, rec) => mcpLive.live.proxy.recordCall(scope, rec),
     ...(perf
       ? { onBoxStatus: (boxId, snapshot, tenant) => perf.ingest(boxId, snapshot, tenant) }
       : {}),

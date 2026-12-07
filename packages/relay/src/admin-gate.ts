@@ -53,6 +53,8 @@ export interface RelayDeviceAuth {
    * checkout of its repo.
    */
   devicesOf?(userId: string): { id: string; label: string }[];
+  /** An enrolled, non-revoked device's label, for messages naming that PC. */
+  labelOf?(deviceId: string): string | undefined;
 }
 
 /** Whether a socket peer address is loopback (IPv4 range, `::1`, IPv4-mapped). */

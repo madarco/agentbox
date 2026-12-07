@@ -82,8 +82,8 @@ mcpCommand
         if (server.placement !== 'box') {
           // The relay answers a timeout itself at the server's own limit; the
           // margin leaves room for that answer to travel back.
-          return relayConnection(
-            relayMcpForwardFor(server.name, { timeoutMs: relayWaitMs(server) }),
+          return relayConnection((message, client) =>
+            relayMcpForwardFor(server.name, { timeoutMs: relayWaitMs(server), client })(message),
           );
         }
         const launched = await launchMcpServer(server, { stderr: process.stderr });

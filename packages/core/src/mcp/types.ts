@@ -83,5 +83,32 @@ export type McpProxyHandler = (
   scope: McpBoxScope,
   def: McpServerDef,
   message: unknown,
-  opts: { signal: AbortSignal },
+  opts: {
+    signal: AbortSignal;
+    /**
+     * Which client connection in the box sent it (one per agent process). Its
+     * request ids are its own, so a server shared by several clients keys them
+     * by this. Absent from an older box: one client assumed.
+     */
+    client?: string;
+  },
 ) => Promise<unknown>;
+
+/** What became of a proxied `tools/call`. */
+export type McpCallDecision = 'allowed' | 'approved' | 'refused' | 'denied';
+
+/**
+ * One audited `tools/call` of a proxied server (`hub` or `pc` placement):
+ * never its arguments or result. `why` is the policy rule behind the decision
+ * (`McpToolPolicyResult['why']`), `unknown-tool`, or `pc-grant` (the PC's own
+ * tool policy refused it).
+ */
+export interface McpCallAudit {
+  server: string;
+  tool: string;
+  decision: McpCallDecision;
+  why: string;
+  durationMs: number;
+  /** The server failed (transport or upstream), not the tool. */
+  error?: string;
+}

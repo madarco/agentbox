@@ -88,6 +88,7 @@ export async function routeMcpMessage(
   scope: () => Promise<McpBoxScope>,
   name: string,
   message: unknown,
+  client?: string,
 ): Promise<unknown> {
   const found = await resolveBoxMcpServer(deps.library, name, deps.context, deps.selection);
   if (!found.ok) {
@@ -131,7 +132,10 @@ export async function routeMcpMessage(
   });
   try {
     return await Promise.race([
-      handler(await scope(), def, message, { signal: ctrl.signal }),
+      handler(await scope(), def, message, {
+        signal: ctrl.signal,
+        ...(client ? { client } : {}),
+      }),
       timedOut,
     ]);
   } finally {

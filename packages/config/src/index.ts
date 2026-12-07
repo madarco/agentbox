@@ -153,6 +153,27 @@ export {
   type ToolGrantSource,
 } from './tools.js';
 export {
+  expandMcpGrantValue,
+  findMcpGrant,
+  isDangerousMcpEnvKey,
+  mcpDangerousEnvKeys,
+  GLOBAL_MCP_GRANTS_FILE,
+  mcpGrantPin,
+  mcpGrantProjectRoot,
+  McpGrantFileError,
+  mcpPinDifferences,
+  projectMcpGrantsFile,
+  readMcpGrantsFile,
+  removeMcpGrant,
+  writeMcpGrant,
+  type McpGrant,
+  type McpGrantMatch,
+  type McpGrantPin,
+  type McpGrantScope,
+  type McpGrantToolPolicy,
+  type McpPinnable,
+} from './mcp-grants.js';
+export {
   getMachineId,
   getMachineLabel,
   isMachineId,

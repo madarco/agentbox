@@ -8,6 +8,7 @@ import {
   guardedFetch,
   McpUpstreamError,
   McpUpstreamSession,
+  mcpApprovalBudgetMs,
   mcpForwardTimeoutMs,
   resolveMcpValues,
   resolveToolPolicy,
@@ -15,6 +16,8 @@ import {
   type FetchLike,
   type JsonRpcMessage,
   type McpBoxScope,
+  type McpCallAudit,
+  type McpCallDecision,
   type McpInitializeResult,
   type McpLibraryStore,
   type McpProxyHandler,
@@ -48,16 +51,7 @@ function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
   });
 }
 
-/**
- * How long a person may take to answer a tool's approval: the server's
- * forward timeout less the time the call itself needs once approved.
- */
-export function approvalBudgetMs(forwardMs: number): number {
-  return forwardMs - Math.min(60_000, Math.floor(forwardMs / 2));
-}
 const CALLS_KEPT = 200;
-
-export type McpCallDecision = 'allowed' | 'approved' | 'refused' | 'denied';
 
 /** One audited `tools/call`: never its arguments or result. */
 export interface McpCallRecord {
@@ -68,7 +62,7 @@ export interface McpCallRecord {
   tool: string;
   decision: McpCallDecision;
   /** The policy rule behind the decision. */
-  why: McpToolPolicyResult['why'] | 'unknown-tool';
+  why: McpToolPolicyResult['why'] | 'unknown-tool' | 'pc-grant';
   durationMs: number;
   /** The upstream failed (an HTTP or transport error), not the tool. */
   error?: string;
@@ -511,7 +505,7 @@ export class McpHubProxy {
         detail: summary,
         command: `mcp ${def.name}.${name}`,
         ...(policy.safe ? { safe: true } : {}),
-        ttlMs: approvalBudgetMs(mcpForwardTimeoutMs(def)),
+        ttlMs: mcpApprovalBudgetMs(mcpForwardTimeoutMs(def)),
         signal,
       });
       if (!yes) {
@@ -577,6 +571,22 @@ export class McpHubProxy {
     }
     this.deps.log(
       `mcp: ${scope.boxName} ${server}.${tool} ${decision} (${why}, ${String(durationMs)} ms)`,
+    );
+  }
+
+  /**
+   * A `pc` server's call, decided and audited where it ran (a PC), recorded in
+   * the same ring and on the box's event stream as a `hub` server's.
+   */
+  recordCall(scope: Pick<McpBoxScope, 'boxId' | 'boxName' | 'tenant'>, rec: McpCallAudit): void {
+    this.audit(
+      scope as McpBoxScope,
+      rec.server,
+      rec.tool,
+      rec.decision,
+      rec.why as McpCallRecord['why'],
+      rec.durationMs,
+      rec.error,
     );
   }
 

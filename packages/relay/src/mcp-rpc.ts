@@ -5,7 +5,12 @@ import {
   type McpBoxScope,
 } from '@agentbox/core';
 import { McpRouteError, routeMcpMessage, type McpRouteDeps } from './mcp-route.js';
-import { askPrompt, type PendingPrompts, type PromptSubscribers } from './prompts.js';
+import {
+  askPrompt,
+  type PendingPrompts,
+  type PromptMirror,
+  type PromptSubscribers,
+} from './prompts.js';
 
 /** An MCP approval (a proposal) left unanswered resolves to no after a day. */
 export const MCP_APPROVAL_TTL_MS = 24 * 60 * 60_000;
@@ -20,7 +25,11 @@ export function askMcpApproval(
   subscribers: PromptSubscribers,
   boxId: string,
   req: McpApprovalRequest,
-  opts: { autoApproveSafe?: boolean } = {},
+  opts: {
+    autoApproveSafe?: boolean;
+    /** Mirror this ask alone, as a PC serving a control box does (see `PendingPrompts.add`). */
+    mirror?: PromptMirror;
+  } = {},
 ): Promise<boolean> {
   const params = {
     kind: 'confirm' as const,
@@ -46,6 +55,7 @@ export function askMcpApproval(
   return askPrompt(prompts, subscribers, boxId, params, {
     ttlMs: req.ttlMs ?? MCP_APPROVAL_TTL_MS,
     ...(req.noAutoApprove ? { noAutoApprove: true } : {}),
+    ...(opts.mirror ? { mirror: opts.mirror } : {}),
     onAsk: (id) => {
       askedId = id;
       if (req.signal?.aborted) onAbort();
@@ -54,6 +64,9 @@ export function askMcpApproval(
     .then((r) => r.answer === 'y' && r.cancelled !== true)
     .finally(() => req.signal?.removeEventListener('abort', onAbort));
 }
+
+/** A box client connection id (`mcp.message {client}`). */
+export const MCP_CLIENT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface McpRpcResult {
   exitCode: number;
@@ -78,9 +91,11 @@ export async function runMcpRpc(
   if (method !== 'mcp.message') {
     return { exitCode: 64, stdout: '', stderr: `unknown mcp method '${method}'\n` };
   }
-  const p = params as { message?: unknown; server?: unknown } | null;
+  const p = params as { message?: unknown; server?: unknown; client?: unknown } | null;
   const message = p?.message;
   const server = p?.server;
+  const client =
+    typeof p?.client === 'string' && MCP_CLIENT_ID_RE.test(p.client) ? p.client : undefined;
   const reply = (v: unknown): McpRpcResult => ({
     exitCode: 0,
     stdout: JSON.stringify({ message: v ?? null }),
@@ -98,7 +113,7 @@ export async function runMcpRpc(
     const name = typeof server === 'string' ? server.slice(0, 64) : String(server);
     if (!route) return error(-32601, `MCP server '${name}': this relay has no MCP library`);
     try {
-      return reply(await routeMcpMessage(route, scope, name, message));
+      return reply(await routeMcpMessage(route, scope, name, message, client));
     } catch (e) {
       if (e instanceof McpRouteError) return error(e.code, e.message);
       return error(-32603, `MCP server '${name}': ${e instanceof Error ? e.message : String(e)}`);

@@ -15,7 +15,11 @@ const TEST_TIMEOUT_MS = 30_000;
 /** `initialize` + `tools/list` with the hub's credentials; a failure is an answer, not a throw. */
 export async function testServer(live: McpLive, def: McpServerDef): Promise<McpTestResultView> {
   if (def.placement === 'pc') {
-    return { ok: false, error: 'pc placement arrives in Phase 3: the hub cannot test it yet' };
+    return {
+      ok: false,
+      error:
+        'this server runs on a PC (pc placement), so the hub cannot start it: run `agentbox mcp test <name>` on that PC',
+    };
   }
   if (def.placement === 'box') {
     return {

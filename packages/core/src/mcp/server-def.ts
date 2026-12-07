@@ -101,6 +101,15 @@ export function mcpForwardTimeoutMs(def: Pick<McpServerDef, 'timeoutMs'>): numbe
   return Math.min(MCP_MAX_FORWARD_TIMEOUT_MS, Math.max(MCP_MIN_FORWARD_TIMEOUT_MS, Math.round(t)));
 }
 
+/**
+ * How long an approval for a proxied tool call may wait: the forward timeout
+ * less the call's own time (the smaller of 60 s and half the timeout), so a
+ * late yes does not leave the call to be cut off. Shared by `hub` and `pc`.
+ */
+export function mcpApprovalBudgetMs(forwardMs: number): number {
+  return forwardMs - Math.min(60_000, Math.floor(forwardMs / 2));
+}
+
 const RESERVED_NAMES = new Set(['agentbox', 'servers']);
 
 export function mcpServerNameProblem(name: unknown): string | null {

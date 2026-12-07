@@ -7,7 +7,9 @@
  */
 import { createInterface } from 'node:readline/promises';
 import { Command } from 'commander';
+import type { McpServerDef } from '@agentbox/core';
 import { withHubClient } from '../control-plane/with-hub.js';
+import { testPcServer } from './mcp-pc.js';
 import { openInBrowser } from '../control-plane/ensure-repo-installed.js';
 import type { HubApiClient } from '../control-plane/hub-api-client.js';
 import { mcpServerProblems } from './mcp-library.js';
@@ -100,7 +102,7 @@ export const mcpLoginCommand = new Command('login')
 
 export const mcpTestCommand = new Command('test')
   .description(
-    'Check a library MCP server: a hub or pc server is started from the hub (initialize, list its tools); a box server has its definition checked (keys set, a command the box image has)',
+    'Check a library MCP server: a hub server is started from the hub (initialize, list its tools); a pc server is started on this PC, grant check included; a box server has its definition checked (keys set, a command the box image has)',
   )
   .argument('<name>', 'the server, as the hub library names it')
   .option('--url <url>', 'the hub to use (default: the configured control box, else this PC)')
@@ -126,6 +128,9 @@ export const mcpTestCommand = new Command('test')
         }
         return problems.length === 0;
       }
+      // A pc server runs on a PC, not on the hub: test it here, as a box would
+      // reach it on this machine.
+      if (rec.def.placement === 'pc') return testPcServer(name, rec.def as McpServerDef);
       const r = await client.mcp((api) => api.test({ name }));
       if (opts.json) {
         process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);

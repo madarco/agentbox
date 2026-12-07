@@ -118,9 +118,12 @@ import {
   loadGrantedTools,
   resolveProjectToolsFile,
   stripRepoUrlCredentials,
+  getMachineLabel,
   tryGetMachineId,
   writeToolGrant,
 } from '@agentbox/config';
+import { PcMcpHost } from './pc-mcp.js';
+import { MCP_PC_CLOSE_METHOD, mcpPcHandler } from './mcp-pc-route.js';
 import {
   argvIsExplicitlyAllowed,
   refuseCredentialArgv,
@@ -160,6 +163,7 @@ import type {
   LlmProxyRecord,
   McpBoxHandler,
   McpProxyHandler,
+  McpCallAudit,
   McpBoxScope,
   McpBoxSkills,
 } from '@agentbox/core';
@@ -347,6 +351,11 @@ export interface RelayServerOptions {
    */
   mcpUpstream?: McpProxyHandler;
   /**
+   * Record a `pc` server's tool call (decided and audited where it ran) where
+   * the hub keeps its MCP call log. Absent: only the box's `mcp-call` event.
+   */
+  mcpAudit?: (scope: Pick<McpBoxScope, 'boxId' | 'boxName' | 'tenant'>, rec: McpCallAudit) => void;
+  /**
    * Called with every `box-status` snapshot this relay stores (a box's direct
    * post and the cloud poller's), after it is normalized. The hub's perf store
    * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
@@ -383,6 +392,8 @@ export interface RelayServerHandle {
    * `/admin/hostreach/*`.
    */
   hostReach?: HostReachQueue;
+  /** The library MCP servers this machine runs for boxes (`pc` placement); absent on a control box. */
+  pcMcp?: PcMcpHost;
   url: string;
   /**
    * Wire a "kick the queue scheduler now" callback. Called by
@@ -635,8 +646,20 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     redact: (bytes) => (historyRelay ? historyRelay.redact(bytes) : Promise.resolve(bytes)),
     skills: mcpSkills(reg),
   });
+  const auditMcpCall = (
+    scope: Pick<McpBoxScope, 'boxId' | 'boxName' | 'tenant'>,
+    rec: McpCallAudit,
+  ): void => {
+    if (opts.mcpAudit) {
+      opts.mcpAudit(scope, rec);
+      return;
+    }
+    void store
+      .appendEvent({ boxId: scope.boxId, type: 'mcp-call', payload: rec }, scope.tenant)
+      .catch(() => undefined);
+  };
   // `mcp.servers` / `mcp.env` are the box's share of the MCP library (custody);
-  // `mcp.message` is the hub's own server.
+  // `mcp.message` is the hub's own server, or a library server by placement.
   const mcpRpc = (reg: BoxRegistration) => (method: string, params: unknown) =>
     isMcpLibraryMethod(method)
       ? runMcpLibraryRpc(custody, reg.mcp, method, params, skillContextForRegistration(reg))
@@ -644,7 +667,35 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           library: custody,
           context: skillContextForRegistration(reg),
           ...(reg.mcp ? { selection: reg.mcp } : {}),
-          handlers: { ...(opts.mcpUpstream ? { hub: opts.mcpUpstream } : {}) },
+          handlers: {
+            ...(opts.mcpUpstream ? { hub: opts.mcpUpstream } : {}),
+            pc: mcpPcHandler({
+              reg,
+              machineId: tryGetMachineId,
+              machineLabel: () => {
+                try {
+                  return getMachineLabel();
+                } catch {
+                  return undefined;
+                }
+              },
+              local: pcMcp,
+              localFolder: async () =>
+                (await boxWorkspacePath(reg.boxId).catch(() => undefined)) ??
+                reg.originFolder ??
+                undefined,
+              hostReach,
+              checkouts: () => listCheckouts(),
+              ...(deviceAuth?.ownerOf ? { deviceOwner: (id) => deviceAuth.ownerOf!(id) } : {}),
+              ...(deviceAuth?.labelOf ? { deviceLabel: (id) => deviceAuth.labelOf!(id) } : {}),
+              audit: auditMcpCall,
+              noteDevice: (boxId, deviceId) => {
+                const set = pcMcpDevices.get(boxId) ?? new Set<string>();
+                set.add(deviceId);
+                pcMcpDevices.set(boxId, set);
+              },
+            }),
+          },
         });
   const events = new EventBuffer();
   const statusStore = new BoxStatusStore();
@@ -712,6 +763,36 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   // Host-reach confirms a serving PC raised here (see host-reach-prompts.ts):
   // hub prompt id → the action it belongs to, its poller, and the answer.
   const reachPrompts = new Map<string, ReachPrompt>();
+  // `pc` placement: a PC relay runs the servers itself; a control box routes
+  // them, and remembers which devices it routed each box's to (closed on forget).
+  const pcMcp =
+    opts.controlPlane === true
+      ? null
+      : new PcMcpHost({
+          log,
+          boxExists: async (boxId) =>
+            (await store.getBox(boxId, ALL_ORGANIZATIONS).catch(() => undefined)) !== undefined,
+        });
+  const pcMcpDevices = new Map<string, Set<string>>();
+  /** A box is gone: stop its servers here, and on every PC a control box routed them to. */
+  const closePcMcp = (boxId: string): void => {
+    void pcMcp?.closeBox(boxId);
+    const devices = pcMcpDevices.get(boxId);
+    pcMcpDevices.delete(boxId);
+    if (!hostReach || !devices) return;
+    for (const deviceId of devices) {
+      // Offline too: the queue holds it for its grace window, and a PC that
+      // stays away longer reaps the box's servers when they go idle.
+      void hostReach.request(
+        boxId,
+        MCP_PC_CLOSE_METHOD,
+        {},
+        {
+          route: { candidates: [{ deviceId }] },
+        },
+      );
+    }
+  };
   const hostReach =
     opts.controlPlane === true
       ? new HostReachQueue({
@@ -2685,6 +2766,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       const existed = await store.forgetBox(body.boxId, ALL_ORGANIZATIONS);
       await store.deleteStatus(body.boxId, ALL_ORGANIZATIONS);
       if (pollers) await pollers.stop(body.boxId);
+      closePcMcp(body.boxId);
       log(`forgot box ${body.boxId} (existed=${String(existed)})`);
       send(res, 204, null);
       return;
@@ -3038,6 +3120,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     custody,
     hostActions: hostActions ?? undefined,
     hostReach: hostReach ?? undefined,
+    ...(pcMcp ? { pcMcp } : {}),
     url: `http://${host}:${String(opts.port)}`,
     setQueuePoke: (fn) => {
       queuePoke = fn;
@@ -3056,6 +3139,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // Settles every parked copy as unreachable, so an in-flight `cp` fails
       // fast on hub restart instead of hanging until the box's own timeout.
       hostReach?.stop();
+      await pcMcp?.close();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => {
           if (err) reject(err);
