@@ -54,6 +54,12 @@ describe('behindNames', () => {
     ).toEqual(['a', 'x']);
   });
 
+  it('without the set, a server off in the library is behind (the next sync removes it)', () => {
+    const off = new Map(library);
+    off.set('a', { ...def('a', 'box', 'v2'), enabled: false });
+    expect(behindNames(rec({ a: ['v2', 'box'] }), null, off)).toEqual(['a']);
+  });
+
   it('parses the relay record and drops junk', () => {
     expect(parseServedRecord('nope')).toBeNull();
     const r = parseServedRecord(

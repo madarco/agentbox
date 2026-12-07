@@ -125,7 +125,7 @@ export const boxMcpServerSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      'Its next sync changes it: removed (turned off or unbound for the box), another placement, or a `box` server at another version',
+      'Its next sync changes it: removed (turned off or unbound for the box), another placement, or a `box` server at another version. A server the box is about to gain is not in `mcpServers`: `GET /mcp-status` `boxes` names it.',
     ),
 });
 export type BoxMcpServer = z.infer<typeof boxMcpServerSchema>;

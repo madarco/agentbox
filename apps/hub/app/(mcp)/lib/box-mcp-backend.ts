@@ -140,8 +140,11 @@ export function createBoxMcpBackend(deps: BoxMcpBackendDeps): BoxMcpBackend {
       if (!store) return out;
       const recs = await records(store);
       if (recs.size === 0) return out;
+      // A destroyed box's record stays in custody: resolve only boxes that exist.
+      const live = new Set(await deps.boxIds().catch(() => [] as string[]));
       const lib = await library(store);
       for (const [id, rec] of recs) {
+        if (!live.has(id)) continue;
         const servers = heldServers(rec, await behindOf(store, lib, id, rec));
         if (servers.length > 0) out.set(id, servers);
       }

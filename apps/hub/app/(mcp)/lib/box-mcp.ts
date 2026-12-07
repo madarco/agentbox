@@ -71,13 +71,18 @@ export function behindNames(
   } else {
     for (const [name, held] of rec.servers) {
       const now = library.get(name);
-      if (!now || changed(held, now)) out.add(name);
+      // A server off in the library goes nowhere: the next sync removes it.
+      if (!now || now.enabled === false || changed(held, now)) out.add(name);
     }
   }
   return [...out].sort();
 }
 
-/** `Box.mcpServers`: what the box holds, each with `behind` when its next sync changes it. */
+/**
+ * `Box.mcpServers`: what the box holds, each with `behind` when its next sync
+ * changes or removes it. A server the box is about to gain is not listed here;
+ * `mcp-status.boxes` names those.
+ */
 export function heldServers(rec: ServedRecord, behind: readonly string[]): BoxMcpServer[] {
   const late = new Set(behind);
   return [...rec.servers.entries()]
@@ -119,7 +124,9 @@ export function boxMcpRows(input: BoxMcpRowsInput): BoxMcpStateView[] {
       name,
       placement,
       held: held !== undefined,
-      wanted: wanted ? want.has(name) : held !== undefined && def !== undefined,
+      wanted: wanted
+        ? want.has(name)
+        : held !== undefined && def !== undefined && def.enabled !== false,
       ...(held?.version ? { version: held.version } : {}),
       ...(def ? { current: def.version } : {}),
       behind: late.has(name),

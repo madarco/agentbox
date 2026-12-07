@@ -447,6 +447,8 @@ function CreateBoxModal({
   const [skillPreview, setSkillPreview] = useState<SkillPreviewRow[] | null>(null);
   const [skillPicks, setSkillPicks] = useState<Record<string, boolean> | null>(null);
   const skillRepo = selected?.originUrl ?? '';
+  // A box created for someone else gets that person's own entries, not the caller's.
+  const previewOwner = me && runFor && runFor !== me.user.id ? runFor : '';
   const skillWorkspace = selected?.workspaceId ?? '';
   useEffect(() => {
     let cancelled = false;
@@ -455,6 +457,7 @@ function CreateBoxModal({
     void (async () => {
       try {
         const j = await hubRpc.skills.resolve({
+          ...(previewOwner ? { ownerUserId: previewOwner } : {}),
           ...(skillRepo ? { repo: skillRepo } : {}),
           ...(skillWorkspace ? { workspaceId: skillWorkspace } : {}),
         });
@@ -468,7 +471,7 @@ function CreateBoxModal({
     return () => {
       cancelled = true;
     };
-  }, [projectId, skillRepo, skillWorkspace]);
+  }, [projectId, skillRepo, skillWorkspace, previewOwner]);
   const skillChecked = (row: SkillPreviewRow): boolean => skillPicks?.[row.name] ?? row.included;
   // The library MCP servers, the same way (`kind=mcp`), mapped to `opts.mcp`.
   const [mcpPreview, setMcpPreview] = useState<SkillPreviewRow[] | null>(null);
@@ -481,6 +484,7 @@ function CreateBoxModal({
       try {
         const j = await hubRpc.skills.resolve({
           kind: 'mcp',
+          ...(previewOwner ? { ownerUserId: previewOwner } : {}),
           ...(skillRepo ? { repo: skillRepo } : {}),
           ...(skillWorkspace ? { workspaceId: skillWorkspace } : {}),
         });
@@ -494,7 +498,7 @@ function CreateBoxModal({
     return () => {
       cancelled = true;
     };
-  }, [projectId, skillRepo, skillWorkspace]);
+  }, [projectId, skillRepo, skillWorkspace, previewOwner]);
   const mcpChecked = (row: SkillPreviewRow): boolean => mcpPicks?.[row.name] ?? row.included;
   // The backup Start-from names, or null for a plain create. Everything a
   // restore decides for you branches on this.

@@ -20,27 +20,30 @@ const row = (over: Record<string, unknown>) => ({
 
 describe('the status MCP section', () => {
   it('lists held and incoming servers with what the next sync does', () => {
-    const lines = renderBoxMcpLines({
-      boxId: 'b1',
-      library: true,
-      servers: [
-        row({ name: 'linear' }),
-        row({
-          name: 'notion',
-          placement: 'hub',
-          lastCall: { at: 't', tool: 'search', decision: 'allowed', durationMs: 3 },
-        }),
-        row({ name: 'figma', placement: 'pc', wanted: false, behind: true, binding: 'exclude' }),
-        row({ name: 'sentry', placement: 'hub', held: false, behind: true }),
-        row({ name: 'unused', held: false, wanted: false }),
-      ],
-    });
+    const lines = renderBoxMcpLines(
+      {
+        boxId: 'b1',
+        library: true,
+        servers: [
+          row({ name: 'linear' }),
+          row({
+            name: 'notion',
+            placement: 'hub',
+            lastCall: { at: 't', tool: 'search', decision: 'allowed', durationMs: 3 },
+          }),
+          row({ name: 'figma', placement: 'pc', wanted: false, behind: true, binding: 'exclude' }),
+          row({ name: 'sentry', placement: 'hub', held: false, behind: true }),
+          row({ name: 'unused', held: false, wanted: false }),
+        ],
+      },
+      'my-box',
+    );
     expect(lines).toEqual([
       '  linear  box  in box',
       '  notion  hub  in box  last call search (allowed, t)',
       '  figma   pc   removed at next sync  box binding: off',
       '  sentry  hub  added at next sync',
-      '  apply with: agentbox mcp sync <box>',
+      '  apply with: agentbox mcp sync my-box',
     ]);
   });
 

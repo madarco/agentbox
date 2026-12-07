@@ -147,9 +147,11 @@ export const statusCommand = withWatchOptions(
 });
 
 /** The box's library MCP servers from its owning hub; nothing when no hub answers. */
-async function printMcpSection(box: Parameters<typeof fetchBoxMcpQuiet>[0]): Promise<void> {
+async function printMcpSection(
+  box: Parameters<typeof fetchBoxMcpQuiet>[0] & { name: string },
+): Promise<void> {
   const view = await fetchBoxMcpQuiet(box);
-  const lines = view ? renderBoxMcpLines(view) : [];
+  const lines = view ? renderBoxMcpLines(view, box.name) : [];
   if (lines.length > 0) process.stdout.write(['', 'MCP SERVERS', ...lines].join('\n') + '\n');
 }
 
