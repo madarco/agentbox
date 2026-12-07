@@ -31,11 +31,13 @@ export async function GET(req: Request): Promise<Response> {
   if (!state) return page(400, 'MCP login', 'This link carries no login state.');
   const code = url.searchParams.get('code') ?? undefined;
   const error = url.searchParams.get('error') ?? undefined;
+  const iss = url.searchParams.get('iss') ?? undefined;
   try {
     const { name } = await live.oauth.finish({
       state,
       ...(code ? { code } : {}),
       ...(error ? { error: error.slice(0, 100) } : {}),
+      ...(iss !== undefined ? { iss } : {}),
     });
     live.proxy.closeServer(name);
     return page(

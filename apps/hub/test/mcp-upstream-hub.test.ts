@@ -222,7 +222,7 @@ describe('McpHubProxy', () => {
     proxy.close();
   });
 
-  it('a read-only tool in confirm asks as safe (autoApproveSafeHostActions may answer it)', async () => {
+  it('a read-only tool in confirm asks a person: never marked safe for auto-approval', async () => {
     const { proxy, defOf } = await setup({ tools: { confirm: ['get_*'] } });
     const asked: McpApprovalRequest[] = [];
     await proxy.handle(
@@ -233,7 +233,8 @@ describe('McpHubProxy', () => {
         signal: signal(),
       },
     );
-    expect(asked[0]!.safe).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.safe).toBeUndefined();
     proxy.close();
   });
 
@@ -313,6 +314,7 @@ describe('McpOAuthFlows', () => {
       store: () => store,
       callbackBase: () => 'http://127.0.0.1:8787',
       log: () => {},
+      resolve: async () => ['93.184.216.34'],
       fetch: async () => {
         refreshed++;
         return new Response(JSON.stringify({ access_token: 'AT-new', expires_in: 3600 }), {
@@ -338,5 +340,117 @@ describe('McpOAuthFlows', () => {
   it('leaves the call time to run after a late approval', () => {
     expect(approvalBudgetMs(300_000)).toBe(240_000);
     expect(approvalBudgetMs(10_000)).toBe(5_000);
+  });
+});
+
+describe('OAuth races', () => {
+  const asMeta = {
+    issuer: 'https://auth.example',
+    authorization_endpoint: 'https://auth.example/authorize',
+    token_endpoint: 'https://auth.example/token',
+    registration_endpoint: 'https://auth.example/register',
+  };
+
+  /** An authorization server whose token answer waits until `release`. */
+  function slowAs() {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let tokenCalls = 0;
+    const f: FetchLike = async (url) => {
+      const json = (b: unknown) =>
+        new Response(JSON.stringify(b), { headers: { 'content-type': 'application/json' } });
+      if (url.includes('oauth-protected-resource')) {
+        return json({ resource: URL_, authorization_servers: ['https://auth.example'] });
+      }
+      if (url.includes('oauth-authorization-server')) return json(asMeta);
+      if (url.endsWith('/register')) return json({ client_id: 'cid' });
+      if (url.endsWith('/token')) {
+        tokenCalls++;
+        await gate;
+        return json({
+          access_token: `AT${String(tokenCalls)}`,
+          refresh_token: 'RT-n',
+          expires_in: 3600,
+        });
+      }
+      return new Response('unauthorized', { status: 401 });
+    };
+    return { fetch: f, release: () => release(), tokenCalls: () => tokenCalls };
+  }
+
+  async function flowsWith(f: FetchLike) {
+    const store = new FsCustodyStore({ root: mkdtempSync(join(root, 'r-')) });
+    await putMcpServer(store, { name: 'oa', url: URL_, placement: 'hub' });
+    const def = (await readMcpServer(store, 'oa'))!.def;
+    const flows = new McpOAuthFlows({
+      store: () => store,
+      fetch: f,
+      resolve: async () => ['93.184.216.34'],
+      callbackBase: () => 'http://127.0.0.1:8787',
+      log: () => {},
+    });
+    return { store, def, flows };
+  }
+
+  it('claims the state before the exchange: a second callback is refused', async () => {
+    const as = slowAs();
+    const { flows, def } = await flowsWith(as.fetch);
+    const { state } = await flows.start(def);
+    const first = flows.finish({ state, code: 'c1' });
+    await new Promise((r) => setTimeout(r, 5));
+    await expect(flows.finish({ state, code: 'c2' })).rejects.toThrow(/unknown or expired/);
+    as.release();
+    await expect(first).resolves.toEqual({ name: 'oa' });
+    expect(as.tokenCalls()).toBe(1);
+  });
+
+  it('refuses a callback naming another issuer (RFC 9207)', async () => {
+    const as = slowAs();
+    as.release();
+    const { flows, def } = await flowsWith(as.fetch);
+    const { state } = await flows.start(def);
+    await expect(flows.finish({ state, code: 'c', iss: 'https://evil.example' })).rejects.toThrow(
+      /iss/,
+    );
+    expect(as.tokenCalls()).toBe(0);
+  });
+
+  it('a refresh that lands after a logout does not bring the login back', async () => {
+    const as = slowAs();
+    const { flows, def, store } = await flowsWith(as.fetch);
+    await store.put(
+      'mcp/oauth/oa.json',
+      Buffer.from(
+        JSON.stringify({
+          clientId: 'cid',
+          redirectUri: 'http://127.0.0.1:8787/api/v1/mcp/oauth/callback',
+          resource: URL_,
+          url: URL_,
+          authServer: asMeta,
+          tokens: { accessToken: 'old', refreshToken: 'RT', expiresAt: 0 },
+        }),
+      ),
+    );
+    const refreshing = flows.accessToken(def);
+    await new Promise((r) => setTimeout(r, 5));
+    await flows.logout('oa');
+    as.release();
+    expect(await refreshing).toBeNull();
+    expect(await store.get('mcp/oauth/oa.json')).toBeNull();
+  });
+});
+
+describe('session drop', () => {
+  it("a caller's own abort does not close the box's shared session", async () => {
+    const { proxy, defOf, up } = await setup();
+    await proxy.handle(scope(true), await defOf(), msg(1, 'ping'), { signal: signal() });
+    const ctrl = new AbortController();
+    ctrl.abort();
+    await proxy.handle(scope(true), await defOf(), msg(2, 'tools/list', {}), {
+      signal: ctrl.signal,
+    });
+    await proxy.handle(scope(true), await defOf(), msg(3, 'tools/list', {}), { signal: signal() });
+    expect(up.calls.filter((c) => c.method === 'initialize')).toHaveLength(1);
+    proxy.close();
   });
 });

@@ -9,6 +9,7 @@
  * at once: a server waiting on an unanswered `roots/list` stalls the call for
  * its own timeout (Phase 0 results, item 2).
  */
+import { readCappedText } from './body.js';
 import { readSse } from './sse.js';
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -58,6 +59,8 @@ export interface McpUpstreamOptions {
   headers: () => Promise<Record<string, string>>;
   fetch?: FetchLike;
   clientInfo?: { name: string; version: string };
+  /** Applied to upstream error text before it is cut and kept (the server's credentials). */
+  redact?: (text: string) => string;
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -81,10 +84,20 @@ function refusal(id: string | number): JsonRpcMessage {
   };
 }
 
-async function readError(res: Response): Promise<McpUpstreamError> {
+/** A JSON-RPC answer may not be larger than this. */
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
+/** Server requests refused at once may not pile up (a server flooding them). */
+const MAX_REFUSALS_IN_FLIGHT = 8;
+const REFUSAL_TIMEOUT_MS = 5_000;
+
+async function readError(
+  res: Response,
+  redact: (s: string) => string = (s) => s,
+): Promise<McpUpstreamError> {
   let text = '';
   try {
-    text = (await res.text()).slice(0, 300);
+    // Redact before cutting: a secret on the cut would survive as a fragment.
+    text = redact(await readCappedText(res, 16 * 1024)).slice(0, 300);
   } catch {
     // The body is only for the message.
   }
@@ -178,7 +191,7 @@ export class McpUpstreamSession {
       return;
     }
     const res = await this.post(message, signal);
-    if (!res.ok && res.status !== 202) throw await readError(res);
+    if (!res.ok && res.status !== 202) throw await readError(res, this.opts.redact);
     await res.body?.cancel().catch(() => undefined);
   }
 
@@ -235,7 +248,7 @@ export class McpUpstreamSession {
   ): Promise<JsonRpcMessage> {
     const res = await this.post(message, signal);
     if (!res.ok) {
-      const err = await readError(res);
+      const err = await readError(res, this.opts.redact);
       if (res.status === 404 && this.sessionId) err.sessionGone = true;
       throw err;
     }
@@ -267,7 +280,7 @@ export class McpUpstreamSession {
         `the server closed the stream without answering ${message.method ?? ''}`,
       );
     }
-    const text = await res.text();
+    const text = await readCappedText(res, MAX_RESPONSE_BYTES);
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -280,15 +293,23 @@ export class McpUpstreamSession {
     return found;
   }
 
+  private refusalsInFlight = 0;
+
   private async answerRefusal(id: string | number): Promise<void> {
+    // Past the cap a request goes unanswered: the server's own timeout ends it.
+    if (this.refusalsInFlight >= MAX_REFUSALS_IN_FLIGHT) return;
+    this.refusalsInFlight++;
+    const signal = AbortSignal.timeout(REFUSAL_TIMEOUT_MS);
     try {
-      if (this.opts.transport === 'sse') await this.postSse(refusal(id));
+      if (this.opts.transport === 'sse') await this.postSse(refusal(id), signal);
       else {
-        const res = await this.post(refusal(id));
+        const res = await this.post(refusal(id), signal);
         await res.body?.cancel().catch(() => undefined);
       }
     } catch {
       // The server gives up on its request on its own.
+    } finally {
+      this.refusalsInFlight--;
     }
   }
 
@@ -310,7 +331,7 @@ export class McpUpstreamSession {
         headers: { ...(await this.opts.headers()), accept: 'text/event-stream' },
         signal: ctrl.signal,
       });
-      if (!res.ok || !res.body) throw await readError(res);
+      if (!res.ok || !res.body) throw await readError(res, this.opts.redact);
       events = readSse(res.body, ctrl.signal);
       for (;;) {
         const next = await events.next();
@@ -380,7 +401,7 @@ export class McpUpstreamSession {
       body: JSON.stringify(message),
       ...(signal ? { signal } : {}),
     });
-    if (!res.ok) throw await readError(res);
+    if (!res.ok) throw await readError(res, this.opts.redact);
     await res.body?.cancel().catch(() => undefined);
   }
 

@@ -143,7 +143,12 @@ export const mcpToolPolicyResultSchema = z.object({
   why: z
     .enum(['deny', 'not-allowed', 'confirm', 'allow', 'read-only', 'destructive', 'no-hints'])
     .describe('The rule that decided: a `tools` list, or the annotations'),
-  readOnly: z.boolean().describe('`readOnlyHint: true`: `autoApproveSafeHostActions` may answer'),
+  readOnly: z.boolean().describe('`readOnlyHint: true`'),
+  safe: z
+    .boolean()
+    .describe(
+      'An ask `autoApproveSafeHostActions` may answer. Never a `confirm` ask: the admin asked for a person.',
+    ),
 });
 
 export const mcpLiveToolSchema = z.object({
@@ -334,14 +339,37 @@ export const mcpContract = {
       tags: ['MCP'],
       summary: "List an MCP server's tools",
       description:
-        "hub placement: the live `tools/list` with each tool's annotations and the policy it resolves to under the server's `tools` lists.",
+        "hub placement: the tool list with each tool's annotations and the policy it resolves to under the server's `tools` lists. Members read the last list the hub fetched; `live=1` (admin) fetches it now with the hub's login.",
       successDescription: 'The tools',
     })
     .errors(
-      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'backend_unavailable',
+      ),
     )
-    .input(z.object({ name: serverName }))
-    .output(asReturned(z.object({ name: z.string(), tools: z.array(mcpLiveToolSchema) }))),
+    .input(
+      z.object({
+        name: serverName,
+        live: z
+          .enum(['1', 'true', '0', 'false'])
+          .optional()
+          .describe('Admin: `1` fetches the list now instead of serving the last one'),
+      }),
+    )
+    .output(
+      asReturned(
+        z.object({
+          name: z.string(),
+          fetchedAt: z.string().optional().describe('When the hub fetched this list'),
+          tools: z.array(mcpLiveToolSchema),
+        }),
+      ),
+    ),
 
   calls: hubContract
     .route({

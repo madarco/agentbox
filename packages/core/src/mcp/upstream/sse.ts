@@ -6,7 +6,11 @@ export interface SseEvent {
   id?: string;
 }
 
-/** Yield each event of `body` until it ends or `signal` aborts. */
+/** A line, and an event's data, may not grow past these (a hostile stream cannot fill memory). */
+export const SSE_MAX_LINE_BYTES = 1024 * 1024;
+export const SSE_MAX_EVENT_BYTES = 8 * 1024 * 1024;
+
+/** Yield each event of `body` until it ends or `signal` aborts. Throws past the caps. */
 export async function* readSse(
   body: ReadableStream<Uint8Array>,
   signal?: AbortSignal,
@@ -16,6 +20,7 @@ export async function* readSse(
   let buf = '';
   let event = '';
   let data: string[] = [];
+  let dataSize = 0;
   let id: string | undefined;
   const onAbort = (): void => {
     void reader.cancel().catch(() => undefined);
@@ -27,6 +32,9 @@ export async function* readSse(
       const { value, done } = await reader.read();
       if (done) return;
       buf += decoder.decode(value, { stream: true });
+      if (buf.length > SSE_MAX_LINE_BYTES && !/\r|\n/.test(buf)) {
+        throw new Error('an event-stream line is too long');
+      }
       let nl: number;
       while ((nl = buf.search(/\r\n|\r|\n/)) !== -1) {
         // A lone CR at the end may be the first half of a CRLF still to come.
@@ -39,6 +47,7 @@ export async function* readSse(
           }
           event = '';
           data = [];
+          dataSize = 0;
           continue;
         }
         if (line.startsWith(':')) continue;
@@ -47,8 +56,11 @@ export async function* readSse(
         let value = colon === -1 ? '' : line.slice(colon + 1);
         if (value.startsWith(' ')) value = value.slice(1);
         if (field === 'event') event = value;
-        else if (field === 'data') data.push(value);
-        else if (field === 'id') id = value;
+        else if (field === 'data') {
+          dataSize += value.length + 1;
+          if (dataSize > SSE_MAX_EVENT_BYTES) throw new Error('an event-stream event is too large');
+          data.push(value);
+        } else if (field === 'id') id = value;
       }
     }
   } finally {

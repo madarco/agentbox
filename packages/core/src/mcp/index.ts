@@ -85,7 +85,21 @@ export {
   type McpInitializeResult,
   type McpUpstreamOptions,
 } from './upstream/client.js';
-export { readSse, type SseEvent } from './upstream/sse.js';
+export {
+  readSse,
+  SSE_MAX_EVENT_BYTES,
+  SSE_MAX_LINE_BYTES,
+  type SseEvent,
+} from './upstream/sse.js';
+export { readCappedJson, readCappedText } from './upstream/body.js';
+export {
+  checkFetchTarget,
+  guardedFetch,
+  isNonPublicAddress,
+  McpFetchRefused,
+  type GuardOptions,
+  type ResolveHost,
+} from './upstream/guarded-fetch.js';
 export {
   matchesToolGlob,
   resolveToolPolicy,

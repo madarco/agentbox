@@ -5,6 +5,7 @@
 // `mcp.message {server}` to `handle`; the (mcp) procedures call `test`,
 // `listTools` and `calls`.
 import {
+  guardedFetch,
   McpUpstreamError,
   McpUpstreamSession,
   mcpForwardTimeoutMs,
@@ -19,6 +20,7 @@ import {
   type McpProxyHandler,
   type McpServerDef,
   type McpToolPolicyResult,
+  type ResolveHost,
 } from '@agentbox/core';
 import type { McpOAuthFlows } from './oauth-flows';
 
@@ -32,6 +34,8 @@ const SWEEP_MS = 60_000;
 const OPEN_TIMEOUT_MS = 60_000;
 /** Probe sessions (`test`, the tools route) are keyed under this box id. */
 const PROBE_PREFIX = 'test:';
+/** A call naming a tool the session does not know re-lists at most this often. */
+const RELIST_MIN_MS = 60_000;
 
 /** `p`, unless `signal` aborts first. */
 function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -83,6 +87,8 @@ export interface McpHubProxyDeps {
   store: () => McpLibraryStore | null;
   oauth: McpOAuthFlows;
   fetch?: FetchLike;
+  /** DNS for the fetch guard (tests stub it). */
+  resolve?: ResolveHost;
   version: string;
   /** False once the box is gone (destroyed or unregistered): its sessions close. */
   boxAlive: (boxId: string) => boolean;
@@ -104,6 +110,8 @@ interface SessionEntry {
   lastUsed: number;
   init: McpInitializeResult;
   tools: Map<string, Tool>;
+  /** When `tools` was last listed in full: a call naming an unknown tool re-lists at most once a minute. */
+  listedAt: number;
   /** Every value the box must never see in an approval: header secrets, the bearer. */
   secretValues: string[];
 }
@@ -158,6 +166,8 @@ export class McpHubProxy {
   private readonly ready = new Map<string, SessionEntry>();
   private readonly calls = new Map<string, McpCallRecord[]>();
   private readonly sweeper: NodeJS.Timeout;
+  /** server -> its last full tool list, served to members without a live call. */
+  private readonly lastTools = new Map<string, { at: string; url: string; tools: Tool[] }>();
   /** server -> the credential values last sent to it, to scrub out of error text. */
   private readonly lastSecrets = new Map<string, string[]>();
 
@@ -206,7 +216,11 @@ export class McpHubProxy {
     return new McpUpstreamSession({
       url: def.url!,
       transport: def.transport === 'sse' ? 'sse' : 'http',
-      ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}),
+      fetch: guardedFetch(this.deps.fetch ?? ((input, init) => fetch(input, init)), {
+        trustedUrl: def.url!,
+        ...(this.deps.resolve ? { resolve: this.deps.resolve } : {}),
+      }),
+      redact: (text) => this.scrub(def.name, text),
       clientInfo: { name: 'agentbox-hub', version: this.deps.version },
       headers: async () => {
         const { headers, secrets } = await this.headersFor(def);
@@ -235,6 +249,7 @@ export class McpHubProxy {
           lastUsed: Date.now(),
           init,
           tools: new Map(),
+          listedAt: 0,
           secretValues,
         };
       } catch (err) {
@@ -295,6 +310,16 @@ export class McpHubProxy {
     return untilAborted(opening, signal);
   }
 
+  /** Close one session instance; it leaves the map only if it is still the current one. */
+  private dropEntry(boxId: string, name: string, entry: SessionEntry): void {
+    const k = this.key(boxId, name);
+    if (this.ready.get(k) === entry) {
+      this.sessions.delete(k);
+      this.ready.delete(k);
+    }
+    void entry.session.close().catch(() => undefined);
+  }
+
   private drop(boxId: string, name: string): void {
     const k = this.key(boxId, name);
     const p = this.sessions.get(k);
@@ -326,13 +351,18 @@ export class McpHubProxy {
         const res = await entry.session.request(method, params, signal);
         return { entry, res };
       } catch (err) {
+        // The caller's own abort is not the session's failure: other calls of
+        // this box share the session.
+        if (signal.aborted) throw err;
+        const upstream = err instanceof McpUpstreamError;
         const retry =
           attempt === 0 &&
-          err instanceof McpUpstreamError &&
+          upstream &&
           (err.sessionGone ||
             (err.unauthorized &&
               (await this.deps.oauth.onUnauthorized(def, err.wwwAuthenticate ?? null))));
-        this.drop(boxId, def.name);
+        // Only a transport or HTTP failure ends the session, and only this instance.
+        if (upstream || err instanceof TypeError) this.dropEntry(boxId, def.name, entry);
         if (retry) continue;
         if (err instanceof McpUpstreamError && err.unauthorized) {
           throw new McpNeedsAuth(
@@ -363,6 +393,12 @@ export class McpHubProxy {
       cursor = next;
     }
     entry!.tools = seen;
+    entry!.listedAt = Date.now();
+    this.lastTools.set(def.name, {
+      at: new Date().toISOString(),
+      url: def.url ?? '',
+      tools: [...seen.values()],
+    });
     return entry!;
   }
 
@@ -449,7 +485,9 @@ export class McpHubProxy {
     if (!name) return rpcError(id, -32602, 'tools/call needs a tool name')!;
     let entry = await this.entryFor(scope.boxId, def, signal);
     // Annotations decide the policy: list first if this session has not.
-    if (!entry.tools.has(name)) entry = await this.listAll(scope.boxId, def, signal);
+    if (!entry.tools.has(name) && Date.now() - entry.listedAt > RELIST_MIN_MS) {
+      entry = await this.listAll(scope.boxId, def, signal);
+    }
     const tool = entry.tools.get(name);
     if (!tool) {
       record('denied', 'unknown-tool');
@@ -472,7 +510,7 @@ export class McpHubProxy {
         message: `Box ${scope.boxName} wants to call ${name} on MCP server ${def.name}`,
         detail: summary,
         command: `mcp ${def.name}.${name}`,
-        ...(policy.readOnly ? { safe: true } : {}),
+        ...(policy.safe ? { safe: true } : {}),
         ttlMs: approvalBudgetMs(mcpForwardTimeoutMs(def)),
         signal,
       });
@@ -568,6 +606,19 @@ export class McpHubProxy {
     } finally {
       this.drop(probe, def.name);
     }
+  }
+
+  /**
+   * The last tool list any session fetched, with the policy the current
+   * definition gives each tool; null when none was fetched (or the url changed).
+   */
+  cachedTools(def: McpServerDef): { fetchedAt: string; tools: McpLiveTool[] } | null {
+    const hit = this.lastTools.get(def.name);
+    if (!hit || hit.url !== (def.url ?? '')) return null;
+    return {
+      fetchedAt: hit.at,
+      tools: hit.tools.map((t) => ({ ...t, policy: resolveToolPolicy(def.tools, t) })),
+    };
   }
 
   /** Close every session of a box (stop, destroy). */

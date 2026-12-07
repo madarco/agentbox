@@ -18,9 +18,25 @@
   calls per server since the hub started; the durable copy is the box's event
   stream (`mcp-call` events), which is a ring too. A durable per-server audit
   (history.db) is open.
-- **Create-flag selection not applied by the router.** `resolveBoxMcpServer`
-  (`packages/relay/src/mcp-route.ts`) applies bindings only; Phase 1's resolver
-  (with `--mcp` / `--skip-mcp` / `--no-mcp` on the registration) replaces it.
+- **Bindings default to included until #693.** `resolveBoxMcpServer`
+  (`packages/relay/src/mcp-route.ts`) applies bindings only, so a `hub` server
+  bound nowhere is reachable from every box; Phase 1's `resolveBoxMcp` (the
+  box's `--mcp` / `--skip-mcp` / `--no-mcp` selection and the owner filter)
+  replaces it when #693 merges.
+- **Any member can answer an MCP approval.** `POST /approvals/:id/answer` is
+  member-level, so a member answers a tool call made with the admin's login.
+  Approvals need an owner or a minimum role per kind before teams use `hub`
+  servers.
+- **Requests other than `tools/call` are not policed.** `resources/read`,
+  `prompts/get` and `completion/complete` are forwarded with no policy check and
+  no audit line (documented on the public page).
+- **The fetch guard checks DNS before the request, not on the connection.** A
+  name whose answer changes between the check and the request (DNS rebinding)
+  is not caught; pin the checked address through an undici dispatcher.
+- **Members read the last tool list.** `GET /mcp/servers/{name}/tools` serves
+  the cached list to members (a live list opens a session with the hub's login
+  and may refresh it, so it is admin-only); the cache is in memory, empty after
+  a hub restart until an admin tests the server or a box lists its tools.
 - **The box side's forward timeout.** ctl's `FORWARD_TIMEOUT_MS` (60 s) still
   bounds the `agentbox` server; Phase 1's aggregator must wait
   `mcpForwardTimeoutMs(def) + MCP_FORWARD_MARGIN_MS` per proxied server.

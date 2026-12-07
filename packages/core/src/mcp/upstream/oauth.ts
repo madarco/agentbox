@@ -7,6 +7,7 @@
  * in custody (`mcp/oauth/<name>.json`) and never serves it.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { readCappedJson } from './body.js';
 import type { FetchLike } from './client.js';
 
 export interface McpOAuthServerMeta {
@@ -56,6 +57,15 @@ export class McpOAuthError extends Error {
 }
 
 const TIMEOUT_MS = 15_000;
+/** Metadata, registration and token answers are small; refuse anything larger. */
+const MAX_METADATA_BYTES = 256 * 1024;
+/** Authorization servers tried from one resource's metadata. */
+const MAX_ISSUERS = 3;
+
+/** A URL without its trailing slashes, for comparing identifiers. */
+function sameId(a: string, b: string): boolean {
+  return a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+}
 
 async function getJson(fetchFn: FetchLike, url: string): Promise<Record<string, unknown> | null> {
   let res: Response;
@@ -72,7 +82,7 @@ async function getJson(fetchFn: FetchLike, url: string): Promise<Record<string, 
     return null;
   }
   try {
-    const v = (await res.json()) as unknown;
+    const v = await readCappedJson(res, MAX_METADATA_BYTES);
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
     return null;
@@ -155,8 +165,16 @@ export async function discoverOAuth(
     const meta = await getJson(fetchFn, url);
     const servers = strList(meta?.authorization_servers);
     if (meta && servers && servers.length > 0) {
-      issuers = servers;
-      if (typeof meta.resource === 'string') resource = meta.resource;
+      // RFC 9728: the metadata names the resource it is for. A server may not
+      // claim another one's (its token would then be minted for that audience).
+      const claimed = typeof meta.resource === 'string' ? meta.resource : '';
+      if (!sameId(claimed, resource) && !sameId(claimed, base.origin)) {
+        throw new McpOAuthError(
+          `the resource metadata is for '${claimed.slice(0, 200)}', not ${resource}`,
+        );
+      }
+      issuers = servers.slice(0, MAX_ISSUERS);
+      resource = claimed.replace(/\/+$/, '');
       scopes = strList(meta.scopes_supported);
       break;
     }
@@ -173,7 +191,14 @@ export async function discoverOAuth(
       wellKnown(iss, 'oauth-authorization-server', false),
     ]) {
       const meta = parseServerMeta(await getJson(fetchFn, url));
-      if (meta) return { resource, ...(scopes ? { scopes } : {}), authServer: meta };
+      if (!meta) continue;
+      // RFC 8414 section 3.3: the metadata must name the issuer it was fetched for.
+      if (!meta.issuer || !sameId(meta.issuer, issuer)) {
+        throw new McpOAuthError(
+          `the authorization server metadata names issuer '${(meta.issuer ?? '').slice(0, 200)}', not ${issuer}`,
+        );
+      }
+      return { resource, ...(scopes ? { scopes } : {}), authServer: meta };
     }
   }
   throw new McpOAuthError(
@@ -205,7 +230,10 @@ export async function registerOAuthClient(
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  const body = (await readCappedJson(res, MAX_METADATA_BYTES).catch(() => null)) as Record<
+    string,
+    unknown
+  > | null;
   if (!res.ok || !body || typeof body.client_id !== 'string') {
     throw new McpOAuthError(`client registration failed (HTTP ${String(res.status)})`);
   }
@@ -272,7 +300,10 @@ async function tokenRequest(
     body: body.toString(),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  const json = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  const json = (await readCappedJson(res, MAX_METADATA_BYTES).catch(() => null)) as Record<
+    string,
+    unknown
+  > | null;
   if (!res.ok || !json || typeof json.access_token !== 'string') {
     const code = json && typeof json.error === 'string' ? json.error : `HTTP ${String(res.status)}`;
     throw new McpOAuthError(`the token request failed (${code})`);

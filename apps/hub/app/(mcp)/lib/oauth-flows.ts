@@ -4,6 +4,7 @@
 // never served) and refreshes them. A pending flow lives here in memory.
 import {
   buildAuthorizeUrl,
+  guardedFetch,
   createPkce,
   discoverOAuth,
   exchangeOAuthCode,
@@ -18,6 +19,7 @@ import {
   type McpLibraryStore,
   type McpOAuthRecord,
   type McpServerDef,
+  type ResolveHost,
 } from '@agentbox/core';
 import type { McpAuthReason } from './upstream-hub';
 
@@ -31,6 +33,8 @@ interface PendingFlow {
   verifier: string;
   record: McpOAuthRecord;
   expiresAt: number;
+  /** A callback took this state: any other is refused. */
+  claimed?: boolean;
   done?: { ok: boolean; error?: string };
 }
 
@@ -41,6 +45,8 @@ export type McpAuthState =
 export interface McpOAuthFlowsDeps {
   store: () => McpLibraryStore | null;
   fetch?: FetchLike;
+  /** DNS for the fetch guard (tests stub it). */
+  resolve?: ResolveHost;
   /** The hub's own base URL for the callback: public when it has one, else its loopback. */
   callbackBase: () => string;
   log: (line: string) => void;
@@ -66,8 +72,29 @@ export class McpOAuthFlows {
 
   constructor(private readonly deps: McpOAuthFlowsDeps) {}
 
-  private fetchFn(): FetchLike {
-    return this.deps.fetch ?? ((input, init) => fetch(input, init));
+  /**
+   * Every OAuth request goes through the guard: only the server's configured
+   * origin is trusted as is, every discovered endpoint must be public https.
+   */
+  private fetchFn(serverUrl: string): FetchLike {
+    return guardedFetch(this.deps.fetch ?? ((input, init) => fetch(input, init)), {
+      trustedUrl: serverUrl,
+      ...(this.deps.resolve ? { resolve: this.deps.resolve } : {}),
+    });
+  }
+
+  /** One writer of a server's `mcp/oauth/<name>.json` at a time (finish, refresh, logout). */
+  private readonly writeLocks = new Map<string, Promise<unknown>>();
+
+  private withWriteLock<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.writeLocks.get(name) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => undefined);
+    this.writeLocks.set(name, tail);
+    void tail.then(() => {
+      if (this.writeLocks.get(name) === tail) this.writeLocks.delete(name);
+    });
+    return run;
   }
 
   private requireStore(): McpLibraryStore {
@@ -123,11 +150,19 @@ export class McpOAuthFlows {
         return null;
       }
       try {
-        const tokens = await refreshOAuthTokens(current, this.fetchFn());
-        await this.write(def.name, { ...current, tokens });
-        this.needs.delete(def.name);
-        this.deps.log(`mcp: refreshed the OAuth token of ${def.name}`);
-        return tokens.accessToken;
+        const used = current.tokens.refreshToken;
+        const tokens = await refreshOAuthTokens(current, this.fetchFn(current.url));
+        return await this.withWriteLock(def.name, async () => {
+          // Re-read: a logout meanwhile must stay a logout, and a newer login
+          // (or refresh) must not be overwritten with these tokens.
+          const now = await this.read(def.name);
+          if (!now) return null;
+          if (now.tokens?.refreshToken !== used) return now.tokens?.accessToken ?? null;
+          await this.write(def.name, { ...now, tokens });
+          this.needs.delete(def.name);
+          this.deps.log(`mcp: refreshed the OAuth token of ${def.name}`);
+          return tokens.accessToken;
+        });
       } catch (err) {
         this.needs.set(def.name, 'expired');
         this.deps.log(
@@ -204,7 +239,7 @@ export class McpOAuthFlows {
       throw new McpOAuthError(`MCP server '${def.name}' is not a remote server in hub placement`);
     }
     this.expire();
-    const fetchFn = this.fetchFn();
+    const fetchFn = this.fetchFn(def.url);
     let challenge = this.challenges.get(def.name) ?? null;
     if (challenge === null) {
       // Ask the server for its challenge: an unauthenticated initialize.
@@ -301,30 +336,45 @@ export class McpOAuthFlows {
     state: string;
     code?: string;
     error?: string;
+    /** RFC 9207: the issuer the authorization server says answered, when it says. */
+    iss?: string;
     name?: string;
   }): Promise<{ name: string }> {
     this.expire();
     const flow = this.pending.get(input.state);
-    if (!flow || flow.done || flow.expiresAt <= Date.now()) {
+    if (!flow || flow.done || flow.claimed || flow.expiresAt <= Date.now()) {
       throw new McpOAuthError('this login is unknown or expired: start it again');
     }
     if (input.name !== undefined && input.name !== flow.name) {
       throw new McpOAuthError(`this login is for '${flow.name}', not '${input.name}'`);
     }
+    // Claimed before the exchange is awaited: a second callback with the same
+    // state is refused instead of racing this one.
+    flow.claimed = true;
     try {
+      const issuer = flow.record.authServer.issuer;
+      if (
+        input.iss !== undefined &&
+        (!issuer || input.iss.replace(/\/+$/, '') !== issuer.replace(/\/+$/, ''))
+      ) {
+        throw new McpOAuthError('the callback names another authorization server (iss)');
+      }
       if (input.error) throw new McpOAuthError(`the authorization server refused: ${input.error}`);
       if (!input.code) throw new McpOAuthError('the callback carries no code');
+      // The code goes only to the token endpoint of the server this state was started with.
       const tokens = await exchangeOAuthCode(
         flow.record,
         input.code,
         flow.verifier,
-        this.fetchFn(),
+        this.fetchFn(flow.record.url),
       );
-      await this.write(flow.name, {
-        ...flow.record,
-        tokens,
-        connectedAt: new Date().toISOString(),
-      });
+      await this.withWriteLock(flow.name, () =>
+        this.write(flow.name, {
+          ...flow.record,
+          tokens,
+          connectedAt: new Date().toISOString(),
+        }),
+      );
       this.needs.delete(flow.name);
       this.challenges.delete(flow.name);
       flow.done = { ok: true };
@@ -360,7 +410,7 @@ export class McpOAuthFlows {
   /** Forget a server's login (remove its tokens). */
   async logout(name: string): Promise<boolean> {
     this.needs.delete(name);
-    return this.requireStore().delete(mcpOauthPath(name));
+    return this.withWriteLock(name, () => this.requireStore().delete(mcpOauthPath(name)));
   }
 
   private expire(): void {

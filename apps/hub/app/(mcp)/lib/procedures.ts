@@ -18,6 +18,7 @@ import {
   type McpLibraryStore,
 } from '@agentbox/core';
 import { hub } from '@/lib/orpc';
+import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { CUSTODY_UNAVAILABLE } from '@/lib/envelope';
 import { mcpStatus, testServer } from './live';
 import type { McpAuthState } from './oauth-flows';
@@ -151,8 +152,31 @@ export const mcpRouter = m.router({
           `MCP server '${def.name}' is in ${def.placement} placement: only hub servers are listed live in this release`,
         );
       }
-      const { tools } = await context.live.proxy.test(def, AbortSignal.timeout(60_000));
-      return { name: def.name, tools };
+      // A live listing opens a session with the hub's login (and may refresh
+      // it), so only an admin asks for one; members read the last list.
+      const admin = isRoleHigherOrEqual(context.role, 'admin');
+      const live = input.live === '1' || input.live === 'true';
+      if (live && !admin) {
+        throw apiError('forbidden', 'a live tool listing needs the admin role');
+      }
+      const cached = context.live.proxy.cachedTools(def);
+      if (cached && !live) return { name: def.name, ...cached };
+      if (!admin) {
+        throw apiError(
+          'conflict',
+          `no tool list of MCP server '${def.name}' yet: an admin loads one (Test, or this route with live=1)`,
+        );
+      }
+      try {
+        const { tools } = await context.live.proxy.test(def, AbortSignal.timeout(60_000));
+        return { name: def.name, fetchedAt: new Date().toISOString(), tools };
+      } catch (err) {
+        const text = context.live.proxy.scrub(
+          def.name,
+          err instanceof Error ? err.message : String(err),
+        );
+        throw apiError(needsAuthReason(err) ? 'conflict' : 'internal', text);
+      }
     }),
   ),
 
@@ -174,6 +198,7 @@ export const mcpRouter = m.router({
       let state = body.state;
       let code = body.code;
       let error: string | undefined;
+      let iss: string | undefined;
       if (body.callbackUrl) {
         let u: URL;
         try {
@@ -184,12 +209,14 @@ export const mcpRouter = m.router({
         state = u.searchParams.get('state') ?? undefined;
         code = u.searchParams.get('code') ?? undefined;
         error = u.searchParams.get('error') ?? undefined;
+        iss = u.searchParams.get('iss') ?? undefined;
       }
       if (!state) throw apiError('invalid_request', 'state (or callbackUrl) is required');
       const done = await context.live.oauth.finish({
         state,
         ...(code ? { code } : {}),
         ...(error ? { error } : {}),
+        ...(iss !== undefined ? { iss } : {}),
         name: input.params.name,
       });
       context.live.proxy.closeServer(done.name);

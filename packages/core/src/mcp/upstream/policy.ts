@@ -9,7 +9,9 @@
  *   three lists, so a tool the server adds later is refused until reviewed.
  * - `confirm` asks.
  * - Otherwise the annotations decide: `readOnlyHint: true` (and not
- *   `destructiveHint: true`) is allowed, anything else asks.
+ *   `destructiveHint: true`) is allowed, anything else asks. The default
+ *   policy trusts the server's own `readOnlyHint`: an admin who does not, lists
+ *   the tool in `confirm`.
  */
 import type { McpToolPolicy } from '../server-def.js';
 
@@ -27,8 +29,13 @@ export interface McpToolPolicyResult {
   decision: McpToolDecision;
   /** Which rule decided, for the tools route and the audit. */
   why: 'deny' | 'not-allowed' | 'confirm' | 'allow' | 'read-only' | 'destructive' | 'no-hints';
-  /** `readOnlyHint: true`: the only kind `box.autoApproveSafeHostActions` may answer. */
+  /** `readOnlyHint: true` (information; a `confirm` ask is never auto-answered as safe). */
   readOnly: boolean;
+  /**
+   * An ask `box.autoApproveSafeHostActions` may answer. Never a `confirm` ask:
+   * the admin asked for a person there.
+   */
+  safe: boolean;
 }
 
 const globCache = new Map<string, RegExp>();
@@ -74,6 +81,7 @@ export function resolveToolPolicy(
     decision,
     why,
     readOnly,
+    safe: decision === 'ask' && why !== 'confirm' && readOnly,
   });
   if (matchesToolGlob(policy?.deny, tool.name)) return r('deny', 'deny');
   const confirm = matchesToolGlob(policy?.confirm, tool.name);
