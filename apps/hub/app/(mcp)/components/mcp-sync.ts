@@ -26,7 +26,7 @@ export function statusLabel(
     case 'hub-only':
       return 'Only on Hub';
     default:
-      return online ? 'Only on Hub' : `${machine} offline`;
+      return online ? `Not compared with ${machine}` : `${machine} offline`;
   }
 }
 

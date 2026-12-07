@@ -37,6 +37,7 @@ import {
   serverTarget,
   statusLabel,
 } from './mcp-sync';
+import { MCP_COUNT_EVENT } from './api';
 import { McpRequests } from './requests';
 import { SendDialog } from './send-dialog';
 import { ServerDrawer } from './server-drawer';
@@ -108,8 +109,11 @@ export default function McpPage() {
 
   const load = useCallback(async () => {
     try {
-      setListing(await hubRpc.mcp.list());
+      const next = await hubRpc.mcp.list();
+      setListing(next);
       setError(null);
+      // The sidebar's count reads the library on its own: tell it the size.
+      window.dispatchEvent(new CustomEvent(MCP_COUNT_EVENT, { detail: next.servers.length }));
     } catch (err) {
       setError(errText(err));
     }

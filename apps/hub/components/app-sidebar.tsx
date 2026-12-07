@@ -13,6 +13,7 @@ import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/pop
 import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
 import { signOut } from '@/lib/auth.client';
 import { useStore } from '@/lib/boxes/store';
+import { MCP_COUNT_EVENT } from '@/app/(mcp)/components/api';
 import { hubRpc } from '@/lib/orpc-client';
 import { hasPermission } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -373,8 +374,14 @@ function useMcpCount(pathname: string): number | undefined {
       .list()
       .then((l) => live && setCount(l.servers.length))
       .catch(() => live && setCount(undefined));
+    const onCount = (e: Event) => {
+      const n = (e as CustomEvent<unknown>).detail;
+      if (typeof n === 'number') setCount(n);
+    };
+    window.addEventListener(MCP_COUNT_EVENT, onCount);
     return () => {
       live = false;
+      window.removeEventListener(MCP_COUNT_EVENT, onCount);
     };
   }, [pathname]);
   return count;

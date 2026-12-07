@@ -105,6 +105,8 @@ function valuesDiffer(field: 'env' | 'headers', pc: McpCompareSide, hub: McpComp
     }
     const va = a[k]!;
     const vb = b[k]!;
+    // A literal on one side and a secret on the other is a different definition.
+    if ('literal' in va !== 'literal' in vb) return true;
     if ('literal' in va && 'literal' in vb && va.literal !== vb.literal) return true;
   }
   return false;

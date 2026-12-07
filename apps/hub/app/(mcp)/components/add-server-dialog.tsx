@@ -50,8 +50,8 @@ export function AddServerDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'test' | 'save' | null>(null);
   const [test, setTest] = useState<McpTestResultView | null>(null);
-  /** Test stored a switched-off draft that did not exist before: Cancel removes it. */
-  const [draft, setDraft] = useState<string | null>(null);
+  /** Switched-off drafts Test stored under names that did not exist before: Cancel removes them. */
+  const [drafts, setDrafts] = useState<string[]>([]);
   const [devices, setDevices] = useState<{ id: string; label: string; online: boolean }[]>([]);
 
   useEffect(() => {
@@ -74,7 +74,7 @@ export function AddServerDialog({
       ? 'lowercase letters, digits, - and _ (no __), at most 64'
       : ['agentbox', 'servers'].includes(f.name)
         ? 'that name is reserved'
-        : existing.has(f.name) && draft !== f.name
+        : existing.has(f.name) && !drafts.includes(f.name)
           ? 'a server of that name exists: open it from the table'
           : null;
   const remote = f.transport !== 'stdio';
@@ -98,7 +98,7 @@ export function AddServerDialog({
     setTest(null);
     try {
       await put(false);
-      if (!existing.has(f.name)) setDraft(f.name);
+      if (!existing.has(f.name)) setDrafts((d) => (d.includes(f.name) ? d : [...d, f.name]));
       setTest(await hubRpc.mcp.test({ name: f.name }));
     } catch (err) {
       setError(errText(err));
@@ -112,6 +112,10 @@ export function AddServerDialog({
     setError(null);
     try {
       await put(true);
+      // Drafts tested under an earlier name are not what was saved.
+      for (const d of drafts) {
+        if (d !== f.name) void hubRpc.mcp.remove({ name: d }).catch(() => undefined);
+      }
       onSaved(f.name);
       onClose();
     } catch (err) {
@@ -121,7 +125,7 @@ export function AddServerDialog({
   };
 
   const cancel = () => {
-    if (draft) void hubRpc.mcp.remove({ name: draft }).catch(() => undefined);
+    for (const d of drafts) void hubRpc.mcp.remove({ name: d }).catch(() => undefined);
     onClose();
   };
 

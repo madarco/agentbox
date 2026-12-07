@@ -1,4 +1,13 @@
-import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
@@ -81,6 +90,11 @@ describe('compareMcpServers', () => {
       [{ name: 'a', def: { transport: 'stdio', env: { L: { literal: '2' } } } }],
     );
     expect(lit[0]!.differs).toEqual(['env']);
+    const kinds = compareMcpServers(
+      [{ name: 'a', def: { transport: 'stdio', env: { L: { literal: '1' } } } }],
+      [{ name: 'a', def: { transport: 'stdio', env: { L: { secret: 'L' } } } }],
+    );
+    expect(kinds[0]!.status).toBe('differs');
   });
 });
 
@@ -137,16 +151,18 @@ describe('prepareMcpInstall', () => {
     expect(again.plans[0]!.action).toBe('unchanged');
   });
 
-  it('refuses a JSON file it would reformat, with comments, or a different entry', async () => {
+  it('rewrites only whitespace, refuses comments and a different entry, keeps a symlink', async () => {
     const h = await home({});
-    await writeFile(join(h, '.claude.json'), '{"a":1,\n  "b": 2}\n');
+    await writeFile(join(h, '.claude.json'), '{"a":1,\n  "b": [1, 2]}\n');
     await mkdir(join(h, '.config/opencode'), { recursive: true });
     await writeFile(join(h, '.config/opencode/opencode.jsonc'), '{\n  // hi\n  "mcp": {}\n}\n');
     const p = await prepareMcpInstall(server, ['claude', 'opencode'], { home: h });
-    expect(p.plans.map((x) => x.action)).toEqual(['refused', 'refused']);
-    const before = await readFile(join(h, '.claude.json'), 'utf8');
+    expect(p.plans.map((x) => x.action)).toEqual(['install', 'refused']);
+    expect(p.plans[0]!.reason).toContain('whitespace');
     await p.apply();
-    expect(await readFile(join(h, '.claude.json'), 'utf8')).toBe(before);
+    const doc0 = JSON.parse(await readFile(join(h, '.claude.json'), 'utf8'));
+    expect(doc0).toMatchObject({ a: 1, b: [1, 2] });
+    expect(doc0.mcpServers.linear.command).toBe('npx');
 
     const h2 = await home({ mcpServers: { Linear: { command: 'other' } } });
     const r = await prepareMcpInstall(server, ['claude'], { home: h2 });
@@ -157,16 +173,45 @@ describe('prepareMcpInstall', () => {
     const doc = JSON.parse(await readFile(join(h2, '.claude.json'), 'utf8'));
     expect(Object.keys(doc.mcpServers)).toEqual(['Linear']);
     expect(doc.mcpServers.Linear.command).toBe('npx');
+
+    // A hand-written entry that runs the same thing is the same.
+    const h3 = await home({
+      mcpServers: {
+        linear: { command: 'npx', args: ['-y', '@linear/mcp'], env: { LINEAR_API_KEY: KEY } },
+      },
+    });
+    expect((await prepareMcpInstall(server, ['claude'], { home: h3 })).plans[0]!.action).toBe(
+      'unchanged',
+    );
+
+    const h4 = await home({});
+    const dots = join(h4, 'dotfiles');
+    await mkdir(dots);
+    await rename(join(h4, '.claude.json'), join(dots, 'claude.json'));
+    await symlink(join(dots, 'claude.json'), join(h4, '.claude.json'));
+    await (await prepareMcpInstall(server, ['claude'], { home: h4 })).apply();
+    expect((await lstat(join(h4, '.claude.json'))).isSymbolicLink()).toBe(true);
+    expect(await readFile(join(dots, 'claude.json'), 'utf8')).toContain('@linear/mcp');
   });
 
-  it('refuses a claude config that does not exist and a file changed after the plan', async () => {
+  it('refuses a missing claude config; re-plans a file changed after the confirm', async () => {
     const h = await mkdtemp(join(tmpdir(), 'mcp-pc-sync-'));
     const p = await prepareMcpInstall(server, ['claude'], { home: h });
     expect(p.plans[0]!.action).toBe('refused');
+    // The agent rewrote its config meanwhile: still written, its change kept.
     const h2 = await home({});
     const q = await prepareMcpInstall(server, ['claude'], { home: h2 });
-    await writeFile(join(h2, '.claude.json'), '{\n  "changed": true\n}\n');
-    expect((await q.apply())[0]!.status).toBe('refused');
+    await writeFile(join(h2, '.claude.json'), '{\n  "numStartups": 2\n}\n');
+    expect((await q.apply())[0]!.status).toBe('installed');
+    expect(JSON.parse(await readFile(join(h2, '.claude.json'), 'utf8')).numStartups).toBe(2);
+    // Someone added a different entry of that name meanwhile: refused.
+    const h3 = await home({});
+    const r = await prepareMcpInstall(server, ['claude'], { home: h3 });
+    await writeFile(
+      join(h3, '.claude.json'),
+      JSON.stringify({ mcpServers: { linear: { command: 'x' } } }),
+    );
+    expect((await r.apply())[0]!.status).toBe('refused');
   });
 
   it('appends a codex table and keeps comments, refusing a different existing one', async () => {

@@ -14,6 +14,8 @@ import {
   McpLibraryError,
   mcpSecretPath,
   mcpSecretRefs,
+  MCP_SECRETS_PREFIX,
+  parseMcpServerInput,
   putMcpServer,
   readMcpServer,
   type McpLibraryStore,
@@ -125,9 +127,12 @@ export function parseInventory(v: unknown): {
   if (!isRecord(v) || !Array.isArray(v.servers)) throw new Error('not an inventory');
   const servers: PcSide[] = [];
   for (const s of v.servers) {
-    if (!isRecord(s) || typeof s.name !== 'string' || !isRecord(s.def)) continue;
-    const def = s.def as unknown as McpServerInput;
-    if (typeof def.transport !== 'string') continue;
+    if (!isRecord(s) || typeof s.name !== 'string') continue;
+    // A device's definition is checked as the library checks one, so a
+    // malformed entry is left out rather than failing the whole comparison.
+    const parsed = parseMcpServerInput(s.def, { allowPlainSecrets: true });
+    if (!parsed.ok || parsed.value.name !== s.name) continue;
+    const def = parsed.value;
     const digests = isRecord(s.digests)
       ? Object.fromEntries(
           Object.entries(s.digests).filter((e): e is [string, string] => typeof e[1] === 'string'),
@@ -186,17 +191,18 @@ function grantStates(
     });
 }
 
-/** Stored secret key -> custody sha256 for one server. */
+/** Server -> stored secret key -> custody sha256, in one custody listing. */
 async function storedSecretHashes(
   store: McpLibraryStore,
-  name: string,
-): Promise<Record<string, string>> {
-  const prefix = `${mcpSecretPath(name, '')}`;
-  const out: Record<string, string> = {};
-  for (const e of await store.list(prefix.slice(0, -1))) {
-    if (!e.path.startsWith(prefix)) continue;
-    const key = e.path.slice(prefix.length);
-    if (key && !key.includes('/')) out[key] = e.sha256;
+): Promise<Map<string, Record<string, string>>> {
+  const out = new Map<string, Record<string, string>>();
+  for (const e of await store.list(MCP_SECRETS_PREFIX.replace(/\/$/, ''))) {
+    if (!e.path.startsWith(MCP_SECRETS_PREFIX)) continue;
+    const [server, key, ...rest] = e.path.slice(MCP_SECRETS_PREFIX.length).split('/');
+    if (!server || !key || rest.length > 0) continue;
+    const m = out.get(server) ?? {};
+    m[key] = e.sha256;
+    out.set(server, m);
   }
   return out;
 }
@@ -280,8 +286,9 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
         };
       }
       const hubSides: (McpCompareSide & { def: McpServerDef })[] = [];
+      const allHashes = await storedSecretHashes(s);
       for (const { def } of listing.servers) {
-        const hashes = await storedSecretHashes(s, def.name);
+        const hashes = allHashes.get(def.name) ?? {};
         const digests: Record<string, string> = {};
         for (const field of ['env', 'headers'] as const) {
           for (const [k, v] of Object.entries(def[field] ?? {})) {
@@ -368,9 +375,15 @@ export function createMcpPcBackend(deps: McpPcBackendDeps): McpPcBackend {
                   : {}),
               }
             : {};
+          // Who owns the record is the hub's; a machine's answer never sets it.
+          const fromPc: Record<string, unknown> = { ...got.def };
+          delete fromPc.userId;
+          delete fromPc.teamId;
           const def: Record<string, unknown> = {
-            ...got.def,
+            ...fromPc,
             ...keep,
+            ...(existing?.def.userId !== undefined ? { userId: existing.def.userId } : {}),
+            ...(existing?.def.teamId !== undefined ? { teamId: existing.def.teamId } : {}),
             agents: strArray(got.agents) ?? [],
             source: {
               kind: 'pc-scan',

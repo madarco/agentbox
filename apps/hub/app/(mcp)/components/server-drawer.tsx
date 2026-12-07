@@ -558,9 +558,11 @@ function ToolsSection({
     },
     [name],
   );
+  // A new login (or a lost one) changes what the hub can list.
+  const authState = rec.auth?.state;
   useEffect(() => {
     if (placement === 'hub') void load(false);
-  }, [placement, load]);
+  }, [placement, load, authState]);
 
   const dirty = useMemo(
     () => (tools ?? []).some((t) => choices[t.name] !== t.policy.decision),

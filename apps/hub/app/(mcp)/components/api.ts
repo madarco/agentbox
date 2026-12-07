@@ -46,3 +46,6 @@ export const TARGET_LABEL: Record<McpInstallTargetView, string> = {
 };
 
 export const ALL_TARGETS: McpInstallTargetView[] = ['claude', 'codex', 'opencode', 'mcp.json'];
+
+/** A window event the page sends with the library's size, for the sidebar's count. */
+export const MCP_COUNT_EVENT = 'agentbox:mcp-count';

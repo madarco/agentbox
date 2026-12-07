@@ -3,10 +3,11 @@
 > Part of the AgentBox docs. Start at [CLAUDE.md](../CLAUDE.md). Status:
 > Phase 0 done (2026-12-07): no return stream; see [Phase 0 results](#phase-0-results-2026-12-07).
 > Phase 1 (library, seed, `box` placement, the leak closed) done: see "Phase 1
-> implementation notes". Phase 2 (`hub` placement) done apart from the web
-> drawer, which waits for Phase 1b's page: see [Phase 2 implementation notes](#phase-2-implementation-notes).
-> Phase 3 (`pc` placement) in review: [Phase 3 implementation notes](#phase-3-implementation-notes).
-> Phases 1b and 4-6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
+> implementation notes". Phase 2 (`hub` placement) done: see [Phase 2 implementation notes](#phase-2-implementation-notes).
+> Phase 3 (`pc` placement) done: [Phase 3 implementation notes](#phase-3-implementation-notes).
+> Phase 1b (Settings > MCP servers, machine compare / pull / send) in review:
+> [Phase 1b implementation notes](#phase-1b-implementation-notes); the tray's
+> Environment row is the tray repo's change. Phases 4-6 not started. Open items in [`mcp-servers-backlog.md`](./mcp-servers-backlog.md).
 
 ## Goal
 
@@ -1166,20 +1167,23 @@ change; this PR documents the contract it reads.
 **The compare module** (`packages/sandbox-core/src/mcp/compare.ts`), one copy
 for the TUI and the hub:
 
-- `mcpShape(def)`: what a box would run (transport, command, args, url, env and
-  headers with literals and secret *references*), canonical JSON. Placement,
-  pin, policy, enabled, timeout and source are the hub's choices, not the PC's,
-  so they never make a row differ.
+- `mcpShape(def)`: what a box would run (transport, command, args, url, env
+  and header keys with their literal values; a secret as `*`, whatever its
+  custody key is called), canonical JSON. Placement, pin, policy, enabled,
+  timeout and source are the hub's choices, not the PC's, so they never make a
+  row differ.
 - `compareMcpServers(pc, hub)` -> rows `same | differs | local-only | hub-only`,
-  with `differs: ('transport'|'command'|'args'|'url'|'env'|'headers'|'secrets')[]`.
-  A secret is compared only when both sides bring a digest for it.
-- Digests, never hashes that outlive the request: the hub sends a fresh random
-  `nonce` with `pcmcp.inventory`; the PC answers, per secret key,
-  `HMAC-SHA256(nonce, sha256(value))`, and the hub computes the same over
-  custody's stored sha256. A digest is good for one comparison only, so it can
-  not be checked against guesses later, and no route serves it (the row says
-  only that `secrets` differ). The TUI compares shapes and key names (it has no
-  hub values).
+  with `differs: ('transport'|'command'|'args'|'url'|'env'|'headers')[]`.
+- Values by digest, keyed by the env / header key, not the secret's name (as
+  built: a server sent to a PC and read back has its secret named after the
+  variable, `Authorization`, where the hub had called it `NOTION_TOKEN`, so
+  comparing secret names made every round trip `differs`). The hub sends a
+  fresh random `nonce` with `pcmcp.inventory`; the PC answers, per value,
+  `HMAC-SHA256(nonce, sha256(value))` under `env.KEY` / `headers.Key`, and the
+  hub computes the same over each literal and custody's stored sha256. A digest
+  is good for one comparison only, so it cannot be checked against guesses
+  later, and no route serves it. The TUI, which has no hub values, compares
+  key sets and literals.
 - `pcMcpInventory({nonce})`: the Phase 1 scan, user scope only (Phase 4 owns
   project scope), as `{servers: [{name, def, agents, file, secretKeys,
   digests}], skipped: [{name, file, reason}]}`: names, shapes, key names,
@@ -1191,7 +1195,11 @@ device as `pc:<deviceId>` and dispatched in `daemon.ts` like `pcskills.*`,
 confirms mirrored to the hub's approvals, `noAutoApprove`, the same 2 min TTL.
 Params are checked field by field and an unknown field is refused.
 
-- `pcmcp.inventory {nonce}`: no confirm (metadata only, as for skills).
+- `pcmcp.inventory {nonce}`: no confirm (metadata only, as for skills). It also
+  carries this PC's global `pc` grants (name and pin, which hold no secret
+  value), so the compare reports each `pc` server as `granted | changed | none`
+  on that machine (`grants`); a broken grants file is `grantsError`, its path
+  kept in the PC's log. Project grants are per checkout and not listed.
 - `pcmcp.export {name}`: rescans, takes the user-scope server of that library
   name, refuses what the seed refuses (its `skipped` reason, a project-scope
   entry, a plain-field credential), confirms (server, file, agents, key names),

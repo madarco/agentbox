@@ -11,7 +11,16 @@
  */
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  readFile,
+  realpath,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
@@ -131,6 +140,43 @@ function codexEntry(s: McpResolvedServer): Json | string {
 
 const same = (a: unknown, b: unknown): boolean => canonicalMcpJson(a) === canonicalMcpJson(b);
 
+const strMap = (v: unknown): Record<string, string> =>
+  isRecord(v)
+    ? Object.fromEntries(
+        Object.entries(v).filter((e): e is [string, string] => typeof e[1] === 'string'),
+      )
+    : {};
+const strList = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+
+/**
+ * What an agent config entry runs, read the way the scan reads it, so an entry
+ * written by hand (no `type`, no empty `args`) equals the one we would write.
+ */
+function entryShape(target: McpInstallTarget, e: unknown): string {
+  if (!isRecord(e)) return canonicalMcpJson(e);
+  if (target === 'opencode') {
+    if (e.type === 'remote') {
+      return canonicalMcpJson({ url: e.url, headers: strMap(e.headers), on: e.enabled !== false });
+    }
+    const cmd = strList(e.command);
+    return canonicalMcpJson({
+      command: cmd[0] ?? '',
+      args: cmd.slice(1),
+      env: strMap(e.environment),
+      on: e.enabled !== false,
+    });
+  }
+  if (typeof e.url === 'string') {
+    return canonicalMcpJson({
+      url: e.url,
+      sse: e.type === 'sse',
+      headers: strMap(target === 'codex' ? e.http_headers : e.headers),
+    });
+  }
+  return canonicalMcpJson({ command: e.command, args: strList(e.args), env: strMap(e.env) });
+}
+
 async function exists(path: string): Promise<boolean> {
   return access(path, constants.F_OK).then(
     () => true,
@@ -145,8 +191,12 @@ async function readText(path: string): Promise<string | null> {
   });
 }
 
-/** Temp file + rename, keeping the file's mode (a new file is 0600). */
-async function writeAtomic(path: string, text: string): Promise<void> {
+/**
+ * Temp file + rename, keeping the file's mode (a new file is 0600). A symlinked
+ * config (dotfiles kept in a repo) is written at its target, so the link stays.
+ */
+async function writeAtomic(linkPath: string, text: string): Promise<void> {
+  const path = await realpath(linkPath).catch(() => linkPath);
   const mode = await stat(path).then(
     (s) => s.mode & 0o777,
     () => 0o600,
@@ -203,6 +253,7 @@ async function prepareJson(
   const base = await readText(path);
   let doc: Json;
   let indent: string | number;
+  let relaid = false;
   if (base === null) {
     if (!opts.createIfMissing) return refuse(`${file} does not exist (start the agent once)`);
     doc = {};
@@ -215,13 +266,11 @@ async function prepareJson(
       return refuse(`${file} is not plain JSON (comments, or a syntax error): add it by hand`);
     }
     if (!isRecord(parsed)) return refuse(`${file} is not a JSON object`);
-    const found = jsonIndent(base);
-    const trailing = base.endsWith('\n') ? '\n' : '';
-    if (found === null || JSON.stringify(parsed, null, found) + trailing !== base) {
-      return refuse(`${file} is formatted in a way a rewrite would change: add it by hand`);
-    }
     doc = parsed;
-    indent = found;
+    indent = jsonIndent(base) ?? 2;
+    // JSON holds no comments, so a rewrite can only change its whitespace.
+    const trailing = base.endsWith('\n') ? '\n' : '';
+    if (JSON.stringify(parsed, null, indent) + trailing !== base) relaid = true;
   }
   const key = opts.serversKey(doc);
   const current = doc[key];
@@ -230,7 +279,7 @@ async function prepareJson(
   }
   const entries: Json = { ...(current ?? {}) };
   const have = existingKey(entries, name);
-  if (have !== undefined && same(entries[have], entry)) {
+  if (have !== undefined && entryShape(target, entries[have]) === entryShape(target, entry)) {
     return { plan: { target, file, action: 'unchanged' } };
   }
   if (have !== undefined && !opts.overwrite) {
@@ -239,10 +288,19 @@ async function prepareJson(
   entries[have ?? name] = entry;
   const next = { ...doc, [key]: entries };
   const trailing = base === null || base.endsWith('\n') ? '\n' : '';
+  const text = JSON.stringify(next, null, indent) + trailing;
+  // The written file must read back as the old document plus exactly this entry.
+  if (!same(JSON.parse(text), next))
+    return refuse(`${file} does not read back the same: add it by hand`);
   return {
-    plan: { target, file, action: have !== undefined ? 'replace' : 'install' },
+    plan: {
+      target,
+      file,
+      action: have !== undefined ? 'replace' : 'install',
+      ...(relaid ? { reason: 'its whitespace layout is rewritten' } : {}),
+    },
     base,
-    next: JSON.stringify(next, null, indent) + trailing,
+    next: text,
   };
 }
 
@@ -274,7 +332,7 @@ async function prepareCodex(
   }
   const have = servers ? existingKey(servers, name) : undefined;
   if (have !== undefined) {
-    if (same(servers![have], entry))
+    if (entryShape('codex', servers![have]) === entryShape('codex', entry))
       return { plan: { target: 'codex', file, action: 'unchanged' } };
     // Rewriting a TOML table in place would lose the file's comments and layout.
     return refuse(
@@ -316,7 +374,7 @@ export interface McpInstallOptions {
 
 export interface PreparedMcpInstall {
   plans: McpInstallPlan[];
-  /** Write every planned change; a file changed since the plan is refused. */
+  /** Write every planned change, planned again against the file as it is now. */
   apply(): Promise<McpInstallOutcome[]>;
 }
 
@@ -338,34 +396,31 @@ export async function prepareMcpInstall(
     opencode: await opencodePath(home),
     'mcp.json': join(home, '.config', 'mcp', 'mcp.json'),
   };
-  const prepared: { path: string; p: Prepared }[] = [];
-  for (const target of [...new Set(targets)]) {
+  const prepareOne = async (target: McpInstallTarget): Promise<Prepared> => {
     const path = paths[target];
-    let p: Prepared;
     try {
-      p =
-        target === 'claude'
+      return target === 'claude'
+        ? await prepareJson(target, path, home, name, claudeEntry(server), {
+            overwrite,
+            createIfMissing: false,
+            serversKey: () => 'mcpServers',
+          })
+        : target === 'mcp.json'
           ? await prepareJson(target, path, home, name, claudeEntry(server), {
               overwrite,
-              createIfMissing: false,
-              serversKey: () => 'mcpServers',
+              createIfMissing: true,
+              serversKey: (d) =>
+                !('mcpServers' in d) && isRecord(d.servers) ? 'servers' : 'mcpServers',
             })
-          : target === 'mcp.json'
-            ? await prepareJson(target, path, home, name, claudeEntry(server), {
+          : target === 'opencode'
+            ? await prepareJson(target, path, home, name, opencodeEntry(server), {
                 overwrite,
                 createIfMissing: true,
-                serversKey: (d) =>
-                  !('mcpServers' in d) && isRecord(d.servers) ? 'servers' : 'mcpServers',
+                serversKey: () => 'mcp',
               })
-            : target === 'opencode'
-              ? await prepareJson(target, path, home, name, opencodeEntry(server), {
-                  overwrite,
-                  createIfMissing: true,
-                  serversKey: () => 'mcp',
-                })
-              : await prepareCodex(path, home, name, codexEntry(server));
+            : await prepareCodex(path, home, name, codexEntry(server));
     } catch (err) {
-      p = {
+      return {
         plan: {
           target,
           file: tilde(path, home),
@@ -374,30 +429,42 @@ export async function prepareMcpInstall(
         },
       };
     }
-    prepared.push({ path, p });
-  }
+  };
+  const prepared: { target: McpInstallTarget; p: Prepared }[] = [];
+  for (const target of [...new Set(targets)])
+    prepared.push({ target, p: await prepareOne(target) });
   return {
     plans: prepared.map((x) => x.p.plan),
     async apply() {
       const out: McpInstallOutcome[] = [];
-      for (const { path, p } of prepared) {
+      for (const { target, p } of prepared) {
         const plan = p.plan;
         if (plan.action === 'refused' || plan.action === 'unchanged' || p.next === undefined) {
           out.push({ ...plan, status: plan.action === 'unchanged' ? 'unchanged' : 'refused' });
           continue;
         }
         try {
-          const now = await readText(path);
-          if (now !== p.base) {
+          // An agent rewrites its own config all the time (claude: on every
+          // start), so the file is planned again now; only a change to what
+          // was confirmed for this server refuses.
+          const again = await prepareOne(target);
+          if (again.plan.action === 'unchanged') {
+            out.push({ ...again.plan, status: 'unchanged' });
+            continue;
+          }
+          if (again.plan.action !== plan.action || again.next === undefined) {
             out.push({
               ...plan,
               status: 'refused',
-              reason: `${plan.file} changed while the confirm was open; send again`,
+              reason: `${plan.file} changed while the confirm was open${again.plan.reason ? ` (${again.plan.reason})` : ''}; send again`,
             });
             continue;
           }
-          await writeAtomic(path, p.next);
-          out.push({ ...plan, status: plan.action === 'replace' ? 'replaced' : 'installed' });
+          await writeAtomic(paths[target], again.next);
+          out.push({
+            ...again.plan,
+            status: again.plan.action === 'replace' ? 'replaced' : 'installed',
+          });
         } catch (err) {
           out.push({
             ...plan,
