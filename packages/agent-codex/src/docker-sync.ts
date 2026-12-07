@@ -773,6 +773,77 @@ export function buildCodexLoginRunArgv(opts: {
 }
 
 /**
+ * The `docker run` argv for codex's native BROWSER login (`codex login`, no
+ * `--device-auth`) in a throwaway, named container: codex listens on
+ * `127.0.0.1:<port>` inside it and prints an authorize URL whose
+ * `redirect_uri` is that port, which the host carries in (see
+ * `runLoopbackLogin` in `@agentbox/cli-kit`). The name is how the host dials
+ * the container's loopback and removes it whatever happens.
+ *
+ * Not interactive: the flow completes in the browser, so no `-i`/`-t`.
+ * `BROWSER=true` keeps codex from handing the URL to the image's
+ * `agentbox-open` shim (`$BROWSER`/`xdg-open`); the host shows and opens it.
+ */
+export function buildCodexBrowserLoginRunArgv(opts: {
+  volume: string;
+  image: string;
+  container: string;
+}): string[] {
+  return [
+    'run',
+    '--rm',
+    '--name',
+    opts.container,
+    '-e',
+    'DISPLAY=',
+    '-e',
+    'BROWSER=true',
+    '-v',
+    `${opts.volume}:${CONTAINER_CODEX_DIR}`,
+    '--user',
+    CONTAINER_USER,
+    opts.image,
+    'codex',
+    'login',
+  ];
+}
+
+/**
+ * The codex-config volume's `auth.json` as text, or null when it has none.
+ * Held in memory only, to tell a fresh login from the one already there.
+ */
+export async function readCodexVolumeAuth(
+  volume: string,
+  image: string,
+  run: DockerRun = localDockerRun,
+): Promise<string | null> {
+  const res = await run([
+    'run',
+    '--rm',
+    '--user',
+    CONTAINER_USER,
+    '-v',
+    `${volume}:/dst`,
+    image,
+    'sh',
+    '-c',
+    'test -f /dst/auth.json && cat /dst/auth.json',
+  ]);
+  return res.exitCode === 0 ? res.stdout : null;
+}
+
+/** True when an `auth.json` holds a ChatGPT login (tokens with a refresh token), not an API key alone. */
+export function isCodexChatgptAuth(text: string): boolean {
+  try {
+    const auth = JSON.parse(text) as { tokens?: { refresh_token?: unknown } } | null;
+    const rt = auth?.tokens?.refresh_token;
+    return typeof rt === 'string' && rt.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Run an interactive docker argv (from {@link buildCodexLoginRunArgv}) with the
  * user's terminal attached. Returns the exit code; a null status is reported
  * as 1.

@@ -31,7 +31,7 @@ import type {
   HubApiAccountList,
   HubApiClient,
 } from '../control-plane/hub-api-client.js';
-import { agentLoginSpec, runAgentLogin } from '../agents/command/login.js';
+import { agentLoginSpec, browserLoginProblem, runAgentLogin } from '../agents/command/login.js';
 import { PASTED_KIND_NOUN, readPastedSecret } from '../lib/account-login.js';
 import {
   fanOutLogin,
@@ -213,11 +213,45 @@ export interface AddOpts {
   apiKey?: boolean;
   headless?: boolean;
   code?: string;
+  /** Sign the login in with the agent's own browser login (codex), not a device code. */
+  browser?: boolean;
+}
+
+/**
+ * What `--browser` conflicts with, or null (pure). The browser login is a
+ * login, signed in here and finished in one go: not a pasted kind, not
+ * claude's headless print-URL / `--code` pair, and not a re-push.
+ */
+export function browserFlagProblem(o: {
+  setupToken?: boolean;
+  apiKey?: boolean;
+  headless?: boolean;
+  code?: string;
+  skipSignIn?: boolean;
+  replace?: boolean;
+}): string | null {
+  if (o.setupToken || o.apiKey || o.replace) {
+    return '--browser signs a login in; it does not go with --setup-token, --api-key or --replace';
+  }
+  if (o.headless || o.code !== undefined) {
+    return '--browser finishes the sign-in in this run; it does not go with --headless or --code';
+  }
+  if (o.skipSignIn)
+    return '--browser is a sign-in; --skip-sign-in pushes the stored login without one';
+  return null;
+}
+
+/** Refuse `--browser` for an agent without a browser login, before any work. */
+function requireBrowserLogin(agent: string): void {
+  const spec = agentLoginSpec(agent);
+  if (!spec) throw new Error(`${agent} has no login`);
+  const problem = browserLoginProblem(spec, {});
+  if (problem) throw new Error(problem);
 }
 
 function kindOf(opts: AddOpts): Kind | undefined {
   const picked = [
-    opts.login ? 'login' : null,
+    opts.login || opts.browser ? 'login' : null,
     opts.setupToken ? 'setup-token' : null,
     opts.apiKey ? 'api-key' : null,
   ].filter((k): k is Kind => k !== null);
@@ -289,15 +323,17 @@ async function addPasted(
 async function addLogin(
   agent: string,
   id: string,
-  opts: Pick<AddOpts, 'headless' | 'code'>,
+  opts: Pick<AddOpts, 'headless' | 'code' | 'browser'>,
 ): Promise<void> {
   const spec = agentLoginSpec(agent);
   if (!spec) throw new Error(`${agent} has no login`);
   await runAgentLogin(spec, [], {
     account: { id },
+    ...(opts.browser ? { browser: true } : {}),
     extra: loginExtra(opts),
   });
-  if (opts.code !== undefined || (!opts.headless && process.stdin.isTTY)) {
+  // The browser login finishes in this run, terminal or not.
+  if (opts.browser || opts.code !== undefined || (!opts.headless && process.stdin.isTTY)) {
     if (await onRemoteHub()) await pushToRemoteHub(agent);
   }
 }
@@ -341,6 +377,11 @@ export async function addCommand(
 ): Promise<void> {
   const { agent: name, id: typed } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
+  if (opts.browser) {
+    const problem = browserFlagProblem(opts);
+    if (problem) throw new Error(problem);
+    requireBrowserLogin(agent);
+  }
   // The list decides whether the name is an existing one (kept as is) or a new
   // one (normalized); without it a '-' name would silently become another
   // account, so stop (the hub failure is already reported).
@@ -386,7 +427,7 @@ export async function addCommand(
     if (existing) {
       throw new Error(
         existing.kind === 'login'
-          ? `${accountRefText(agent, id)} already exists; sign it in again with \`agentbox credentials renew ${agent} ${id}\``
+          ? `${accountRefText(agent, id)} already exists; sign it in again with \`agentbox credentials renew ${agent} ${id}${opts.browser ? ' --browser' : ''}\``
           : `${accountRefText(agent, id)} already exists as a ${KIND_TEXT[existing.kind]}; remove it first`,
       );
     }
@@ -404,6 +445,8 @@ export interface RenewOpts {
   box?: string[];
   headless?: boolean;
   code?: string;
+  /** Sign the login in again with the agent's own browser login (codex). */
+  browser?: boolean;
 }
 
 /**
@@ -418,6 +461,11 @@ export async function renewCommand(
 ): Promise<void> {
   const { agent: name, id } = parseAccountRef(agentArg, accountArg);
   const agent = agentId(name);
+  if (opts.browser) {
+    const problem = browserFlagProblem(opts);
+    if (problem) throw new Error(problem);
+    requireBrowserLogin(agent);
+  }
   const list = await loadList();
   if (!list) return;
   // On a hub with accounts, a person's `default` is their own default login,
@@ -434,6 +482,11 @@ export async function renewCommand(
   // login (the first owner's `default`, anyone else's own row), which an admin's
   // list cannot tell apart here.
   const hubId = isDefaultAccount(id) ? id : account.id;
+  if (account.kind !== 'login' && opts.browser) {
+    throw new Error(
+      `${accountRefText(agent, id)} is a ${KIND_TEXT[account.kind]}, not a login; renew it without --browser to paste a new one`,
+    );
+  }
   if (account.kind !== 'login') {
     // A pasted kind is renewed by pasting its new token over it (the hub
     // rewrites it into every running box on it); `--box` then restarts those
@@ -476,6 +529,7 @@ export async function renewCommand(
       (opts.headless === true || !process.stdin.isTTY);
     await runAgentLogin(spec, [], {
       ...(isDefaultAccount(localId) ? {} : { account: { id: localId } }),
+      ...(opts.browser ? { browser: true } : {}),
       // Finishing through `renew` again is what pushes the new login out.
       extra: {
         ...loginExtra(opts),
@@ -810,6 +864,32 @@ export function suggestName(kind: Kind, taken: readonly string[]): string {
   }
 }
 
+/**
+ * How to sign a login in, for an agent that has a browser login too (codex):
+ * its device code (the default) or its browser login. `{}` for every other
+ * agent; null when cancelled.
+ */
+async function tuiLoginMethod(agent: string): Promise<{ browser?: true } | null> {
+  if (agentLoginSpec(agent)?.runtime.browserLogin !== true) return {};
+  const method = await select({
+    message: 'Sign in how?',
+    options: [
+      {
+        value: 'device',
+        label: 'Device code',
+        hint: 'a link and a one-time code; works from anywhere',
+      },
+      {
+        value: 'browser',
+        label: 'Browser on this computer',
+        hint: 'for an account with device-code sign-in turned off',
+      },
+    ],
+  });
+  if (isCancel(method)) return null;
+  return method === 'browser' ? { browser: true } : {};
+}
+
 async function tuiAdd(list: HubApiAccountList): Promise<void> {
   const agents = list.agents.filter((a) => a.kinds.length > 0);
   if (agents.length === 0) {
@@ -851,8 +931,11 @@ async function tuiAdd(list: HubApiAccountList): Promise<void> {
   if (isCancel(typed)) return;
   const id = normalizeAccountName(typed).name!;
   log.step(`Name: ${accountRefText(agent, id)}`);
-  if (kind === 'login') await addLogin(agent, id, {});
-  else await addPasted(agent, id, kind);
+  if (kind === 'login') {
+    const method = await tuiLoginMethod(agent);
+    if (method === null) return;
+    await addLogin(agent, id, method);
+  } else await addPasted(agent, id, kind);
 }
 
 async function tuiMoveBox(client: HubApiClient, a: HubApiAccount): Promise<void> {
@@ -909,9 +992,12 @@ async function tuiAccount(
   if (isCancel(action) || action === 'back') return;
   try {
     switch (action) {
-      case 'renew':
-        await renewCommand(a.agent, a.id, {});
+      case 'renew': {
+        const method = a.kind === 'login' ? await tuiLoginMethod(a.agent) : {};
+        if (method === null) return;
+        await renewCommand(a.agent, a.id, method);
         return;
+      }
       case 'project':
         await setDefault(a.agent, a.id, 'project', process.cwd());
         return;

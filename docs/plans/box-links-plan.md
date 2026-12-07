@@ -104,7 +104,7 @@ rewritten port fails the login.
 
 ## Design
 
-### Callback detection (`packages/relay/src/link-callback.ts`)
+### Callback detection (`packages/sandbox-core/src/link-callback.ts`)
 
 `detectLoopbackCallback(url)`: the URL's `redirect_uri` / `redirect_url` / `redirectUri`
 / `redirectUrl` / `callback_url` / `callbackUrl` parameter, or the same one level down
@@ -113,7 +113,13 @@ the redirect is plain `http://` to `localhost`, `127.0.0.1` or `[::1]` with an e
 port of at least 1024. The link itself pointing at loopback is a dev server, not a
 callback.
 
-### The forward (`packages/relay/src/link-forward.ts`)
+Both pieces live in `@agentbox/sandbox-core` (moved from the relay) because a CLI
+login uses them too: `agentbox codex login --browser` and `credentials add|renew
+codex … --browser` run Codex's native browser login in a throwaway container and
+carry its `localhost:1455` callback in through the same forward
+(`runLoopbackLogin` in `@agentbox/cli-kit`, dialing with `dockerPortPipeArgv`).
+
+### The forward (`packages/sandbox-core/src/link-forward.ts`)
 
 `openCallbackForward({port, path, dial})` binds `127.0.0.1:<port>` (and `[::1]:<port>`
 when it can) on the hub's machine and, per connection, opens a fresh stream to the

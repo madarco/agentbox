@@ -236,3 +236,21 @@ export function childProcessStream(argv: string[], env?: Record<string, string>)
     });
   });
 }
+
+/**
+ * In-container pipe: stdin/stdout <-> localhost:<port>. `autoSelectFamily`
+ * tries 127.0.0.1 and ::1, since a CLI that listens on `localhost` may have
+ * bound either. The box image has node, no nc/socat.
+ */
+const NODE_PORT_PIPE =
+  "const s=require('net').connect({port:+process.argv[1],host:'localhost',autoSelectFamily:true});" +
+  's.on("error",()=>process.exit(1));s.on("connect",()=>{process.stdin.pipe(s);s.pipe(process.stdout);});' +
+  's.on("end",()=>process.stdout.end());process.stdin.on("end",()=>s.end());';
+
+/**
+ * The argv of a {@link childProcessStream} to `localhost:<port>` inside a
+ * running docker container: one `docker exec -i` per connection.
+ */
+export function dockerPortPipeArgv(container: string, port: number): string[] {
+  return ['docker', 'exec', '-i', container, 'node', '-e', NODE_PORT_PIPE, String(port)];
+}

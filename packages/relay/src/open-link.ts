@@ -20,10 +20,14 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { openOnHost } from '@agentbox/sandbox-core';
 import { browserOpenBudget, type BrowserOpenBudget } from './browser-open-budget.js';
-import { detectLoopbackCallback } from './link-callback.js';
-import { openCallbackForward, type BoxPortDial, type CallbackForward } from './link-forward.js';
+import {
+  detectLoopbackCallback,
+  openCallbackForward,
+  openOnHost,
+  type BoxPortDial,
+  type CallbackForward,
+} from '@agentbox/sandbox-core';
 import type { PendingPrompts, PromptSubscribers } from './prompts.js';
 import type { OpenLinkCallback, OpenLinkTarget, PromptAskEvent } from './types.js';
 

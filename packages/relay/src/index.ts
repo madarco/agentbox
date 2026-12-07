@@ -517,11 +517,14 @@ export {
   markLoginClear,
 } from './login-clear.js';
 export { offerBrowserOpen, type BoxLinkOps, type OpenLinksIn } from './open-link.js';
-export { detectLoopbackCallback, type LoopbackCallback } from './link-callback.js';
+// Moved to @agentbox/sandbox-core so a CLI login can carry its callback too;
+// re-exported here for the relay's existing callers.
 export {
   childProcessStream,
+  detectLoopbackCallback,
   openCallbackForward,
   type BoxPortDial,
   type CallbackForward,
-} from './link-forward.js';
+  type LoopbackCallback,
+} from '@agentbox/sandbox-core';
 export { boxHasDisplay, defaultBoxLinkOps } from './box-link-ops.js';

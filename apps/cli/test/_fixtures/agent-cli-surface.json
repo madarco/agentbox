@@ -1085,6 +1085,13 @@
         ],
         "options": [
           {
+            "flags": "--browser",
+            "description": "sign in with Codex's own browser login on this computer (its localhost callback is forwarded into the login container) instead of a device code",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
             "flags": "--interactive",
             "description": "attach your terminal to codex's own login TUI (legacy passthrough; needs an interactive terminal)",
             "defaultValue": null,
