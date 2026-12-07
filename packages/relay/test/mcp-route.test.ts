@@ -145,6 +145,45 @@ describe('mcp.message routing by placement', () => {
     ).toEqual({ ok: false, reason: 'unbound' });
   });
 
+  it("applies the box's create flags (--no-mcp, --skip-mcp) like mcp.servers", async () => {
+    const store = await library();
+    const ctx = { boxId: 'b1', projectKey: 'github.com/o/r' };
+    expect(await resolveBoxMcpServer(store, 'linear', ctx)).toMatchObject({ ok: true });
+    expect(await resolveBoxMcpServer(store, 'linear', ctx, { none: true })).toEqual({
+      ok: false,
+      reason: 'unbound',
+    });
+    expect(await resolveBoxMcpServer(store, 'linear', ctx, { exclude: ['linear'] })).toEqual({
+      ok: false,
+      reason: 'unbound',
+    });
+    const refused = await send(
+      { ...deps(store, async () => ({})), selection: { none: true } },
+      'linear',
+    );
+    expect(refused).toMatchObject({ error: { code: -32601 } });
+  });
+
+  it("refuses another person's own server to their box, and serves it to the owner's", async () => {
+    const store = await library();
+    await putMcpServer(store, {
+      name: 'mine',
+      url: 'https://mine.example/mcp',
+      placement: 'hub',
+      userId: 'alice',
+    });
+    const ctx = { boxId: 'b1', projectKey: 'github.com/o/r' };
+    expect(await resolveBoxMcpServer(store, 'mine', { ...ctx, ownerUserId: 'bob' })).toEqual({
+      ok: false,
+      reason: 'unbound',
+    });
+    expect(
+      await resolveBoxMcpServer(store, 'mine', { ...ctx, ownerUserId: 'alice' }),
+    ).toMatchObject({
+      ok: true,
+    });
+  });
+
   it('refuses without a library or a hub handler, and nothing for a notification', async () => {
     expect((await send(deps(null), 'linear'))?.error?.message).toContain('no MCP library');
     const store = await library();

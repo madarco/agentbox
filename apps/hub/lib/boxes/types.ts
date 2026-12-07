@@ -324,6 +324,8 @@ export interface Box {
    * extra read, so `agentbox ls` can show it. Read-only. (credentials-tui Phase 1.)
    */
   subscriptions?: Record<string, string>;
+  /** The library MCP servers the box was served, with placement and `behind`. */
+  mcpServers?: { name: string; placement: 'box' | 'hub' | 'pc'; behind?: boolean }[];
   /**
    * The box's account switches, newest last, at most 10 (hub settings 3c):
    * `how` is `env` (restarted with the token) or `file` (the login written into

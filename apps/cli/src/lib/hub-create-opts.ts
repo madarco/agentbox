@@ -70,6 +70,8 @@ export interface HubCreateOptsInput {
     sessionName?: string;
     /** Library skill selection from `--skills` / `--skip-skills` / `--no-skills`. */
     skills?: SkillSelection;
+    /** Library MCP server selection from `--mcp` / `--skip-mcp` / `--no-mcp`. */
+    mcp?: SkillSelection;
   };
 }
 
@@ -263,6 +265,7 @@ export function buildHubCreateOpts(input: HubCreateOptsInput): HubCreateOpts {
     ...(flags.useBranch ? { useBranch: flags.useBranch } : {}),
     ...(resolved.sessionName ? { sessionName: resolved.sessionName } : {}),
     ...(resolved.skills ? { skills: resolved.skills } : {}),
+    ...(resolved.mcp ? { mcp: resolved.mcp } : {}),
     ...(size ? { size } : {}),
     ...(location ? { location } : {}),
     ...(inbound ? { inbound } : {}),

@@ -103,6 +103,8 @@ import { hubRepoRefusal } from '../../control-plane/hub-repos.js';
 import type { BoxRepoSource } from '@agentbox/core';
 import { skillSelectionFromFlags } from '../../lib/skills/selection.js';
 import { autoSeedSkills } from '../../lib/skills/auto-seed.js';
+import { autoSeedMcp } from '../../lib/mcp/auto-seed.js';
+import { mcpSelectionFromFlags } from '../../lib/mcp/selection.js';
 import { checkSkillsDrift, printSkillsNotice } from '../../lib/skills/drift.js';
 
 /** Config overrides the create flags produce; the per-agent keys are delegated. */
@@ -276,6 +278,8 @@ export async function runAgentCreate(
   // `--skills` / `--skip-skills` / `--no-skills`: recorded on the box, resolved
   // by the hub's relay each time the box asks for its skills.
   const skillSelection = skillSelectionFromFlags(opts);
+  // `--mcp` / `--skip-mcp` / `--no-mcp`, recorded and resolved the same way.
+  const mcpSelection = mcpSelectionFromFlags(opts);
   /**
    * Record what the create produced: under the current session's manager, then
    * against `--tasks` (in that order, so the tasks inherit the manager). Never
@@ -454,6 +458,15 @@ export async function runAgentCreate(
     },
     debug: (line) => cmdLog.write(line),
   });
+  await autoSeedMcp({
+    skip: opts.mcp === false,
+    interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && !opts.yes,
+    announce: (line) => {
+      log.info(line);
+      cmdLog.write(`mcp seed: ${line}`);
+    },
+    debug: (line) => cmdLog.write(line),
+  });
 
   const providerDefault = resolveDefaultCheckpoint(cfg, providerName);
   const checkpointRef =
@@ -625,6 +638,7 @@ export async function runAgentCreate(
           ...(persistent !== undefined ? { persistent } : {}),
           ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
           ...(skillSelection ? { skills: skillSelection } : {}),
+          ...(mcpSelection ? { mcp: mcpSelection } : {}),
           ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
           ...(llmProxyMode ? { llmProxy: llmProxyMode } : {}),
         },
@@ -766,6 +780,7 @@ export async function runAgentCreate(
         persistent,
         ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
         ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(mcpSelection ? { mcp: mcpSelection } : {}),
         ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
         ...(await localLlmProxy()),
         ...(await localLlmProxy()),
@@ -993,6 +1008,7 @@ export async function runAgentCreate(
           ...(llmProxyMode ? { llmProxy: llmProxyMode } : {}),
           ...(sessionName ? { sessionName } : {}),
           ...(skillSelection ? { skills: skillSelection } : {}),
+          ...(mcpSelection ? { mcp: mcpSelection } : {}),
         },
       });
       for (const w of hubOpts.warnings) log.warn(w);
@@ -1125,6 +1141,7 @@ export async function runAgentCreate(
         carry: carryEntries,
         ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
         ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(mcpSelection ? { mcp: mcpSelection } : {}),
         ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
         vnc: { enabled: cfg.box.vnc },
         ...(persistent !== undefined ? { persistent } : {}),
@@ -1219,6 +1236,7 @@ export async function runAgentCreate(
       carry: carryEntries,
       ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
       ...(skillSelection ? { skills: skillSelection } : {}),
+      ...(mcpSelection ? { mcp: mcpSelection } : {}),
       ...(Object.keys(dockerAccounts).length > 0 ? { accounts: dockerAccounts } : {}),
       ...(await localLlmProxy()),
       vnc: { enabled: cfg.box.vnc },

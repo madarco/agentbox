@@ -1,6 +1,6 @@
 import { agentPushExcludes, type LoopbackEndpoint } from '@agentbox/core';
 import { spawnSync } from 'node:child_process';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
@@ -19,6 +19,7 @@ import {
   type DockerRun,
 } from '@agentbox/sandbox-docker';
 import { opencodeEndpointFiles } from './endpoints.js';
+import { stageOpencodeMcpOverlay } from './mcp-strip.js';
 import { ensureAgentInstalled, resolveAgentSpec, AgentInstallError } from '@agentbox/sandbox-core';
 
 /**
@@ -166,11 +167,21 @@ export async function ensureOpencodeVolume(
     const overlay = hasConfig
       ? await stageLoopbackOverlay(opencodeEndpointFiles())
       : { dir: null, endpoints: [], cleanup: async () => {} };
+    // Then the host's `mcp` table taken out of each (on top of a loopback rewrite).
+    const mcpOverlay = hasConfig
+      ? await stageOpencodeMcpOverlay(opencodeEndpointFiles(), (rel) =>
+          overlay.dir
+            ? readFile(join(overlay.dir, rel), 'utf8').catch(() => null)
+            : Promise.resolve(null),
+        )
+      : { dir: null, warnings: [] as string[], cleanup: async () => {} };
+    for (const w of mcpOverlay.warnings) process.stderr.write(`agentbox: ${w}\n`);
     const args = ['run', '--rm', '--user', '0', '-v', `${spec.volume}:/dst`];
     if (hasData) args.push('-v', `${hostData}:/src-data:ro`);
     if (hasConfig) args.push('-v', `${hostConfig}:/src-config:ro`);
     if (hasState) args.push('-v', `${hostState}:/src-state:ro`);
     if (overlay.dir) args.push('-v', `${overlay.dir}:/src-endpoints:ro`);
+    if (mcpOverlay.dir) args.push('-v', `${mcpOverlay.dir}:/src-mcp:ro`);
     const steps: string[] = [];
     if (hasData) {
       // Excludes come from the registry via `agentPushExcludes` — the same list
@@ -183,6 +194,7 @@ export async function ensureOpencodeVolume(
     if (hasConfig) {
       steps.push(`mkdir -p /dst/config && ${hostRsyncStep('/src-config/ /dst/config/')}`);
       if (overlay.dir) steps.push('cp -R /src-endpoints/. /dst/');
+      if (mcpOverlay.dir) steps.push('cp -R /src-mcp/. /dst/');
     }
     if (hasState) {
       // The selected model (`model.json`) is two-way state, not host-authoritative
@@ -199,6 +211,7 @@ export async function ensureOpencodeVolume(
       await execa('docker', args);
     } finally {
       await overlay.cleanup();
+      await mcpOverlay.cleanup();
     }
     return { created, synced: true, loopbackEndpoints: overlay.endpoints };
   }

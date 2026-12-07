@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyMcpRegistration, parseAgentMcpSpec, removeMcpRegistration } from '../src/index.js';
+import { AGENTBOX_MCP_ENTRIES, AGENTBOX_SERVERS_ENTRY } from '../src/index.js';
 
 const claude = { format: 'json', serversPath: ['mcpServers'], entry: 'stdio' } as const;
 const codex = { format: 'toml', serversPath: ['mcp_servers'], entry: 'stdio' } as const;
@@ -108,5 +109,59 @@ describe('removeMcpRegistration', () => {
     expect(out.changed && JSON.parse(out.text)).toEqual({ mcpServers: { mine: { command: 'x' } } });
     const custom = '{"mcpServers":{"agentbox":{"command":"mine"}}}';
     expect(removeMcpRegistration(custom, claude).changed).toBe(false);
+  });
+});
+
+describe('the servers entry next to agentbox', () => {
+  const claude = { format: 'json' as const, serversPath: ['mcpServers'], entry: 'stdio' as const };
+  const codex = { format: 'toml' as const, serversPath: ['mcp_servers'], entry: 'stdio' as const };
+  const opencode = { format: 'json' as const, serversPath: ['mcp'], entry: 'opencode' as const };
+
+  it('registers both entries in JSON and removes each exactly', () => {
+    let text: string | null = '{"mcpServers":{"mine":{"command":"x"}}}';
+    for (const e of AGENTBOX_MCP_ENTRIES) {
+      const r = applyMcpRegistration(text, claude, e);
+      if (!r.ok) throw new Error(r.reason);
+      text = r.text;
+    }
+    expect(JSON.parse(text!)).toEqual({
+      mcpServers: {
+        mine: { command: 'x' },
+        agentbox: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp'] },
+        servers: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp', 'servers'] },
+      },
+    });
+    const again = applyMcpRegistration(text, claude, AGENTBOX_SERVERS_ENTRY);
+    expect(again).toMatchObject({ ok: true, changed: false });
+    const out = removeMcpRegistration(text!, claude, AGENTBOX_SERVERS_ENTRY);
+    expect(Object.keys((JSON.parse(out.text) as { mcpServers: object }).mcpServers)).toEqual([
+      'mine',
+      'agentbox',
+    ]);
+  });
+
+  it('uses the opencode shape and appends TOML tables once', () => {
+    const oc = applyMcpRegistration(null, opencode, AGENTBOX_SERVERS_ENTRY);
+    expect(oc.ok && JSON.parse(oc.text)).toEqual({
+      mcp: {
+        servers: { type: 'local', command: ['agentbox-ctl', 'mcp', 'servers'], enabled: true },
+      },
+    });
+    let toml = '';
+    for (const e of AGENTBOX_MCP_ENTRIES) {
+      const r = applyMcpRegistration(toml, codex, e);
+      if (!r.ok) throw new Error(r.reason);
+      toml = r.text;
+    }
+    expect(toml).toContain('[mcp_servers.agentbox]');
+    expect(toml).toContain(
+      '[mcp_servers.servers]\ncommand = "agentbox-ctl"\nargs = ["mcp", "servers"]',
+    );
+    expect(applyMcpRegistration(toml, codex, AGENTBOX_SERVERS_ENTRY)).toMatchObject({
+      changed: false,
+    });
+    const back = removeMcpRegistration(toml, codex, AGENTBOX_SERVERS_ENTRY);
+    expect(back.text).not.toContain('servers]');
+    expect(back.text).toContain('[mcp_servers.agentbox]');
   });
 });

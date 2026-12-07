@@ -22,7 +22,14 @@ import type {
 } from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
-import type { BoxInstructionsView, LabScheduleInput, LabStartInput } from '@agentbox/hub-api';
+import type {
+  BoxInstructionsView,
+  LabScheduleInput,
+  LabStartInput,
+  McpListingView,
+  McpSecretStatusView,
+  McpServerRecordView,
+} from '@agentbox/hub-api';
 import type { PerfBootReport, PerfBoxRow, PerfTurnGroup } from '../lib/perf-format.js';
 import type { HubContractClient } from './hub-contract-client.js';
 
@@ -2188,6 +2195,68 @@ export class HubApiClient {
     boxId?: string;
   }): Promise<HubApiSkillSetPreview> {
     return this.call((api) => api.skills.resolve(filled(input)) as Promise<HubApiSkillSetPreview>);
+  }
+
+  // ── MCP servers (docs/mcp-servers-plan.md) ──
+
+  listMcpServers(): Promise<McpListingView> {
+    return this.call((api) => api.mcp.list());
+  }
+
+  getMcpServer(name: string): Promise<McpServerRecordView> {
+    return this.call((api) => api.mcp.get({ name }));
+  }
+
+  /** Create or replace; `secrets` are stored with it (write-only). */
+  putMcpServer(
+    def: Record<string, unknown> & { name: string },
+    secrets?: Record<string, string | null>,
+  ): Promise<McpServerRecordView> {
+    return this.call((api) =>
+      api.mcp.put({
+        params: { name: def.name },
+        body: { ...def, ...(secrets && Object.keys(secrets).length > 0 ? { secrets } : {}) },
+      }),
+    );
+  }
+
+  patchMcpServer(name: string, patch: Record<string, unknown>): Promise<McpServerRecordView> {
+    return this.call((api) => api.mcp.patch({ params: { name }, body: patch }));
+  }
+
+  async removeMcpServer(name: string): Promise<void> {
+    await this.call((api) => api.mcp.remove({ name }));
+  }
+
+  setMcpSecrets(
+    name: string,
+    secrets: Record<string, string | null>,
+  ): Promise<{ name: string; version: string; secrets: McpSecretStatusView[] }> {
+    return this.call((api) => api.mcp.putSecrets({ params: { name }, body: secrets }));
+  }
+
+  /** The first seed only; `seeded: false` on a library that was seeded already. */
+  seedMcpLibrary(
+    servers: Array<Record<string, unknown> & { name: string; secrets?: Record<string, string> }>,
+  ): Promise<{ seeded: boolean; stored: string[]; skipped: { name: string; reason: string }[] }> {
+    return this.call((api) => api.mcp.seed({ servers }));
+  }
+
+  /** Merge into one scope of the MCP bindings (`null` clears). */
+  putMcpBindings(
+    target: HubApiSkillBindingTarget,
+    bindings: Record<string, HubApiSkillBindingMode | null>,
+  ): Promise<HubApiSkillBindingTarget & { bindings: Record<string, HubApiSkillBindingMode> }> {
+    return this.call((api) =>
+      api.skills.putBindings({
+        query: {
+          kind: 'mcp',
+          scope: target.scope,
+          ...(target.scopeId ? { scopeId: target.scopeId } : {}),
+        },
+        body: { bindings },
+      }),
+    );
   }
 
   // ── agent memory ──

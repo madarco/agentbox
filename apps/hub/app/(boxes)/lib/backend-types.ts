@@ -143,6 +143,8 @@ export interface CreateBoxOpts {
   persistent?: boolean;
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
   skills?: { none?: boolean; include?: string[]; exclude?: string[] };
+  /** Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`). */
+  mcp?: { none?: boolean; include?: string[]; exclude?: string[] };
   /** Other agents' host logins to seed as model auth (`--model-auth`; service agents). */
   borrowCredentials?: string[];
   /**

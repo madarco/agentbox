@@ -57,6 +57,7 @@ export const CLONE_RECORD_POLICY = {
   autoApproveHostActions: 'drop',
   autoApproveSafeHostActions: 'drop',
   skills: 'carry',
+  mcp: 'carry',
   persistent: 'carry', // an explicit clone input still wins (prepareClone)
   carry: 'drop', // re-resolved for the clone's own project under `carryYes`
   vncEnabled: 'carry',
@@ -179,6 +180,13 @@ export function cloneCarryOpts(src: CloneSource, targetProvider: string): Create
       ...(src.skills.none ? { none: true } : {}),
       ...(src.skills.include ? { include: [...src.skills.include] } : {}),
       ...(src.skills.exclude ? { exclude: [...src.skills.exclude] } : {}),
+    };
+  }
+  if (src.mcp) {
+    out.mcp = {
+      ...(src.mcp.none ? { none: true } : {}),
+      ...(src.mcp.include ? { include: [...src.mcp.include] } : {}),
+      ...(src.mcp.exclude ? { exclude: [...src.mcp.exclude] } : {}),
     };
   }
   if (src.withPlaywright !== undefined) out.withPlaywright = src.withPlaywright;

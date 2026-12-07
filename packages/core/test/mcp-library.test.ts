@@ -85,6 +85,29 @@ describe('parseMcpServerInput', () => {
     expect(parseMcpServerInput({ ...linear, placement: 'cloud' }).ok).toBe(false);
   });
 
+  it('refuses a credential in any plain field, and "__" in a name', () => {
+    const base = { name: 'x', command: 'npx' };
+    expect(parseMcpServerInput({ ...base, args: ['--api-key', 'abc'] })).toMatchObject({
+      ok: false,
+    });
+    expect(parseMcpServerInput({ ...base, args: ['sk-abcdefghijklmnopqrst'] })).toMatchObject({
+      ok: false,
+    });
+    expect(
+      parseMcpServerInput({ ...base, env: { T: { literal: 'ghp_abcdefghijklmnopqrstuv' } } }),
+    ).toMatchObject({ ok: false });
+    expect(
+      parseMcpServerInput({ name: 'u', url: 'https://x.example/mcp?token=abc' }),
+    ).toMatchObject({ ok: false });
+    expect(parseMcpServerInput({ name: 'u', url: 'https://user:pw@x.example/mcp' })).toMatchObject({
+      ok: false,
+    });
+    expect(parseMcpServerInput({ ...base, args: ['-y', '@acme/mcp', '--port', '8080'] }).ok).toBe(
+      true,
+    );
+    expect(parseMcpServerInput({ ...base, name: 'a__b' })).toMatchObject({ ok: false });
+  });
+
   it('flags secret-looking keys', () => {
     for (const k of ['API_KEY', 'GITHUB_TOKEN', 'CLIENT_SECRET', 'Authorization', 'DB_PASSWORD']) {
       expect(looksLikeSecretKey(k)).toBe(true);
@@ -161,6 +184,32 @@ describe('the mcp custody library', () => {
     await expect(patchMcpServer(store, 'nope', { enabled: true })).rejects.toMatchObject({
       code: 'not_found',
     });
+  });
+
+  it('keeps a stored definition the stricter check refuses listable, togglable and deletable', async () => {
+    const store = new MemStore();
+    const legacy = {
+      name: 'old',
+      transport: 'stdio',
+      command: 'npx',
+      args: ['srv', '--token', 'abc'],
+      placement: 'box',
+      source: { kind: 'manual' },
+      version: 'v0',
+    };
+    await store.put('mcp/servers/old.json', Buffer.from(JSON.stringify(legacy)));
+    expect((await listMcpServers(store)).servers.map((r) => r.def.name)).toEqual(['old']);
+    const off = await patchMcpServer(store, 'old', { enabled: false });
+    expect(off.def.enabled).toBe(false);
+    await expect(patchMcpServer(store, 'old', { command: 'node' })).rejects.toThrow(
+      /follows --token/,
+    );
+    await expect(patchMcpServer(store, 'old', { placement: 'hub' })).rejects.toThrow(
+      /follows --token/,
+    );
+    const fixed = await patchMcpServer(store, 'old', { args: ['srv'] });
+    expect(fixed.def.args).toEqual(['srv']);
+    expect(await deleteMcpServer(store, 'old')).toBe(true);
   });
 
   it('rejects a body whose name differs from the path', async () => {

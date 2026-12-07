@@ -237,6 +237,7 @@ export {
 // per-agent stagers moved into their own packages — it reads the
 // `AgentCloudModule` registry, which only exists here.
 export { stageAllAgentStatic } from './sync/agent-static-all.js';
+export { rewriteBoxFile, type BoxFileRewriteOutcome } from './sync/box-file-rewrite.js';
 export type { AgentStaticStage } from '@agentbox/sandbox-core';
 export { looksLikeOwnBaseName, staleBasePinWarning } from './stale-base-pin.js';
 export { repoClonesDir, unpushedCloneBranches } from './repo-clones.js';

@@ -9,6 +9,8 @@ import { FsCustodyStore } from '@agentbox/relay';
 import * as servers from '../app/(mcp)/api/v1/mcp/servers/route';
 import * as server from '../app/(mcp)/api/v1/mcp/servers/[name]/route';
 import * as secrets from '../app/(mcp)/api/v1/mcp/servers/[name]/secrets/route';
+import * as seed from '../app/(mcp)/api/v1/mcp/seed/route';
+import { readBoxMcpServers } from '../app/(mcp)/lib/box-mcp';
 import * as bindings from '../app/(skills)/api/v1/skill-bindings/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
@@ -34,6 +36,7 @@ async function call(
   let params: Record<string, string> = {};
   let m: RegExpExecArray | null;
   if (url.pathname === '/api/v1/mcp/servers') mod = servers;
+  else if (url.pathname === '/api/v1/mcp/seed') mod = seed;
   else if (url.pathname === '/api/v1/skill-bindings') mod = bindings;
   else if ((m = /^\/api\/v1\/mcp\/servers\/([^/]+)(\/secrets)?$/.exec(url.pathname))) {
     mod = m[2] ? secrets : server;
@@ -167,5 +170,39 @@ describe('/api/v1/mcp/servers', () => {
       scope: 'global',
       bindings: {},
     });
+  });
+});
+
+describe('POST /api/v1/mcp/seed and Box.mcpServers', () => {
+  it('seeds once, then stores nothing more', async () => {
+    const store = globalThis.__AGENTBOX_HUB_CUSTODY!;
+    for (const e of await store.list('mcp')) await store.delete(e.path);
+    const first = await call('POST', '/mcp/seed', {
+      servers: [
+        { ...linear, secrets: { LINEAR_API_KEY: SECRET } },
+        { name: 'Bad Name', command: 'x' },
+      ],
+    });
+    expect(first.status).toBe(200);
+    expect(first.json).toMatchObject({ seeded: true, stored: ['linear'] });
+    expect((first.json.skipped as unknown[]).length).toBe(1);
+    expect(first.text).not.toContain(SECRET);
+    await call('DELETE', '/mcp/servers/linear');
+    const again = await call('POST', '/mcp/seed', { servers: [linear] });
+    expect(again.json).toEqual({ seeded: false, stored: [], skipped: [] });
+    expect((await call('GET', '/mcp/servers')).json).toEqual({ seeded: true, servers: [] });
+  });
+
+  it('reads each box served set, behind when the library moved on', async () => {
+    const store = globalThis.__AGENTBOX_HUB_CUSTODY!;
+    await call('PUT', '/mcp/servers/linear', linear);
+    await store.put(
+      'boxes/b1/mcp.json',
+      Buffer.from(
+        JSON.stringify({ at: 'x', servers: { linear: { version: 'old', placement: 'box' } } }),
+      ),
+    );
+    const map = await readBoxMcpServers(store);
+    expect(map.get('b1')).toEqual([{ name: 'linear', placement: 'box', behind: true }]);
   });
 });

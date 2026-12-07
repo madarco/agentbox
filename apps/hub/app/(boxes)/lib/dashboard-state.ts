@@ -155,6 +155,8 @@ export function createDashboardState(deps: {
   multiRepoStore?: Pick<MultiRepoStore, 'list'>;
   /** Repos registered by URL (`hub project push`), listed before their first box. */
   repoProjects?: Pick<RepoProjectStore, 'list'>;
+  /** Each box's library MCP servers (`Box.mcpServers`), from the MCP domain. */
+  boxMcpServers?: () => Promise<Map<string, NonNullable<Box['mcpServers']>>>;
 }): Pick<HubBackend, 'getData'> {
   const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus, vzMemory } =
     deps;
@@ -310,6 +312,10 @@ export function createDashboardState(deps: {
       const hasGitOf = boxHasGitResolver();
       // One store read per listing: label + kind for every box's named accounts.
       const accountFile = await readAccounts().catch(() => null);
+      // One custody pass per listing: each box's served MCP servers.
+      const mcpByBox =
+        (await deps.boxMcpServers?.().catch(() => null)) ??
+        new Map<string, NonNullable<Box['mcpServers']>>();
       const withTasks = (box: Box): Box => {
         const summary = taskSummaries.byBox.get(box.id);
         const managerId = managerByBox.get(box.id);
@@ -317,8 +323,10 @@ export function createDashboardState(deps: {
         const repos = prOf.repos?.(box);
         const accountsInfo = accountsInfoOf(box.accounts, accountFile);
         const subscriptions = subscriptionsOf(box, undefined, accountFile);
+        const mcpServers = mcpByBox.get(box.id);
         return {
           ...box,
+          ...(mcpServers && mcpServers.length > 0 ? { mcpServers } : {}),
           ...(subscriptions ? { subscriptions } : {}),
           ...(summary ? { tasks: summary } : {}),
           ...(managerId ? { managerId } : {}),

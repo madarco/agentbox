@@ -156,6 +156,8 @@ export interface CreateBoxOptions {
    * `--no-skills`). Absent = all. Recorded on the box and its relay registration.
    */
   skills?: SkillSelection;
+  /** Which of the hub's library MCP servers this box gets. Absent = its bindings alone. */
+  mcp?: SkillSelection;
   /** See `CreateBoxRequest.tenant` in @agentbox/core. */
   tenant?: TenantScope;
   /** See `CreateBoxRequest.ownerUserId` in @agentbox/core. */
@@ -1064,6 +1066,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         autoApproveHostActions,
         autoApproveSafeHostActions,
         ...(opts.skills ? { skills: opts.skills } : {}),
+        ...(opts.mcp ? { mcp: opts.mcp } : {}),
         ...(opts.tenant ? { tenant: opts.tenant } : {}),
         ...ownerStampOf(opts),
         originUrl,
@@ -1197,6 +1200,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     // `!== false` read); an absent field on an older record stays relaxed.
     autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
     ...(opts.skills ? { skills: opts.skills } : {}),
+    ...(opts.mcp ? { mcp: opts.mcp } : {}),
     ...(opts.tenant ? { tenant: opts.tenant } : {}),
     ...ownerStampOf(opts),
     persistent: persistent ? true : undefined,

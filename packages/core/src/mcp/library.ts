@@ -22,6 +22,7 @@ import {
 import {
   computeMcpVersion,
   mcpSecretRefs,
+  mcpPlainSecretProblem,
   mcpServerNameProblem,
   MCP_SECRET_KEY_RE,
   parseMcpServerInput,
@@ -147,7 +148,9 @@ function parseStored(name: string, data: Buffer): McpServerDef | null {
   } catch {
     return null;
   }
-  const parsed = parseMcpServerInput(raw);
+  // Read back whatever was stored, even a definition the stricter credential
+  // check now refuses: it must stay listable, patchable and deletable.
+  const parsed = parseMcpServerInput(raw, { allowPlainSecrets: true });
   if (!parsed.ok || parsed.value.name !== name) return null;
   const version = (raw as { version?: unknown }).version;
   return { ...parsed.value, version: typeof version === 'string' ? version : '' };
@@ -268,6 +271,13 @@ export async function putMcpServer(
   });
 }
 
+/**
+ * Fields a patch may only change on a definition with no plain credential:
+ * those that can carry a value, and those that move the server somewhere else
+ * (a flagged server is not handed to another place with its credential in it).
+ */
+const GATED_FIELDS = new Set(['command', 'args', 'url', 'env', 'headers', 'placement', 'pcHostId']);
+
 /** The fields a PATCH may change; the name and source never move. */
 const PATCHABLE = [
   'transport',
@@ -306,8 +316,14 @@ export async function patchMcpServer(
       if (v === null) delete next[k];
       else next[k] = v;
     }
-    const parsed = parseMcpServerInput(next);
+    const parsed = parseMcpServerInput(next, { allowPlainSecrets: true });
     if (!parsed.ok) throw new McpLibraryError('invalid_request', parsed.error);
+    // A patch that writes a field which can hold a value, or moves the server,
+    // must leave no credential behind; one that only toggles `enabled` or the
+    // tool policy always works, so a flagged server can be turned off.
+    const touchesValues = Object.keys(patch).some((k) => GATED_FIELDS.has(k));
+    const leak = touchesValues ? mcpPlainSecretProblem(parsed.value) : null;
+    if (leak) throw new McpLibraryError('invalid_request', leak);
     return writeDef(store, parsed.value, await secretEntries(store, name));
   });
 }
@@ -403,4 +419,38 @@ export async function resolveMcpValues(
   const env = await resolve(def.env);
   const headers = await resolve(def.headers);
   return { env, headers, missing: [...missing].sort() };
+}
+
+export interface McpSeedResult {
+  /** True when this call seeded the library; false when it was seeded already. */
+  seeded: boolean;
+  stored: string[];
+  skipped: { name: string; reason: string }[];
+}
+
+/**
+ * The first seed from a PC: store every server and mark the library seeded,
+ * but only while it never was. After that a PC adds servers one by one, so a
+ * server someone removed from the hub is never uploaded again by a create.
+ */
+export async function seedMcpLibrary(
+  store: McpLibraryStore,
+  entries: readonly { def: unknown; secrets?: Record<string, string | null> }[],
+): Promise<McpSeedResult> {
+  return withLock('.seed', async () => {
+    if ((await listMcpServers(store)).seeded) return { seeded: false, stored: [], skipped: [] };
+    const stored: string[] = [];
+    const skipped: { name: string; reason: string }[] = [];
+    for (const e of entries) {
+      const name = String((e.def as { name?: unknown } | null)?.name ?? '?');
+      try {
+        const rec = await putMcpServer(store, e.def, e.secrets ? { secrets: e.secrets } : {});
+        stored.push(rec.def.name);
+      } catch (err) {
+        skipped.push({ name, reason: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    await markMcpSeeded(store);
+    return { seeded: true, stored, skipped };
+  });
 }

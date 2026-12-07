@@ -63,6 +63,8 @@ Shared create/agent flags include `-n, --name`, `-w, --workspace <path>`, `--pro
 
 `--skills <names>`, `--skip-skills <names>` and `--no-skills` pick which of the hub's [library skills](/docs/skills#library-skills-in-boxes) the box gets (only these, all but these, none); without them it gets every one. They are on `create` and every agent command.
 
+`--mcp <names>`, `--skip-mcp <names>` and `--no-mcp` do the same for the hub's [MCP server library](/docs/mcp-servers#choosing-servers-per-box); without them the box gets every server its bindings allow.
+
 `agentbox create --owner <user-id|email>` (and `agentbox <agent> --owner`, which builds the box on the hub and leaves attaching to its owner) creates the box for another member of a hub with accounts: it is theirs, and you are recorded as its creator. The hub refuses a user who is not a member of your organization. On such a hub `agentbox ls` adds an OWNER column, and only a box's owner attaches: `attach`, `shell`, `open`, `code` and the agent commands' `attach`/`start` refuse anyone else, naming the owner. `agentbox assign <box> [--to <user-id>]` makes the box yours (or someone else's): it waits for the reassign to finish and prints its steps, and whoever was attached is detached. When a step fails after the owner moved, `ls` shows `(assign incomplete)` in OWNER and nobody attaches. Run the same `agentbox assign` again to run the failed steps. On a remote hub, `ls`'s N column shows the number this computer resolves (`agentbox attach <n>`): it is blank for a box you have not opened from this computer yet. Use its name instead. See [who a box belongs to](/docs/deployed-hub#who-a-box-belongs-to).
 
 `--model-auth <source...>` seeds a box with a model-provider login your host already holds (`none` | `codex`, repeatable or comma-separated). It is on `create`, `pi`, `opencode` and `openclaw` — the agents that can consume a borrowed login — not on `claude` or `codex`, which have their own. On an agent command it defaults to that agent's `<agent>.modelAuth` key (and on `openclaw` asks on a TTY); on `agentbox create` there is no agent to default from, so the flag is the only way in, and the login simply waits at its own path in the box for the first agent you start there. See [share a login you already have](/docs/run-an-agent#share-a-login-you-already-have).
@@ -473,13 +475,14 @@ For an MCP server in the hub's library with placement `hub` (see [MCP servers](/
 agentbox mcp login linear          # log the hub in over OAuth; the token stays on the hub
 agentbox mcp login linear --no-open  # print the authorization URL instead of opening it
 agentbox mcp test linear           # initialize + tools/list from the hub; --json for the raw result
+agentbox mcp test fake             # a box-placement server: its definition is checked instead
 ```
 
 Both take `--local` (this machine's hub when a control box is configured) and `--url <hub>`.
 
-Never put the hub token itself in an agent's MCP config (for example an `Authorization` header on
-an HTTP server): AgentBox copies `~/.claude.json` into boxes. As a safeguard, the copy drops any
-MCP server that carries the hub token or points at a hub's `/api/mcp`.
+Boxes do not receive the MCP servers from your agents' configs on the PC: your own servers reach a
+box through the hub's [MCP server library](/docs/mcp-servers) and its `servers` entry. On a
+terminal, `agentbox mcp` opens that library instead of serving.
 
 ## Lifecycle
 
@@ -1024,6 +1027,13 @@ agentbox skills ls --box <box> [--behind]
 agentbox skills enable|disable <names...> [--project [url] | --workspace [ref]] [--clear]
 agentbox skills bindings [--json]       # per-workspace / per-project skill bindings
 agentbox skills skip|unskip <names...>  # never sync a skill (hub <-> PCs and boxes) / sync it again
+
+# MCP server library on the hub (see MCP servers)
+agentbox mcp                           # on a terminal: this PC's servers beside the hub's
+agentbox mcp ls [--json]
+agentbox mcp add <name> --command <cmd> [--arg <a>...] | --url <url> [--env K=V] [--header K=V] [--secret K=V] [--placement box|hub|pc] [--json <entry>]
+agentbox mcp rm <name> [-y]
+agentbox mcp test <name>
 
 # Host relay process
 agentbox relay status

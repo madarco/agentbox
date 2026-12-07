@@ -46,6 +46,7 @@ import { lifecycleHistoryFlush } from '../app/(history)/lib/history-flush';
 import { createHostSessionsBackend } from '../app/(history)/lib/history-host';
 import { createCheckoutBackend } from '../app/(projects)/lib/checkouts';
 import { createProjectCustodySlugs } from '../app/(projects)/lib/project-custody';
+import { readBoxMcpServers } from '../app/(mcp)/lib/box-mcp';
 import { isHubWorkerClone } from '../app/(projects)/lib/project-key';
 import { resolveProjectPath } from '../app/(projects)/lib/project-list';
 import { createProjectsBackend } from '../app/(projects)/lib/projects-backend';
@@ -262,6 +263,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       vzMemory: createVzMemory(),
       multiRepoStore,
       repoProjects,
+      boxMcpServers: () => readBoxMcpServers(globalThis.__AGENTBOX_HUB_CUSTODY),
     }),
     boxInOrganization: (id, filter) => boxScope.owns(id, filter),
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),

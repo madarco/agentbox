@@ -255,6 +255,8 @@ export interface QueueJobCreateOpts {
   borrowCredentials?: string[];
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
   skills?: SkillSelection;
+  /** Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`). */
+  mcp?: SkillSelection;
   /** The organization and team that asked for the box, when not the default (`BoxRecord.tenant`). */
   tenant?: TenantScope;
   /** Whose box it is, on a hub with users (`BoxRecord.ownerUserId`). */

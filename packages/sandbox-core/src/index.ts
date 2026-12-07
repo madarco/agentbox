@@ -620,6 +620,15 @@ export {
   type BoxDesktop,
 } from './box-browser.js';
 export {
+  defaultMcpPlacement,
+  expandMcpVars,
+  libraryMcpName,
+  looksLikeSecretValue,
+  scanPcMcpServers,
+  splitMcpValues,
+} from './mcp/scan.js';
+export type { McpScanOptions, McpScanResult, ScannedMcpServer } from './mcp/scan.js';
+export {
   detectLoopbackCallback,
   MIN_CALLBACK_PORT,
   type LoopbackCallback,

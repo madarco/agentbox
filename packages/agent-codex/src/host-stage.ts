@@ -35,7 +35,7 @@ import {
   tarballFromDir,
   type StageResult,
 } from '@agentbox/sandbox-core';
-import { sanitizeCodexConfigForBox } from './box-config.js';
+import { MINIMAL_TRUSTED_CODEX_CONFIG, sanitizeCodexConfigForBox } from './box-config.js';
 
 // ---------- codex ----------
 
@@ -82,7 +82,9 @@ const CODEX_KEYCHAIN_WARNING =
  * Best-effort, in-place sanitize of a staged `config.toml`: drops host-only-path
  * `mcp_servers` / `notify` / local marketplaces via {@link
  * sanitizeCodexConfigForBox}. A missing file, a parse failure, or any IO error
- * leaves the file untouched — staging must never fail on config sanitization.
+ * replaces the file with the minimal trusted config (fail closed: a raw copy
+ * could carry MCP servers and keys) — staging must never fail on config
+ * sanitization.
  *
  * Returns the marketplace names kept in the sanitized config (the keep-set for
  * {@link purgeOrphanCodexMarketplaceDirs}); a missing config keeps nothing, and
@@ -104,7 +106,10 @@ async function sanitizeStagedCodexConfig(
     if (changed) await writeFile(configPath, text);
     return { keptMarketplaces, loopbackEndpoints };
   } catch {
-    // leave the rsynced copy as-is
+    // Unparseable: nothing in it can be checked, and the raw copy may carry
+    // MCP servers with their keys. Fail closed with the minimal trusted
+    // config; `null` still tells the caller to skip the purge.
+    await writeFile(configPath, MINIMAL_TRUSTED_CODEX_CONFIG).catch(() => undefined);
     return null;
   }
 }

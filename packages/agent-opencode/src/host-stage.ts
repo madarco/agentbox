@@ -26,6 +26,7 @@ import {
   type StageResult,
 } from '@agentbox/sandbox-core';
 import { opencodeEndpointFiles } from './endpoints.js';
+import { stripOpencodeMcpInDir } from './mcp-strip.js';
 
 export interface StageOpencodeOptions {
   hostHome?: string;
@@ -45,13 +46,20 @@ export interface StageOpencodeOptions {
 export async function stageOpencodeStaticForUpload(
   opts: StageOpencodeOptions = {},
 ): Promise<StageResult> {
-  const staged = await stageAgentStaticForUpload('opencode', opts);
+  const stripWarnings: string[] = [];
+  const staged = await stageAgentStaticForUpload('opencode', {
+    ...opts,
+    transform: async (stageDir) => {
+      stripWarnings.push(...(await stripOpencodeMcpInDir(join(stageDir, 'config'))).warnings);
+    },
+  });
   // Reported, never rewritten: a cloud box has no route back to this machine (#403).
   const endpoints = await scanLoopbackJsonFiles(opencodeEndpointFiles(opts.hostHome ?? homedir()));
   return {
     ...staged,
     warnings: [
       ...staged.warnings,
+      ...stripWarnings.map((w) => providerWarning(w)),
       ...endpoints.map((e) => providerWarning(formatLoopbackUnreachable('opencode', e))),
     ],
   };

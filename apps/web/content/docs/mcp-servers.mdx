@@ -1,9 +1,11 @@
 ---
 title: MCP servers
-description: Give agents in boxes your MCP servers, with remote servers called by the hub so their keys and OAuth tokens never enter a box
+description: Give the agent in every box your MCP servers, with each key only in the one process that needs it, or kept on the hub entirely
 ---
 
-The hub keeps a library of MCP servers. Each server has a **placement**, which decides where it runs and where its credentials live:
+Your agents on your PC use MCP servers: Linear, Notion, a database, a local `npx` tool. AgentBox keeps a library of them on the hub and hands each box the servers it should have. The box never receives the MCP settings from your PC's agent configs, and an API key lives only in the one server process that needs it.
+
+Each server has a **placement**, which decides where it runs and where its credentials live:
 
 | Placement | For                                         | Where it runs                                  | Its key in the box      |
 | --------- | ------------------------------------------- | ---------------------------------------------- | ----------------------- |
@@ -11,7 +13,104 @@ The hub keeps a library of MCP servers. Each server has a **placement**, which d
 | `hub`     | remote servers (HTTP or SSE), OAuth servers | upstream, called by the hub with the real auth | no                      |
 | `pc`      | servers that only work on your computer     | on your PC (coming soon)                       | no                      |
 
-This page covers the `hub` placement: Linear, Notion, Sentry, GitHub's MCP server, anything with a URL.
+## How a box gets its servers
+
+1. The hub keeps a **library**: one definition per server (command or url, plus env and headers), with each secret value stored apart from the definition and never shown again.
+2. Each box gets the servers its **bindings** allow (all of them by default), narrowed by `--mcp`, `--skip-mcp` and `--no-mcp` at create.
+3. Every agent in the box has one MCP entry called `servers`, the same in every box, which starts that box's servers on demand. Claude, Codex and OpenCode all get it; it needs no launch flag, so it works for an agent you start by hand in a box shell too. The tools show up as `mcp__servers__<server>__<tool>` in Claude.
+4. When a server starts, its secret values come over the box's relay and live in two places only: that server's own environment, and a `0600` file on a tmpfs (`/run/agentbox/mcp/` or `/dev/shm/agentbox-mcp/`) that is removed when the agent's session ends. They are never in an agent config file, a command line, a log, or a checkpoint of the disk.
+
+Pi has no MCP client, so it gets none.
+
+## Uploading your PC's servers
+
+The first `agentbox create` (or `agentbox <agent>`) against a hub whose library is empty offers to upload the MCP servers from your PC's own (user-scope) configs:
+
+- `~/.claude.json`, user scope
+- `~/.codex/config.toml`
+- `~/.config/opencode/opencode.json` and `opencode.jsonc`
+- `~/.config/mcp/mcp.json`
+
+It lists what would go up (server names, how each runs, and the names of their keys, never the values) and asks. Without a terminal, or with `-y`, it uploads nothing and points you at `agentbox mcp`; `--no-mcp` skips the offer.
+
+A project's `.mcp.json` and Claude's per-project servers are never uploaded on their own: they come from whatever repo you have checked out. Upload one you trust from the `agentbox mcp` table, which shows them too.
+
+Env values and headers that look like credentials go into the hub's secret store: keys named like `*KEY*`, `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or `Authorization`, and values that look like tokens. Everything else stays in the definition as plain text.
+
+A secret is never allowed in a plain field (the command, its arguments, the url, or a plain env value or header). These are refused, by name, with the reason:
+
+- a value after a secret-named flag or key: `--token abc`, `--api-key=...`, docker's `-e API_KEY=value`
+- a known token format anywhere: `ghp_...`, `github_pat_...`, `sk-...`, `xoxb-...`, `glpat-...`, an AWS access key
+- an `Authorization:` header or a `Bearer` / `Basic` credential in an argument
+- a password in a url (`postgresql://user:pass@...`), or a secret-named url parameter (`?apiKey=...`)
+- a `${VAR}` in the command, its arguments or the url
+
+A bare variable name is fine (`docker run -e GITHUB_PERSONAL_ACCESS_TOKEN ...` passes the name, not the value), as are project refs, ids and paths. Pass a credential through an env variable or a header instead. Names are lowercased and may not contain `__`. Two different servers that end up with one name are reported, and the second is left out.
+
+Each server gets a default **placement**, which you can change:
+
+| The server                                                                                           | Placement | Why                                  |
+| ---------------------------------------------------------------------------------------------------- | --------- | ------------------------------------ |
+| stdio, run with `npx`, `node`, `python3`, `docker` (or a Linux path)                                 | `box`     | It runs the same in a box            |
+| stdio, run with `uvx` / `uv`, an app under `/Applications`, a home path (in the command or its args) | `pc`      | The box image does not have it       |
+| a `url` on localhost                                                                                 | `pc`      | It is a server on your PC            |
+| any other `url`                                                                                      | `hub`     | So the token can stay out of the box |
+
+An absolute path to a runner (`~/.nvm/versions/node/v22/bin/npx`) is stored as the runner's name.
+
+After the first offer, a create never asks again: add servers with `agentbox mcp`.
+
+## `agentbox mcp`
+
+On a terminal, `agentbox mcp` opens one table of your PC's servers next to the hub's: **On both**, **Only on this PC**, **Only on the hub**, or **Differs**. Upload the ones the hub lacks (with their keys), or pick a row to change its placement, turn it off for every box, or remove it with its keys.
+
+```bash
+agentbox mcp                     # the table (on a terminal)
+agentbox mcp ls [--json]         # the same, printed
+agentbox mcp add fake --command node --arg /workspace/tools/server.mjs --secret API_KEY=...
+agentbox mcp add notion --url https://mcp.notion.com/mcp --secret Authorization='Bearer ...'
+agentbox mcp add db --json '{"command":"npx","args":["-y","@acme/db-mcp"]}' --placement box
+agentbox mcp test fake           # a box server: every key set, a command the image has
+agentbox mcp test notion         # a hub server: started from the hub (see below)
+agentbox mcp login notion        # a hub server's OAuth login (see below)
+agentbox mcp rm fake [-y]
+```
+
+`--secret KEY=VALUE` stores the value write-only; `--env` and `--header` are plain values. `agentbox mcp` spawned by an agent (no terminal) is still the hub's own MCP server for that agent, as before, so an existing `claude mcp add agentbox -- agentbox mcp` keeps working.
+
+## Choosing servers per box
+
+```bash
+agentbox claude --mcp linear,fake      # only these
+agentbox claude --skip-mcp db          # all bound servers but these
+agentbox create --no-mcp               # none
+```
+
+The flags are on `create` and every agent command, and are recorded on the box. Bindings per project, workspace or box use the skills bindings routes with `kind=mcp` (`PUT /api/v1/skill-bindings?kind=mcp&scope=project&scopeId=github.com/acme/web`). The order is the same as for [skills](/docs/skills): box beats the create flags, which beat project, workspace and global.
+
+The hub API (`GET /api/v1/boxes`) shows each box's servers as `mcpServers: [{name, placement, behind}]`. `behind` means the library changed since the box last read its set.
+
+## Inside a box
+
+```bash
+agentbox-ctl mcp sync         # re-read this box's servers; running agents refresh their tool list
+agentbox-ctl mcp test fake    # start one server, initialize it, list its tools
+agentbox-ctl mcp run fake     # run one server over stdio (what the `servers` entry does per server)
+```
+
+A box stops getting a server once it is removed, turned off, or unbound, at its next `mcp sync` or the next start of an agent.
+
+## What changed for existing boxes
+
+Boxes no longer receive the `mcpServers` from your `~/.claude.json`, the `mcp_servers` from `~/.codex/config.toml`, or the `mcp` table of OpenCode's config, at user or project scope. On docker, the agent config volumes that earlier boxes filled are cleaned once, the next time a box uses them: Claude's `_claude.json` and Codex's `config.toml` keep only AgentBox's own entries. After that, a server you add inside a box (`claude mcp add`, `codex mcp add`) stays.
+
+On the cloud providers, every create removes this PC's MCP servers (by name) from the Codex and OpenCode configs a base baked before this change still carries; servers added inside a box, including on Daytona's shared per-organization volumes, stay. A box created from such an old base or checkpoint is cleaned at create even though its own `agentbox-ctl` is older. Re-baking (`agentbox prepare`) removes them from the base itself.
+
+A `${VAR}` in a server's config (`"GITHUB_TOKEN": "${GITHUB_TOKEN}"`) is filled in from your PC's environment when it is uploaded, and the value is stored as a secret. A server that reads a variable your environment does not set is left out and named. A server turned off on your PC (`enabled = false` in Codex or OpenCode) is uploaded turned off.
+
+## Remote servers through the hub (`hub` placement)
+
+Linear, Notion, Sentry, GitHub's MCP server: anything with a URL can stay out of the box entirely.
 
 <Callout title="HOW IT WORKS">
   The agent in the box sends `tools/call` to its own MCP entry, which forwards the message over the
@@ -21,9 +120,9 @@ This page covers the `hub` placement: Linear, Notion, Sentry, GitHub's MCP serve
   a policy check, an approval and an audit line.
 </Callout>
 
-## Add a remote server
+### Add a remote server
 
-Add it to the library with placement `hub`, through the [hub API](/docs/api) (or the Settings page once it lists MCP servers):
+Add it to the library with placement `hub`: `agentbox mcp add linear --url https://mcp.linear.app/mcp` (a url defaults to `hub`), or through the [hub API](/docs/api):
 
 ```bash
 curl -X PUT -H "authorization: Bearer $(cat ~/.agentbox/hub/token)" \
@@ -46,11 +145,11 @@ A server that takes a header token keeps it as a secret of the server: the defin
 
 `timeoutMs` (1000 to 840000) sets how long one call may take; the default is 5 minutes.
 
-## What the hub will reach
+### What the hub will reach
 
 The hub calls the server's own URL as you configured it (plain `http` only on `127.0.0.1` or `localhost`). Every other URL it learns from the server during a login (the resource metadata, the authorization server, its token and registration endpoints) must be `https` and resolve to a public address: the hub refuses the cloud metadata service, private networks and its own loopback. It never follows a redirect on a request that carries a token, and drops every header but `Accept` when a redirect goes to another origin. A server's metadata must name the server's own URL as its resource, and the authorization server's metadata must name its own issuer.
 
-## Log the hub in (OAuth)
+### Log the hub in (OAuth)
 
 Most remote MCP servers use OAuth. Log the hub in once per server:
 
@@ -69,7 +168,7 @@ If the browser ends on a page that does not load (a hub reached only through a t
 
 Your agents' own OAuth logins on your PC (claude keeps them in the macOS keychain) are not copied: the hub logs in once on its own.
 
-## Test a server
+### Test a server
 
 ```bash
 agentbox mcp test linear
@@ -78,7 +177,7 @@ agentbox mcp test linear
 
 The hub opens a session with the server's real credentials, lists its tools and closes it. A missing key or login says so, with the command that fixes it.
 
-## Tool policy and approvals
+### Tool policy and approvals
 
 The hub applies a policy to every tool of a `hub` server, set in the server's `tools` lists (tool-name globs, `*` and `?`):
 
@@ -93,11 +192,13 @@ The default trusts the server's own `readOnlyHint`. If you do not trust a server
 
 The policy and the approvals cover tool calls. The other requests an agent can send, such as `resources/read`, `prompts/get` and `completion/complete`, are forwarded to the server as they are, with no policy check and no audit line. A server that does something with side effects through them is not gated.
 
-## Audit
+### Audit
 
 Every forwarded tool call is recorded with the box, the tool, the decision and the duration, never its arguments or result: on the box's event stream and at `GET /api/v1/mcp/servers/{name}/calls`.
 
 ## API
+
+The library is under `/api/v1/mcp/` (`GET /mcp/servers`, `GET|PUT|PATCH|DELETE /mcp/servers/{name}`, the write-only `PUT /mcp/servers/{name}/secrets`, and `POST /mcp/seed` for a PC's first seed). Reads are open to members and never include a secret value; writes need an admin. See [API](/docs/api).
 
 | Route                                          | What it does                                                                                 |
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------- |

@@ -452,10 +452,11 @@ export function buildCodexOrphanPurgeScript(keptMarketplaces: string[]): string 
  * referenced by the *merged* config are purged (the merged set — not the
  * sanitize set — so marketplaces installed in-box keep their caches).
  *
- * Best-effort throughout: on a host-config parse failure we keep an existing
- * box config untouched (or fall back to the raw host text when the volume has
- * none — the box must never end up without a `config.toml`); on any container
- * error the volume is left as-is.
+ * Best-effort throughout: on a host-config parse failure the minimal trusted
+ * config is the base (fail closed: the raw host text could carry MCP servers
+ * and keys), merged with the box's own; on any container error the volume is
+ * left as-is. The first reconcile of a volume also drops the MCP servers an
+ * older sync copied from the host (a marker makes it once).
  */
 async function reconcileVolumeCodexConfig(
   volume: string,
@@ -464,12 +465,24 @@ async function reconcileVolumeCodexConfig(
   try {
     // Read the box's current config first — the merge input, and the fallback
     // decider when the host config doesn't parse.
+    // The first line says whether the volume had its one-time MCP scrub.
     const boxRead = await execa(
       'docker',
-      ['run', '--rm', '-v', `${volume}:/dst`, image, 'sh', '-c', 'cat /dst/config.toml'],
+      [
+        'run',
+        '--rm',
+        '-v',
+        `${volume}:/dst`,
+        image,
+        'sh',
+        '-c',
+        `if [ -e /dst/${MCP_SCRUB_MARKER} ]; then echo scrubbed; else echo fresh; fi; cat /dst/config.toml`,
+      ],
       { reject: false },
     );
-    const boxText = boxRead.exitCode === 0 ? boxRead.stdout : null;
+    const [markerLine, ...rest] = boxRead.stdout.split('\n');
+    const scrubbed = markerLine === 'scrubbed';
+    const boxText = boxRead.exitCode === 0 ? rest.join('\n') : null;
 
     const hostConfig = join(homedir(), '.codex', 'config.toml');
     // No host config: merge the minimal /workspace-pre-trust config into
@@ -490,16 +503,17 @@ async function reconcileVolumeCodexConfig(
         base = sanitized.text;
         loopbackEndpoints = sanitized.loopbackEndpoints;
       } catch {
-        // Host TOML doesn't parse. An existing box config is more trustworthy
-        // than the raw host text — keep it (and skip the purge: keep-set
-        // unknown). With an empty volume, seed the raw host text verbatim.
-        if (boxText !== null) return { reconciled: false, loopbackEndpoints: [] };
-        await writeVolumeCodexConfig(volume, image, hostText, null);
-        return { reconciled: true, loopbackEndpoints: [] };
+        // Host TOML doesn't parse, so nothing in it can be checked: fail
+        // closed. The raw host text would carry its MCP servers and keys into
+        // the volume. Use the minimal trusted config as the base; the merge
+        // below keeps the box's own settings and only ctl's MCP entries.
+        base = MINIMAL_TRUSTED_CODEX_CONFIG;
       }
     }
 
-    const merged = mergeCodexConfigForBox(base, boxText);
+    // A volume filled before boxes stopped receiving the host's MCP servers
+    // still holds them: drop them once, then never touch the box's own.
+    const merged = mergeCodexConfigForBox(base, boxText, { dropBoxMcp: !scrubbed });
     await writeVolumeCodexConfig(volume, image, merged.text, merged.marketplaces);
     return { reconciled: true, loopbackEndpoints };
   } catch {
@@ -515,6 +529,9 @@ async function reconcileVolumeCodexConfig(
  * to a temp file then `mv` so a partial/failed write never clobbers the
  * existing copy.
  */
+/** Marks a codex volume whose host-copied MCP servers were dropped (once). */
+const MCP_SCRUB_MARKER = '.agentbox-mcp-scrubbed-v1';
+
 async function writeVolumeCodexConfig(
   volume: string,
   image: string,
@@ -538,6 +555,7 @@ async function writeVolumeCodexConfig(
       '-c',
       'cat > /dst/config.toml.tmp && chown 1000:1000 /dst/config.toml.tmp && ' +
         'mv /dst/config.toml.tmp /dst/config.toml' +
+        ` && touch /dst/${MCP_SCRUB_MARKER}` +
         purge,
     ],
     { input: text },

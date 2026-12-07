@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { HistoryLoop } from '../history-shipper.js';
 import { MemoryLoop } from '../memory-sync.js';
 import { registerBoxMcp } from '../mcp-register.js';
+import { fetchMcpServers } from '../mcp-servers/launch.js';
 import { describeSkillsSync, syncBoxSkills } from '../skills-sync.js';
 import { DEFAULT_BOX_RELAY_PORT, startRelayServer, type RelayServerHandle } from '@agentbox/relay';
 import { loadConfig, type CtlConfig } from '../config.js';
@@ -376,9 +377,25 @@ export const daemonCommand = new Command('daemon')
           });
         // Fifth: the AgentBox MCP server in each agent's MCP config. Never
         // throws; a file it cannot parse is logged and left alone.
+        // The AgentBox entries in each agent's MCP config. Never throws; a file
+        // it cannot parse is logged and left alone.
         void registerBoxMcp(watch.mcpTargets, {
           log: (m) => void process.stderr.write(`agentbox-ctl: ${m}\n`),
         });
+        // Sixth: read the box's library MCP servers once, so the hub records the
+        // set (`Box.mcpServers`) before any agent starts the `servers` entry.
+        void fetchMcpServers()
+          .then((set) => {
+            if (set.servers.length > 0) {
+              const names = set.servers.map((s) => s.name).join(', ');
+              process.stdout.write(`agentbox-ctl: mcp servers: ${names}\n`);
+            }
+          })
+          .catch((err: unknown) => {
+            process.stderr.write(
+              `agentbox-ctl: mcp servers: ${err instanceof Error ? err.message : String(err)}\n`,
+            );
+          });
         if (watch.units.length === 0 && watch.renders.length === 0) return;
         try {
           const diff = await sup.reload(await buildConfig());
