@@ -155,7 +155,9 @@ describe('cloud git.fetch mirrors the host origin view', () => {
 
   afterEach(async () => {
     setCloudBackendLoader(undefined);
-    await rm(root, { recursive: true, force: true });
+    // git can still be writing packs in the background (auto gc) when a test ends;
+    // without retries the rmdir races it with ENOTEMPTY.
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   function fetch(
@@ -502,7 +504,7 @@ describe('boxApplyScript', () => {
       expect(status).toBe(MISSING_EXIT);
       expect(stdout.split('\n')[0]).toBe(MISSING_MARKER);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });
