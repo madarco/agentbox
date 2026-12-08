@@ -38,6 +38,7 @@ CLI, not the raw commits.
 - **A checkpoint from a box no longer takes a control box's hub down.** An in-box `checkpoint --set-default` restarted the hub as a plain local one and locked every device out; nothing run on a control box stops or replaces its hub now.
 - **An out-of-memory kill takes a build, not the agent**, and a box whose agent died stops showing `working`.
 - **A cloud box's `origin/*` mirrors the host's `origin`**, not the host's local branches.
+- **Propagating settings or a login from a cloud box to docker boxes works.** The local helper container that writes a docker box's volume ran the source box's recorded image, a snapshot or remote-engine name this machine's docker cannot start; it now uses a local docker box's image or the docker base image.
 - **A replaced setup token or API key reaches running boxes**, and `credentials add` names the id the account was stored under.
 - **A computer with no cloud token can attach to and start hub boxes**, and `-d` without a terminal exits 0 after a successful create.
 - **agentbox's own git calls inside a box bypass the box's git shim.**

@@ -13,7 +13,7 @@ import {
   type AgentId,
 } from '@agentbox/sandbox-core';
 import {
-  DEFAULT_BOX_IMAGE,
+  localHelperImage,
   volumeSettingsTarget,
   writeBoxCredentialFile,
 } from '@agentbox/sandbox-docker';
@@ -183,7 +183,16 @@ const propagateCommand = new Command('propagate')
 
       let pushed = 0;
       let failed = 0;
-      const image = sourceBox?.image || DEFAULT_BOX_IMAGE;
+      // A cloud source box's image is a snapshot name: prefer the target boxes'.
+      const targetNames = new Set(plan.dockerVolumes.flatMap((v) => v.boxNames));
+      const image =
+        plan.dockerVolumes.length > 0
+          ? await localHelperImage([
+              sourceBox,
+              ...boxes.filter((b) => targetNames.has(b.name)),
+              ...state.boxes,
+            ])
+          : '';
       for (const vol of plan.dockerVolumes) {
         try {
           await volumeSettingsTarget(vol.volume, image, vol.volume).writeText(
