@@ -372,6 +372,7 @@ export const remoteDockerBackend: CloudBackend = {
 
     return {
       sandboxId,
+      image,
       resources: {
         ...(cpu !== undefined ? { cpu } : {}),
         ...(memory !== undefined ? { memory } : {}),

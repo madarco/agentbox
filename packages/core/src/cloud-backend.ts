@@ -163,6 +163,14 @@ export interface CloudProvisionRequest {
 export interface CloudHandle {
   sandboxId: string;
   /**
+   * The image / snapshot ref the sandbox actually booted from, when the backend
+   * resolves it itself (remote-docker turns a checkpoint snapshot name into a
+   * docker image ref, and the base sentinel into a fingerprint tag). The record
+   * stores this rather than the request. Omitted by backends that boot exactly
+   * what they were handed.
+   */
+  image?: string;
+  /**
    * Actual resources the backend provisioned, read back from the create
    * response (Hetzner reports the real `server_type` cores/memory/disk;
    * Vercel echoes its vCPU count). Optional: backends that can't report it, and

@@ -231,6 +231,21 @@ export interface CreateCloudProviderOptions {
 const FALLBACK_IMAGE = 'agentbox/box:dev';
 
 /**
+ * The ref a sandbox actually booted from, for the box record. A backend that
+ * resolves its own image says so on the handle; otherwise a checkpoint boot ran
+ * the snapshot, and only a base boot ran the image resolved up front.
+ * `snapshotName` must be the post-provision value — it is cleared when an
+ * expired checkpoint falls back to the base image.
+ */
+export function bootedImageRef(
+  handle: Pick<CloudHandle, 'image'>,
+  snapshotName: string | undefined,
+  image: string,
+): string {
+  return handle.image ?? snapshotName ?? image;
+}
+
+/**
  * Cap on the workspace-basename part of an auto-derived box name. With the 9-char
  * box id that keeps a derived name at 40 chars — comfortably inside Hetzner's
  * 63-char resource/label ceiling once a provider prefixes and stamps it.
@@ -1157,6 +1172,11 @@ export function createCloudProvider(
         }
       }
 
+      // `image` was resolved before the checkpoint lookup, so on its own it
+      // names the base even for a box booted from a checkpoint — and the record,
+      // `create`'s summary and the hub all showed the base image for it.
+      const bootedImage = bootedImageRef(handle, snapshotName, image);
+
       // Surface the real provisioned resources when the backend reports them
       // (Hetzner reads them from the create response). Best-effort log only.
       if (handle.resources) {
@@ -1619,7 +1639,7 @@ export function createCloudProvider(
                 // box's BoxRecord from the registration alone (`hub adopt`).
                 publicHost: handle.publicHost,
                 ...(handle.sandboxClass ? { sandboxClass: handle.sandboxClass } : {}),
-                image,
+                image: bootedImage,
                 webPort: wp,
                 // The same agent the host-relay branch below registers: a
                 // queued create passes `agents` and no `agent`, and without it
@@ -1748,7 +1768,7 @@ export function createCloudProvider(
           // resolved cloud image so `BoxRecord.image: string` stays
           // required without docker-internal readers seeing `undefined`.
           container: `cloud:${handle.sandboxId}`,
-          image,
+          image: bootedImage,
           workspacePath: req.workspacePath,
           projectRoot: req.projectRoot,
           ...(req.checkpointScope ? { checkpointScope: req.checkpointScope } : {}),
@@ -1805,7 +1825,7 @@ export function createCloudProvider(
           cloud: {
             backend: backend.name,
             sandboxId: handle.sandboxId,
-            image,
+            image: bootedImage,
             webPort: wp,
             previewUrls: ((): Record<number, string> | undefined => {
               const m: Record<number, string> = { ...servicePreviews };
