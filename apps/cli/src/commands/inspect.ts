@@ -1,5 +1,11 @@
 import { log } from '@clack/prompts';
-import { agentConfigVolume, liveActivity, usageBreakdown, usageSummary } from '@agentbox/core';
+import {
+  agentConfigVolume,
+  isLocalDockerBox,
+  liveActivity,
+  usageBreakdown,
+  usageSummary,
+} from '@agentbox/core';
 import { AGENT_SYNC_SPECS, resolveProviderDescriptor } from '@agentbox/sandbox-core';
 import {
   inspectBox,
@@ -11,6 +17,7 @@ import {
 import { renderEndpointLines } from '../endpoints-render.js';
 import { fmtBytes, fmtMemory } from '../fmt.js';
 import { providerForBox } from '../provider/registry.js';
+import { probeBoxState } from '../lib/box-live-state.js';
 import { agentboxAliasFor, readAgentboxSshAlias } from '@agentbox/sandbox-core';
 import { watchRender } from '../watch.js';
 import { hubBoxState, type HubApiBox } from '../control-plane/hub-api-client.js';
@@ -263,7 +270,13 @@ function renderEndpoints(i: InspectedBox): string[] {
  */
 async function renderCloudText(box: BoxRecord): Promise<string> {
   const provider = await providerForBox(box);
-  const [state, row] = await Promise.all([provider.probeState(box), hubRowFor(box)]);
+  const [state, row] = await Promise.all([
+    // A hub that did not answer is not a destroyed box: say so, never `missing`.
+    probeBoxState(provider, box).catch(
+      (err: unknown) => `unknown (${err instanceof Error ? err.message : String(err)})`,
+    ),
+    hubRowFor(box),
+  ]);
   const persisted = await readBoxStatus(box);
   const alias = agentboxAliasFor(box.name);
   const sshAlias = await readAgentboxSshAlias(alias);
@@ -365,7 +378,7 @@ export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promi
       log.error('cannot combine --json with --watch');
       process.exit(2);
     }
-    const isCloud = (box.provider ?? 'docker') !== 'docker';
+    const isCloud = !isLocalDockerBox(box);
     if (opts.watch) {
       await watchRender(
         async () =>
@@ -381,7 +394,7 @@ export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promi
         const live = hubLiveJson(box);
         const mcp = opts.mcp ? fetchBoxMcpQuiet(box) : Promise.resolve(null);
         const provider = await providerForBox(box);
-        const state = await provider.probeState(box);
+        const state = await probeBoxState(provider, box).catch(() => 'unknown' as const);
         const persisted = await readBoxStatus(box);
         process.stdout.write(
           JSON.stringify(

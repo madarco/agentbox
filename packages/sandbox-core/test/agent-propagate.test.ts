@@ -43,6 +43,42 @@ describe('planPropagateTargets', () => {
     expect(plan.cloudBoxes.map((b) => b.name)).toEqual(['cloud-d', 'cloud-e']);
   });
 
+  it('never plans a docker box a control box built as a volume here (it is on that hub)', () => {
+    const plane = { controlPlaneUrl: 'https://cp.example' };
+    const plan = planPropagateTargets(
+      [
+        { id: 'l', name: 'local', provider: 'docker' },
+        { id: 'h', name: 'on-hub', provider: 'docker', cloud: plane },
+        {
+          id: 'k',
+          name: 'on-hub-iso',
+          provider: 'docker',
+          cloud: plane,
+          claudeConfigVolume: 'v-k',
+        },
+        { id: 'r', name: 'remote', provider: 'remote-docker', cloud: plane },
+        { id: 'v', name: 'vm', provider: 'vz' },
+        {
+          id: 'b',
+          name: 'borrower',
+          provider: 'docker',
+          cloud: plane,
+          agents: ['openclaw'],
+          borrowedCredentials: ['claude'],
+        },
+      ],
+      { agent: 'claude', sourceBoxId: 'x', scope: 'all', credential: true },
+    );
+    expect(plan.dockerVolumes).toEqual([
+      { volume: 'agentbox-claude-config', boxNames: ['local'], shared: true },
+    ]);
+    expect(plan.otherHubBoxes.map((b) => b.name)).toEqual(['on-hub', 'on-hub-iso', 'borrower']);
+    // remote-docker and vz keep their transports (via the hub / over SSH).
+    expect(plan.cloudBoxes.map((b) => b.name)).toEqual(['remote', 'vm']);
+    expect(plan.borrowingBoxes).toEqual([]);
+    expect(plan.dockerBoxFiles).toEqual([]);
+  });
+
   it('a credential run writes a docker box`s own file, never its volume (another account`s after a switch)', () => {
     const switched = {
       id: 'w',

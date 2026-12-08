@@ -21,8 +21,13 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { BoxRecord, SyncTransport } from '@agentbox/core';
-import type { AgentId } from '@agentbox/core';
-import { agentConfigVolume, DEFAULT_ACCOUNT_ID, namedAccounts } from '@agentbox/core';
+import type { AgentId, HubOwned } from '@agentbox/core';
+import {
+  agentConfigVolume,
+  DEFAULT_ACCOUNT_ID,
+  isOtherHubDockerBox,
+  namedAccounts,
+} from '@agentbox/core';
 import { resolveAgentSpec } from './registry.js';
 import { mergeInstalledPlugins, mergeKnownMarketplaces } from './claude-pull.js';
 import { agentBoxDir } from './agent-pull.js';
@@ -257,6 +262,8 @@ export interface PropagateBoxLike {
   accounts?: Record<string, string>;
   /** Docker agents with a per-box credential file (`BoxRecord.credentialFiles`). */
   credentialFiles?: string[];
+  /** Who owns the box: a control box's docker box is not this machine's volume. */
+  cloud?: HubOwned['cloud'];
 }
 
 export interface PropagatePlan<B extends PropagateBoxLike> {
@@ -282,6 +289,12 @@ export interface PropagatePlan<B extends PropagateBoxLike> {
    * may be another account's after a switch.
    */
   dockerBoxFiles: B[];
+  /**
+   * Docker boxes another hub owns (a control box built them): their volumes and
+   * container are on that hub's engine, which this machine cannot write. Never
+   * planned as a volume here; the caller says they were skipped and why.
+   */
+  otherHubBoxes: B[];
 }
 
 /**
@@ -334,6 +347,7 @@ export function planPropagateTargets<B extends PropagateBoxLike>(
   const cloudBoxes: B[] = [];
   const borrowingBoxes: B[] = [];
   const dockerBoxFiles: B[] = [];
+  const otherHubBoxes: B[] = [];
   for (const box of inScope) {
     // A credential fan-out carries ONE account's login: a box on another
     // account for this agent (running it, or borrowing it as model auth) must
@@ -352,7 +366,13 @@ export function planPropagateTargets<B extends PropagateBoxLike>(
     if (box.agents && !box.agents.includes(opts.agent)) {
       // Unless the box consumes that login as model auth, in which case the
       // fresh blob goes to the canonical path its ingest task reads.
-      if (box.borrowedCredentials?.includes(opts.agent)) borrowingBoxes.push(box);
+      if (box.borrowedCredentials?.includes(opts.agent)) {
+        (isOtherHubDockerBox(box) ? otherHubBoxes : borrowingBoxes).push(box);
+      }
+      continue;
+    }
+    if (isOtherHubDockerBox(box)) {
+      otherHubBoxes.push(box);
       continue;
     }
     if ((box.provider ?? 'docker') !== 'docker') {
@@ -381,5 +401,6 @@ export function planPropagateTargets<B extends PropagateBoxLike>(
     cloudBoxes,
     borrowingBoxes,
     dockerBoxFiles,
+    otherHubBoxes,
   };
 }

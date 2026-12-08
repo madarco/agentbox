@@ -23,6 +23,7 @@ import {
 } from '@agentbox/sandbox-core';
 import { prepareBackupDir, runBackup, resolveBackupTarget } from './_backup.js';
 import { resolveBoxOrExit } from '../box-ref.js';
+import { exitIfOtherHubDockerBox } from './_provider-guard.js';
 import { ensureBoxRunningVia } from '../lib/ensure-running.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
@@ -114,6 +115,7 @@ export const downloadCommand = new Command('download')
   .action(async (idOrName: string | undefined, opts: DownloadOpts) => {
     try {
       let box = await resolveBoxOrExit(idOrName);
+      exitIfOtherHubDockerBox(box, 'download');
       // A box with several repos selects each repo by its own git; `--repo`
       // narrows to one. A single-repo box keeps the one-list selection.
       const multi = isMultiRepoBox(box);

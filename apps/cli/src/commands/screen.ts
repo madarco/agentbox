@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { resolve as resolvePath } from 'node:path';
 import { log } from '@clack/prompts';
-import type { BoxRecord } from '@agentbox/core';
+import { isOtherHubDockerBox, UserFacingError, type BoxRecord } from '@agentbox/core';
 import { hostOpenCommand } from '@agentbox/sandbox-core';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
@@ -14,6 +14,7 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
+import { otherHubDockerReason } from './_provider-guard.js';
 import { boxUrlsResolveHere, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
@@ -78,6 +79,7 @@ async function dockerBrowserPrep(box: BoxRecord): Promise<void> {
  */
 async function resolveViaProvider(box: BoxRecord, opts: ScreenOptions): Promise<string> {
   const ttl = parseTtlOrExit(opts.ttl);
+  if (isOtherHubDockerBox(box)) throw new UserFacingError(otherHubDockerReason(box));
   const p = await providerForBox(box);
 
   if ((box.provider ?? 'docker') === 'docker') {

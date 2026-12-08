@@ -25,6 +25,7 @@ import {
 } from '@agentbox/sandbox-docker';
 import { attachRelayOptions } from '../control-plane/box-plane.js';
 import { providerForBox } from '../provider/registry.js';
+import { exitIfOtherHubDockerBox } from '../commands/_provider-guard.js';
 import { log } from '@agentbox/cli-kit';
 import { runWrappedAttach } from '../wrapped-pty/run.js';
 import { cloudAgentAttach } from '../commands/_cloud-attach.js';
@@ -102,6 +103,8 @@ export async function openServiceRepl(args: {
   // command already resumes, so refusing here would be the odd one out. Safe
   // for the same reason start-on-attach is: the daemon is what the box is FOR.
   let box = args.box;
+  // This engine reads a control box's container as missing ("destroy it").
+  exitIfOtherHubDockerBox(box, spec.id);
   const provider = await providerForBox(box);
   const state = await provider.probeState(box);
   if (state === 'missing') {

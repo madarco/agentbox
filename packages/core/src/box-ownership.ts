@@ -48,3 +48,23 @@ export function boxOwningHubIsLocal(box: HubOwned): boolean {
   if (!isDockerProvider(provider)) return false;
   return !box.cloud?.controlPlaneUrl || box.cloud.hostSeeded === true;
 }
+
+/**
+ * A docker container on THIS machine's engine: the `docker` provider (or a
+ * legacy record with none) whose owning hub is local. A `docker` box a control
+ * box built and this machine adopted is a container on THAT machine's engine:
+ * its volumes, `docker exec` and inspect are out of reach here, so every path
+ * that would touch the local engine for it must ask this, not the provider name.
+ */
+export function isLocalDockerBox(box: HubOwned): boolean {
+  return (box.provider ?? 'docker') === 'docker' && boxOwningHubIsLocal(box);
+}
+
+/**
+ * A `docker` box whose container runs on another hub's engine (a control box
+ * built it), which this machine cannot reach directly. Neither local nor a cloud
+ * box a provider SDK can drive: such paths skip or refuse it.
+ */
+export function isOtherHubDockerBox(box: HubOwned): boolean {
+  return (box.provider ?? 'docker') === 'docker' && !boxOwningHubIsLocal(box);
+}

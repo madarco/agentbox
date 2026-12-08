@@ -284,7 +284,7 @@ agentbox download claude mybox --propagate project -y
 agentbox download claude mybox --dry-run
 ```
 
-Propagation is additive per target: docker boxes get one write to their shared config volume (covering paused ones too), running cloud boxes are pushed over the provider transport, and Claude's plugin registries are merged without touching entries a target already has. Paused cloud boxes are skipped with a note — resume them and re-run to include them. Declining the host write doesn't block propagation: the items are staged from the source box either way.
+Propagation is additive per target: docker boxes get one write to their shared config volume (covering paused ones too), running cloud boxes are pushed over the provider transport, and Claude's plugin registries are merged without touching entries a target already has. Paused cloud boxes are skipped with a note — resume them and re-run to include them. A docker box that a control box built runs on that control box's engine, not yours: it is skipped with a line naming the control box, and its settings are managed from there. Declining the host write doesn't block propagation: the items are staged from the source box either way.
 
 Cloud boxes (`--provider daytona`, `vercel`, `hetzner`) do a bulk tar pull of `/workspace` and do **not** support gitignore-aware change detection or `--dry-run`. On cloud, the git-aware sync-back path is in-box `git push`. See [Daytona](/docs/daytona), [Vercel](/docs/vercel), [Hetzner](/docs/hetzner).
 

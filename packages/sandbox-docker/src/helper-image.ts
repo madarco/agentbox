@@ -1,4 +1,4 @@
-import { boxOwningHubIsLocal, type BoxRecord } from '@agentbox/core';
+import { isLocalDockerBox, type BoxRecord } from '@agentbox/core';
 import { DEFAULT_BOX_IMAGE, imageExists } from './image.js';
 
 export type HelperImageCandidate = Pick<BoxRecord, 'provider' | 'image'> & {
@@ -17,7 +17,7 @@ export function localDockerImages(
   const out: string[] = [];
   for (const box of candidates) {
     if (!box?.image || out.includes(box.image)) continue;
-    if ((box.provider ?? 'docker') !== 'docker' || !boxOwningHubIsLocal(box)) continue;
+    if (!isLocalDockerBox(box)) continue;
     out.push(box.image);
   }
   return out;

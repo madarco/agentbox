@@ -1,6 +1,6 @@
 import type { AgentId, StagedItem, StagedSettings } from '@agentbox/sandbox-core';
 import type { BoxRecord } from '@agentbox/core';
-import { agentConfigVolume } from '@agentbox/core';
+import { agentConfigVolume, isLocalDockerBox } from '@agentbox/core';
 import {
   agentBoxConfigDir,
   boxAccount,
@@ -16,6 +16,7 @@ import {
 } from '@agentbox/sandbox-core';
 import { localHelperImage, volumeSettingsTarget } from '@agentbox/sandbox-docker';
 import { providerForBox } from '../provider/registry.js';
+import { otherHubDockerReason } from './_provider-guard.js';
 import { log, select } from '@agentbox/cli-kit';
 
 export type PropagateScope = 'project' | 'all' | 'none';
@@ -88,10 +89,9 @@ export async function runPropagateStep(opts: {
   }
   if (scope === 'none') return;
 
-  const excludeVolume =
-    (sourceBox.provider ?? 'docker') === 'docker'
-      ? (agentConfigVolume(sourceBox, agent) ?? resolveAgentSpec(agent).dockerVolume)
-      : undefined;
+  const excludeVolume = isLocalDockerBox(sourceBox)
+    ? (agentConfigVolume(sourceBox, agent) ?? resolveAgentSpec(agent).dockerVolume)
+    : undefined;
   const plan = planPropagateTargets(boxes, {
     agent,
     sourceBoxId: sourceBox.id,
@@ -105,8 +105,11 @@ export async function runPropagateStep(opts: {
       ? { account: boxAccount(sourceBox, agent) }
       : {}),
   });
+  for (const target of plan.otherHubBoxes) {
+    process.stdout.write(`  -> skipped: ${otherHubDockerReason(target)}\n`);
+  }
   if (plan.dockerVolumes.length === 0 && plan.cloudBoxes.length === 0) {
-    log.info('no other target boxes in scope');
+    if (plan.otherHubBoxes.length === 0) log.info('no other target boxes in scope');
     return;
   }
 

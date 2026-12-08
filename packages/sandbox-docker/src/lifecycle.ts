@@ -8,6 +8,7 @@ import {
   AmbiguousBoxError,
   BoxNotFoundError,
   buildNoVncUrl,
+  isLocalDockerBox,
   normalizeAgentStatus,
   registrationFromRecord,
   sharedProjectsVolume,
@@ -232,7 +233,8 @@ export async function listBoxes(): Promise<ListedBox[]> {
       // Endpoints come from the cloud.previewUrls map populated at create/start;
       // agent activity rides the persisted status snapshot the host poller
       // mirrors from the in-sandbox relay.
-      if (b.provider && b.provider !== 'docker') {
+      // A docker box another hub owns is a container on THAT engine: no probe here.
+      if (!isLocalDockerBox(b)) {
         const persisted = await readBoxStatus(b);
         const webPort = b.cloud?.webPort ?? 0;
         // The Portless alias (Hetzner/DO get one; Daytona's URL isn't loopback)
@@ -875,9 +877,9 @@ export async function pruneBoxes(opts: PruneOptions = {}): Promise<PruneResult> 
   // stopped (host rebooted, relay not up yet) reads as `missing` until the
   // reconcile runs, and prune would drop the only record of it — losing the box.
   // Its container/volumes stay in the `expected*` sets below via `survivingBoxes`.
-  const dockerBoxes = boxes.filter(
-    (b) => (b.provider ?? 'docker') === 'docker' && b.persistent !== true,
-  );
+  // A docker box another hub owns reads `missing` on this engine too, and prune
+  // must not drop the record of a container that is alive over there.
+  const dockerBoxes = boxes.filter((b) => isLocalDockerBox(b) && b.persistent !== true);
   const stateChecks = await Promise.all(
     dockerBoxes.map(async (b) => ({ box: b, status: await inspectContainerStatus(b.container) })),
   );

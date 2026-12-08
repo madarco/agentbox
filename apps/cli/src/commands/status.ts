@@ -1,5 +1,5 @@
 import { log } from '@clack/prompts';
-import { findAccount, namedAccounts } from '@agentbox/core';
+import { findAccount, isLocalDockerBox, namedAccounts } from '@agentbox/core';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import type { BoxStatus } from '@agentbox/ctl';
@@ -100,7 +100,8 @@ export const statusCommand = withWatchOptions(
     // box-status (mirrored by the host poller into ~/.agentbox/boxes/<id>/
     // status.json) carries the same service / task / ports info. Delegate to
     // the inspect renderer's cloud branch — it surfaces all of it.
-    if ((box.provider ?? 'docker') !== 'docker' || opts.inspect) {
+    // A docker box another hub owns has no container here either.
+    if (!isLocalDockerBox(box) || opts.inspect) {
       await runInspect(box, {
         json: opts.json,
         watch: opts.watch,

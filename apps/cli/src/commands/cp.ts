@@ -11,6 +11,7 @@ import {
   uploadToBox,
 } from '@agentbox/sandbox-docker';
 import { resolveBoxOrExit } from '../box-ref.js';
+import { exitIfOtherHubDockerBox } from './_provider-guard.js';
 import { providerForBox } from '../provider/registry.js';
 import { ensureFirewallReach } from '../lib/firewall-repair.js';
 
@@ -227,6 +228,7 @@ export const cpCommand = new Command('cp')
       }
       const parsed = parseArgs(paths);
       const box = await resolveBoxOrExit(parsed.boxRef);
+      exitIfOtherHubDockerBox(box, 'cp');
       const isCloud = (box.provider ?? 'docker') !== 'docker';
 
       // Excludes apply to both directions; the size guard only gates uploads

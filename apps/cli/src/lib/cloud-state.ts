@@ -1,6 +1,6 @@
 import type { ListedBox } from '@agentbox/sandbox-docker';
 import { providerForBox } from '../provider/registry.js';
-import type { BoxRuntimeState } from '@agentbox/core';
+import { isLocalDockerBox, type BoxRuntimeState } from '@agentbox/core';
 import { needsHub, probeBoxState, runtimeStateOf } from './box-live-state.js';
 
 /** Per-box probe budget. A hung cloud SDK call must not stall the whole list. */
@@ -18,7 +18,9 @@ const PROBE_TIMEOUT_MS = 4000;
  * rather than blocking or blanking every cloud row.
  */
 export async function applyLiveCloudStates(boxes: ListedBox[]): Promise<void> {
-  const cloud = boxes.filter((b) => b.provider && b.provider !== 'docker');
+  // Everything but a container on this engine: a docker box another hub owns is
+  // probed through that hub (see needsHub), never `docker inspect` here.
+  const cloud = boxes.filter((b) => !isLocalDockerBox(b));
   // A hub box this PC holds no credential for: the hub's list answers for all
   // of them in one call, instead of a round trip per box.
   const viaHub = new Set<ListedBox>();

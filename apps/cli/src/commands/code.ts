@@ -21,6 +21,7 @@ import {
   type IdeFlavor,
 } from '@agentbox/sandbox-docker';
 import { resolveBoxOrExit } from '../box-ref.js';
+import { exitIfOtherHubDockerBox } from './_provider-guard.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 import { resolveVscodeCli } from './_open-in.js';
@@ -77,6 +78,7 @@ export const codeCommand = new Command('code')
     try {
       const box = await resolveBoxOrExit(idOrName);
       await assertMayAttach(box);
+      exitIfOtherHubDockerBox(box, 'code');
       await runCodeOpen(box, opts);
     } catch (err) {
       handleLifecycleError(err);

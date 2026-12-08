@@ -4,6 +4,7 @@ import { CONTAINER_USER, type BoxRecord } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { execa } from 'execa';
 import { reattachRef, resolveBoxOrExit } from '../box-ref.js';
+import { exitIfOtherHubDockerBox } from './_provider-guard.js';
 import { providerForBox } from '../provider/registry.js';
 import { ATTACH_IN_HELP, INLINE_HELP, resolveAttachInOption } from './_attach-in.js';
 import { hostAwareOpenIn } from '../terminal/host.js';
@@ -298,6 +299,7 @@ export const attachCommand = new Command('attach')
     try {
       const box = await resolveBoxOrExit(idOrName);
       await assertMayAttach(box);
+      exitIfOtherHubDockerBox(box, 'attach');
       const result = await attachToRunningAgent(box, opts);
       if (result === 'none') {
         log.warn(`no agent session running in ${box.name}`);

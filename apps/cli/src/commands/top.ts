@@ -7,7 +7,7 @@ import {
   listBoxes,
   type ListedBox,
 } from '@agentbox/sandbox-docker';
-import type { BoxResourceStats } from '@agentbox/core';
+import { isLocalDockerBox, type BoxResourceStats } from '@agentbox/core';
 import { resolveBoxOrExit } from '../box-ref.js';
 import { fmtBytes, fmtPercent } from '../fmt.js';
 import { applyLiveCloudStates } from '../lib/cloud-state.js';
@@ -96,7 +96,7 @@ async function snapshot(
       // try to `docker inspect` the synthetic `agentbox-cloud-*` container
       // name. Hand back an empty placeholder stats record so the row still
       // renders (with — for every metric); state comes from listBoxes.
-      if ((b.provider ?? 'docker') !== 'docker') return emptyStats(b.provider ?? 'cloud');
+      if (!isLocalDockerBox(b)) return emptyStats(b.provider ?? 'cloud');
       return boxResourceStats(b);
     }),
   );

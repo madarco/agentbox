@@ -19,7 +19,7 @@
  */
 import { hashProjectPath } from '@agentbox/config';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
-import type { BoxRuntimeState, BoxState } from '@agentbox/core';
+import { isOtherHubDockerBox, type BoxRuntimeState, type BoxState } from '@agentbox/core';
 
 import { fetchBoxListing, listingStale } from '../control-plane/hub-list.js';
 import {
@@ -75,10 +75,13 @@ export async function listDashboardBoxes(): Promise<DashboardBox[]> {
  * Pure (no I/O) so the merge rules stay testable.
  */
 export function mergeApiBoxes(
-  local: ListedBox[],
+  recorded: ListedBox[],
   hubBoxes: HubApiBox[] | null,
   opts: { stale?: boolean } = {},
 ): DashboardBox[] {
+  // A docker box another hub built is that hub's own container, out of reach
+  // from this PC: the same rule as the hub listing's docker rows below.
+  const local = recorded.filter((b) => !isOtherHubDockerBox(b));
   if (hubBoxes === null) return local.map((b) => ({ ...b, source: 'local' as const }));
 
   const bySandboxId = new Map<string, HubApiBox>();

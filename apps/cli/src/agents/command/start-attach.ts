@@ -24,6 +24,7 @@ import { boxAccount, runModelAuthIngest } from '@agentbox/sandbox-core';
 import type { Command } from 'commander';
 import { intro, log, outro, spinner } from '@agentbox/cli-kit';
 import { reattachRef, resolveBoxOrExit, resolveBoxOrShift } from '../../box-ref.js';
+import { exitIfOtherHubDockerBox } from '../../commands/_provider-guard.js';
 import { agentResumeArgs } from '../../agent-sessions.js';
 import { buildPromptArgs } from '../../lib/queue/build-prompt-args.js';
 import { hostAwareOpenIn } from '../../terminal/host.js';
@@ -321,6 +322,7 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
       const attachIn = resolveAttachInOption(opts);
       const box = await resolveBoxOrExit(idOrName);
       await assertMayAttach(box);
+      exitIfOtherHubDockerBox(box, `${a.shortName} attach`);
       if ((box.provider ?? 'docker') !== 'docker') {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
           cliOverrides: attachIn ? { attach: { openIn: attachIn } } : {},
@@ -365,6 +367,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
       // `idOrName` as the first agent-args token instead.
       const { box, shifted } = await resolveBoxOrShift(idOrName);
       await assertMayAttach(box);
+      exitIfOtherHubDockerBox(box, a.shortName);
       let effectiveArgs = shifted && idOrName ? [idOrName, ...agentArgs] : agentArgs;
       let resumeMode: ResumeMode | null = null;
       if (opts.continue === true && opts.resume) {

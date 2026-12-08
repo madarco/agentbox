@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { log } from '@clack/prompts';
-import type { BoxRecord } from '@agentbox/core';
+import { isOtherHubDockerBox, UserFacingError, type BoxRecord } from '@agentbox/core';
 import {
   hostOpenCommand,
   readServiceUrlFields,
@@ -18,6 +18,7 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
+import { otherHubDockerReason } from './_provider-guard.js';
 import { boxUrlsResolveHere, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
@@ -55,6 +56,7 @@ function parseTtlOrExit(raw: string | undefined): number | undefined {
  * Handles its own auto-unpause/start, same as the historical behavior.
  */
 async function resolveViaProvider(box: BoxRecord, opts: UrlOptions): Promise<string> {
+  if (isOtherHubDockerBox(box)) throw new UserFacingError(otherHubDockerReason(box));
   const provider = box.provider ?? 'docker';
   if (provider === 'docker') {
     const insp = await inspectBox(box.id);

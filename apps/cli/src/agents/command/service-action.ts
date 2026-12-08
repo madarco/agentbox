@@ -49,6 +49,7 @@ import { runCarryGate } from '../../lib/carry-gate.js';
 import { resolveModelAuth } from '../../lib/model-auth-gate.js';
 import { handleLifecycleError } from '../../commands/_errors.js';
 import { providerForBox, providerForCreate } from '../../provider/registry.js';
+import { exitIfOtherHubDockerBox } from '../../commands/_provider-guard.js';
 import {
   assertSourceBoxNotRunning,
   boxRefWithRestoreRefusal,
@@ -427,6 +428,8 @@ export async function runServiceAgent(
         }
         box = (await recordAgentAdded(box.id, spec.id).catch(() => undefined)) ?? box;
       }
+      // Before any probe: this engine reads a control box's container as missing.
+      exitIfOtherHubDockerBox(box, spec.id);
       const provider = await providerForBox(box);
       const state = await provider.probeState(box);
       if (state === 'missing') {

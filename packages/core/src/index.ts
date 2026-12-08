@@ -81,7 +81,13 @@ export {
   resolveCreatePersistent,
 } from './persistent.js';
 export type { HubOwned } from './box-ownership.js';
-export { boxOwningHubIsLocal, isDockerProvider, isVzProvider } from './box-ownership.js';
+export {
+  boxOwningHubIsLocal,
+  isDockerProvider,
+  isLocalDockerBox,
+  isOtherHubDockerBox,
+  isVzProvider,
+} from './box-ownership.js';
 export type { BoxEndpoint, BoxEndpoints } from './endpoints.js';
 export { buildNoVncUrl, NOVNC_PORT } from './vnc.js';
 export type {

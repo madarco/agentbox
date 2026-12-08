@@ -16,10 +16,11 @@
 
 import { log } from '@clack/prompts';
 import type { AgentId, BoxRecord, SyncTransport } from '@agentbox/core';
-import { agentConfigVolume } from '@agentbox/core';
+import { agentConfigVolume, isOtherHubDockerBox, UserFacingError } from '@agentbox/core';
 import { agentBoxDir, resolveAgentSpec } from '@agentbox/sandbox-core';
 import { createDockerVolumeSyncTransport, localHelperImage } from '@agentbox/sandbox-docker';
 import { cloudTransportForPull } from './_agent-pull.js';
+import { otherHubDockerReason } from './_provider-guard.js';
 
 export interface AgentPullTransport {
   transport: SyncTransport;
@@ -31,6 +32,9 @@ export async function pullTransportForBox(
   box: BoxRecord,
   agent: AgentId,
 ): Promise<AgentPullTransport> {
+  // Its config volume is on the control box's engine, not this one: reading the
+  // same-named volume here would download another box's settings as its own.
+  if (isOtherHubDockerBox(box)) throw new UserFacingError(otherHubDockerReason(box));
   if ((box.provider ?? 'docker') !== 'docker') {
     return { transport: await cloudTransportForPull(box) };
   }

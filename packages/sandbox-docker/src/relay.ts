@@ -1,6 +1,7 @@
 import type { TenantScope } from '@agentbox/core';
 import { spawn } from 'node:child_process';
 import {
+  isLocalDockerBox,
   ownerStampOf,
   registrationFromRecord,
   type BoxRecord,
@@ -1038,6 +1039,10 @@ export function shouldPollOnRehydrate(b: Pick<BoxRecord, 'cloud'>): boolean {
 export async function rehydrateRelayRegistry(boxes: readonly BoxWithToken[]): Promise<void> {
   for (const b of boxes) {
     if (!b.relayToken) continue;
+    // A docker box another hub built has no container on this engine, and its
+    // relay is that hub's: registering it here (as docker or cloud) only sets
+    // this relay up to act on a container it cannot reach.
+    if (b.provider === 'docker' && !isLocalDockerBox(b)) continue;
     const kind = b.provider === 'docker' || b.provider === undefined ? 'docker' : 'cloud';
     const poll = kind === 'cloud' && shouldPollOnRehydrate(b);
     try {

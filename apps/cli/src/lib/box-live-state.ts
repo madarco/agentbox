@@ -11,6 +11,7 @@
  * first: a refused token is not a destroyed box.
  */
 import {
+  isOtherHubDockerBox,
   UserFacingError,
   type BoxRecord,
   type BoxRuntimeState,
@@ -55,6 +56,8 @@ export function runtimeStateOf(state: string | undefined): BoxRuntimeState | nul
 /** True when this PC must ask the hub for `box` (a hub box, and no credential here for its provider). */
 export async function needsHub(box: BoxRecord, deps: LiveStateDeps = {}): Promise<boolean> {
   if (!isHubBox(box)) return false;
+  // Its container is on the control box's engine: no local probe can see it.
+  if (isOtherHubDockerBox(box)) return true;
   const has = deps.hasCredential ?? hasLocalProviderCredential;
   return !(await has(box.provider ?? 'docker'));
 }

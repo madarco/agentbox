@@ -35,7 +35,7 @@ import { hyperlink } from '../hyperlink.js';
 import { runWrappedAttach } from '../wrapped-pty/index.js';
 import { handleLifecycleError } from './_errors.js';
 import { codexAddUrl } from './_open-in.js';
-import { requireDockerProvider } from './_provider-guard.js';
+import { exitIfOtherHubDockerBox, requireDockerProvider } from './_provider-guard.js';
 import { attachRelayOptions } from '../control-plane/box-plane.js';
 import { assertMayAttach } from '../lib/attach-gate.js';
 
@@ -335,6 +335,7 @@ export const shellCommand = new Command('shell')
       }
 
       await assertMayAttach(box);
+      exitIfOtherHubDockerBox(box, 'shell');
       const cfg = await loadEffectiveConfig(box.workspacePath, {
         cliOverrides: buildShellCliOverrides(opts),
       });

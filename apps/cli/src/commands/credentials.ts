@@ -24,10 +24,13 @@ import {
   agentConfigVolume,
   DEFAULT_ACCOUNT_ID,
   isDefaultAccount,
+  isLocalDockerBox,
   requireAgentCredential,
+  UserFacingError,
 } from '@agentbox/core';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
+import { otherHubDockerReason } from './_provider-guard.js';
 import {
   addCommand,
   credentialsInteractive,
@@ -149,9 +152,7 @@ const propagateCommand = new Command('propagate')
       // A source box with its own credential file wrote that file, not its
       // volume, so the volume still needs the write.
       const excludeVolume =
-        sourceBox &&
-        (sourceBox.provider ?? 'docker') === 'docker' &&
-        !sourceBox.credentialFiles?.includes(agent)
+        sourceBox && isLocalDockerBox(sourceBox) && !sourceBox.credentialFiles?.includes(agent)
           ? (agentConfigVolume(sourceBox, agent) ?? spec.dockerVolume)
           : undefined;
       // `--box`: one box only (the relay putting an account's login back into a
@@ -171,6 +172,9 @@ const propagateCommand = new Command('propagate')
         plan.dockerBoxFiles.length +
         plan.cloudBoxes.length +
         plan.borrowingBoxes.length;
+      if (opts.box && targets === 0 && plan.otherHubBoxes[0]) {
+        throw new UserFacingError(otherHubDockerReason(plan.otherHubBoxes[0]));
+      }
       if (opts.box && targets === 0) {
         throw new Error(`box ${opts.box} is not on ${agent} account '${account}'`);
       }
@@ -179,6 +183,10 @@ const propagateCommand = new Command('propagate')
         if (!recorded.boxes.some((b) => b.id === id) && id !== opts.sourceBox) {
           process.stdout.write(`${id}: on account '${account}' but no box record here; skipped\n`);
         }
+      }
+
+      for (const target of plan.otherHubBoxes) {
+        process.stdout.write(`skipped: ${otherHubDockerReason(target)}\n`);
       }
 
       let pushed = 0;

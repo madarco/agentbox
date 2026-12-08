@@ -24,6 +24,7 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command, InvalidArgumentError } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
+import { exitIfOtherHubDockerBox } from './_provider-guard.js';
 import { hyperlink } from '../hyperlink.js';
 import { providerForBox } from '../provider/registry.js';
 import { spawnInNewTerminal } from '../terminal/host.js';
@@ -115,6 +116,7 @@ export const openCommand = new Command('open')
       }
 
       const app = opts.in ?? 'finder';
+      exitIfOtherHubDockerBox(box, 'open');
       // A folder in the file browser is no session in the box; every other target is.
       if (app !== 'finder') await assertMayAttach(box);
       if (app === 'claude') {

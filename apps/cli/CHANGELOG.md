@@ -39,6 +39,7 @@ CLI, not the raw commits.
 - **An out-of-memory kill takes a build, not the agent**, and a box whose agent died stops showing `working`.
 - **A cloud box's `origin/*` mirrors the host's `origin`**, not the host's local branches.
 - **Propagating settings or a login from a cloud box to docker boxes works.** The local helper container that writes a docker box's volume ran the source box's recorded image, a snapshot or remote-engine name this machine's docker cannot start; it now uses a local docker box's image or the docker base image.
+- **A docker box a control box built is never treated as one of this computer's.** `download`, settings and login propagation, `shell`, `attach`, `cp`, `open`, `code`, `prune` and the dashboard used this machine's docker volume or engine for it; propagation now skips it with a line naming its control box, and the commands that need its engine say where to use it instead.
 - **A replaced setup token or API key reaches running boxes**, and `credentials add` names the id the account was stored under.
 - **A computer with no cloud token can attach to and start hub boxes**, and `-d` without a terminal exits 0 after a successful create.
 - **agentbox's own git calls inside a box bypass the box's git shim.**
