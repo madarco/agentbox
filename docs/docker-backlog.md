@@ -58,3 +58,26 @@ daytona and hetzner boxes on a control box probably poll in vain too (not checke
 registered with a lease origin and no bridge"), skip the poller for a forwarder box on every
 register path (create, relaunch, `rehydrateFromState` in `packages/sandbox-docker/src/relay.ts`),
 and keep the backoff growing when a recovery returns the same URL.
+
+## Won't fix: a plain `docker` box adopted from another hub is treated as local
+
+**Decision (2026-12-08): do not fix.** Kept here so the cause is known if it surfaces again.
+
+A box whose provider is plain `docker` and whose record carries `cloud.controlPlaneUrl` (not
+`hostSeeded`) runs on another hub's engine. A PC only gets such a record by adopting it from a hub
+that runs `docker` boxes on its own engine, which means a machine running `agentbox hub expose`
+(a Mac or Linux host) serving a second PC. A deployed control box never produces one: its hub
+offers `remote-docker` (`docker:hub`), not `docker`, and `boxOwningHubIsLocal` already treats a
+control-box-built `remote-docker` box as remote. A local docker box beside a control box has no
+plane on its record and is unaffected.
+
+On that second PC, every path that branches on `provider === 'docker'` treats the box as a local
+container: `agentbox download <agent> --from <box>` (`pullTransportForBox`) and settings /
+`credentials propagate` (`planPropagateTargets`) read or write this machine's docker volume, and
+`shell`, `attach`, `cp`, `open`, `code` fail with "no such container".
+
+PR #704 (closed, branch `fix/owning-hub-docker-boxes`) had the fix: `isLocalDockerBox` /
+`isOtherHubDockerBox` in `@agentbox/core` (built on `boxOwningHubIsLocal`), and every such site
+skips or refuses with one line naming the owning hub. It touched 32 files for a setup nobody uses,
+so it was closed. A real remote path would also need the hub's `/boxes/{id}/exec` and `/file`
+routes to serve `docker` boxes. If this comes back, restore that branch rather than starting over.
