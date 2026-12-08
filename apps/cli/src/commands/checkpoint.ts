@@ -19,7 +19,11 @@ import { boxOwningHubIsLocal } from '@agentbox/core';
 import { withHubClient, withHubTargetQuiet, withOwningHub } from '../control-plane/with-hub.js';
 import { projectRepoRef } from '../control-plane/project-subdir.js';
 import { handleLifecycleError } from './_errors.js';
-import { listProviderDescriptors, resolveProviderDescriptor } from '@agentbox/sandbox-core';
+import {
+  deployedHubApiTarget,
+  listProviderDescriptors,
+  resolveProviderDescriptor,
+} from '@agentbox/sandbox-core';
 
 /**
  * `agentbox checkpoint` — capture and manage the warm box states new boxes start
@@ -174,13 +178,31 @@ interface RepoHub {
   repo: string;
   subdir?: string;
 }
+/**
+ * Whether checkpoints are looked up by repo on the hub at `remoteUrl`. Always
+ * when it is not this machine's hub. On a deployed control box the two are the
+ * same process, but its cloud checkpoints are keyed by repo, never by the
+ * checkout's path, so a project still needs the repo lookup; without one
+ * (`ls -g`) it would list the same hub twice.
+ */
+export function usesRepoHub(
+  localUrl: string | undefined,
+  remoteUrl: string,
+  projectRoot: string | undefined,
+  deployedHub: boolean,
+): boolean {
+  if (localUrl !== remoteUrl) return true;
+  return deployedHub && projectRoot !== undefined;
+}
+
 async function resolveRepoHub(projectRoot: string | undefined): Promise<RepoHub | null> {
   const { resolveHubApiTarget } = await import('./control-plane.js');
   const [remote, local] = await Promise.all([
     resolveHubApiTarget(undefined, { quiet: true, preferLocal: false }).catch(() => null),
     resolveHubApiTarget(undefined, { quiet: true, preferLocal: true }).catch(() => null),
   ]);
-  if (!remote || (local && local.url === remote.url)) return null;
+  if (!remote || !usesRepoHub(local?.url, remote.url, projectRoot, !!deployedHubApiTarget()))
+    return null;
   const ref = projectRoot ? await projectRepoRef(projectRoot) : { repo: '' };
   if (!ref) return null;
   let host = remote.url;

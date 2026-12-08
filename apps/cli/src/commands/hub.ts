@@ -27,7 +27,7 @@ import { hubDeviceSubcommands } from './hub-devices.js';
 import { hubGitAccountCommand } from './hub-git-accounts.js';
 import { restoreTunnelIfExposed, stopTunnelIfExposed } from '../control-plane/expose.js';
 import { loadControlPlaneEnv } from '../control-plane/env-file.js';
-import { hubBearerFor } from '@agentbox/sandbox-core';
+import { deployedHubApiTarget, hubBearerFor } from '@agentbox/sandbox-core';
 import { channelOfVersion } from '../lib/channel.js';
 import { AGENTBOX_VERSION } from '../version.js';
 import { CustodyClient } from '../control-plane/custody-client.js';
@@ -106,6 +106,15 @@ export async function resolveHubTarget(
   // keeps running the password profile. Falling through to local mode then
   // handed out the localhost token — which that hub does not accept — so
   // `hub target`, and the tray that follows it, pointed at the wrong credential.
+  // A child of a deployed control box's hub (a box's checkpoint RPC, the create
+  // worker, `docker exec`) reaches that same hub over loopback with the API key
+  // it inherited. Without this it fell to the local branch, found no
+  // `~/.agentbox/hub/token`, and "recovered" by restarting the hub as a plain
+  // localhost one, which locked every device out.
+  const deployed = urlFlag ? null : deployedHubApiTarget();
+  if (deployed) {
+    return { mode: 'remote', url: deployed.url, token: deployed.apiKey, onThisMachine: true };
+  }
   const loopback = urlFlag ? null : await localExposedLoopbackUrl();
   if (loopback) {
     loadControlPlaneEnv();
