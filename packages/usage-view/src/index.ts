@@ -9,3 +9,4 @@ export * from './bench-catalog.js';
 export * from './bench-prices.js';
 export * from './bench-rank.js';
 export * from './bench-providers.js';
+export * from './lanes.js';

@@ -90,6 +90,7 @@ function Preview(): React.ReactElement {
         data={data}
         onRangeChange={variant === 'stats' ? setRange : undefined}
         onGanttDayChange={variant === 'stats' ? pickDay : undefined}
+        boxHref={variant === 'stats' ? (id) => `#box-${id}` : undefined}
       />
     </>
   );

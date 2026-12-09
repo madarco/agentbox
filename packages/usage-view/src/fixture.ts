@@ -182,8 +182,38 @@ export function usageFixture(opts: { ganttDay?: string } = {}): UsageStats {
     l[3].map(([a, b]) => [a + i * 0.9, a + i * 0.9 + (b - a) * 0.7] as [number, number]),
     i % 2 ? l[4] : null,
   ]);
+  // Which project and manager session each box belongs to: the tray boxes in their own
+  // project, two manager sessions in agentbox, the rest loose.
+  const MANAGERS: Record<string, { id: string; title: string }> = {
+    subs: { id: 'mgr-subs', title: 'Subscriptions: switch at the limit' },
+    e2e: { id: 'mgr-e2e', title: 'Release e2e fixes' },
+  };
+  const placeOf = (box: string): { project: string; manager: string | null } => {
+    if (box.startsWith('tray-') || box === 'brand-icons')
+      return { project: 'agentbox-tray', manager: null };
+    if (['fix-account-switch', 'skills-upload', 'hub-usage-page', 'timeline-lanes'].includes(box))
+      return { project: 'agentbox', manager: 'subs' };
+    if (['e2e-run', 'release-notes', 'node-pty-bundle'].includes(box))
+      return { project: 'agentbox', manager: 'e2e' };
+    if (box === 'docs-search') return { project: 'agent-box.sh', manager: null };
+    return { project: 'agentbox', manager: null };
+  };
   const lanes = (ls: L[]): LaneStats[] =>
-    ls.map(([box, agent, provider, intervals, pr]) => ({ box, agent, provider, intervals, pr }));
+    ls.map(([box, agent, provider, intervals, pr], i) => {
+      const place = placeOf(box);
+      const m = place.manager ? MANAGERS[place.manager]! : null;
+      return {
+        box,
+        agent,
+        provider,
+        intervals,
+        pr,
+        boxId: `b-${box}`,
+        project: place.project,
+        manager: m,
+        tokens: 180_000 + ((i * 7919) % 11) * 95_000,
+      };
+    });
   // Quieter days, so the day picker has more than the busiest three to step through.
   const quiet = (n: number, shift: number): L[] =>
     DAY16.filter((_, i) => (i + n) % 3 !== 0).map((l) => [

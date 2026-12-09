@@ -31,6 +31,9 @@ export interface DashBox {
   agent: string;
   status: string;
   lastActivity: number;
+  /** The box's project and the manager session that made it, for grouping lanes. */
+  projectId?: string;
+  managerId?: string;
 }
 
 export type SegKind = 'running' | 'paused';
@@ -183,6 +186,22 @@ export function buildLanes(
     }
   }
   return lanes.sort((a, b) => b.last - a.last);
+}
+
+/** Most lanes running at the same moment, from their running stretches. */
+export function lanesPeak(lanes: readonly Lane[]): number {
+  const edges: [number, number][] = [];
+  // Hours ago run backwards: a stretch opens at `from` (older) and closes at `to`.
+  for (const l of lanes)
+    for (const [f, e, k] of l.segs) if (k === 'running' && f > e) edges.push([-f, 1], [-e, -1]);
+  edges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let n = 0;
+  let peak = 0;
+  for (const [, d] of edges) {
+    n += d;
+    peak = Math.max(peak, n);
+  }
+  return peak;
 }
 
 /** Boxes running at once, sampled every `stepMin` minutes over the lanes' span (oldest first). */

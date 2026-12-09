@@ -3,6 +3,7 @@ import {
   buildLanes,
   feedEntries,
   lastDays,
+  lanesPeak,
   runningAtOnce,
   type DashActivity,
   type DashBox,
@@ -200,5 +201,33 @@ describe('lastDays', () => {
     expect(days[0]!.date).toBe('2026-11-20');
     expect(days[6]).toMatchObject({ date: '2026-11-26', label: 'Thu', commits: 3, prs: 1 });
     expect(days[5]!.commits).toBe(0);
+  });
+});
+
+describe('lanesPeak', () => {
+  const lane = (key: string, segs: Array<[number, number, 'running' | 'paused']>) => ({
+    key,
+    label: key,
+    segs,
+    pushes: [],
+    merges: [],
+    last: 0,
+  });
+
+  it('is the most lanes running at one moment, pauses and touching stretches aside', () => {
+    expect(
+      lanesPeak([
+        lane('a', [[10, 2, 'running']]),
+        lane('b', [[8, 6, 'running']]),
+        lane('c', [[7, 5, 'running']]),
+        // Starts when b ends, and a pause never counts.
+        lane('d', [
+          [6, 4, 'running'],
+          [7.5, 7, 'paused'],
+        ]),
+      ]),
+    ).toBe(3);
+    expect(lanesPeak([lane('a', [[5, 4, 'paused']])])).toBe(0);
+    expect(lanesPeak([])).toBe(0);
   });
 });

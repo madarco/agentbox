@@ -1009,6 +1009,12 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     }
   }
   const dayEnd = (date: string): number => dayStart(addDays(date, 2), tz);
+  const tokensByBoxDay = new Map<string, number>();
+  for (const t of input.tokens ?? []) {
+    if (!t.boxId) continue;
+    const k = `${t.boxId}|${dayKey(t.at, tz)}`;
+    tokensByBoxDay.set(k, (tokensByBoxDay.get(k) ?? 0) + t.tokens);
+  }
   const ganttDays: GanttDayRef[] = [...startsByDay]
     .filter(([d]) => d >= range.since && d <= lastDay)
     .map(([date, byLane]) => {
@@ -1062,6 +1068,12 @@ export function buildUsageStats(input: BuildInput): UsageStats {
         }),
         box: clip(info?.name ?? l.key),
         pr: pr ? clip(pr.repo && pr.number ? `${pr.repo}#${pr.number}` : 'a pull request') : null,
+        boxId: l.boxId ? clip(l.boxId) : null,
+        project: clipOrNull(info?.project),
+        manager: l.managerId
+          ? { id: clip(l.managerId), title: clipOrNull(input.sessionTitles?.[l.managerId]) }
+          : null,
+        tokens: Math.round(l.boxId ? (tokensByBoxDay.get(`${l.boxId}|${date}`) ?? 0) : 0),
       });
     }
     laneRows.sort((a, b) => a.intervals[0]![0] - b.intervals[0]![0]);

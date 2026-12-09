@@ -78,6 +78,8 @@ export interface UsageStatsDeps {
    * the ledger keeps only a PR's repo and number.
    */
   prDetails?: () => Promise<ReadonlyMap<string, PrDetail>>;
+  /** Manager sessions' display names by id, for the Gantt's groups. */
+  managerTitles?: () => Promise<Readonly<Record<string, string>>>;
   now?: () => number;
 }
 
@@ -588,6 +590,9 @@ export async function computeUsageStats(
     };
   }
 
+  // A manager with no readable title still groups its boxes, under a generic name.
+  const sessionTitles = deps.managerTitles ? await deps.managerTitles().catch(() => null) : null;
+
   // Live counters only make sense for a window that reaches today.
   const live = q.until >= dayKey(now, tz);
   const lastState = new Map<string, string>();
@@ -612,6 +617,7 @@ export async function computeUsageStats(
     runningNow,
     waitingReview,
     ...(q.day ? { ganttDay: q.day } : {}),
+    ...(sessionTitles ? { sessionTitles } : {}),
   });
 }
 

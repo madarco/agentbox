@@ -3,10 +3,24 @@
 // Hand-drawn SVG charts for the Dashboard (no chart library): a sparkline, KPI
 // mini bars, the week's bars and the day's lanes. Colors are theme tokens.
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { groupLanes, laneRows } from '@agentbox/usage-view';
+import type { LaneParent } from '@agentbox/usage-view';
 import { agentIcon } from '@/components/icons';
-import type { Lane } from '@/lib/dashboard-view';
+import { lanesPeak } from '@/lib/dashboard-view';
+import type { Lane, SegKind } from '@/lib/dashboard-view';
 import { cn } from '@/lib/utils';
+
+const plural = (n: number, one: string, many: string): string =>
+  `${String(n)} ${n === 1 ? one : many}`;
 
 /** The element's width, so a chart draws at real pixels (crisp lines, round dots). */
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -272,27 +286,151 @@ export function WeekBars({
 
 const SEG_COLOR = { running: 'var(--c1)', paused: 'var(--faint)' } as const;
 
-/** What each box did over the window, now on the right. */
+/** Where a lane belongs: its project, then the manager session that made the box. */
+export interface LaneGrouping {
+  project: LaneParent | null;
+  manager: LaneParent | null;
+}
+
+// 24-hour, so the "now" pill always fits "18:05".
+const clock = (ms: number): string =>
+  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const hoursText = (h: number): string =>
+  h < 1 ? `${String(Math.max(1, Math.round(h * 60)))} min` : `${h.toFixed(1)} h`;
+const laneFrom = (l: Lane): number =>
+  Math.max(0, ...l.segs.map((s) => s[0]), ...l.pushes, ...l.merges);
+const laneTo = (l: Lane): number => Math.min(...l.segs.map((s) => s[1]), ...l.pushes, ...l.merges);
+
+interface Card {
+  left: number;
+  top: number;
+  body: ReactNode;
+}
+
+/**
+ * What each box did over the window, now on the right, grouped by project and then by
+ * the manager session that made it. A group row draws a hatched bar over the time its
+ * boxes ran and collapses on click; a segment's hover card says what that stretch was.
+ */
 export function Lanes({
   lanes,
   span = 12,
   rowH = 30,
   onOpen,
+  groupOf,
+  now = Date.now(),
 }: {
   lanes: Lane[];
   span?: number;
   rowH?: number;
   onOpen?: (boxId: string) => void;
+  groupOf?: (lane: Lane) => LaneGrouping;
+  /** When the activity was read: the right edge, and the clock the cards print. */
+  now?: number;
 }) {
   const [ref, w] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
+  const [card, setCard] = useState<Card | null>(null);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const hatch = useId().replace(/:/g, '');
+  const toggle = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const tree = useMemo(
+    () =>
+      groupLanes(lanes, {
+        project: (l) => groupOf?.(l).project ?? null,
+        manager: (l) => groupOf?.(l).manager ?? null,
+        // Hours ago: the oldest start first.
+        start: (l) => -laneFrom(l),
+      }),
+    [lanes, groupOf],
+  );
+  const rows = laneRows(tree, collapsed);
+  const groupH = rowH;
   const labelW = w < 520 ? 130 : 210;
   const plotW = Math.max(0, w - labelW - 16);
   const x = (hAgo: number) => labelW + (1 - Math.min(span, hAgo) / span) * plotW;
-  const H = lanes.length * rowH + 26;
+  const rowY: number[] = [];
+  let acc = 0;
+  for (const r of rows) {
+    rowY.push(acc);
+    acc += r.type === 'group' ? groupH : rowH;
+  }
+  const H = acc + 26;
   const ticks = [12, 9, 6, 3, 0].filter((t) => t <= span);
+  const indent = 14;
+  const centre = (i: number) => rowY[i]! + (rows[i]!.type === 'group' ? groupH : rowH) / 2;
+  const at = (hAgo: number) => clock(now - hAgo * 3_600_000);
+
+  // Each visible row's parent group row, for the connectors.
+  const parentOf: (number | null)[] = [];
+  const open: number[] = [];
+  rows.forEach((r, i) => {
+    while (open.length && rows[open[open.length - 1]!]!.depth >= r.depth) open.pop();
+    parentOf.push(open.length ? open[open.length - 1]! : null);
+    if (r.type === 'group' && !r.collapsed) open.push(i);
+  });
+
+  const showCard = (ev: React.MouseEvent, body: ReactNode) => {
+    const box = ref.current?.getBoundingClientRect();
+    if (!box) return;
+    setCard({ left: ev.clientX - box.left, top: ev.clientY - box.top, body });
+  };
+  const segCard = (l: Lane, f: number, e: number, k: SegKind, ev: React.MouseEvent) => {
+    const g = groupOf?.(l);
+    const where = [g?.project?.label, g?.manager?.label].filter(Boolean).join(' · ');
+    const pushes = l.pushes.filter((p) => p <= f && p >= e).length;
+    const merges = l.merges.filter((p) => p <= f && p >= e).length;
+    showCard(
+      ev,
+      <>
+        <div className="flex items-baseline gap-3">
+          <span className="font-medium text-foreground">{l.label}</span>
+          {l.box ? (
+            <span className="ml-auto whitespace-nowrap text-[11px] text-[var(--green-ink)]">
+              Open box ↗
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-0.5 text-muted-foreground">
+          {k === 'running' ? 'Running' : 'Paused'}
+          {l.agent ? ` · ${l.agent}` : ''}
+          {where ? ` · ${where}` : ''}
+        </div>
+        <div className="text-muted-foreground">
+          {at(f)} – {e <= 0.01 ? 'now' : at(e)}
+        </div>
+        <div className="mt-1.5 flex gap-3 border-t border-border pt-1.5 font-mono text-[11px] text-muted-foreground">
+          <span>
+            <b className="font-semibold text-foreground">{hoursText(f - e)}</b>
+          </span>
+          <span>
+            <b className="font-semibold text-foreground">{pushes}</b>{' '}
+            {pushes === 1 ? 'push' : 'pushes'}
+          </span>
+          {merges ? (
+            <span>
+              <b className="font-semibold text-foreground">{merges}</b> merged
+            </span>
+          ) : null}
+        </div>
+      </>,
+    );
+  };
+
   return (
-    <div ref={ref} className="relative w-full" onMouseLeave={() => setHover(null)}>
+    <div
+      ref={ref}
+      className="relative w-full"
+      onMouseLeave={() => {
+        setHover(null);
+        setCard(null);
+      }}
+    >
       {w ? (
         <svg
           width={w}
@@ -301,6 +439,18 @@ export function Lanes({
           role="group"
           aria-label={`Boxes over the last ${String(span)} hours`}
         >
+          <defs>
+            <pattern
+              id={hatch}
+              width="6"
+              height="6"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <rect width="6" height="6" fill="hsl(var(--muted))" />
+              <rect width="2" height="6" fill="var(--faint)" opacity=".55" />
+            </pattern>
+          </defs>
           {ticks.map((t) => (
             <g key={t}>
               <line
@@ -309,21 +459,152 @@ export function Lanes({
                 y1="0"
                 y2={H - 22}
                 stroke="var(--grid)"
-                strokeDasharray={t === 0 ? '' : '2 4'}
+                strokeDasharray="2 4"
               />
-              <text
-                x={x(t)}
-                y={H - 6}
-                textAnchor={t === 0 ? 'end' : 'middle'}
-                className="fill-muted-foreground font-mono"
-                fontSize="10.5"
-              >
-                {t === 0 ? 'now' : `-${String(t)}h`}
-              </text>
+              {t === 0 ? null : (
+                <text
+                  x={x(t)}
+                  y={H - 6}
+                  textAnchor="middle"
+                  className="fill-muted-foreground font-mono"
+                  fontSize="10.5"
+                >
+                  {`-${String(t)}h`}
+                </text>
+              )}
             </g>
           ))}
-          {lanes.map((l, i) => {
-            const cy = i * rowH + rowH / 2;
+          {rows.map((r, i) => {
+            const p = parentOf[i];
+            if (p === null || p === undefined) return null;
+            const kids = r.type === 'lane' ? [r.lane] : r.group.lanes;
+            const a = Math.max(...kids.map(laneFrom));
+            const b = Math.min(...kids.map(laneTo));
+            const y0 = centre(p) + 6;
+            const y1 = centre(i);
+            return (
+              <g key={`c${String(i)}`} pointerEvents="none">
+                {[a, b].map((h, k) => (
+                  <g key={k}>
+                    <line
+                      x1={x(h)}
+                      x2={x(h)}
+                      y1={y0}
+                      y2={y1 - (k ? 0 : 5)}
+                      stroke="var(--faint)"
+                      strokeDasharray="2 3"
+                      opacity=".7"
+                    />
+                    <circle
+                      cx={x(h)}
+                      cy={y0}
+                      r="2.3"
+                      fill="hsl(var(--card))"
+                      stroke="var(--faint)"
+                    />
+                  </g>
+                ))}
+              </g>
+            );
+          })}
+          {rows.map((r, i) => {
+            const cy = centre(i);
+            const pad = r.depth * indent;
+            if (r.type === 'group') {
+              const g = r.group;
+              const a = Math.max(...g.lanes.map(laneFrom));
+              const b = Math.min(...g.lanes.map(laneTo));
+              const bw = Math.max(4, x(b) - x(a));
+              const tag = `${String(lanesPeak(g.lanes))} at once`;
+              return (
+                <g
+                  key={g.key}
+                  className="cursor-pointer outline-none"
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={!r.collapsed}
+                  aria-label={`${g.label}, ${plural(g.lanes.length, 'box', 'boxes')}, ${tag}`}
+                  onClick={() => toggle(g.key)}
+                  onKeyDown={(e: KeyboardEvent<SVGGElement>) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggle(g.key);
+                    }
+                  }}
+                  onMouseEnter={() => setHover(null)}
+                >
+                  <rect x="0" y={rowY[i]} width={w} height={groupH} fill="transparent" />
+                  <path
+                    d={
+                      r.collapsed
+                        ? `M${String(pad + 8)},${String(cy - 4)}l5,4l-5,4z`
+                        : `M${String(pad + 6)},${String(cy - 3)}l4,5l4,-5z`
+                    }
+                    fill="hsl(var(--muted-foreground))"
+                  />
+                  <foreignObject
+                    x={pad + 18}
+                    y={rowY[i]! + 3}
+                    width={labelW - pad - 24}
+                    height={groupH - 6}
+                  >
+                    <div
+                      className={cn(
+                        'flex h-full items-center truncate text-[12.5px] leading-tight text-foreground',
+                        g.kind === 'project' ? 'font-semibold' : 'font-medium',
+                      )}
+                      title={g.label}
+                    >
+                      <span className="truncate">{g.label}</span>
+                    </div>
+                  </foreignObject>
+                  <rect
+                    x={x(a)}
+                    y={cy - 8}
+                    width={bw}
+                    height="16"
+                    rx="5"
+                    fill={`url(#${hatch})`}
+                    stroke="hsl(var(--border))"
+                    onMouseMove={(ev) =>
+                      showCard(
+                        ev,
+                        <>
+                          <div className="font-medium text-foreground">{g.label}</div>
+                          <div className="text-muted-foreground">
+                            {g.kind === 'project' ? 'Project' : 'Manager session'} · {at(a)} –{' '}
+                            {b <= 0.01 ? 'now' : at(b)}
+                          </div>
+                          <div className="mt-1.5 flex gap-3 border-t border-border pt-1.5 font-mono text-[11px] text-muted-foreground">
+                            <span>
+                              <b className="font-semibold text-foreground">{g.lanes.length}</b>{' '}
+                              {g.lanes.length === 1 ? 'box' : 'boxes'}
+                            </span>
+                            <span>
+                              <b className="font-semibold text-foreground">{lanesPeak(g.lanes)}</b>{' '}
+                              at once
+                            </span>
+                          </div>
+                        </>,
+                      )
+                    }
+                  />
+                  <text
+                    x={bw > tag.length * 6.4 + 14 ? x(a) + 7 : x(a) + bw + 6}
+                    y={cy + 3.5}
+                    className={cn(
+                      'font-mono',
+                      bw > tag.length * 6.4 + 14 ? 'fill-foreground' : 'fill-muted-foreground',
+                    )}
+                    fontSize="10.5"
+                    pointerEvents="none"
+                  >
+                    {tag}
+                  </text>
+                </g>
+              );
+            }
+            const l = r.lane;
             const live = l.box?.status === 'running';
             const Glyph = agentIcon(l.agent ?? '');
             const boxId = l.box?.id;
@@ -352,13 +633,18 @@ export function Lanes({
               >
                 <rect
                   x="0"
-                  y={i * rowH}
+                  y={rowY[i]}
                   width={w}
                   height={rowH}
                   fill={hover === i ? 'hsl(var(--muted) / .55)' : 'transparent'}
                   rx="6"
                 />
-                <foreignObject x="6" y={i * rowH + 3} width={labelW - 14} height={rowH - 6}>
+                <foreignObject
+                  x={6 + pad}
+                  y={rowY[i]! + 3}
+                  width={labelW - 14 - pad}
+                  height={rowH - 6}
+                >
                   <div className="flex h-full items-center gap-2 text-[12.5px] leading-tight text-foreground">
                     <Glyph className="size-3.5 flex-none text-muted-foreground" />
                     <span className="min-w-0 truncate">{l.label}</span>
@@ -377,6 +663,7 @@ export function Lanes({
                       rx={run ? 5 : 3}
                       fill={SEG_COLOR[k]}
                       opacity={run ? 0.9 : 0.55}
+                      onMouseMove={(ev) => segCard(l, f, e, k, ev)}
                     />
                   );
                 })}
@@ -416,11 +703,36 @@ export function Lanes({
                     />
                   </g>
                 ))}
-                <title>{l.label}</title>
               </g>
             );
           })}
+          <g pointerEvents="none">
+            <line x1={x(0)} x2={x(0)} y1="0" y2={H - 22} stroke="var(--c1)" strokeWidth="1.5" />
+            <rect x={x(0) - 40} y={H - 21} width="40" height="17" rx="4" fill="var(--c1)" />
+            <text
+              x={x(0) - 20}
+              y={H - 8.5}
+              textAnchor="middle"
+              className="font-mono"
+              fontSize="10.5"
+              fontWeight="600"
+              fill="#fff"
+            >
+              {clock(now)}
+            </text>
+          </g>
         </svg>
+      ) : null}
+      {card && w ? (
+        <div
+          className="pointer-events-none absolute z-10 w-max max-w-[320px] rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-md"
+          style={{
+            left: Math.min(Math.max(card.left + 14, 0), w - 300),
+            top: card.top + 16,
+          }}
+        >
+          {card.body}
+        </div>
       ) : null}
     </div>
   );

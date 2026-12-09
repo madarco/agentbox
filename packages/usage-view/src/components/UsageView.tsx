@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { addDays, claimsHoursSaved, hoursSaved, maxOf } from '../aggregate.js';
+import {
+  addDays,
+  claimsHoursSaved,
+  dayStart,
+  hoursSaved,
+  maxOf,
+  zoneOffset,
+} from '../aggregate.js';
 import { decodeDaily, decodeWall } from '../columns.js';
 import { upgradeShare } from '../share.js';
 import { AGENT_IDS, PROVIDER_IDS } from '../schema.js';
@@ -64,6 +71,8 @@ export interface UsageViewProps {
    * only: the page fetches the picked day's (`?day=`) and keeps asking for it.
    */
   onGanttDayChange?: (date: string) => void;
+  /** A box's page, for the Gantt's hover cards and lanes (the hub); none on a share. */
+  boxHref?: (boxId: string) => string;
   /** Extra header controls: the subscription filter, Export CSV, Share. */
   actions?: ReactNode;
   /** Replaces the footer line. */
@@ -108,6 +117,26 @@ interface View {
   generatedAt: string | null;
 }
 
+/**
+ * A share's lane: no names, so its project and manager session read "Project 2" and
+ * "Session 1" from the share's numbers (none on a share made before grouping).
+ */
+function shareLane(l: UsageShare['gantt'][number]['lanes'][number]): GanttLane {
+  const [p, m] = l.group ?? [0, 0];
+  return {
+    agent: l.agent,
+    provider: l.provider,
+    intervals: l.intervals,
+    label: null,
+    pr: null,
+    merged: l.merged,
+    project: p ? { key: String(p), label: `Project ${p}` } : null,
+    manager: m ? { key: String(m), label: `Session ${m}` } : null,
+    boxId: null,
+    tokens: null,
+  };
+}
+
 function toView(raw: UsageStats | UsageShare): View {
   if (!('generatedAt' in raw)) {
     const data = upgradeShare(raw);
@@ -121,12 +150,9 @@ function toView(raw: UsageStats | UsageShare): View {
       wall: decodeWall(data.wall),
       streaks: data.streaks,
       punchcard: data.punchcard,
-      gantt: data.gantt.map((g) => ({
-        date: g.date,
-        lanes: g.lanes.map((l) => ({ ...l, label: null, pr: null })),
-      })),
+      gantt: data.gantt.map((g) => ({ date: g.date, lanes: g.lanes.map(shareLane) })),
       ganttDays: data.gantt.map((g) => {
-        const s = ganttSummary(g.lanes.map((l) => ({ ...l, label: null, pr: null })));
+        const s = ganttSummary(g.lanes.map(shareLane));
         return { date: g.date, peak: s.peak, agentHours: s.hours };
       }),
       sessions: data.sessions.map((s) => ({ ...s, title: null, project: null })),
@@ -152,7 +178,22 @@ function toView(raw: UsageStats | UsageShare): View {
     punchcard: data.punchcard,
     gantt: data.gantt.map((g) => ({
       date: g.date,
-      lanes: g.lanes.map((l) => ({ ...l, label: l.box, merged: l.pr !== null })),
+      lanes: g.lanes.map(
+        (l): GanttLane => ({
+          agent: l.agent,
+          provider: l.provider,
+          intervals: l.intervals,
+          label: l.box,
+          pr: l.pr,
+          merged: l.pr !== null,
+          project: l.project ? { key: l.project, label: l.project } : null,
+          manager: l.manager
+            ? { key: l.manager.id, label: l.manager.title ?? 'Manager session' }
+            : null,
+          boxId: l.boxId,
+          tokens: l.tokens,
+        }),
+      ),
     })),
     ganttDays: data.ganttDays,
     sessions: data.sessions,
@@ -196,6 +237,7 @@ export function UsageView({
   data,
   onRangeChange,
   onGanttDayChange,
+  boxHref,
   actions,
   footer,
   title = true,
@@ -208,7 +250,7 @@ export function UsageView({
         <Header v={v} onRangeChange={onRangeChange} actions={actions} title={title} />
         <Hero v={v} />
         <Kpis v={v} />
-        <Parallel v={v} onDayChange={onGanttDayChange} />
+        <Parallel v={v} onDayChange={onGanttDayChange} boxHref={boxHref} />
         <Daily v={v} />
         <Activity v={v} />
         <Boxes v={v} />
@@ -528,9 +570,11 @@ function SectionTitle({ title, sub }: { title: string; sub: string }): ReactElem
 function Parallel({
   v,
   onDayChange,
+  boxHref,
 }: {
   v: View;
   onDayChange?: (date: string) => void;
+  boxHref?: (boxId: string) => string;
 }): ReactElement {
   // '' until the user picks a day: the busiest, even as a refresh changes which that is.
   // A picked day stays picked across refreshes while the window still has it.
@@ -612,7 +656,12 @@ function Parallel({
                   Most at once
                 </span>
               </div>
-              <Gantt key={current.date} lanes={current.lanes} />
+              <Gantt
+                key={current.date}
+                lanes={current.lanes}
+                now={nowHour(v, current.date)}
+                {...(boxHref ? { boxHref } : {})}
+              />
             </>
           ) : (
             <div className="gantt-loading" aria-busy={loading} />
@@ -701,6 +750,18 @@ function Parallel({
       </div>
     </>
   );
+}
+
+/**
+ * Where "now" falls on `date`'s Gantt, in local clock hours, when that day is the
+ * window's today and the stats say when they were read. A share has no clock.
+ */
+function nowHour(v: View, date: string): number | null {
+  if (!v.generatedAt || date !== v.range.today) return null;
+  const t = Date.parse(v.generatedAt);
+  const d0 = dayStart(date, v.range.tz);
+  const h = (t + zoneOffset(t, v.range.tz) - (d0 + zoneOffset(d0, v.range.tz))) / 3_600_000;
+  return h >= 0 && h <= 48 ? h : null;
 }
 
 /** Previous / next day with work, and a select of every one of them. */

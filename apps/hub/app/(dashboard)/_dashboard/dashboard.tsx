@@ -7,7 +7,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { agentIcon, Icons, type Icon } from '@/components/icons';
 import { Px } from '@/components/pixel';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,7 @@ import {
   lastDays,
   runningAtOnce,
   type FeedEntry,
+  type Lane,
 } from '@/lib/dashboard-view';
 import {
   formatTokenCount,
@@ -43,8 +44,10 @@ import { hubNamesOwners, inScope } from '../../(boxes)/lib/owner-view';
 import { CreateBoxButton } from '../../(boxes)/components/create-box-modal';
 import { EmptyBox } from '../../../components/empty-box';
 import { Legend, Lanes, MiniBars, Sparkline, WeekBars } from './charts';
+import type { LaneGrouping } from './charts';
 import { Facet } from './facet';
 import { useDashboardData } from './use-dashboard-data';
+import type { DashManager } from './use-dashboard-data';
 
 const SPAN_H = 12;
 const VIEW_KEY = 'hub-boxes-view';
@@ -151,7 +154,7 @@ export function Dashboard() {
   const { state, boxesFor } = useStore();
   const projectsDenied = useDenied('manageProjects');
   const { accounts } = useAccounts();
-  const { stats, activity, readAt } = useDashboardData();
+  const { stats, activity, managers, readAt } = useDashboardData();
   const boxes = state.boxes;
 
   // The date line and the view choice depend on the browser: set after mount
@@ -190,6 +193,8 @@ export function Dashboard() {
               agent: b.agent,
               status: b.status,
               lastActivity: b.lastActivity,
+              projectId: b.projectId,
+              ...(b.managerId ? { managerId: b.managerId } : {}),
             })),
             readAt,
             SPAN_H,
@@ -198,6 +203,22 @@ export function Dashboard() {
     [activity.data, boxes, readAt],
   );
   const load = useMemo(() => runningAtOnce(lanes, SPAN_H, 10), [lanes]);
+  // Lanes group by project, then by the manager session that made the box.
+  const projectName = useMemo(
+    () => new Map(state.projects.map((p) => [p.id, p.name])),
+    [state.projects],
+  );
+  const groupOf = useCallback(
+    (l: Lane): LaneGrouping => {
+      const pid = l.box?.projectId;
+      const mid = l.box?.managerId;
+      return {
+        project: pid && projectName.has(pid) ? { key: pid, label: projectName.get(pid)! } : null,
+        manager: mid ? { key: mid, label: managers.get(mid)?.label ?? 'Manager session' } : null,
+      };
+    },
+    [projectName, managers],
+  );
   const peak = Math.max(0, ...load);
   const feed = useMemo(() => (activity.data ? feedEntries(activity.data, 5) : []), [activity.data]);
 
@@ -428,7 +449,13 @@ export function Dashboard() {
           <div className="px-3 pb-3">
             {activity.data ? (
               lanes.length ? (
-                <Lanes lanes={lanes} span={SPAN_H} onOpen={(id) => router.push('/boxes/' + id)} />
+                <Lanes
+                  lanes={lanes}
+                  span={SPAN_H}
+                  now={readAt}
+                  groupOf={groupOf}
+                  onOpen={(id) => router.push('/boxes/' + id)}
+                />
               ) : (
                 <div className="px-2 pb-3 text-sm text-muted-foreground">
                   No box ran in the last {SPAN_H} hours.
@@ -709,7 +736,7 @@ export function Dashboard() {
                     <CreateBoxButton project={p} variant="outline" size="sm" label="New box" />
                   </div>
                   {bs.length ? (
-                    <BoxTable boxes={bs} showOwner={team} />
+                    <ManagerGroups boxes={bs} managers={managers} showOwner={team} />
                   ) : (
                     <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
                       {filtering
@@ -730,6 +757,56 @@ export function Dashboard() {
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * A project's boxes, those a manager session made grouped under it (collapsible), the
+ * rest after them. With no manager in the project, just the table.
+ */
+function ManagerGroups({
+  boxes,
+  managers,
+  showOwner,
+}: {
+  boxes: Box[];
+  managers: ReadonlyMap<string, DashManager>;
+  showOwner: boolean;
+}) {
+  const byManager = new Map<string, Box[]>();
+  const loose: Box[] = [];
+  for (const b of boxes) {
+    if (b.managerId) byManager.set(b.managerId, [...(byManager.get(b.managerId) ?? []), b]);
+    else loose.push(b);
+  }
+  if (byManager.size === 0) return <BoxTable boxes={boxes} showOwner={showOwner} />;
+  return (
+    <div className="flex flex-col gap-3">
+      {[...byManager].map(([id, bs]) => {
+        const running = bs.filter((b) => b.status === 'running').length;
+        return (
+          <details key={id} open className="group/mgr">
+            <summary className="mb-2 flex cursor-pointer list-none items-center gap-2 text-[12.5px] text-muted-foreground">
+              <Icons.chevR className="size-3.5 transition-transform group-open/mgr:rotate-90" />
+              <span className="font-medium text-foreground">
+                {managers.get(id)?.label ?? 'Manager session'}
+              </span>
+              <span className="font-mono text-[11px]">
+                {plural(bs.length, 'box', 'boxes')}
+                {running ? ` · ${String(running)} running` : ''}
+              </span>
+            </summary>
+            <BoxTable boxes={bs} showOwner={showOwner} />
+          </details>
+        );
+      })}
+      {loose.length ? (
+        <div>
+          <div className="mb-2 text-[12.5px] text-muted-foreground">Not from a manager session</div>
+          <BoxTable boxes={loose} showOwner={showOwner} />
+        </div>
+      ) : null}
     </div>
   );
 }

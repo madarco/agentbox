@@ -99,6 +99,17 @@ function busiestDays(gantt: UsageStats['gantt']): UsageStats['gantt'] {
  */
 export function toShare(stats: UsageStats, name?: string): UsageShare {
   if (name !== undefined && !SHARE_NAME_RE.test(name)) throw new Error(`invalid name: ${name}`);
+  // Projects and manager sessions as 1, 2, … in order of appearance: the grouping
+  // without the names. 0 is none.
+  const days = busiestDays(stats.gantt);
+  const projects = new Map<string, number>();
+  const managers = new Map<string, number>();
+  const number = (m: Map<string, number>, k: string | null | undefined): number => {
+    if (!k) return 0;
+    if (!m.has(k)) m.set(k, m.size + 1);
+    return Math.min(m.get(k)!, SHARE_LIMITS.lanes);
+  };
+  const grouped = days.some((g) => g.lanes.some((l) => l.project !== null || l.manager !== null));
   return UsageShare.parse({
     version: USAGE_VERSION,
     ...(name !== undefined ? { name } : {}),
@@ -115,7 +126,7 @@ export function toShare(stats: UsageStats, name?: string): UsageShare {
     daily: fitDaily(encodeDaily(stats.daily.slice(-SHARE_LIMITS.dailyDays), stats.range.since)),
     wall: fitWall(encodeWall(stats.wall, stats.range.since)),
     streaks: stats.streaks,
-    gantt: busiestDays(stats.gantt).map((g) => ({
+    gantt: days.map((g) => ({
       date: g.date,
       // The busiest lanes, back in the order they started.
       lanes: [...g.lanes]
@@ -127,6 +138,14 @@ export function toShare(stats: UsageStats, name?: string): UsageShare {
           provider: l.provider,
           intervals: fitIntervals(l.intervals, SHARE_LIMITS.intervalsPerLane),
           merged: l.pr !== null,
+          ...(grouped
+            ? {
+                group: [number(projects, l.project), number(managers, l.manager?.id)] as [
+                  number,
+                  number,
+                ],
+              }
+            : {}),
         })),
     })),
     sessions: stats.sessions.slice(0, SHARE_LIMITS.sessions).map((s) => ({
