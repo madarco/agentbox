@@ -86,7 +86,11 @@ declare global {
     | {
         handle(
           message: unknown,
-          opts?: { skillBytes?: boolean; tenant?: import('@agentbox/core').TenantScope },
+          opts?: {
+            skillBytes?: boolean;
+            tenant?: import('@agentbox/core').TenantScope;
+            rpc?: import('./lib/mcp-server').McpRpc;
+          },
         ): Promise<unknown>;
       }
     | undefined;
