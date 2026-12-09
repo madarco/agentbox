@@ -30,6 +30,7 @@ Nothing here runs in GitHub CI. It runs locally, with real bakes, real boxes, re
 | `vz-omarchy` | this Mac (Apple silicon only) | Omarchy desktop VMs. No checkpoints, so S3's checkpoint steps skip. Runs S1-S5, S12. |
 | `vz-macos` | this Mac (Apple silicon, macOS 27+) | macOS VMs. At most 2 boxes at once (macOS allows two macOS VMs per Mac), less any the user already runs; skipped when two already run. No DinD (S4 skips) and no checkpoints; `stop` is a guest shutdown, so S3's restore check skips. Runs S1-S3, S5, S12. |
 | `team@hetzner` | this Mac + the Linux test VM | **Opt-in, never in `all`.** Runs S11 only: it deploys its own control box (a VPS per run). |
+| `remote@hetzner` | this Mac, as the client of a control box | **Opt-in, never in `all`.** Runs S13 only: it deploys its own control box (a VPS per run) and drives every box through it. |
 
 `--targets all` includes the three vz targets; they skip themselves off an Apple silicon Mac, so `all` stays green on a host that cannot run them. The vz gate on its own is `pnpm e2e --targets vz,vz-omarchy,vz-macos --no-tray`.
 
@@ -212,6 +213,29 @@ Cost and time: 15 to 17 minutes for the scenario, plus the CLI build. The deploy
 
 Covers: TEAM-010..016.
 
+### S13. Everyday box flows through a deployed control box
+
+The flows S2 to S4 check against a local hub, with the client and the hub on different machines ([`deployed-hub.mdx`](../apps/web/content/docs/deployed-hub.mdx)). It runs only on the opt-in `remote@hetzner` target (`pnpm e2e --targets remote@hetzner`). The client is this Mac: a scratch `HOME` under `~/.agentbox-e2e/s13/<run>/` with its own relay port (the e2e port + 30), holding only the Hetzner key (and the E2B key when the real home has one, which the deploy carries to the control box) and a pre-seeded `control-plane.env` whose `GH_TOKEN` is the test VM's GitHub account. The repo is the non-LFS `agentbox-hubtest` (`hub-test-vm.sh testrepo`), whose `agentbox.yaml` serves `/workspace` on port 8080; the client works from a real clone of it, cloned with a one-shot credential helper so the token is never logged or written into the clone. One person, no agent: S11 covers teams, and a plain `create` needs no login.
+
+Why a real deploy and not `hub expose`: the bug this scenario exists for is a URL that names the control box's own loopback (an SSH forward the hub made, `http://127.0.0.1:<port>`). With `hub expose` the hub and the client share one loopback, so such a URL would answer and the check would pass. Every URL is fetched from this Mac and must serve a per-run marker the run wrote into the box, so an unrelated listener on the same port cannot pass either.
+
+1. **Deploy.** As S11: the run's tarball through a Cloudflare quick tunnel, `hub deploy hetzner --package <url>`, `/healthz` reports that version, and `hub target --json` is `remote` and not on this machine. The Hetzner account is listed first.
+2. **Bake.** The client's `prepare --provider hetzner` runs on the control box. A snapshot this run made is deleted at the teardown; one that already existed is left alone.
+3. **Create.** `create --provider hetzner` from the client's clone is built by the control box: the hub lists it, Hetzner has a server labelled with it, `ls -g --json` on the client tags it with the control box (not `local`), `shell` reaches it (on `agentbox/<box>`), and the client's own hub then lists the adopted copy with `hostedHere: false`.
+4. **Web and VNC.** `wait --units web`, then a marker file in `/workspace`, read back through `curl` inside the box (the service itself is up). Then, each fetched from the client: the URL `url <box> --print` gives, `GET /api/v1/boxes/{id}/web` (what the tray and the web UI open), `screen <box> --print`, and `GET /api/v1/boxes/{id}/vnc`. **Expected-fail today:** a hub-owned Hetzner box's web and VNC URLs are the control box's SSH forwards (see the backlog).
+5. **Git** (own group). A commit in the box and `agentbox-ctl git push` from the box, through the control box's relay: the branch's head on GitHub is that commit (a failure that mentions a shallow clone names the known limitation in [`remote-hub-backlog.md`](./remote-hub-backlog.md)). `agentbox git pr create` from the client opens the PR on the test repo (closed by the step). A commit made on GitHub on the box branch reaches the box with `agentbox git pull`.
+6. **Lifecycle.** `pause`/`unpause`, then `stop`/`start` from the client: the state on the control box follows, the marker survives, and the web service answers inside the box again. Then the client's web URL and the hub's `/web` again (the forward must come back; expected-fail with step 4).
+7. **Checkpoint** (own group). `checkpoint create --set-default` from the client with a marker in the box user's home; `checkpoint ls` on the client lists it; a plain `create` from the client starts from it (the marker is there); then that box is destroyed, the default cleared and the checkpoint removed (`checkpoint ls` no longer lists it).
+8. **Download** (two groups). `agentbox download <box>` on the client lands a box-made file in the client's clone. In-box `agentbox-ctl download workspace`, approved through `/api/v1/approvals` on the control box, should land in the client's clone too; **expected-fail**: `download.workspace` still runs on the control box with a dead cwd ([`remote-hub-backlog.md`](./remote-hub-backlog.md)).
+9. **A public-URL provider** (own group; skipped without `E2B_API_KEY`). `prepare --provider e2b` from the client bakes on the control box (the shared `agentbox-base:<tag>` template, so a matching tag is reused and never deleted), an e2b box from the client serves the marker at both its `url --print` URL and the hub's `/web` URL from the client, and its `destroy` leaves no sandbox of that name on E2B.
+10. **Destroy and teardown, checked.** `destroy` from the client: the control box stops listing the box and Hetzner drops its server. The teardown destroys anything of the run's still on the hub, removes the checkpoint, closes the PR and deletes the box branch, deletes the baked snapshot, runs `hub destroy --force`, and stops the tunnel; then the Hetzner listing is compared with the one from step 1, exactly as S11 does. The scenario's teardown repeats this, so a failed run cleans up too.
+
+Cost and time (estimated, not yet run live): 35 to 45 minutes. The deploy 7 to 9, the Hetzner bake about 5, each Hetzner create 1 to 2, pause/unpause and stop/start 2 to 4 each, the checkpoint (a Hetzner snapshot) 3 to 5 and the create from it 2, the E2B bake 1 to 2 when its tag already exists (about 10 when not), the checked teardown under 2. That is the control box for under an hour, two `cx23` boxes and the bake's throwaway server for minutes each, two snapshots until the teardown, and one E2B sandbox for a few minutes: a few cents a run.
+
+Shares its deploy, Hetzner inventory and tarball-tunnel helpers with S11 (`e2e/src/lib/control-box.ts`). Both match their own Hetzner resources by the ids they recorded (the control box's from `deploy.json` right after the deploy, the base snapshot from the bake) and by this target's box names, never by the run id alone. Run `team@hetzner` and `remote@hetzner` in separate invocations: from the same tarball both control boxes bake the same content-addressed base, and one may reuse a snapshot the other's teardown deletes.
+
+Covers: REMOTE-001..009.
+
 ### S12. Apple VZ screens (vz targets only)
 
 What a user sees of a vz box's screen, on this Mac and from another device ([`plans/apple-vz-provider-plan.md`](./plans/apple-vz-provider-plan.md) Phase 4). The box is a plain `create` from a local repo: no GitHub, no agent.
@@ -231,7 +255,7 @@ Covers: VZ-001..005.
 
 - **Config plumbing (`CFG-*`) and schema checks (`CTL-003..005`, `CTL-016`)** are pure logic. They move to vitest unit tests, if they aren't already there.
 - **`code` / VS Code (`CODE-*`)** needs a GUI editor. Leave it manual.
-- **Remote hub / control box**: S11 covers a deployed control box with two people. Everything else hub-shaped (`hub update`, `hub expose`, the `docker:hub` flip) stays in [`hub-testing.md`](./hub-testing.md).
+- **Remote hub / control box**: S11 covers a deployed control box with two people, S13 the everyday box flows run from a client of one. Everything else hub-shaped (`hub update`, `hub expose`, the `docker:hub` flip) stays in [`hub-testing.md`](./hub-testing.md).
 
 ## Isolation
 
@@ -297,6 +321,7 @@ All seven phases are built (2026-09-21):
 - **Linux + remote-docker**: `docker@linux` ships the harness and the tarball to the Hetzner test VM and runs it there as a `--worker`; `remote-docker` drives the same VM's engine from the Mac as `docker:e2e-linux`.
 - **Tray**: the tray's `feat/e2e-testability` branch builds a second bundle (`make e2e-app` → `AgentBoxE2E.app`, own bundle id and process name), adds accessibility identifiers (`agentbox.box.<name>`, …), honours `$HOME` for the setup marker, and decodes golden hub payloads in `HubFixtureTests`. The driver is `e2e/tray-driver` (AX + CGEvent, scoped by PID). The menu's AX tree is readable while closed, so lookups never touch the screen; it is opened for a screenshot only when the user has been idle for a minute.
 - **Gate**: `/release-notes` step 0 refuses a stable tag without a green run of the released commit.
+- **S13 and `remote@hetzner`** (2026-12-09): built from the report that "Open Web" and VNC on a control box's Hetzner box open the control box's own loopback. Only `--plan` has run (no Hetzner key where it was written); the first live run is still to come. The S11 helpers it shares moved to `e2e/src/lib/control-box.ts` unchanged in behaviour.
 - **vz targets** (2026-12-06, Phase 8 of [`plans/apple-vz-provider-plan.md`](./plans/apple-vz-provider-plan.md)): `vz`, `vz-omarchy` and `vz-macos`, S12, the vz step in S3, and `--plan` (prints every target's scenarios and steps with each skip and its reason, runs nothing). Only the skip logic and `--plan` have run; the first live run of the vz gate is still to come.
 
 ## Fixes for bugs the suite found
