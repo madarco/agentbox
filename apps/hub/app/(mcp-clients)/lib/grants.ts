@@ -136,7 +136,8 @@ const REFRESH_REPLAY_MS = 60_000;
 
 /** A cached refresh answer without the grant id kept beside it. */
 function publicResponse(r: TokenResponse): TokenResponse {
-  const { grantId: _grantId, ...body } = r.body;
+  const body = { ...r.body };
+  delete body.grantId;
   return { status: r.status, body };
 }
 
