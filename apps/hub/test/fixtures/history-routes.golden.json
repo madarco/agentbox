@@ -5248,6 +5248,47 @@
       },
       "gantt": [],
       "ganttDays": [],
+      "cost": {
+        "asOf": "2026-12-09",
+        "total": 0,
+        "reported": 0,
+        "estimated": 0,
+        "byKind": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "pricedTokens": 375,
+        "unpricedTokens": 0,
+        "byModel": [
+          {
+            "model": "claude-opus-5-5",
+            "tokens": 375,
+            "usd": 0,
+            "reported": 0,
+            "byKind": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ],
+        "byAgent": {
+          "claude": 0
+        },
+        "daily": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unpricedModels": []
+      },
       "sessions": [],
       "punchcard": [
         [
@@ -9036,6 +9077,47 @@
       },
       "gantt": [],
       "ganttDays": [],
+      "cost": {
+        "asOf": "2026-12-09",
+        "total": 0,
+        "reported": 0,
+        "estimated": 0,
+        "byKind": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "pricedTokens": 375,
+        "unpricedTokens": 0,
+        "byModel": [
+          {
+            "model": "claude-opus-5-5",
+            "tokens": 375,
+            "usd": 0,
+            "reported": 0,
+            "byKind": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ],
+        "byAgent": {
+          "claude": 0
+        },
+        "daily": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unpricedModels": []
+      },
       "sessions": [],
       "punchcard": [
         [
@@ -13613,6 +13695,49 @@
           "agentHours": 1
         }
       ],
+      "cost": {
+        "asOf": "2026-12-09",
+        "total": 0,
+        "reported": 0,
+        "estimated": 0,
+        "byKind": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "pricedTokens": 375,
+        "unpricedTokens": 9,
+        "byModel": [
+          {
+            "model": "claude-opus-5-5",
+            "tokens": 375,
+            "usd": 0,
+            "reported": 0,
+            "byKind": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ],
+        "byAgent": {
+          "claude": 0
+        },
+        "daily": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unpricedModels": [
+          "other PCs (totals only)"
+        ]
+      },
       "sessions": [
         {
           "agent": "claude",
@@ -16715,10 +16840,50 @@
             "hours": 1,
             "boxes": 1
           }
-        ]
+        ],
+        "cost": {
+          "asOf": "2026-12-09",
+          "total": 0,
+          "reported": 0,
+          "estimated": 0,
+          "byKind": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "pricedTokens": 375,
+          "unpricedTokens": 9,
+          "byModel": [
+            {
+              "model": "claude-opus-5-5",
+              "tokens": 375,
+              "usd": 0,
+              "reported": 0,
+              "byKind": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0
+              }
+            }
+          ],
+          "byAgent": {
+            "claude": 0
+          },
+          "daily": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
       },
       "endpoint": "https://agent-box.sh/api/share",
-      "bytes": 6685
+      "bytes": 7032
     }
   },
   {

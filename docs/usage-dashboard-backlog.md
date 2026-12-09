@@ -303,3 +303,15 @@ Open items found while building the phases of
   as they come. A PC still on a hub before the busy-spans rule sends old-rule intervals
   (waits under 10 minutes bridged), so its hours read high on the control box until it
   upgrades.
+- **Cost: other PCs' tokens are unpriced.** A usage contribution (`UsageContribution`
+  v1) carries a day's token total per box, with no model and no kinds, so a control
+  box counts other PCs' tokens as unpriced ("other PCs (totals only)") rather than at
+  API prices. Carrying `model` and the four kinds needs a contribution v2 (the schema is
+  strict, so an older control box would refuse the new fields) and a migration.
+- **Cost: Claude cache writes at the 5-minute rate.** The claude parser stores one
+  `cache_write_tokens`; its transcripts split it by TTL (`ephemeral_5m` / `ephemeral_1h`,
+  1-hour at 1.6x). Store both to price 1-hour writes right.
+- **Cost: Claude Max has no plan price.** `subscriptionType` is `max` for Max ($100)
+  and the older Max 20x ($200); the credential's `rateLimitTier` may tell them apart.
+- **Cost: ChatGPT plans have no plan price.** chatgpt.com/pricing shows no amounts to
+  a fetch; add the rows from a page that does, with their date.

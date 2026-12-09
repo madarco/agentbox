@@ -87,6 +87,7 @@ export const usageStatsSchema = z.object({
   streaks: z.record(z.string(), z.unknown()),
   gantt: objectArray,
   ganttDays: objectArray.optional(),
+  cost: z.record(z.string(), z.unknown()).optional(),
   sessions: objectArray,
   punchcard: z.array(z.array(z.number())),
   providers: objectArray,
@@ -172,7 +173,7 @@ export const usageContract = {
       description:
         "The usage dashboard's `UsageStats` for a window (the shape `@agentbox/usage-view` defines). Agent-hours, wall hours, speed-up and peak at once come from the recorded sessions' busy intervals: each turn counts from its prompt to its last reply or tool call, plus one minute, and a pause over 10 minutes inside it cuts it. The wait for the next prompt never counts, and a turn started by an automated wakeup (a task notification, a scheduled tick) counts only when it stays busy for 30 seconds or more. A session with no box counts as provider `host`. Commits, lines, files, merged PRs and box-hours come from the activity ledger; a host-only landing counts only when no published push of the same box follows it. Intervals outlive transcript retention. The speed-up counts only the time with two or more boxes running (`version` 2). Cached for a minute per window, zone, subscription and day.",
       successDescription:
-        'The UsageStats: `range`, `hero`, `kpis`, `daily`, `wall`, `streaks`, `gantt`, `ganttDays`, `sessions`, `punchcard`, `providers`, `feed`, `feedTotal`, `boxes`, `projects`, `subscriptions`.',
+        'The UsageStats: `range`, `hero`, `kpis`, `daily`, `wall`, `streaks`, `gantt`, `ganttDays`, `cost`, `sessions`, `punchcard`, `providers`, `feed`, `feedTotal`, `boxes`, `projects`, `subscriptions`.',
     })
     .errors(apiErrors('invalid_request', 'backend_unavailable'))
     .input(

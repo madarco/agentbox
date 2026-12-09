@@ -5,7 +5,9 @@
 // (per-day by agent, and one per breakdown), all with the same window and
 // filters. A breakdown row click adds its key as a filter. The subscription
 // filter (`agent/account`) lives in the URL (`?subscription=claude/personal`)
-// so a Subscriptions card links here. No cost: prices are not modelled yet.
+// so a Subscriptions card links here. The model breakdown adds what its tokens would
+// cost at API list prices (`@agentbox/usage-view`'s price table, base rates); the Work
+// view's cost section has the full estimate.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icons } from '@/components/icons';
@@ -18,6 +20,7 @@ import { subscriptionText, usageKeyLabel, type SubscriptionAccount } from '@/lib
 import { useSubscriptionFilter } from './subscription-filter';
 import { UsageHeader } from './usage-header';
 import { hubRpc } from '@/lib/orpc-client';
+import { modelPrice, priceTokens } from '@agentbox/usage-view';
 
 type Dim = 'day' | 'agent' | 'account' | 'box' | 'project' | 'host' | 'model' | 'session';
 type FilterDim = Exclude<Dim, 'day' | 'session'>;
@@ -508,6 +511,19 @@ function DailyChart({ groups, days }: { groups: Group[]; days: number }) {
   );
 }
 
+/** A model row's tokens at API list prices (base rates), or a dash when the model is unpriced. */
+function apiCost(model: string | null | undefined, g: Totals): string {
+  const price = modelPrice(model);
+  if (!price) return '–';
+  const usd = priceTokens(price, {
+    input: g.inputTokens,
+    output: g.outputTokens,
+    cacheRead: g.cacheReadTokens,
+    cacheWrite: g.cacheWriteTokens,
+  }).total;
+  return usd >= 100 ? `$${Math.round(usd).toLocaleString('en-US')}` : `$${usd.toFixed(2)}`;
+}
+
 function Breakdown({
   dim,
   report,
@@ -534,6 +550,14 @@ function Breakdown({
             <th className="px-2 py-2 text-right font-normal">Input</th>
             <th className="px-2 py-2 text-right font-normal">Output</th>
             <th className="px-2 py-2 text-right font-normal">Cache r/w</th>
+            {dim === 'model' ? (
+              <th
+                className="px-2 py-2 text-right font-normal"
+                title="The vendor's base API list rates, before long-context rates and the agents' own reported costs (the Work view's cost has both); unpriced models show none"
+              >
+                At base list rates
+              </th>
+            ) : null}
             <th className="px-2 py-2 text-right font-normal">Resp.</th>
             <th className="px-5 py-2 text-right font-normal">Sessions</th>
           </tr>
@@ -578,6 +602,9 @@ function Breakdown({
                 <td className="px-2 py-2 text-right">
                   {fmt(g.cacheReadTokens)} / {fmt(g.cacheWriteTokens)}
                 </td>
+                {dim === 'model' ? (
+                  <td className="px-2 py-2 text-right">{apiCost(key, g)}</td>
+                ) : null}
                 <td className="px-2 py-2 text-right">{g.messages}</td>
                 <td className="px-5 py-2 text-right">{g.sessions}</td>
               </tr>

@@ -10,6 +10,7 @@ import {
 } from '../aggregate.js';
 import { decodeDaily, decodeWall } from '../columns.js';
 import { upgradeShare } from '../share.js';
+import { MODEL_PRICES } from '../api-prices.js';
 import { AGENT_IDS, PROVIDER_IDS } from '../schema.js';
 import type {
   AgentId,
@@ -20,6 +21,7 @@ import type {
   ProviderId,
   RangeId,
   SplitValues,
+  CostStats,
   SubscriptionRow,
   UsageShare,
   UsageStats,
@@ -49,6 +51,7 @@ import {
   dm,
   duration,
   fmt,
+  usd,
   fmtLines,
   hoursLabel,
   hrs,
@@ -114,6 +117,8 @@ interface View {
   boxes: BoxRow[] | null;
   projects: ProjectRow[] | null;
   subscriptions: SubscriptionRow[] | null;
+  /** What the tokens would cost at API prices; null on a share made before it was modelled. */
+  cost: CostStats | null;
   generatedAt: string | null;
 }
 
@@ -162,6 +167,7 @@ function toView(raw: UsageStats | UsageShare): View {
       boxes: null,
       projects: null,
       subscriptions: null,
+      cost: data.cost ? { ...data.cost, unpricedModels: [] } : null,
       generatedAt: null,
     };
   }
@@ -203,6 +209,7 @@ function toView(raw: UsageStats | UsageShare): View {
     boxes: data.boxes,
     projects: data.projects,
     subscriptions: data.subscriptions,
+    cost: data.cost,
     generatedAt: data.generatedAt,
   };
 }
@@ -252,6 +259,7 @@ export function UsageView({
         <Kpis v={v} />
         <Parallel v={v} onDayChange={onGanttDayChange} boxHref={boxHref} />
         <Daily v={v} />
+        {v.cost && <Cost v={v} cost={v.cost} />}
         <Activity v={v} />
         <Boxes v={v} />
         <Code v={v} />
@@ -551,6 +559,7 @@ function Kpis({ v }: { v: View }): ReactElement {
         <div className="meta">
           <Delta value={k.boxHours.deltaPct} suffix="%" />
           {nf(k.boxHours.boxes)} boxes · {fmt(k.boxHours.tokens)} tokens
+          {v.cost && v.cost.total > 0 ? ` · ${usd(v.cost.total)} at API prices` : ''}
         </div>
         <Spark values={days.map((d) => d.boxHours)} color="var(--amber)" />
       </div>
@@ -821,6 +830,262 @@ const METRIC_TITLE: Record<Metric, string> = {
   agentHours: 'Agent-hours per day',
   commits: 'Commits per day',
 };
+
+const COST_KINDS = [
+  ['output', 'Output', 'var(--s2)'],
+  ['input', 'Input', 'var(--s1)'],
+  ['cacheWrite', 'Cache writes', 'var(--s4)'],
+  ['cacheRead', 'Cache reads', 'var(--s3)'],
+] as const;
+const REPORTED_COLOR = 'var(--s6)';
+
+const modelLabel = (id: string): string =>
+  id === 'other' ? 'Other models' : (MODEL_PRICES.find((p) => p.id === id)?.label ?? id);
+
+/** One horizontal bar split by token kind, plus the agents' own reported figure. */
+function KindBar({
+  byKind,
+  reported,
+  max,
+}: {
+  byKind: CostStats['byKind'];
+  reported: number;
+  max: number;
+}): ReactElement {
+  const parts = [
+    ...COST_KINDS.map(([k, label, color]) => ({ label, color, v: byKind[k] })),
+    { label: 'Reported by the agent', color: REPORTED_COLOR, v: reported },
+  ].filter((p) => p.v > 0);
+  return (
+    <div
+      className="cost-bar"
+      role="img"
+      aria-label={parts.map((p) => `${p.label} ${usd(p.v)}`).join(', ')}
+    >
+      {parts.map((p) => (
+        <i
+          key={p.label}
+          title={`${p.label}: ${usd(p.v)}`}
+          style={{ width: `${max > 0 ? (p.v / max) * 100 : 0}%`, background: p.color }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * What the window's tokens would cost at the vendors' API list prices: an estimate, with
+ * the agents' own reported figures taking precedence, by kind, by model and per day. On
+ * the hub, each subscription's plan price beside it.
+ */
+function Cost({ v, cost }: { v: View; cost: CostStats }): ReactElement {
+  const days = v.daily.filter((d) => d.date <= v.range.today);
+  const rows: StackRow[] = days.map((d, i) => ({
+    date: d.date,
+    forecast: false,
+    total: cost.daily[cost.daily.length - days.length + i] ?? 0,
+    parts: { cost: cost.daily[cost.daily.length - days.length + i] ?? 0 },
+    prsMerged: d.prsMerged,
+    commits: d.commits,
+  }));
+  const lastDay = v.range.today < v.range.until ? v.range.today : v.range.until;
+  const windowDays = daysInclusive(v.range.since, lastDay);
+  const subs = (v.subscriptions ?? []).filter((s) => s.apiCost !== null || s.planMonthlyUsd);
+  const maxModel = maxOf(
+    cost.byModel.map((m) => m.usd),
+    0,
+  );
+  const tokensTotal = cost.pricedTokens + cost.unpricedTokens;
+  if (cost.total <= 0) {
+    // Nothing priced: no chart of zeros, one line saying why.
+    return (
+      <>
+        <SectionTitle
+          title="What the tokens would cost"
+          sub="An estimate at the vendors' API list prices."
+        />
+        <div className="card">
+          <div className="cost-note cost-empty">
+            {tokensTotal > 0
+              ? `None of the window's ${fmt(tokensTotal)} tokens could be priced: their model has no list price here, or another PC sent only their total${
+                  cost.unpricedModels.length ? ` (${cost.unpricedModels.join(', ')})` : ''
+                }.`
+              : 'No tokens recorded in this window.'}
+          </div>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      <SectionTitle
+        title="What the tokens would cost"
+        sub={`An estimate at the vendors' API list prices as of ${dayMonth(cost.asOf)} ${cost.asOf.slice(0, 4)}. On a subscription you pay the plan, not this.`}
+      />
+      <div className="grid2">
+        <div className="card">
+          <div className="card-h">
+            <div>
+              <div className="cost-big">
+                {usd(cost.total)}
+                <small>at API prices</small>
+              </div>
+              <div className="sub">
+                {fmt(cost.pricedTokens)} of {fmt(tokensTotal)} tokens priced
+                {cost.reported > 0
+                  ? ` · ${usd(cost.reported)} reported by the agents, ${usd(cost.estimated)} estimated`
+                  : ''}
+              </div>
+            </div>
+          </div>
+          <div className="cost-kinds">
+            <KindBar byKind={cost.byKind} reported={cost.reported} max={cost.total} />
+            <div className="legend">
+              {COST_KINDS.map(([k, label, color]) =>
+                cost.byKind[k] > 0 ? (
+                  <span key={k}>
+                    <i style={{ background: color }} />
+                    {label} <b>{usd(cost.byKind[k])}</b>
+                  </span>
+                ) : null,
+              )}
+              {cost.reported > 0 && (
+                <span>
+                  <i style={{ background: REPORTED_COLOR }} />
+                  Reported by the agent <b>{usd(cost.reported)}</b>
+                </span>
+              )}
+            </div>
+          </div>
+          {rows.length > 1 && (
+            <DailyChart
+              rows={rows}
+              series={[{ key: 'cost', label: 'At API prices', color: 'var(--s2)' }]}
+              format={usd}
+              showToday={false}
+            />
+          )}
+          {cost.unpricedTokens > 0 && (
+            <div className="cost-note">
+              {fmt(cost.unpricedTokens)} tokens are not in the total: their model has no list price
+              here, or another PC sent only their total
+              {cost.unpricedModels.length ? ` (${cost.unpricedModels.join(', ')})` : ''}.
+            </div>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-h">
+            <div>
+              <h2>By model</h2>
+              <div className="sub">
+                Each bar split by token kind; cache reads are cheap, output is not.
+              </div>
+            </div>
+          </div>
+          <div className="table-scroll">
+            <table className="lb cost-models">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th className="n">Tokens</th>
+                  <th>Split</th>
+                  <th className="n">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cost.byModel.map((m) => (
+                  <tr key={m.model}>
+                    <td>
+                      <div className="nm">
+                        {modelLabel(m.model)}
+                        {m.reported > 0 && (
+                          <small>{m.reported >= m.usd ? 'reported' : 'partly reported'}</small>
+                        )}
+                      </div>
+                    </td>
+                    <td className="n">{fmt(m.tokens)}</td>
+                    <td className="bar-cell">
+                      <KindBar byKind={m.byKind} reported={m.reported} max={maxModel} />
+                    </td>
+                    <td className="n">
+                      <b>{usd(m.usd)}</b>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      {subs.length > 0 && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <div className="card-h">
+            <div>
+              <h2>Your plan vs. the API</h2>
+              <div className="sub">
+                What each subscription&apos;s tokens would have cost on the API, beside its plan for
+                these {windowDays} {windowDays === 1 ? 'day' : 'days'}.
+              </div>
+            </div>
+          </div>
+          <div className="table-scroll">
+            <table className="lb">
+              <thead>
+                <tr>
+                  <th>Subscription</th>
+                  <th className="n">Tokens</th>
+                  <th className="n">At API prices</th>
+                  <th className="n">Plan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {subs.map((s, i) => {
+                  const planShare = s.planMonthlyUsd
+                    ? (s.planMonthlyUsd * windowDays) / 30.44
+                    : null;
+                  return (
+                    <tr key={`${s.agent}:${s.label}:${i}`}>
+                      <td>
+                        <div className="who">
+                          <AgentIcon agent={s.agent} />
+                          <div className="nm">
+                            {s.label}
+                            {s.plan && <small>{s.plan} plan</small>}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="n">{fmt(s.tokens)}</td>
+                      <td className="n">
+                        <b>{s.apiCost !== null ? usd(s.apiCost) : '–'}</b>
+                      </td>
+                      <td className="n">
+                        {planShare !== null ? (
+                          <>
+                            {usd(planShare)}
+                            <small className="plan-rate">
+                              ${Math.round(s.planMonthlyUsd!).toLocaleString('en-US')}/mo
+                            </small>
+                            {s.apiCost !== null && planShare > 0 && s.apiCost > planShare && (
+                              <small className="plan-x">
+                                {(s.apiCost / planShare).toFixed(1)}× the plan
+                              </small>
+                            )}
+                          </>
+                        ) : (
+                          <span className="muted">{s.plan ? 'price unknown' : '–'}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
 
 function Daily({ v }: { v: View }): ReactElement {
   const [metric, setMetric] = useState<Metric>('tokens');

@@ -1367,3 +1367,71 @@
   font-weight: 600;
   margin-right: 3px;
 }
+
+/* What the tokens would cost */
+.usage .cost-big {
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.usage .cost-big small {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+  margin-left: 8px;
+}
+.usage .cost-kinds {
+  padding: 4px 20px 0;
+}
+.usage .cost-kinds .legend {
+  padding: 10px 0 0;
+}
+.usage .cost-kinds .legend b {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.usage .cost-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  min-width: 0;
+}
+.usage .cost-bar i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 2px;
+}
+.usage .cost-bar i:last-child {
+  border-radius: 2px 4px 4px 2px;
+}
+.usage .cost-kinds .cost-bar {
+  height: 16px;
+}
+.usage table.cost-models td.bar-cell {
+  width: 38%;
+  min-width: 90px;
+}
+.usage .cost-note {
+  padding: 0 20px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.usage .plan-rate,
+.usage .plan-x {
+  display: block;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.usage .plan-x {
+  color: var(--amber);
+}
+.usage .cost-empty {
+  padding: 16px 20px;
+  font-size: 13px;
+}

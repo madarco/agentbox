@@ -350,7 +350,19 @@ export interface UsageTokenDay {
   /** The local date, as days since 1970-01-01. */
   day: number;
   tokens: number;
+  /** Null when no message of the group reported a cost (a group is all-reported or none). */
   costUsd: number | null;
+  /** The model as recorded; null when the messages named none. */
+  model: string | null;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /**
+   * How many long-context thresholds (`PROMPT_TIERS` in @agentbox/usage-view: 100K, 272K)
+   * each message's prompt passed: messages are grouped by it, for the long-context prices.
+   */
+  promptTier: number;
 }
 
 /** Rows. Async so a postgres implementation fits the same seam. */

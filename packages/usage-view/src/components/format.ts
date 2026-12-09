@@ -197,3 +197,10 @@ export function barPathDown(x: number, y: number, w: number, h: number, r: numbe
   r = Math.max(0, Math.min(r, h, w / 2));
   return `M${x},${y}V${y + h - r}Q${x},${y + h} ${x + r},${y + h}H${x + w - r}Q${x + w},${y + h} ${x + w},${y + h - r}V${y}Z`;
 }
+
+/** Dollars: whole above $100 (`$1,234`), cents below (`$12.34`, `$0.42`). */
+export function usd(n: number): string {
+  const v = Math.max(0, n);
+  if (v >= 100) return `$${Math.round(v).toLocaleString('en-US')}`;
+  return `$${v.toFixed(2)}`;
+}

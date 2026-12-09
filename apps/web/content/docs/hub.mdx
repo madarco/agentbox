@@ -266,7 +266,22 @@ grouped by project and manager session, each group collapsible, with a card per
 stretch and a "now" line on today), the biggest sessions, the last 30 days as an activity
 grid (one square per day, a sprint at a glance), the pull requests merged lately
 (named by their GitHub title, or their branch when no workspace timeline saw the
-PR), when your agents work, the providers they ran on and the top boxes and projects. Pick
+PR), when your agents work, the providers they ran on and the top boxes and projects.
+
+**What the tokens would cost** puts the window's tokens in dollars at the model
+vendors' API list prices, even on a subscription, where the real extra cost is
+zero: a total (also beside the tokens on the Box-hours card), a bar split by token
+kind (input, output, cache writes, cache reads), a cost per day, and a table by
+model. It is an estimate, labelled with the date of its price table. Where an
+agent reported its own cost for a turn (opencode and pi do), that figure is used
+and shown apart from the estimate. Tokens of a model the table does not list are
+counted as unpriced and named, never guessed at. Claude cache writes are priced
+at the 5-minute rate, since the transcripts do not record their lifetime; OpenAI
+bills none. **Your plan vs. the API** lists each subscription's tokens at API
+prices beside its plan's price for the same days, where the plan's price is
+known (Claude Pro, Max and Ultra).
+
+Pick
 a window with **7 days**, **30 days** (the default, the window the tray's header
 pill shows), **This month**, **90 days** or **Year**; days are in your browser's
 time zone. The **Subscription** selector narrows the page to one subscription.
@@ -281,8 +296,9 @@ token view; the choice is in the URL too, so a reload or a link keeps it.
 **AI usage** (`/usage?view=tokens`) is the token breakdown: totals for a window
 (24 hours to all time), tokens per day stacked by agent, and breakdowns by agent,
 model, subscription, project, box, PC and session. Clicking a row filters the
-page to it. It reads the same numbers as
-[`agentbox usage tokens`](/docs/cli#usage-tokens).
+page to it. The **model** breakdown adds what each model's tokens would cost at
+API list prices (base rates; a model the table does not list shows none). It
+reads the same numbers as [`agentbox usage tokens`](/docs/cli#usage-tokens).
 
 ### Benchmarks
 
@@ -341,12 +357,13 @@ on the hub's machine.
 - **What is sent**: numbers, dates, and agent and provider ids (`claude`,
   `hetzner`, …): agents at once, agent-hours and wall hours (the card's hours saved is one minus the other), the multiplier while two or more agents ran, PRs merged, commits,
   lines and files changed, the daily chart, the activity grid, the three busiest Gantt
-  days (lanes grouped by numbered projects and sessions, never their names) and the biggest sessions, each labeled only "claude on hetzner". The only
+  days (lanes grouped by numbered projects and sessions, never their names), the biggest sessions, each labeled only "claude on hetzner", and the cost estimate at API prices (total, by token kind, by model id from the price table, per day). The only
   text is the name to show, if you type one (lowercase letters, digits and `-`,
   up to 39 characters), and the IANA time zone the days are counted in
   (`Europe/Rome`).
 - **What is not sent**: project, repo, box, branch, pull request and session
-  names, prompts, transcripts, and the subscription view. agent-box.sh accepts
+  names, prompts, transcripts, the subscription view, your plans and their prices,
+  and the names of models the price table does not list. agent-box.sh accepts
   only that schema (at most 64 KB, unknown fields refused) and stores the parsed
   numbers, never the request as sent. It keeps a salted hash of your IP for rate
   limiting, not the address.

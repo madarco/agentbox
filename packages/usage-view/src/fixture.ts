@@ -1,4 +1,6 @@
 import { maxOf, peakOverlap } from './aggregate.js';
+import { buildCost } from './cost.js';
+import type { CostInput } from './cost.js';
 import type {
   AgentId,
   DailyStats,
@@ -260,6 +262,54 @@ export function usageFixture(opts: { ganttDay?: string } = {}): UsageStats {
     punchcard[dow] = raw[ri]!.map((v) => Math.round((v / max) * 90) / 10);
   });
 
+  // Token kinds as agents record them: mostly cache reads, a little fresh input, some
+  // output. Claude on Opus 5.5 and Sonnet 5.5, codex on GPT-5.3-Codex, opencode reporting
+  // its own cost on a model the table does not price.
+  const costRows: CostInput[] = daily.flatMap((d) => {
+    const k = (t: number, input: number, out: number, cr: number, cw: number) => ({
+      input: Math.round(t * input),
+      output: Math.round(t * out),
+      cacheRead: Math.round(t * cr),
+      cacheWrite: Math.round(t * cw),
+    });
+    const t = d.tokens;
+    return [
+      {
+        day: d.date,
+        agent: 'claude',
+        model: 'claude-opus-5-5',
+        tokens: t * 0.6,
+        kinds: k(t * 0.6, 0.01, 0.05, 0.88, 0.06),
+      },
+      {
+        day: d.date,
+        agent: 'claude',
+        model: 'claude-sonnet-5-5',
+        tokens: t * 0.28,
+        kinds: k(t * 0.28, 0.01, 0.04, 0.9, 0.05),
+      },
+      {
+        day: d.date,
+        agent: 'codex',
+        model: 'gpt-5.3-codex',
+        tokens: t * 0.1,
+        kinds: k(t * 0.1, 0.15, 0.05, 0.8, 0),
+      },
+      {
+        day: d.date,
+        agent: 'opencode',
+        model: 'kimi-k2',
+        tokens: t * 0.02,
+        reportedCostUsd: 31.4 / TODAY,
+      },
+    ];
+  });
+  const cost = buildCost(
+    costRows,
+    daily.map((d) => d.date),
+  );
+  const claudeCost = cost.byAgent.claude ?? 0;
+
   return {
     version: 2,
     generatedAt: '2026-11-26T15:30:00.000Z',
@@ -516,10 +566,43 @@ export function usageFixture(opts: { ganttDay?: string } = {}): UsageStats {
       { name: 'docs-site', prs: 2, commits: 40, additions: 2500 },
     ],
     subscriptions: [
-      { agent: 'claude', label: 'personal · max', tokens: 93.5e6, cost: null },
-      { agent: 'claude', label: 'work · max', tokens: 21.5e6, cost: null },
-      { agent: 'codex', label: 'personal · pro', tokens: 8.6e6, cost: null },
-      { agent: 'opencode', label: 'API key', tokens: 2.8e6, cost: 31.4 },
+      {
+        agent: 'claude',
+        label: 'personal · ultra',
+        tokens: 93.5e6,
+        cost: null,
+        apiCost: r2(claudeCost * (93.5 / 115)),
+        plan: 'ultra',
+        planMonthlyUsd: 200,
+      },
+      {
+        agent: 'claude',
+        label: 'work · pro',
+        tokens: 21.5e6,
+        cost: null,
+        apiCost: r2(claudeCost * (21.5 / 115)),
+        plan: 'pro',
+        planMonthlyUsd: 20,
+      },
+      {
+        agent: 'codex',
+        label: 'personal · pro',
+        tokens: 8.6e6,
+        cost: null,
+        apiCost: cost.byAgent.codex ?? null,
+        plan: 'pro',
+        planMonthlyUsd: null,
+      },
+      {
+        agent: 'opencode',
+        label: 'API key',
+        tokens: 2.8e6,
+        cost: 31.4,
+        apiCost: 31.4,
+        plan: null,
+        planMonthlyUsd: null,
+      },
     ],
+    cost,
   };
 }

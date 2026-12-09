@@ -242,7 +242,7 @@ const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[], string[]?][] = [
     ['user'],
   ],
   // Every day with work, for the usage page's day picker.
-  ['get /usage/stats', ['properties'], ['ganttDays']],
+  ['get /usage/stats', ['properties'], ['ganttDays', 'cost']],
 ];
 
 /** Operations that gained an optional body since the frozen document (it had none). */

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRICED_MODEL_IDS } from './api-prices.js';
 
 export const AGENT_IDS = ['claude', 'codex', 'opencode', 'pi', 'openclaw', 'other'] as const;
 export const PROVIDER_IDS = [
@@ -56,6 +57,7 @@ export const SHARE_LIMITS = {
   lanes: 16,
   intervalsPerLane: 8,
   sessions: 10,
+  costModels: 8,
 } as const;
 export const SHARE_MAX_BYTES = 64 * 1024;
 
@@ -75,6 +77,7 @@ const MAX_TOKENS = 1e13;
 const MAX_LINES = 1e9;
 
 const count = z.number().int().min(0).max(MAX_COUNT);
+const usd = z.number().min(0).max(1e9);
 const hours = z.number().min(0).max(MAX_HOURS);
 const tokens = z.number().min(0).max(MAX_TOKENS);
 const lines = z.number().int().min(0).max(MAX_LINES);
@@ -422,8 +425,89 @@ export const SubscriptionRow = z.strictObject({
   tokens: tokens,
   /** USD, null when the plan includes it. */
   cost: z.number().min(0).max(1e9).nullable(),
+  /**
+   * What these tokens would cost on the API: the agent's own figure where it reported
+   * one, else list prices. Null when none of them is priced.
+   */
+  apiCost: usd.nullable(),
+  /** The plan its credential names (`max`, `plus`), and that plan's monthly price if known. */
+  plan: name.nullable(),
+  planMonthlyUsd: usd.nullable(),
 });
 export type SubscriptionRow = z.infer<typeof SubscriptionRow>;
+
+/** USD for the four token kinds. */
+export const CostKinds = z.strictObject({
+  input: usd,
+  output: usd,
+  cacheRead: usd,
+  cacheWrite: usd,
+});
+export type CostKinds = z.infer<typeof CostKinds>;
+
+/** A priced model's part; `other` is tokens of unpriced models whose agent reported a cost. */
+export const CostModel = z.strictObject({
+  model: z.enum([...PRICED_MODEL_IDS, 'other']),
+  tokens: tokens,
+  usd: usd,
+  /** The part of `usd` the agent reported itself (the rest is at list prices). */
+  reported: usd,
+  /** The list-price part, by kind. */
+  byKind: CostKinds,
+});
+export type CostModel = z.infer<typeof CostModel>;
+
+const costCore = {
+  /** The date of the price table the estimate used. */
+  asOf: day,
+  /** USD: the agent's own figure where it reported one, else list prices. */
+  total: usd,
+  reported: usd,
+  estimated: usd,
+  /** The estimated part by token kind. */
+  byKind: CostKinds,
+  pricedTokens: tokens,
+  /** Tokens of models with no list price and no reported cost: not in any total. */
+  unpricedTokens: tokens,
+  byModel: z.array(CostModel).max(16),
+  byAgent: z.partialRecord(AgentId, usd),
+};
+
+/** What the window's tokens would cost at API prices. `daily` follows `daily`'s days. */
+export const CostStats = z.strictObject({
+  ...costCore,
+  daily: z.array(usd).max(LIMITS.dailyDays),
+  /** The unpriced models' ids as recorded, most tokens first. */
+  unpricedModels: z.array(name).max(10),
+});
+export type CostStats = z.infer<typeof CostStats>;
+
+/** A share's cost: the estimate only, in cents, with no subscription or plan. */
+const cents = z
+  .number()
+  .min(0)
+  .max(1e9)
+  .refine((v) => Number(v.toFixed(2)) === v, { message: 'more than two decimals' });
+const centsKinds = z.strictObject({
+  input: cents,
+  output: cents,
+  cacheRead: cents,
+  cacheWrite: cents,
+});
+export const CostShare = z.strictObject({
+  ...costCore,
+  total: cents,
+  reported: cents,
+  estimated: cents,
+  byKind: centsKinds,
+  byModel: z
+    .array(CostModel.extend({ usd: cents, reported: cents, byKind: centsKinds }))
+    .max(SHARE_LIMITS.costModels),
+  byAgent: z.partialRecord(AgentId, cents),
+  /** Follows the share's daily columns: same start, same length. */
+  daily: z.array(cents).max(SHARE_LIMITS.dailyDays),
+});
+export type CostShare = z.infer<typeof CostShare>;
 
 /** Longest zone name accepted; the IANA list's longest is about 30. */
 export const TZ_MAX_LENGTH = 64;
@@ -526,6 +610,8 @@ export const UsageShare = z.strictObject({
   gantt: unq(z.array(GanttDayShare).max(SHARE_LIMITS.ganttDays), (g) => g.date, 'Gantt day'),
   sessions: z.array(SessionShare).max(SHARE_LIMITS.sessions),
   providers: unq(z.array(ProviderShare).max(PROVIDER_IDS.length), (p) => p.id, 'provider'),
+  /** Absent on shares made before cost was modelled. */
+  cost: CostShare.optional(),
 });
 export type UsageShare = z.infer<typeof UsageShare>;
 
@@ -547,5 +633,6 @@ export const UsageStats = z.strictObject({
   boxes: z.array(BoxRow).max(LIMITS.boxes),
   projects: z.array(ProjectRow).max(LIMITS.projects),
   subscriptions: z.array(SubscriptionRow).max(LIMITS.subscriptions),
+  cost: CostStats,
 });
 export type UsageStats = z.infer<typeof UsageStats>;

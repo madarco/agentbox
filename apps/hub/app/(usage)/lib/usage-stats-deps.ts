@@ -17,6 +17,13 @@ export function hubUsageStatsDeps(scope: TenantFilter): UsageStatsDeps {
     ...(backend
       ? {
           prDetails: () => backend.prDetails(),
+          accountPlans: async () => {
+            const out: Record<string, string> = {};
+            for (const a of (await backend.listAccounts()).accounts) {
+              if (a.identity?.plan) out[`${a.agent}/${a.id}`] = a.identity.plan;
+            }
+            return out;
+          },
           managerTitles: async () => {
             const out: Record<string, string> = {};
             for (const m of await backend.listManagers()) {
