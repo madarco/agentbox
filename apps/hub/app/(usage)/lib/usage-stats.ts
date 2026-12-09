@@ -591,7 +591,16 @@ export async function computeUsageStats(
   }
 
   // A manager with no readable title still groups its boxes, under a generic name.
-  const sessionTitles = deps.managerTitles ? await deps.managerTitles().catch(() => null) : null;
+  // Read only when a box of this tenant names a manager, and only those titles kept: the
+  // manager listing probes processes, and holds every workspace's managers.
+  const managerIds = new Set(
+    [...boxes.values()].flatMap((b) => (b.managerId ? [b.managerId] : [])),
+  );
+  const allTitles =
+    deps.managerTitles && managerIds.size > 0 ? await deps.managerTitles().catch(() => null) : null;
+  const sessionTitles = allTitles
+    ? Object.fromEntries(Object.entries(allTitles).filter(([id]) => managerIds.has(id)))
+    : null;
 
   // Live counters only make sense for a window that reaches today.
   const live = q.until >= dayKey(now, tz);

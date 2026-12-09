@@ -344,8 +344,8 @@ export function Lanes({
       groupLanes(lanes, {
         project: (l) => groupOf?.(l).project ?? null,
         manager: (l) => groupOf?.(l).manager ?? null,
-        // Hours ago: the oldest start first.
-        start: (l) => -laneFrom(l),
+        // Newest activity first, as buildLanes orders them: groups by their newest box.
+        start: (l) => -l.last,
       }),
     [lanes, groupOf],
   );
@@ -566,6 +566,7 @@ export function Lanes({
                     rx="5"
                     fill={`url(#${hatch})`}
                     stroke="hsl(var(--border))"
+                    onMouseLeave={() => setCard(null)}
                     onMouseMove={(ev) =>
                       showCard(
                         ev,
@@ -664,6 +665,7 @@ export function Lanes({
                       fill={SEG_COLOR[k]}
                       opacity={run ? 0.9 : 0.55}
                       onMouseMove={(ev) => segCard(l, f, e, k, ev)}
+                      onMouseLeave={() => setCard(null)}
                     />
                   );
                 })}
@@ -727,7 +729,7 @@ export function Lanes({
         <div
           className="pointer-events-none absolute z-10 w-max max-w-[320px] rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-md"
           style={{
-            left: Math.min(Math.max(card.left + 14, 0), w - 300),
+            left: Math.max(0, Math.min(card.left + 14, w - 320)),
             top: card.top + 16,
           }}
         >

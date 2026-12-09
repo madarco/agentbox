@@ -67,7 +67,13 @@ describe('toShare', () => {
     });
     // Its project and manager session, as numbers only.
     expect(first.group).toEqual([expect.any(Number), expect.any(Number)]);
-    expect(Object.keys(first).sort()).toEqual(['agent', 'group', 'intervals', 'merged', 'provider']);
+    expect(Object.keys(first).sort()).toEqual([
+      'agent',
+      'group',
+      'intervals',
+      'merged',
+      'provider',
+    ]);
     expect(Object.keys(share.sessions[0]!).sort()).toEqual([
       'agent',
       'boxes',

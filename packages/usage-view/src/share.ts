@@ -101,13 +101,13 @@ export function toShare(stats: UsageStats, name?: string): UsageShare {
   if (name !== undefined && !SHARE_NAME_RE.test(name)) throw new Error(`invalid name: ${name}`);
   // Projects and manager sessions as 1, 2, … in order of appearance: the grouping
   // without the names. 0 is none.
+  // Numbered per day, as the page groups one day at a time: a day has at most
+  // SHARE_LIMITS.lanes lanes, so its numbers never pass the schema's bound.
   const days = busiestDays(stats.gantt);
-  const projects = new Map<string, number>();
-  const managers = new Map<string, number>();
   const number = (m: Map<string, number>, k: string | null | undefined): number => {
     if (!k) return 0;
     if (!m.has(k)) m.set(k, m.size + 1);
-    return Math.min(m.get(k)!, SHARE_LIMITS.lanes);
+    return m.get(k)!;
   };
   const grouped = days.some((g) => g.lanes.some((l) => l.project !== null || l.manager !== null));
   return UsageShare.parse({
@@ -126,28 +126,32 @@ export function toShare(stats: UsageStats, name?: string): UsageShare {
     daily: fitDaily(encodeDaily(stats.daily.slice(-SHARE_LIMITS.dailyDays), stats.range.since)),
     wall: fitWall(encodeWall(stats.wall, stats.range.since)),
     streaks: stats.streaks,
-    gantt: days.map((g) => ({
-      date: g.date,
-      // The busiest lanes, back in the order they started.
-      lanes: [...g.lanes]
-        .sort((a, b) => laneHours(b) - laneHours(a))
-        .slice(0, SHARE_LIMITS.lanes)
-        .sort((a, b) => a.intervals[0]![0] - b.intervals[0]![0])
-        .map((l) => ({
-          agent: l.agent,
-          provider: l.provider,
-          intervals: fitIntervals(l.intervals, SHARE_LIMITS.intervalsPerLane),
-          merged: l.pr !== null,
-          ...(grouped
-            ? {
-                group: [number(projects, l.project), number(managers, l.manager?.id)] as [
-                  number,
-                  number,
-                ],
-              }
-            : {}),
-        })),
-    })),
+    gantt: days.map((g) => {
+      const projects = new Map<string, number>();
+      const managers = new Map<string, number>();
+      return {
+        date: g.date,
+        // The busiest lanes, back in the order they started.
+        lanes: [...g.lanes]
+          .sort((a, b) => laneHours(b) - laneHours(a))
+          .slice(0, SHARE_LIMITS.lanes)
+          .sort((a, b) => a.intervals[0]![0] - b.intervals[0]![0])
+          .map((l) => ({
+            agent: l.agent,
+            provider: l.provider,
+            intervals: fitIntervals(l.intervals, SHARE_LIMITS.intervalsPerLane),
+            merged: l.pr !== null,
+            ...(grouped
+              ? {
+                  group: [number(projects, l.project), number(managers, l.manager?.id)] as [
+                    number,
+                    number,
+                  ],
+                }
+              : {}),
+          })),
+      };
+    }),
     sessions: stats.sessions.slice(0, SHARE_LIMITS.sessions).map((s) => ({
       agent: s.agent,
       provider: s.provider,

@@ -316,8 +316,8 @@ export const LaneStats = z.strictObject({
   project: name.nullable(),
   /** The manager session that made the box, with its title when the hub has one. */
   manager: z.strictObject({ id: name, title: name.nullable() }).nullable(),
-  /** Tokens the box used that day. */
-  tokens: tokens,
+  /** Tokens recorded while the lane ran; null with no box (a host session's are not split out). */
+  tokens: tokens.nullable(),
 });
 export type LaneShare = z.infer<typeof LaneShare>;
 export type LaneStats = z.infer<typeof LaneStats>;
