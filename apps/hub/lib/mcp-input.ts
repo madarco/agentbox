@@ -23,9 +23,24 @@ const converter = new ZodToJsonSchemaConverter();
 export function procedureInput<P extends ObjectInputProcedure>(
   procedure: P,
 ): (field: InputFields<P>, own?: JsonSchemaFields) => JsonSchemaFields {
-  const shape = (procedure['~orpc'].inputSchema as z.ZodObject).shape;
+  return schemaInput(procedure['~orpc'].inputSchema as z.ZodObject) as (
+    field: InputFields<P>,
+    own?: JsonSchemaFields,
+  ) => JsonSchemaFields;
+}
+
+/**
+ * {@link procedureInput} for a contract object schema that is one field of a
+ * procedure's input (a REST body such as `createBoxSchema`).
+ */
+export function schemaInput<S extends z.ZodRawShape>(
+  object: z.ZodObject<S>,
+): (field: Extract<keyof S, string>, own?: JsonSchemaFields) => JsonSchemaFields {
+  const shape = object.shape;
   return (field, own = {}) => {
-    const [, schema] = converter.convert(shape[field] as z.ZodType, { strategy: 'input' });
+    const [, schema] = converter.convert(shape[field] as unknown as z.ZodType, {
+      strategy: 'input',
+    });
     return { ...(schema as JsonSchemaFields), ...own };
   };
 }

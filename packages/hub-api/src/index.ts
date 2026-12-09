@@ -13,6 +13,7 @@ import { usageContract } from './usage.js';
 import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
 import { mcpContract } from './mcp.js';
+import { mcpClientsContract } from './mcp-clients.js';
 import { systemContract } from './system.js';
 import { managersContract, tasksContract, workspacesContract } from './workspaces.js';
 
@@ -26,6 +27,7 @@ export const hubApiContract = {
   usage: usageContract,
   skills: skillsContract,
   mcp: mcpContract,
+  mcpClients: mcpClientsContract,
   projects: projectsContract,
   iam: iamContract,
   user: userContract,
@@ -41,6 +43,7 @@ export type HubApiContract = typeof hubApiContract;
 export { hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
 export * from './history.js';
 export * from './usage.js';
+export * from './mcp-clients.js';
 export {
   API_ERROR_STATUS,
   apiError,

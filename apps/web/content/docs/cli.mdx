@@ -469,6 +469,30 @@ claude mcp add agentbox -- agentbox mcp
 codex mcp add agentbox -- agentbox mcp
 ```
 
+### Boxes for agents on your PC (MCP)
+
+A client connected to the hub's own MCP server (`agentbox mcp`, or `POST /api/mcp` with a hub
+credential) also gets tools to launch and drive boxes on that hub: the local one, or the control
+box `agentbox mcp` points at. Each tool calls the same `/api/v1` route the CLI and the web UI use,
+with your credential's role, person and organization, so it can do exactly what that credential can
+do over REST and nothing more. A box you create this way is yours, as one from `agentbox create`
+is.
+
+| Tool                                               | What it does                                                                                                                                           |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `boxes_list`                                       | Boxes, newest activity first: id, name, state, provider, agent state, project, branch, owner (`project`, `state`, `limit`).                            |
+| `box_get`                                          | One box in full, as `GET /api/v1/boxes/{id}` returns it. `box` is an id, a unique id prefix or a name.                                                 |
+| `projects_list`                                    | The projects boxes can be built from, with the `projectId` that `box_create` takes.                                                                    |
+| `box_create`                                       | Starts a build from `projectId` or `repoUrl` with `agent` (`none` for a plain box), plus `provider`, `name`, `prompt`, `fromBranch`. Returns a job id. |
+| `job_get`                                          | A create job: status, steps, the box id once built, the error when it failed.                                                                          |
+| `box_start`, `box_stop`, `box_pause`, `box_resume` | Change a box's state.                                                                                                                                  |
+| `approvals_list`                                   | What boxes are waiting on a person for. Read only: answer them in the hub, the tray or the CLI.                                                        |
+
+There is no destroy tool. A create whose project carries files from a PC (`carry:` in
+`agentbox.yaml`) needs that decision from a person, so it fails from MCP; the job says why.
+An agent on another computer, a bot or claude.ai connects to the same server over OAuth instead, signing in as you; see [Connect agents to the hub](/docs/mcp-clients). Agents in a box never get these tools: `agentbox-ctl mcp` serves the history, memory and skills
+tools only, so a box cannot start other boxes.
+
 ### Library servers the hub calls (`mcp login`, `mcp test`)
 
 For an MCP server in the hub's library with placement `hub` (see [MCP servers](/docs/mcp-servers)):

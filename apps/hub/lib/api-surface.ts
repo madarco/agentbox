@@ -45,6 +45,15 @@ export const API_PUBLIC = new Set([
   '/api/v1/mcp/oauth/callback',
 ]);
 
+/**
+ * The OAuth authorization server for MCP clients (app/(mcp-clients)/): the
+ * metadata, registration, token and revocation endpoints. They take no cookie
+ * and no hub credential (the client authenticates with its code, PKCE verifier
+ * or refresh token), so the gate's matcher leaves them out, as it does
+ * `/api/auth`. The consent page (`/oauth/authorize`) is a normal gated page.
+ */
+export const OAUTH_UNGATED_PREFIXES = ['/api/oauth/', '/.well-known/'] as const;
+
 export function isApiSurface(pathname: string): boolean {
   return (
     pathname.startsWith(API_PREFIX) ||

@@ -79,6 +79,11 @@ declare global {
   // Agent memory versions (docs/agent-history-plan.md, Phase 4), in history.db.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_MEMORY: MemoryService | undefined;
+  // MCP clients approved over OAuth (app/(mcp-clients)/), set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MCP_GRANTS:
+    | import('./app/(mcp-clients)/lib/grants').McpGrantService
+    | undefined;
   // The MCP server for hub-credential callers (`POST /api/mcp`), set by the
   // custom server; boxes reach the same server through the relay.
   // eslint-disable-next-line no-var
@@ -86,7 +91,12 @@ declare global {
     | {
         handle(
           message: unknown,
-          opts?: { skillBytes?: boolean; tenant?: import('@agentbox/core').TenantScope },
+          opts?: {
+            skillBytes?: boolean;
+            tenant?: import('@agentbox/core').TenantScope;
+            rpc?: import('./lib/mcp-server').McpRpc;
+            grantScopes?: readonly string[];
+          },
         ): Promise<unknown>;
       }
     | undefined;

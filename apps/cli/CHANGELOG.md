@@ -13,6 +13,8 @@ CLI, not the raw commits.
 
 ### Added
 
+- **Agents can launch and drive boxes over MCP.** The hub's MCP server (`agentbox mcp`, `POST /api/mcp`) gains `boxes_list`, `box_get`, `projects_list`, `box_create`, `job_get`, `box_start`/`stop`/`pause`/`resume` and `approvals_list`, each running the same `/api/v1` route with your role; agents inside boxes do not get them.
+- **Connect any MCP client to the hub over OAuth.** `claude mcp add --transport http agentbox https://<hub>/api/mcp` (or Codex, OpenClaw, claude.ai) opens the hub, you sign in and allow it with chosen scopes, and it acts as you; Settings > MCP clients lists and revokes them.
 - **A team on one hub.** On a deployed hub with users, every box, job, approval, manager and device belongs to a person. `agentbox create --owner <user-id|email>` (and `agentbox <agent> --owner`) builds a box for another member; members work on any box, but only its owner attaches. `agentbox assign <box> [--to <user-id>]` moves a box to a new owner, detaching whoever was attached, and `ls` gains an OWNER column.
 - **Each owner's own context in their boxes.** A box runs on its owner's subscriptions (custody slots per person; `credentials use --global` sets your own default), commits and opens PRs as its owner (GitHub App or the owner's git identity, set with `agentbox hub git-identity`), and uses its owner's skills and history.
 - **Tasks for someone else.** `agentbox tasks add --for <member>` puts a task on another person's list. Their manager runs it as them, and the timeline names who added it.

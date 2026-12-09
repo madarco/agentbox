@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { McpServerDef } from '@agentbox/core';
 import { executeHostReachAction } from '../src/daemon.js';
 import { PendingPrompts, PromptSubscribers } from '../src/prompts.js';
@@ -126,7 +126,8 @@ describe('mcp.pc.cancel on the PC', () => {
       closeBox: async () => 0,
     } as unknown as PcMcpHost;
     const running = executeHostReachAction(action({ id: 'run-1' }), deps(host));
-    await new Promise((r) => setTimeout(r, 10));
+    // Wait for the action to reach the handler: a fixed sleep raced it on slow CI runners.
+    await vi.waitFor(() => expect(sawSignal).toBeDefined());
     // Another box cannot cancel it.
     await executeHostReachAction(
       action({ id: 'c0', boxId: 'other', method: 'mcp.pc.cancel', params: { actionId: 'run-1' } }),

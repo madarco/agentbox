@@ -23,6 +23,8 @@ DELETE /api/v1/teams/:id/members/:userId                          admin
 DELETE /api/v1/usage/share/:id                                    admin
 DELETE /api/v1/workspaces/:id                                     admin
 DELETE /api/v1/workspaces/:id/tasks/:taskId                       admin
+GET    /.well-known/oauth-authorization-server/:path*             outside-gate
+GET    /.well-known/oauth-protected-resource/:path*               outside-gate
 GET    /:path*                                                    member
 GET    /api/auth/:all*                                            outside-gate
 GET    /api/events                                                member
@@ -84,6 +86,7 @@ GET    /api/v1/jobs/:id                                           member
 GET    /api/v1/jobs/:id/logs                                      member
 GET    /api/v1/managers                                           member
 GET    /api/v1/managers/:id                                       member
+GET    /api/v1/mcp-clients                                        member
 GET    /api/v1/mcp-status                                         member
 GET    /api/v1/mcp/machines/:id/compare                           member
 GET    /api/v1/mcp/oauth/callback                                 public
@@ -158,6 +161,9 @@ PATCH  /api/v1/teams/:id                                          admin
 POST   /:path*                                                    admin
 POST   /api/auth/:all*                                            outside-gate
 POST   /api/mcp                                                   member
+POST   /api/oauth/register                                        outside-gate
+POST   /api/oauth/revoke                                          outside-gate
+POST   /api/oauth/token                                           outside-gate
 POST   /api/rpc/:rest*                                            admin
 POST   /api/v1/accounts                                           member
 POST   /api/v1/accounts/:agent/:id/login                          member
@@ -212,6 +218,9 @@ POST   /api/v1/managers/:id/pin                                   member
 POST   /api/v1/managers/:id/resume                                member
 POST   /api/v1/managers/:id/stop                                  member
 POST   /api/v1/managers/detect                                    member
+POST   /api/v1/mcp-clients/:id/revoke                             member
+POST   /api/v1/mcp-clients/authorize                              member
+POST   /api/v1/mcp-clients/authorize/check                        member
 POST   /api/v1/mcp/machines/:id/pull                              admin
 POST   /api/v1/mcp/machines/:id/send                              admin
 POST   /api/v1/mcp/requests                                       member
