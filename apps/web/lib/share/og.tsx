@@ -4,7 +4,7 @@ import { hoursSaved } from '@agentbox/usage-view';
 import type { AgentId, ProviderId, UsageShare } from '@agentbox/usage-view';
 import { OG, boxMark, loadOgFonts } from '@/lib/og';
 import { SPEEDUP_LABEL, TAGLINE, dayMonth, hasSaving, num, shareTitle } from './format';
-import { axisTop, dailySeries, slotLayout } from './og-series';
+import { AXIS_W, ROW_GAP, axisTop, barWidth, chartLayout, dailySeries } from './og-series';
 import type { DailySeries } from './og-series';
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
@@ -145,10 +145,9 @@ const compact = (v: number): string =>
   v < 1_000_000 ? num(v) : `${(Math.floor(v / 100_000) / 10).toFixed(1)}M`;
 
 const W = 1072;
-const LEFT_W = 380;
-const CHART_W = 652;
 const CHART_H = 250;
-const AXIS_W = 30;
+/** A narrow chart (a short window) is shorter too, so its stacked title and legend fit. */
+const NARROW_CHART_H = 200;
 
 /** A big number over a small label that says what it counts. */
 function Headline({
@@ -201,8 +200,8 @@ function Headline({
   );
 }
 
-/** The chart's y for a count: the baseline is CHART_H, the top a few pixels down. */
-const yOf = (v: number, top: number): number => CHART_H - (v / top) * (CHART_H - 6);
+/** The chart's y for a count: the baseline is `h`, the top a few pixels down. */
+const yOf = (v: number, top: number, h: number): number => h - (v / top) * (h - 6);
 
 /** A sliver for a day with no activity, so the timeline still reads as days. */
 const EMPTY_H = 3;
@@ -212,17 +211,17 @@ const EMPTY_H = 3;
  * hours), with a tick at the most at once. A plain function, not a component: satori
  * serializes <svg> children as they are and does not render components inside it.
  */
-function atOnceChart(s: DailySeries): ReactElement {
-  const plotW = CHART_W - AXIS_W;
-  const { step, left } = slotLayout(s.bars.length, plotW);
+function atOnceChart(s: DailySeries, CHART_H: number): ReactElement {
+  const { plotW, step, chartW } = chartLayout(s.bars.length);
+  const bar = barWidth(step);
+  // The gap between stacked segments.
   const gap = step > 8 ? 2 : step > 3 ? 1 : 0;
-  const bar = Math.max(1, step - Math.max(gap, Math.min(10, step * 0.22)));
   const { top, grid } = axisTop(s.maxPeak);
-  const y = (v: number): number => yOf(v, top);
+  const y = (v: number): number => yOf(v, top, CHART_H);
   const lines: number[] = [];
   for (let v = 0; v <= top; v += grid) lines.push(v);
   return (
-    <svg width={CHART_W} height={CHART_H} viewBox={`0 0 ${CHART_W} ${CHART_H}`}>
+    <svg width={chartW} height={CHART_H} viewBox={`0 0 ${chartW} ${CHART_H}`}>
       {lines.map((v) => (
         <rect
           key={`g${v}`}
@@ -234,7 +233,7 @@ function atOnceChart(s: DailySeries): ReactElement {
         />
       ))}
       {s.bars.map((b, i) => {
-        const x = AXIS_W + left + i * step + (step - bar) / 2;
+        const x = AXIS_W + i * step + (step - bar) / 2;
         if (b.peak === 0 || b.wall <= 0)
           return (
             <rect
@@ -280,7 +279,7 @@ function atOnceChart(s: DailySeries): ReactElement {
  * The top and 0 of the axis, each centred on its gridline (satori draws no SVG text,
  * so these are positioned divs over the chart).
  */
-function Axis({ peak }: { peak: number }) {
+function Axis({ peak, height }: { peak: number; height: number }) {
   const { top } = axisTop(peak);
   const label = (v: number) => (
     <div
@@ -289,7 +288,7 @@ function Axis({ peak }: { peak: number }) {
         display: 'flex',
         position: 'absolute',
         left: 0,
-        top: yOf(v, top) - 10,
+        top: yOf(v, top, height) - 10,
         height: 20,
         alignItems: 'center',
         fontFamily: mono,
@@ -301,16 +300,18 @@ function Axis({ peak }: { peak: number }) {
     </div>
   );
   return (
-    <div style={{ display: 'flex', position: 'absolute', left: 0, top: 0, height: CHART_H }}>
+    <div style={{ display: 'flex', position: 'absolute', left: 0, top: 0, height }}>
       {label(top)}
       {label(0)}
     </div>
   );
 }
 
-function Legend({ agents }: { agents: AgentId[] }) {
+/** Compact: smaller type and no "most" entry, for a narrow chart. */
+function Legend({ agents, compact }: { agents: AgentId[]; compact: boolean }) {
+  const size = compact ? 15 : 17;
   return (
-    <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', alignItems: 'center' }}>
       {agents.map((a) => (
         <div key={a} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div
@@ -322,12 +323,12 @@ function Legend({ agents }: { agents: AgentId[] }) {
               backgroundColor: AGENT_COLOR[a],
             }}
           />
-          <div style={{ display: 'flex', fontFamily: mono, fontSize: 17, color: OG.muted }}>
+          <div style={{ display: 'flex', fontFamily: mono, fontSize: size, color: OG.muted }}>
             {a}
           </div>
         </div>
       ))}
-      {agents.length > 0 && (
+      {agents.length > 0 && !compact && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <div
             style={{
@@ -350,6 +351,12 @@ function Legend({ agents }: { agents: AgentId[] }) {
 function OgCard({ share }: { share: UsageShare }) {
   const h = share.hero;
   const s = dailySeries(share);
+  const layout = chartLayout(s.bars.length);
+  // Under about 4 days the chart is narrow: its title shortens and stacks, the numbers
+  // sit side by side in the width it leaves.
+  const narrow = layout.chartW < 400;
+  const wide = layout.leftW >= 520;
+  const chartH = narrow ? NARROW_CHART_H : CHART_H;
   const per =
     s.bucketDays === 1 ? 'per day' : s.bucketDays === 7 ? 'per week' : `per ${s.bucketDays} days`;
   const title = shareTitle(share);
@@ -431,20 +438,36 @@ function OgCard({ share }: { share: UsageShare }) {
         {title}
       </div>
 
-      <div style={{ display: 'flex', marginTop: 22, gap: 40 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', width: LEFT_W, gap: 26 }}>
-          <Headline {...big[0]!} width={LEFT_W} size={112} />
-          <Headline {...big[1]!} width={LEFT_W} size={76} />
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', width: CHART_W }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', marginBottom: 12 }}>
+      <div style={{ display: 'flex', marginTop: 22, gap: ROW_GAP }}>
+        {wide ? (
+          // A short window's narrow chart leaves room for the numbers side by side.
+          <div style={{ display: 'flex', width: layout.leftW, gap: 40, alignItems: 'flex-start' }}>
+            <Headline {...big[0]!} width={(layout.leftW - 40) / 2} size={112} />
+            <Headline {...big[1]!} width={(layout.leftW - 40) / 2} size={112} />
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', width: layout.leftW, gap: 26 }}>
+            <Headline {...big[0]!} width={layout.leftW} size={112} />
+            <Headline {...big[1]!} width={layout.leftW} size={76} />
+          </div>
+        )}
+        <div style={{ display: 'flex', flexDirection: 'column', width: layout.chartW }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: narrow ? 'column' : 'row',
+              alignItems: narrow ? 'flex-start' : 'baseline',
+              marginBottom: 12,
+            }}
+          >
             <div style={{ display: 'flex', fontSize: 22, fontWeight: 600, color: OG.ink }}>
-              {`Agents at once, ${per}`}
+              {narrow ? 'Agents at once' : `Agents at once, ${per}`}
             </div>
             <div
               style={{
                 display: 'flex',
-                marginLeft: 'auto',
+                marginLeft: narrow ? 0 : 'auto',
+                marginTop: narrow ? 4 : 0,
                 fontFamily: mono,
                 fontSize: 17,
                 color: OG.muted,
@@ -454,27 +477,29 @@ function OgCard({ share }: { share: UsageShare }) {
             </div>
           </div>
           <div style={{ display: 'flex', position: 'relative' }}>
-            <Axis peak={s.maxPeak} />
-            {atOnceChart(s)}
+            <Axis peak={s.maxPeak} height={chartH} />
+            {atOnceChart(s, chartH)}
           </div>
-          {s.firstDay && s.lastDay && s.firstDay !== s.lastDay ? (
+          {s.firstDay && s.lastDay ? (
             <div
               style={{
                 display: 'flex',
                 marginTop: 6,
-                marginLeft: AXIS_W + slotLayout(s.bars.length, CHART_W - AXIS_W).left,
-                marginRight: slotLayout(s.bars.length, CHART_W - AXIS_W).left,
+                marginLeft: AXIS_W,
+                justifyContent: s.firstDay === s.lastDay ? 'center' : 'flex-start',
                 fontFamily: mono,
                 fontSize: 15,
                 color: OG.muted,
               }}
             >
               <div style={{ display: 'flex' }}>{dayMonth(s.firstDay)}</div>
-              <div style={{ display: 'flex', marginLeft: 'auto' }}>{dayMonth(s.lastDay)}</div>
+              {s.firstDay !== s.lastDay ? (
+                <div style={{ display: 'flex', marginLeft: 'auto' }}>{dayMonth(s.lastDay)}</div>
+              ) : null}
             </div>
           ) : null}
-          <div style={{ display: 'flex', marginTop: 12, marginLeft: AXIS_W }}>
-            <Legend agents={s.agents} />
+          <div style={{ display: 'flex', marginTop: 12, marginLeft: narrow ? 0 : AXIS_W }}>
+            <Legend agents={s.agents} compact={narrow} />
           </div>
         </div>
       </div>

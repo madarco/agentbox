@@ -3,8 +3,15 @@ import type { AgentId, UsageShare } from '@agentbox/usage-view';
 
 /** At most this many bars: a long window is grouped into buckets of whole days. */
 export const MAX_BARS = 92;
-/** Widest slot a bar gets: two or three days stay bars, not slabs, centred in the chart. */
-export const MAX_SLOT_W = 46;
+/** The card's content row: the numbers on the left, the chart on the right. */
+export const ROW_W = 1072;
+export const ROW_GAP = 40;
+export const AXIS_W = 30;
+/** The plot at its widest (a long window) and narrowest (one day). */
+export const MAX_PLOT_W = 622;
+export const MIN_PLOT_W = 160;
+/** Width one day may take: a short window narrows the chart instead of leaving it half empty. */
+export const SLOT_W = 110;
 /** Agents named in the legend; the rest are summed as `other`. */
 const TOP_AGENTS = 3;
 
@@ -116,8 +123,24 @@ export function axisTop(peak: number): { top: number; grid: number } {
   return { top: Math.max(1, Math.ceil(peak / grid) * grid), grid };
 }
 
-/** Where the bars sit: slots as wide as the chart allows, up to MAX_SLOT_W, centred. */
-export function slotLayout(n: number, plotW: number): { step: number; left: number } {
-  const step = n > 0 ? Math.min(plotW / n, MAX_SLOT_W) : plotW;
-  return { step, left: (plotW - step * n) / 2 };
+/**
+ * The card's split for `n` bars. The bars always fill the plot: a long window gets the
+ * whole chart width, a short one a narrower chart (up to SLOT_W per day), and the width
+ * it frees goes to the numbers on the left.
+ */
+export function chartLayout(n: number): {
+  plotW: number;
+  step: number;
+  chartW: number;
+  leftW: number;
+} {
+  const plotW = Math.min(MAX_PLOT_W, Math.max(MIN_PLOT_W, n * SLOT_W));
+  const chartW = AXIS_W + plotW;
+  return { plotW, step: n > 0 ? plotW / n : plotW, chartW, leftW: ROW_W - ROW_GAP - chartW };
+}
+
+/** A bar in its slot: the gap between bars grows with the slot, up to 16 px. */
+export function barWidth(step: number): number {
+  const gap = step > 8 ? Math.min(16, Math.max(2, step * 0.16)) : step > 3 ? 1 : 0;
+  return Math.max(1, step - gap);
 }

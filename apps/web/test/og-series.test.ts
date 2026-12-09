@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { UsageShare, encodeDaily, toShare, usageFixture } from '@agentbox/usage-view';
 import type { DailyStats } from '@agentbox/usage-view';
-import { MAX_BARS, MAX_SLOT_W, axisTop, dailySeries, slotLayout } from '@/lib/share/og-series';
+import {
+  MAX_BARS,
+  MAX_PLOT_W,
+  MIN_PLOT_W,
+  ROW_GAP,
+  ROW_W,
+  SLOT_W,
+  axisTop,
+  barWidth,
+  chartLayout,
+  dailySeries,
+} from '@/lib/share/og-series';
 import { periodText, shareMeta } from '@/lib/share/format';
 
 const split = (h: number) => ({ tokens: 1000, agentHours: h, commits: 1 });
@@ -181,9 +192,21 @@ describe('the OG chart geometry', () => {
     expect(axisTop(37)).toEqual({ top: 40, grid: 8 });
   });
 
-  it('widens the bars as days drop, up to a cap, centred', () => {
-    expect(slotLayout(30, 600)).toEqual({ step: 20, left: 0 });
-    expect(slotLayout(2, 600)).toEqual({ step: MAX_SLOT_W, left: (600 - 2 * MAX_SLOT_W) / 2 });
+  it('fills the plot with the bars: a short window narrows the chart for the numbers', () => {
+    for (const n of [1, 2, 4, 7, 26, 62]) {
+      const l = chartLayout(n);
+      // The bars cover the whole plot, edge to edge: no empty margins.
+      expect(l.step * n).toBeCloseTo(l.plotW, 6);
+      expect(l.leftW + ROW_GAP + l.chartW).toBe(ROW_W);
+      expect(barWidth(l.step)).toBeGreaterThan(l.step * 0.8);
+    }
+    expect(chartLayout(1).plotW).toBe(MIN_PLOT_W);
+    expect(chartLayout(2).plotW).toBe(2 * SLOT_W);
+    expect(chartLayout(4).plotW).toBe(4 * SLOT_W);
+    expect(chartLayout(7).plotW).toBe(MAX_PLOT_W);
+    expect(chartLayout(26).plotW).toBe(MAX_PLOT_W);
+    // The width a short chart frees goes to the numbers.
+    expect(chartLayout(2).leftW).toBeGreaterThan(chartLayout(26).leftW + 300);
   });
 });
 
