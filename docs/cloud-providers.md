@@ -1774,6 +1774,19 @@ With a control box configured, cloud-box **management** runs on the control box
   (e2b/vercel/daytona) or flags `sshKeysMissing` for an SSH provider rather than
   failing opaquely later. This is why **`secrets.env` stays on the laptop too**: the
   provider credential is needed for that direct SDK IO.
+- **Web and VNC links of an adopted SSH-forward box (hetzner/DigitalOcean).** The
+  control box answers `/boxes/:id/web` and `/vnc` with a forward on its own
+  loopback, so the laptop resolves them itself (`boxLinksResolveOnThisMachine` in
+  `@agentbox/core`): `url`, `screen` and the `ls` links ask the laptop's hub, which
+  runs the cloud provider's own `resolveUrl` (an `ssh -O forward` over the box's
+  ControlMaster, re-aliased onto `<box>.localhost` / `vnc-<box>.localhost`).
+  Adoption gives the record the two Portless aliases and the payload's
+  `vncEnabled`. The box state and the VNC password still come from the control box
+  (`apps/hub/app/(boxes)/lib/adopted-links.ts`): the laptop may hold no token for
+  the box's cloud project, and the password exists only in the box and in the
+  control box's record, which hands it out in its own viewer URL. The laptop's hub
+  keeps it on the adopted record after the first click. The Box payload's
+  `sshForwardLinks` tells a client (the tray) to ask the hub on its own machine.
 
 ## 5. Known caveats
 

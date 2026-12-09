@@ -241,6 +241,9 @@ export interface Box {
   // VM it built. A PC reads it from its own hub to tell its boxes from adopted
   // control-box copies. Absent on the hosted plane.
   hostedHere?: boolean;
+  // The box's web/VNC URLs are SSH forwards on the resolving hub's loopback
+  // (hetzner, DO): a client on another machine resolves them through its own hub.
+  sshForwardLinks?: boolean;
   // The box opens in a native window on the hub's Mac (`POST /boxes/{id}/display`):
   // vz-macos and vz-omarchy. Absent for everything else.
   nativeScreen?: boolean;

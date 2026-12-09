@@ -102,6 +102,8 @@ const FIELDS_ADDED_SINCE: Record<string, Json> = {
     projectName: { type: 'string' },
     // vz-macos and vz-omarchy boxes (apple-vz plan Phase 4).
     nativeScreen: { type: 'boolean' },
+    // Web/VNC are SSH forwards, resolved on the client's machine (hetzner, DO).
+    sshForwardLinks: { type: 'boolean' },
     // The PC hub runs the box itself (local-hub-exception plan Phase 1).
     hostedHere: { type: 'boolean' },
     // A running vz box's memory (vz-memory-plan Phase 1).

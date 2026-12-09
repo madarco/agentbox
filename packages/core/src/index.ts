@@ -81,9 +81,17 @@ export {
   resolveCreatePersistent,
 } from './persistent.js';
 export type { HubOwned } from './box-ownership.js';
-export { boxOwningHubIsLocal, isDockerProvider, isVzProvider } from './box-ownership.js';
+export {
+  boxLinksResolveOnThisMachine,
+  boxOwningHubIsLocal,
+  isDockerProvider,
+  isSshForwardProvider,
+  isVzProvider,
+} from './box-ownership.js';
+export type { AdoptedLinkFacts } from './adopted-links.js';
+export { aliasesHeldByOthers, withAdoptedLinkFields } from './adopted-links.js';
 export type { BoxEndpoint, BoxEndpoints } from './endpoints.js';
-export { buildNoVncUrl, NOVNC_PORT } from './vnc.js';
+export { buildNoVncUrl, noVncPasswordOf, NOVNC_PORT } from './vnc.js';
 export type {
   AttachKind,
   AttachSpec,

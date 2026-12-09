@@ -1,5 +1,9 @@
 import { log } from '@clack/prompts';
-import { LEGACY_AGENT_STATUS_KEYS, type AgentStatusEntry } from '@agentbox/core';
+import {
+  LEGACY_AGENT_STATUS_KEYS,
+  isSshForwardProvider,
+  type AgentStatusEntry,
+} from '@agentbox/core';
 import { execa } from 'execa';
 import { findProjectRoot, projectBaseName } from '@agentbox/config';
 import { repoMatchKey } from '@agentbox/relay';
@@ -80,14 +84,22 @@ function middleTruncate(s: string, n: number): string {
  * still works. Both endpoints come off the hub's Box payload (Step 3), not a
  * client-side provider probe.
  */
-function urlCell(b: HubApiBox, stream: NodeJS.WriteStream, hub: HubLinkTarget | undefined): Cell {
+function urlCell(
+  b: HubApiBox,
+  stream: NodeJS.WriteStream,
+  hub: HubLinkTarget | undefined,
+  forwardLinks?: ForwardLinks,
+): Cell {
   const web = b.webUrl ?? undefined;
-  const vnc = vncLinkTarget(b, hub) ?? undefined;
+  const forward = forwardLinks ? forwardLinkTargets(b, forwardLinks.local, true) : null;
+  const vnc = (forward ? forward.vnc : vncLinkTarget(b, hub)) ?? undefined;
   // The DISPLAYED host is always a direct box URL — never the hub's own host,
   // which a minted `(VNC)` link points at.
   const primary = web ?? b.vncUrl ?? undefined;
   // ...but the CLICK may go somewhere else. See `webLinkTarget`.
-  const primaryHref = (web ? webLinkTarget(b, hub) : undefined) ?? primary;
+  const primaryHref = forward
+    ? (forward.web ?? undefined)
+    : ((web ? webLinkTarget(b, hub) : undefined) ?? primary);
 
   const parts: Cell[] = [];
   if (primary) {
@@ -97,7 +109,13 @@ function urlCell(b: HubApiBox, stream: NodeJS.WriteStream, hub: HubLinkTarget | 
     } catch {
       display = primary;
     }
-    parts.push({ text: hyperlink(display, primaryHref ?? primary, stream), width: display.length });
+    // A forward box with no hub here to resolve it: its recorded URL is a port on
+    // the control box's loopback, so print the host without a link.
+    const href = forward ? primaryHref : (primaryHref ?? primary);
+    parts.push({
+      text: href ? hyperlink(display, href, stream) : display,
+      width: display.length,
+    });
   }
   if (vnc && vnc !== primary) {
     const label = '(VNC)';
@@ -112,6 +130,61 @@ function urlCell(b: HubApiBox, stream: NodeJS.WriteStream, hub: HubLinkTarget | 
 }
 
 export type HubLinkTarget = NonNullable<HubListing['target']>;
+
+/** This machine's hub, and the boxes adopted into its state, for {@link forwardLinkTargets}. */
+export interface ForwardLinkHub {
+  target: Pick<HubLinkTarget, 'url' | 'apiKey'>;
+  /**
+   * Local record id by the control box's box id, and by `sandbox:<sandboxId>`:
+   * a re-adopt matched on the sandbox keeps the record's own id, which this
+   * machine's hub knows the box by.
+   */
+  adopted: ReadonlyMap<string, string>;
+}
+
+/** {@link ForwardLinkHub.adopted} from this machine's records. */
+export function adoptedIndex(
+  boxes: readonly { id: string; cloud?: { sandboxId?: string } }[],
+): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const b of boxes) {
+    index.set(b.id, b.id);
+    if (b.cloud?.sandboxId) index.set(`sandbox:${b.cloud.sandboxId}`, b.id);
+  }
+  return index;
+}
+
+/** Passed for a section listed by a control box on another machine; `local` may be absent. */
+interface ForwardLinks {
+  local?: ForwardLinkHub;
+}
+
+/**
+ * The link targets of an SSH-forward box (hetzner, DO) listed by a control box on
+ * another machine (`remoteSection`), or null for any other row (the usual
+ * targets apply). Its recorded URLs are ports
+ * on the control box's loopback, so both clicks go to THIS machine's hub, which
+ * opens its own forward: its `/boxes/:id/web` and `/vnc` redirects. Only for a
+ * box adopted here (that hub knows no other) and running; otherwise no link.
+ */
+export function forwardLinkTargets(
+  b: HubApiBox,
+  local: ForwardLinkHub | undefined,
+  remoteSection: boolean,
+): { web: string | null; vnc: string | null } | null {
+  if (!remoteSection) return null;
+  if (!(b.sshForwardLinks ?? isSshForwardProvider(b.provider))) return null;
+  const localId =
+    local?.adopted.get(b.id) ??
+    (b.sandboxId ? local?.adopted.get(`sandbox:${b.sandboxId}`) : undefined);
+  if (!local || localId === undefined || effectiveState(b) !== 'running') {
+    return { web: null, vnc: null };
+  }
+  const base = local.target.url.replace(/\/+$/, '');
+  const q = local.target.apiKey ? `?token=${encodeURIComponent(local.target.apiKey)}` : '';
+  const link = (kind: 'web' | 'vnc') => `${base}/boxes/${encodeURIComponent(localId)}/${kind}${q}`;
+  return { web: b.webUrl ? link('web') : null, vnc: b.vncEnabled === true ? link('vnc') : null };
+}
 
 /**
  * The `(VNC)` link target for a box: its static `vncUrl` when the payload has
@@ -470,7 +543,12 @@ export function ownerCell(b: Pick<HubApiBox, 'owner' | 'assignIncomplete'>): str
   return b.assignIncomplete ? `${name} (assign incomplete)` : name;
 }
 
-function renderTable(boxes: HubApiBox[], stream: NodeJS.WriteStream, hub?: HubLinkTarget): string {
+function renderTable(
+  boxes: HubApiBox[],
+  stream: NodeJS.WriteStream,
+  hub?: HubLinkTarget,
+  forwardLinks?: ForwardLinks,
+): string {
   const color = !!stream.isTTY && !process.env.NO_COLOR;
   // Only a hub with users names owners; a one-person hub keeps today's columns.
   const owners = boxes.some((b) => b.owner);
@@ -503,7 +581,7 @@ function renderTable(boxes: HubApiBox[], stream: NodeJS.WriteStream, hub?: HubLi
     plain(b.shellCount && b.shellCount > 0 ? String(b.shellCount) : '-'),
     plain(b.provider),
     ...(memory ? [plain(b.memory ? fmtMemoryShort(b.memory) : '-')] : []),
-    urlCell(b, stream, hub),
+    urlCell(b, stream, hub, forwardLinks),
   ]);
   const leadHeader = header.slice(0, projectCol).map(plain);
 
@@ -688,6 +766,27 @@ async function locallyIndexed(
   return withLocalIndices(boxes, local, (b) => localHub.has(b.hub.name));
 }
 
+/**
+ * This machine's hub, with the ids adopted into its state, when a control box
+ * elsewhere listed an SSH-forward box. Resolved on its own: the listing leaves
+ * this machine's hub out when it runs no box of its own, the usual case here.
+ */
+async function forwardLinkHub(listing: BoxListing): Promise<ForwardLinkHub | undefined> {
+  const wanted = listing.boxes.some(
+    (b) => b.hub.name !== 'local' && (b.sshForwardLinks ?? isSshForwardProvider(b.provider)),
+  );
+  if (!wanted) return undefined;
+  const { resolveHubTargets } = await import('../control-plane/hub-targets.js');
+  const entries = await resolveHubTargets().catch(() => []);
+  const here = entries.find((e) => e.name === 'local' && e.onThisMachine && e.token);
+  if (!here?.token) return undefined;
+  const state = await readState().catch(() => ({ boxes: [] }));
+  return {
+    target: { url: here.url, apiKey: here.token },
+    adopted: adoptedIndex(state.boxes),
+  };
+}
+
 /** The staleness footer for a listing served from the offline cache. */
 function staleNote(listing: HubListing): string {
   if (listing.stale !== true) return '';
@@ -714,16 +813,24 @@ async function buildListText(all: boolean, live: boolean): Promise<string> {
   const { boxes, projectRoot, scoped, listing } = await scopedBoxes(all, live);
   lastListing = listing;
   const indexed = await locallyIndexed(boxes, listing.sources);
+  const forwardLinks = await forwardLinkHub(listing);
   const [only] = listing.sources;
   // One hub: today's output, unchanged.
   const body =
     listing.sources.length === 1 && only
-      ? await renderSection(only, indexed, scoped, projectRoot)
+      ? await renderSection(only, indexed, scoped, projectRoot, false, forwardLinks)
       : (
           await Promise.all(
             listing.sources.map(async (source) => {
               const rows = indexed.filter((b) => b.hub.name === source.hub.name);
-              const section = await renderSection(source, rows, false, projectRoot, true);
+              const section = await renderSection(
+                source,
+                rows,
+                false,
+                projectRoot,
+                true,
+                forwardLinks,
+              );
               return `${sectionHeading(source)}\n${section}`;
             }),
           )
@@ -752,7 +859,10 @@ async function renderSection(
   scoped: boolean,
   projectRoot: string,
   inSection = false,
+  forwardLinks?: ForwardLinkHub,
 ): Promise<string> {
+  // Only a control box elsewhere answers with a loopback port that is not ours.
+  const links = source.hub.name === 'local' ? undefined : { local: forwardLinks };
   if (source.reason === 'unauthorized') return staleNote(source).trimStart();
   const note = staleNote(source);
   if (boxes.length === 0) {
@@ -762,7 +872,7 @@ async function renderSection(
     }
     return `no boxes — run \`agentbox create\` to make one${note}`;
   }
-  return renderTable(boxes, process.stdout, source.target) + note;
+  return renderTable(boxes, process.stdout, source.target, links) + note;
 }
 
 export const listCommand = withWatchOptions(

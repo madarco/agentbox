@@ -5,6 +5,7 @@ import { hasNativeScreen, hashProjectPath, repoKey } from '@agentbox/config';
 import {
   LEGACY_AGENT_STATUS_KEYS,
   boxOwningHubIsLocal,
+  isSshForwardProvider,
   normalizeLastAgent,
   ownerStampOf,
   registrationFromRecord,
@@ -269,6 +270,7 @@ export function mapBox(
         : undefined,
     hostedHere: boxOwningHubIsLocal(b),
     ...(hasNativeScreen(b.provider ?? 'docker') ? { nativeScreen: true } : {}),
+    ...(isSshForwardProvider(b.provider ?? 'docker') ? { sshForwardLinks: true } : {}),
     // The keyed map is the source; the five named fields below are its derived
     // projection, kept because the macOS tray decodes the three title keys BY
     // NAME (as optional strings, so dropping one would silently blank its box
@@ -390,6 +392,7 @@ export function mapRegistrationToBox(reg: BoxRegistration): Box {
     // The hub knows this box only through its registration (no record, so no
     // recorded plane to apply the ownership predicate to): it does not run it.
     hostedHere: false,
+    ...(isSshForwardProvider(reg.backend ?? 'docker') ? { sshForwardLinks: true } : {}),
     supportsBackup: findAgentSpec(reg.agent ?? '')?.stateBackup !== undefined ? true : undefined,
     task: reg.name,
     displayName: null,

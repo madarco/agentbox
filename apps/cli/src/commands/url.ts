@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { log } from '@clack/prompts';
-import type { BoxRecord } from '@agentbox/core';
+import { boxLinksResolveOnThisMachine, type BoxRecord } from '@agentbox/core';
 import {
   hostOpenCommand,
   readServiceUrlFields,
@@ -18,7 +18,12 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { boxUrlsResolveHere, withOwningHub } from '../control-plane/with-hub.js';
+import type { HubApiClient } from '../control-plane/hub-api-client.js';
+import {
+  boxUrlsResolveHere,
+  resolveLinkOnThisMachine,
+  withOwningHub,
+} from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -175,6 +180,18 @@ async function signInUrlViaProvider(box: BoxRecord, url: string): Promise<string
   }
 }
 
+/**
+ * The auto-start this command promises, on the box's owning hub. Notice on
+ * STDERR so `--print` stays pipeable while the side effect stays visible.
+ */
+async function startIfNotRunning(client: HubApiClient, box: BoxRecord): Promise<void> {
+  const b = await client.getBox(box.id);
+  if (b.state && b.state !== 'running') {
+    process.stderr.write(`box ${box.name} was ${b.state}; started it to resolve a live URL\n`);
+    await client.lifecycle(box.id, 'start');
+  }
+}
+
 export const urlCommand = new Command('url')
   .description(
     "Open a box's web app URL in the browser, even when no service declares `expose:` (auto-unpause/start)",
@@ -202,6 +219,20 @@ export const urlCommand = new Command('url')
       // computation the route does not express, so they fall through below.
       // So is a control box's docker box, whose URL only this machine can open
       // (see boxUrlsResolveHere).
+      // A hetzner/DO box a control box knows: the control box would answer with
+      // an SSH forward on ITS loopback, so the hub on this machine opens its own.
+      // `--ttl` does not apply to a forward (nothing is signed), so it is no reason
+      // to go to the control box.
+      if (!opts.loopback && boxLinksResolveOnThisMachine(box)) {
+        const resolved = await resolveLinkOnThisMachine(
+          (owner) => startIfNotRunning(owner, box),
+          (local) => local.webUrl(box.id),
+        );
+        if (resolved === undefined) return; // hub error; already reported
+        emitUrl(resolved.url, resolved.signInUrl, opts);
+        return;
+      }
+
       if (!opts.loopback && opts.ttl === undefined && !boxUrlsResolveHere(box)) {
         // Box-scoped, so it goes to the box's OWNING hub (withOwningHub); a plain
         // withHubClient would send a docker box's request to a configured remote

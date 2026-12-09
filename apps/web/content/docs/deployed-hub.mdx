@@ -1033,6 +1033,21 @@ agentbox hub adopt <box>
   [`url`](/docs/web-apps-and-tunnels) is a public HTTPS domain that works from anywhere regardless.
 </Callout>
 
+### Web app and desktop of a hetzner or DigitalOcean box
+
+A hetzner or DigitalOcean box serves its web app and desktop through an SSH forward, and a forward
+answers only on the machine that opened it. The control box's own answer (`http://127.0.0.1:<port>`)
+is a port on the control box. So these links are resolved on **your** machine instead, the same way
+as for a box your own hub built: `agentbox url`, `agentbox screen`, and the links in `agentbox ls`
+go to the hub on this machine, which opens a forward over the adopted box's SSH key and serves it at
+`https://<box>.localhost` (the desktop at `https://vnc-<box>.localhost`) through
+[Portless](/docs/web-apps-and-tunnels#same-url-inside--out). Without Portless the URL is the
+forward's `http://127.0.0.1:<port>` on your machine. Starting a stopped box still goes through the
+control box. The desktop's password comes from the control box on the first click and is kept in
+your machine's box record. A box nobody adopted on this machine yet is adopted by `url` and
+`screen` (by name, as above). A remote Docker box a control box built is not covered: your machine
+may not reach that engine.
+
 When the control box is unreachable, `ls` renders its last known boxes from a local cache and says so.
 
 ## What still needs your laptop
@@ -1041,7 +1056,7 @@ Every **box and fleet operation** goes through the hub's `/api/v1`: `create`, li
 
 What deliberately stays on your machine, and why:
 
-- **The direct IO plane.** `shell`, `attach`, `cp`, `download`, `code`, `open`, `url`, and `screen` talk to the box **from your laptop**, not through the hub. Moving them behind the hub (a uniform tunnel with hub-side SSH termination) is future work, explicitly out of scope for now. So these commands need your laptop up and reachable to the box. The exceptions are the things a **box** starts and that only your machine can answer — `agentbox-ctl cp` and [host tools](/docs/host-tools) — which the hub brokers back to you; see [copying between a box and your files](#copying-between-a-box-and-your-files).
+- **The direct IO plane.** `shell`, `attach`, `cp`, `download`, `code`, `open`, `url`, and `screen` talk to the box **from your laptop**, not through the hub (for `url` and `screen` on a hetzner or DigitalOcean box, through the hub on your laptop; see [web app and desktop](#web-app-and-desktop-of-a-hetzner-or-digitalocean-box)). Moving them behind the hub (a uniform tunnel with hub-side SSH termination) is future work, explicitly out of scope for now. So these commands need your laptop up and reachable to the box. The exceptions are the things a **box** starts and that only your machine can answer — `agentbox-ctl cp` and [host tools](/docs/host-tools) — which the hub brokers back to you; see [copying between a box and your files](#copying-between-a-box-and-your-files).
 - **Local adoption.** Because the IO plane is direct, the CLI still materializes a local box record (and pulls per-box SSH keys) so those commands can resolve a box. Adoption is re-sourced from `/api/v1` — it is a cache of the hub's truth, not a second source.
 - **`secrets.env` on both machines.** Your laptop needs the provider credentials to do direct SDK IO for **e2b / vercel / daytona** (`cp`, `attach`, `url`). So a provider login writes `~/.agentbox/secrets.env` **and** pushes the credential to the control box. This dual copy is intentional and temporary — it goes away when the IO plane moves behind the hub.
 - **The agent launchers' local foreground create.** `agentbox claude`/`codex`/`opencode` with **no** control box (or with a project checked out here) still build the box **inline** on your machine, then attach. `agentbox create` and the launchers' `--via-hub`/control-box path already go through `POST /api/v1/boxes`; only this one create-then-attach path stays inline, because converting it means moving the create + attach boundary behind the hub — the same out-of-scope IO plane. Everything else the launchers do (queued `-i` runs, cloud creates) is on `/api/v1`.
