@@ -37,8 +37,9 @@ const HELP = `pnpm e2e [options]   — pre-release e2e run (docs/release-e2e-pla
                        vz,vz-omarchy,vz-macos | all (default docker@mac). The vz targets
                        run only on an Apple silicon Mac and skip elsewhere. Opt-in, never
                        in "all": team@hetzner (S11: deploys a control box, uses the Linux
-                       test VM as a second person)
-  --scenarios <list>   s1..s12 (default all)
+                       test VM as a second person), remote@hetzner (S13: deploys a control
+                       box, runs the everyday box flows from this machine as its client)
+  --scenarios <list>   s1..s13 (default all)
   --plan               print what would run on each target (steps, skips and why), run nothing
   --reuse-bake         keep the previous run's bakes; S1 checks them instead of re-baking
   --no-build           reuse the last packed tarball instead of rebuilding

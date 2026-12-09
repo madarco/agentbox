@@ -9,7 +9,8 @@ export type TargetId =
   | 'vz'
   | 'vz-omarchy'
   | 'vz-macos'
-  | 'team@hetzner';
+  | 'team@hetzner'
+  | 'remote@hetzner';
 
 export interface Target {
   id: TargetId;
@@ -151,6 +152,20 @@ export const TARGETS: Record<TargetId, Target> = {
     maxBoxes: 1,
     optIn: true,
     scenarios: ['s11'],
+  },
+  // The everyday flows (web and VNC URLs, git, lifecycle, checkpoints, download)
+  // with the client on this Mac and the boxes built by a control box the run
+  // deploys (S13). A VPS per run, so opt-in.
+  'remote@hetzner': {
+    id: 'remote@hetzner',
+    slug: 'rh',
+    provider: 'hetzner',
+    providerArg: 'hetzner',
+    kind: 'cloud',
+    host: 'mac',
+    maxBoxes: 3,
+    optIn: true,
+    scenarios: ['s13'],
   },
 };
 

@@ -1,20 +1,34 @@
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { basename, join } from 'node:path';
-import { stringify } from 'yaml';
+  SSH_OPTS,
+  TEST_REPO_NAME,
+  asPerson,
+  controlBoxIds,
+  deleteSnapshot,
+  hcloudToken,
+  hetznerLeftovers,
+  hubApi,
+  hubApiOk,
+  hzList,
+  hzText,
+  inventory,
+  inventoryLine,
+  isControlBox,
+  serveTarball,
+  testAccount,
+  stopProcesses,
+  writeControlPlaneEnv,
+  writeScratchHome,
+  type ControlBoxIds,
+  type HubAuth as Auth,
+  type HubCall,
+  type HzResource,
+  type Inventory,
+} from '../lib/control-box.js';
 import { E2E_HUB_PORT, E2E_ROOT, REAL_HOME, REPO_ROOT, killStaleHub } from '../lib/env.js';
-import { ab, poll, run, sleep, stripAnsi, type RunOptions as ExecOptions } from '../lib/exec.js';
-import { readSecretsEnv } from '../lib/home.js';
+import { poll, run, stripAnsi } from '../lib/exec.js';
 import { VM_KEY, vmIp } from '../lib/linux.js';
 import { latestTarball } from '../lib/pack.js';
 import { progress, type Ctx, type ScenarioDef } from '../lib/runner.js';
@@ -36,26 +50,14 @@ const A_EMAIL = 'ada@example.com';
 const B_EMAIL = 'bob@example.com';
 const A_IDENTITY = { name: 'Ada E2E', email: 'ada-commits@example.com' };
 const B_IDENTITY = { name: 'Bob E2E', email: 'bob-commits@example.com' };
-// The non-LFS repo `hub-test-vm.sh testrepo` makes under the VM's GitHub account.
-const TEST_REPO_NAME = 'agentbox-hubtest';
 const VM_PROJECT = '~/projects/agentbox-hubtest';
 const VM_SCRIPT = join(REPO_ROOT, 'scripts', 'hub-test-vm.sh');
-const VM_DIR = join(REAL_HOME, '.agentbox', 'hub-test-vm');
-const HCLOUD = 'https://api.hetzner.cloud/v1';
 
 interface Person {
   home: string;
   port: number;
   cookie: string;
   userId: string;
-}
-
-/** Ids of every Hetzner resource that existed before the run. */
-interface Inventory {
-  servers: number[];
-  firewalls: number[];
-  images: number[];
-  sshKeys: number[];
 }
 
 interface S11Vars {
@@ -72,8 +74,10 @@ interface S11Vars {
   pids: number[];
   deployed: boolean;
   vmTouched: boolean;
-  /** The base snapshot the control box baked (its description), deleted at the end. */
-  bakedImage: string;
+  /** The control box's server and firewall, read right after the deploy. */
+  controlBox: ControlBoxIds;
+  /** The base snapshot the control box baked, deleted at the end. */
+  bakedImageId: number;
   vmDeviceToken: string;
   vmDeviceId: string;
   boxName: string;
@@ -91,86 +95,13 @@ function expect(cond: unknown, what: string): void {
   if (!cond) throw new Error(what);
 }
 
-function writeHome(home: string, port: number): void {
-  mkdirSync(join(home, '.agentbox'), { recursive: true, mode: 0o700 });
-  mkdirSync(join(home, 'tmux'), { recursive: true, mode: 0o700 });
-  writeFileSync(
-    join(home, '.agentbox', 'config.yaml'),
-    stringify({ schema: 1, relay: { port }, portless: { enabled: false } }),
-  );
-  writeFileSync(
-    join(home, '.agentbox', 'setup-complete.json'),
-    JSON.stringify({ completedAt: new Date().toISOString(), provider: 'hetzner' }),
-  );
-}
+const as = asPerson;
 
-/** Run the e2e CLI as A: A's HOME and relay port, no host GitHub token or claude login. */
-function as(p: { home: string; port: number }, args: string[], opts: ExecOptions = {}) {
-  return ab(args, {
-    ...opts,
-    env: {
-      HOME: p.home,
-      AGENTBOX_HOME: join(p.home, '.agentbox'),
-      AGENTBOX_RELAY_PORT: String(p.port),
-      TMUX_TMPDIR: join(p.home, 'tmux'),
-      ...opts.env,
-    },
-    unsetEnv: ['GH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', ...(opts.unsetEnv ?? [])],
-  });
-}
+const api = (ctx: Ctx, path: string, auth: Auth | null, init: HubCall = {}) =>
+  hubApi(v(ctx).hub, ctx.log, path, auth, init);
 
-type Auth = { cookie: string } | { bearer: string } | { apiKey: string; adminToken: string };
-
-async function api(
-  ctx: Ctx,
-  path: string,
-  auth: Auth | null,
-  init: { method?: string; body?: unknown; quiet?: boolean } = {},
-): Promise<{ status: number; body: unknown }> {
-  const hub = v(ctx).hub;
-  const headers: Record<string, string> = { origin: hub };
-  if (auth && 'cookie' in auth) headers['cookie'] = auth.cookie;
-  if (auth && 'bearer' in auth) headers['authorization'] = `Bearer ${auth.bearer}`;
-  if (auth && 'apiKey' in auth) {
-    headers['authorization'] = `Bearer ${auth.apiKey}`;
-    headers['x-agentbox-admin-token'] = auth.adminToken;
-  }
-  if (init.body !== undefined) headers['content-type'] = 'application/json';
-  const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
-  const res = await fetch(`${hub}${path}`, {
-    method,
-    headers,
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
-  });
-  const text = await res.text();
-  writeFileSync(
-    ctx.log,
-    `\n> ${method} ${path} -> ${String(res.status)}\n${init.quiet ? '(body not logged)' : text.slice(0, 2000)}\n`,
-    { flag: 'a' },
-  );
-  let body: unknown = text;
-  try {
-    body = text ? JSON.parse(text) : {};
-  } catch {
-    // not JSON
-  }
-  return { status: res.status, body };
-}
-
-async function apiOk<T>(
-  ctx: Ctx,
-  path: string,
-  auth: Auth | null,
-  init: { method?: string; body?: unknown; quiet?: boolean } = {},
-): Promise<T> {
-  const r = await api(ctx, path, auth, init);
-  if (r.status < 200 || r.status >= 300) {
-    throw new Error(
-      `${init.method ?? 'GET'} ${path} -> ${String(r.status)}: ${init.quiet ? '' : JSON.stringify(r.body).slice(0, 400)}`,
-    );
-  }
-  return r.body as T;
-}
+const apiOk = <T>(ctx: Ctx, path: string, auth: Auth | null, init: HubCall = {}) =>
+  hubApiOk<T>(v(ctx).hub, ctx.log, path, auth, init);
 
 const operator = (ctx: Ctx): Auth => ({ apiKey: v(ctx).apiKey, adminToken: v(ctx).adminToken });
 
@@ -198,125 +129,22 @@ async function linkSession(ctx: Ctx, email: string): Promise<{ cookie: string; u
   return { cookie, userId: me.user.id };
 }
 
-// ── Hetzner ──
-
-function hcloudToken(): string {
-  const t = readSecretsEnv().get('HCLOUD_TOKEN');
-  if (!t) throw new Error('no HCLOUD_TOKEN in ~/.agentbox/secrets.env');
-  return t;
-}
-
-async function hcloud<T>(path: string, method = 'GET'): Promise<{ status: number; body: T }> {
-  const res = await fetch(`${HCLOUD}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${hcloudToken()}` },
-  });
-  const text = await res.text();
-  return { status: res.status, body: (text ? JSON.parse(text) : {}) as T };
-}
-
-interface HzResource {
-  id: number;
-  name?: string;
-  description?: string;
-  created?: string;
-  labels?: Record<string, string>;
-  public_net?: { ipv4?: { ip?: string } };
-}
-
-async function hzList(
-  kind: 'servers' | 'firewalls' | 'images' | 'ssh_keys',
-): Promise<HzResource[]> {
-  const out: HzResource[] = [];
-  const extra = kind === 'images' ? '&type=snapshot' : '';
-  for (let page = 1; page < 20; page++) {
-    const r = await hcloud<Record<string, unknown>>(
-      `/${kind}?per_page=50&page=${String(page)}${extra}`,
-    );
-    if (r.status !== 200) throw new Error(`GET /${kind} -> ${String(r.status)}`);
-    const items = (r.body[kind] ?? []) as HzResource[];
-    out.push(...items);
-    const next = (r.body['meta'] as { pagination?: { next_page?: number | null } } | undefined)
-      ?.pagination?.next_page;
-    if (!next) break;
-  }
-  return out;
-}
-
-async function inventory(): Promise<Inventory> {
-  const [servers, firewalls, images, sshKeys] = await Promise.all([
-    hzList('servers'),
-    hzList('firewalls'),
-    hzList('images'),
-    hzList('ssh_keys'),
-  ]);
-  return {
-    servers: servers.map((x) => x.id),
-    firewalls: firewalls.map((x) => x.id),
-    images: images.map((x) => x.id),
-    sshKeys: sshKeys.map((x) => x.id),
-  };
-}
-
-/** What exists now and did not before the run, by kind. */
-async function newSince(before: Inventory): Promise<Record<string, HzResource[]>> {
-  const now = {
-    servers: await hzList('servers'),
-    firewalls: await hzList('firewalls'),
-    images: await hzList('images'),
-    sshKeys: await hzList('ssh_keys'),
-  };
-  return {
-    servers: now.servers.filter((x) => !before.servers.includes(x.id)),
-    firewalls: now.firewalls.filter((x) => !before.firewalls.includes(x.id)),
-    images: now.images.filter((x) => !before.images.includes(x.id)),
-    sshKeys: now.sshKeys.filter((x) => !before.sshKeys.includes(x.id)),
-  };
-}
-
-function describe(r: HzResource): string {
-  return `${String(r.id)} ${r.name ?? r.description ?? ''} ${JSON.stringify(r.labels ?? {})}`;
-}
-
 /**
- * The run's own resources among the new ones: the control box (its name and
- * labels), the box (named after the run), the bake's snapshot and throwaway
- * server. Anything else new was made by someone else sharing the account.
+ * The run's own resources among the new ones: the control box (by the ids its
+ * deploy recorded), the boxes (named after this scenario on this target, so
+ * another target's boxes in the same run are not taken for ours), the bake's
+ * snapshot (by id). Anything else new was made by someone else sharing the account.
  */
 function ours(ctx: Ctx, r: HzResource): boolean {
-  const deploy = deployRecord(ctx);
-  const text = `${r.name ?? ''} ${r.description ?? ''} ${JSON.stringify(r.labels ?? {})}`;
+  const vars = v(ctx);
   return (
-    text.includes(`e2e-${ctx.opts.runId}-`) ||
-    (deploy?.serverId !== undefined && r.id === deploy.serverId) ||
-    (deploy?.firewallId !== undefined && r.id === Number(deploy.firewallId)) ||
-    (v(ctx).bakedImage !== undefined && text.includes(v(ctx).bakedImage))
+    hzText(r).includes(ctx.box()) ||
+    isControlBox(vars.controlBox, r) ||
+    (Boolean(vars.bakedImageId) && r.id === vars.bakedImageId)
   );
 }
 
-function deployRecord(ctx: Ctx): { serverId?: number; firewallId?: number | string } | undefined {
-  const a = v(ctx).a;
-  if (!a) return undefined;
-  const f = join(a.home, '.agentbox', 'control-plane', 'deploy.json');
-  return existsSync(f)
-    ? (JSON.parse(readFileSync(f, 'utf8')) as { serverId?: number; firewallId?: number })
-    : undefined;
-}
-
 // ── The Linux VM (person B's computer) ──
-
-const SSH_OPTS = [
-  '-o',
-  'StrictHostKeyChecking=no',
-  '-o',
-  'UserKnownHostsFile=/dev/null',
-  '-o',
-  'ConnectTimeout=10',
-  '-o',
-  'LogLevel=ERROR',
-  '-o',
-  'ServerAliveInterval=15',
-];
 
 /** One command on the VM as `dev`. `quiet` keeps its output out of the step log. */
 function vm(
@@ -435,57 +263,8 @@ async function theBox(ctx: Ctx): Promise<ApiBox> {
   return box;
 }
 
-/** A tarball server on this Mac behind a Cloudflare quick tunnel; returns the tarball's URL. */
-async function serveTarball(ctx: Ctx, tarball: string): Promise<string> {
-  const dir = join(v(ctx).root, 'pkg');
-  mkdirSync(dir, { recursive: true });
-  copyFileSync(tarball, join(dir, basename(tarball)));
-  const log = (name: string) => openSync(join(v(ctx).root, name), 'a');
-  const server = spawn('python3', ['-m', 'http.server', String(PORT_PKG), '--bind', '127.0.0.1'], {
-    cwd: dir,
-    detached: true,
-    stdio: ['ignore', log('pkg-server.log'), log('pkg-server.log')],
-  });
-  server.unref();
-  const tunnelLog = join(v(ctx).root, 'tunnel.log');
-  const tunnel = spawn(
-    'cloudflared',
-    ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${String(PORT_PKG)}`],
-    { detached: true, stdio: ['ignore', log('tunnel.log'), log('tunnel.log')] },
-  );
-  tunnel.unref();
-  v(ctx).pids = [server.pid ?? 0, tunnel.pid ?? 0].filter((p) => p > 0);
-  const base = await poll(
-    'the quick tunnel URL',
-    async () =>
-      /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(
-        existsSync(tunnelLog) ? readFileSync(tunnelLog, 'utf8') : '',
-      )?.[0],
-    { timeoutMs: 60_000, intervalMs: 1000 },
-  );
-  const url = `${base}/${basename(tarball)}`;
-  // A fresh quick-tunnel name takes a moment to resolve.
-  await poll(
-    'the tarball through the tunnel',
-    async () => (await fetch(url, { method: 'HEAD' }).catch(() => null))?.ok,
-    { timeoutMs: 120_000, intervalMs: 3000 },
-  );
-  writeFileSync(ctx.log, `\ntarball served at ${url}\n`, { flag: 'a' });
-  return url;
-}
-
 function stopLocalProcesses(ctx: Ctx): void {
-  for (const pid of v(ctx).pids ?? []) {
-    try {
-      process.kill(-pid, 'SIGTERM');
-    } catch {
-      try {
-        process.kill(pid, 'SIGTERM');
-      } catch {
-        // already gone
-      }
-    }
-  }
+  stopProcesses(v(ctx).pids ?? []);
   v(ctx).pids = [];
 }
 
@@ -520,14 +299,8 @@ async function tearDown(ctx: Ctx): Promise<string[]> {
       );
     });
   }
-  if (vars.bakedImage) {
-    await attempt('delete the baked snapshot', async () => {
-      const img = (await hzList('images')).find((i) => i.description === vars.bakedImage);
-      if (img) {
-        const r = await hcloud(`/images/${String(img.id)}`, 'DELETE');
-        expect(r.status === 204 || r.status === 404, `DELETE image -> ${String(r.status)}`);
-      }
-    });
+  if (vars.bakedImageId) {
+    await attempt('delete the baked snapshot', () => deleteSnapshot(vars.bakedImageId));
   }
   if (vars.deployed && vars.a) {
     await attempt('hub destroy', async () => {
@@ -566,19 +339,8 @@ async function tearDown(ctx: Ctx): Promise<string[]> {
 }
 
 /** The run's own resources still on Hetzner (polled: a delete takes a moment to show). */
-async function leftovers(ctx: Ctx): Promise<{ ours: string[]; others: string[] }> {
-  const before = v(ctx).inventory;
-  let mine: string[] = [];
-  let others: string[] = [];
-  for (let i = 0; i < 24; i++) {
-    const fresh = await newSince(before);
-    const all = Object.entries(fresh).flatMap(([kind, xs]) => xs.map((x) => ({ kind, x })));
-    mine = all.filter(({ x }) => ours(ctx, x)).map(({ kind, x }) => `${kind} ${describe(x)}`);
-    others = all.filter(({ x }) => !ours(ctx, x)).map(({ kind, x }) => `${kind} ${describe(x)}`);
-    if (mine.length === 0) break;
-    await sleep(5000);
-  }
-  return { ours: mine, others };
+function leftovers(ctx: Ctx): Promise<{ ours: string[]; others: string[] }> {
+  return hetznerLeftovers(v(ctx).inventory, (r) => ours(ctx, r));
 }
 
 export const s11: ScenarioDef = {
@@ -612,15 +374,12 @@ export const s11: ScenarioDef = {
           adminToken: randomBytes(32).toString('hex'),
         };
         Object.assign(ctx.vars, vars);
-        writeHome(a.home, a.port);
+        writeScratchHome(a.home, a.port);
         killStaleHub(a.port, a.home);
 
         // What the account holds before the run, so the end can tell what the run left.
         v(ctx).inventory = await inventory();
-        const inv = v(ctx).inventory;
-        ctx.note(
-          `Hetzner before: ${String(inv.servers.length)} servers, ${String(inv.firewalls.length)} firewalls, ${String(inv.images.length)} snapshots, ${String(inv.sshKeys.length)} ssh keys`,
-        );
+        ctx.note(`Hetzner before: ${inventoryLine(v(ctx).inventory)}`);
 
         // Generated passwords live in 0600 files, deleted at teardown.
         const pw = (who: string) => {
@@ -628,40 +387,31 @@ export const s11: ScenarioDef = {
           writeFileSync(f, `${who}-${randomBytes(12).toString('hex')}`, { mode: 0o600 });
           return readFileSync(f, 'utf8');
         };
-        const ghToken = readFileSync(join(VM_DIR, 'gh-token'), 'utf8').trim();
-        expect(ghToken, `${VM_DIR}/gh-token is empty`);
-        const ghUser = (await (
-          await fetch('https://api.github.com/user', {
-            headers: { authorization: `Bearer ${ghToken}`, 'user-agent': 'agentbox-e2e' },
-          })
-        ).json()) as { login?: string };
-        expect(ghUser.login, "the VM's GitHub token names no account");
-        const ghOwner = ghUser.login ?? '';
+        const { token: ghToken, owner: ghOwner } = await testAccount();
         v(ctx).repo = `${ghOwner}/${TEST_REPO_NAME}`;
         // A's machine: the Hetzner key only, and the env `hub setup` would have written.
         writeFileSync(join(a.home, '.agentbox', 'secrets.env'), `HCLOUD_TOKEN=${hcloudToken()}\n`, {
           mode: 0o600,
         });
-        const cp = join(a.home, '.agentbox', 'control-plane');
-        mkdirSync(cp, { recursive: true, mode: 0o700 });
-        writeFileSync(
-          join(cp, 'control-plane.env'),
-          [
-            `GH_TOKEN=${ghToken}`,
-            `AGENTBOX_RELAY_ADMIN_TOKEN=${v(ctx).adminToken}`,
-            `AGENTBOX_HUB_API_KEY=${v(ctx).apiKey}`,
-            'AGENTBOX_HUB_PROFILE=hetzner',
-            'AGENTBOX_HUB_AUTH=on',
-            `BETTER_AUTH_SECRET=${randomBytes(32).toString('base64')}`,
-            `AGENTBOX_HUB_ADMIN_EMAIL=${A_EMAIL}`,
-            `AGENTBOX_HUB_ADMIN_PASSWORD=${pw('ada')}`,
-            '',
-          ].join('\n'),
-          { mode: 0o600 },
-        );
+        writeControlPlaneEnv(a.home, {
+          ghToken,
+          adminToken: v(ctx).adminToken,
+          apiKey: v(ctx).apiKey,
+          authSecret: randomBytes(32).toString('base64'),
+          adminEmail: A_EMAIL,
+          adminPassword: pw('ada'),
+        });
 
         const tarball = latestTarball();
-        const pkgUrl = await serveTarball(ctx, tarball);
+        const pkgUrl = await serveTarball({
+          root,
+          port: PORT_PKG,
+          tarball,
+          log: ctx.log,
+          onPids: (pids) => {
+            v(ctx).pids = pids;
+          },
+        });
         v(ctx).deployed = true;
         await as(a, ['hub', 'deploy', 'hetzner', '--package', pkgUrl, '--sign-in-links'], {
           log: ctx.log,
@@ -669,6 +419,8 @@ export const s11: ScenarioDef = {
         });
         // The VPS installed the package; the tunnel is no longer needed.
         stopLocalProcesses(ctx);
+        v(ctx).controlBox = controlBoxIds(a.home);
+        expect(v(ctx).controlBox.serverId, 'the deploy recorded no control box server id');
         const target = JSON.parse(
           (await as(a, ['hub', 'target', '--json'], { timeoutMs: 60_000 })).stdout,
         ) as { url: string; mode: string };
@@ -895,7 +647,7 @@ export const s11: ScenarioDef = {
           !v(ctx).inventory.images.includes(img?.id ?? -1),
           `the base ${String(desc)} existed before the run: the hub reused it instead of baking`,
         );
-        v(ctx).bakedImage = desc ?? '';
+        v(ctx).bakedImageId = img?.id ?? 0;
         ctx.note(`baked ${String(desc)} (snapshot ${String(img?.id)})`);
       },
     },
