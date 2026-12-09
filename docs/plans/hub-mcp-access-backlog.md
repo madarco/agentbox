@@ -20,6 +20,7 @@ section; strike an item through when it lands, with the PR.
 
 ## Box tools
 
+- A box created with `agent: "none"` reads back as `agent: "claude"` in `boxes_list`, `box_get` and `GET /api/v1/boxes/{id}` (and the web UI shows Claude Code), while its job says `none`. Pre-existing: the box view falls back to `claude` when the record has no agent (`app/(boxes)/lib/box-view.ts`, the `?? 'claude'` near line 225). Found by the Phase 1 live check; the view should say `none`/`shell`, as the job row does.
 - `box_prompt`: no route sends a prompt to a running box's agent. Needs
   `POST /boxes/{id}/agent/message` (the manager's `/managers/{id}/message` is the model:
   tmux paste, `409` when the agent is not reachable), then a tool over it.
