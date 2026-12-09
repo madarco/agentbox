@@ -60,9 +60,10 @@ import {
   sanitizeGitArgs,
   upstreamRef,
 } from '@agentbox/core';
-import type { CloudBackend, CloudHandle, Provider } from '@agentbox/core';
+import type { AgentId, CloudBackend, CloudHandle, DownloadKind, Provider } from '@agentbox/core';
 import {
   buildAgentDescriptors,
+  DEFAULT_ENV_PATTERNS,
   findBox,
   isSupportedApiVersion,
   pluginForProvider,
@@ -126,7 +127,7 @@ import {
   runGrantedTool,
   toolRequestsEnabled,
 } from './host-tools.js';
-import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
+import { canAutoApproveTransfer, downloadApprovalDetail } from './safe-transfer.js';
 import { recordAgents } from './registration-to-record.js';
 import { offerBrowserOpen, type BoxLinkOps } from './open-link.js';
 import type {
@@ -1424,6 +1425,23 @@ export interface CloudCpModule {
     boxSrc: string,
     hostDst: string,
   ): Promise<{ finalPath: string }>;
+  /** `download env` / `download config`: files by basename, gitignore or not. */
+  pullCloudFilesByName(
+    backend: CloudBackend,
+    handle: CloudHandle,
+    boxSrc: string,
+    hostDst: string,
+    patterns: readonly string[],
+  ): Promise<{ finalPath: string; files: string[] }>;
+  /**
+   * `download claude`: the agent's registered pull, run in the loader's module
+   * graph (this bundle's own agent registry is empty in the standalone relay).
+   */
+  pullAgentConfigFromCloudBox(
+    backend: CloudBackend,
+    handle: CloudHandle,
+    agent: AgentId,
+  ): Promise<{ newItems: string[] }>;
 }
 
 let cloudCpModule: CloudCpModule | undefined;
@@ -1674,28 +1692,28 @@ async function runCheckpointRpc(
   };
 }
 
+/** The env/config file sets, as `agentbox download env` / `download config` pick them. */
+function downloadPatterns(kind: DownloadKind): readonly string[] | undefined {
+  if (kind === 'env') return DEFAULT_ENV_PATTERNS;
+  if (kind === 'config') return ['agentbox.yaml'];
+  return undefined;
+}
+
 async function runDownloadRpc(
   action: HostAction,
   deps: CloudActionExecutorDeps,
 ): Promise<HostActionResult> {
   const params = (action.params ?? {}) as Partial<DownloadRpcParams>;
   const kind = parseDownloadKind(action.method);
-  // Only `workspace` lands cleanly on cloud today — env/config/claude live in
-  // per-agent volumes and aren't routed yet (Phase 6 follow-up; see backlog
-  // 2.2). Surface a clear error instead of pretending to succeed.
-  if (kind !== 'workspace') {
-    return {
-      exitCode: 1,
-      stdout: '',
-      stderr: `download.${kind} is not yet supported for cloud boxes (only download.workspace is)\n`,
-    };
-  }
+  // `claude` lands in this computer's ~/.claude, not in the project, so it
+  // needs no checkout here; the other three write into the project folder.
+  const intoProject = kind !== 'claude';
   // A host-reach download names THIS machine's checkout (`hostFolder`); a box
   // it has not adopted yet has no record, and is adopted only once approved.
   // Only that path insists the folder exists: a plain download recreates a
   // moved project folder, as it always has.
   const { record, base } = await hostReachBase(deps);
-  if (deps.hostFolder !== undefined && !existsSync(base)) {
+  if (intoProject && deps.hostFolder !== undefined && !existsSync(base)) {
     return {
       exitCode: 69,
       stdout: '',
@@ -1713,15 +1731,15 @@ async function runDownloadRpc(
       ? resolveHostPath(lookup.workspacePath, params.hostPath)
       : lookup.workspacePath;
   // Always asked, even under `box.autoApproveSafeHostActions`: the landing is
-  // the user's own project, and the box decides what overwrites it. Being
-  // "contained in the project folder" is exactly what makes it destructive.
+  // the user's own project (or ~/.claude), and the box decides what is written.
+  // Being "contained in the project folder" is exactly what makes it destructive.
   if (deps.prompts && deps.subscribers) {
     const verdict = await askCloudApproval(
       { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
       {
         kind: 'confirm',
         message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
-        detail: workspaceDownloadWarning(hostDst),
+        detail: downloadApprovalDetail(kind, hostDst),
         defaultAnswer: 'n',
         context: {
           command: action.method,
@@ -1759,6 +1777,37 @@ async function runDownloadRpc(
   const handle: CloudHandle = cloudHandleOf(resolved);
   const cp = await loadCloudCp();
   try {
+    if (kind === 'claude') {
+      const pulled = await cp.pullAgentConfigFromCloudBox(backend, handle, 'claude');
+      return {
+        exitCode: 0,
+        stdout:
+          pulled.newItems.length === 0
+            ? 'no new Claude extensions to download into ~/.claude\n'
+            : `downloaded ${String(pulled.newItems.length)} extension(s) into ~/.claude\n`,
+        stderr: '',
+      };
+    }
+    const patterns = downloadPatterns(kind);
+    if (patterns) {
+      const result = await cp.pullCloudFilesByName(
+        backend,
+        handle,
+        '/workspace',
+        hostDst,
+        patterns,
+      );
+      const noun = kind === 'env' ? 'env/config' : 'config';
+      return {
+        exitCode: 0,
+        stdout:
+          result.files.length === 0
+            ? `no ${noun} files to download into ${result.finalPath}\n`
+            : `downloaded ${String(result.files.length)} ${noun} file(s) into ${result.finalPath}\n` +
+              result.files.map((f) => `  ${f}\n`).join(''),
+        stderr: '',
+      };
+    }
     const result = await cp.pullCloudDirContents(backend, handle, '/workspace', hostDst);
     return { exitCode: 0, stdout: `${result.finalPath}\n`, stderr: '' };
   } catch (err) {

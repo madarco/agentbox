@@ -17,7 +17,7 @@ import {
   refreshCloudPreviewUrl,
   resolveHostPath,
 } from './host-actions.js';
-import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
+import { canAutoApproveTransfer, downloadApprovalDetail } from './safe-transfer.js';
 import { defaultBoxLinkOps } from './box-link-ops.js';
 import { offerBrowserOpen, type BoxLinkOps } from './open-link.js';
 import { HostActionQueue } from './host-action-queue.js';
@@ -2055,9 +2055,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       }
       if (
         hostReach &&
-        reg.kind === 'cloud' &&
-        isHostReachMethod(body.method) &&
-        !(await boxWorkspaceExistsHere(reg.boxId))
+        brokersToHostReach({
+          controlPlane: opts.controlPlane === true,
+          boxKind: reg.kind,
+          method: body.method,
+          workspaceHere: reg.kind === 'cloud' && (await boxWorkspaceExistsHere(reg.boxId)),
+        })
       ) {
         // A control box has neither the user's files nor a live checkout to
         // resolve them against, so it brokers instead of executing: park the
@@ -2145,7 +2148,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             exitCode: 69,
             stdout: '',
             stderr:
-              downloadUnreachableMessage(reg.name, reachReason, reg.originMachineLabel) + tried,
+              downloadUnreachableMessage(
+                reg.name,
+                reachReason,
+                reg.originMachineLabel,
+                parseDownloadKind(body.method),
+              ) + tried,
           });
           return;
         }
@@ -2349,10 +2357,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         const verdict = await askPrompt(prompts, subscribers, reg.boxId, {
           kind: 'confirm',
           message: `Allow download (${kind}) from ${reg.name}?`,
-          detail:
-            kind === 'workspace'
-              ? workspaceDownloadWarning(await boxWorkspacePath(reg.boxId))
-              : (params?.hostPath ?? '(default host location)'),
+          detail: downloadApprovalDetail(kind, await boxWorkspacePath(reg.boxId)),
           defaultAnswer: 'n',
           context: {
             command: body.method,
@@ -3675,16 +3680,38 @@ async function boxWorkspaceExistsHere(boxId: string): Promise<boolean> {
  * Methods a control box brokers to the machine that owns the box, rather than
  * running itself: the ones whose meaning is "do this where the user's project
  * lives". `cp` needs the files; `tool.*` needs the grants (a per-project file on
- * that machine) and the binaries they name.
+ * that machine) and the binaries they name; every `download.*` writes onto that
+ * machine (the project, or its `~/.claude`), never onto the control box.
  */
-function isHostReachMethod(method: string): boolean {
+export function isHostReachMethod(method: string): boolean {
   return (
     method === 'cp.toHost' ||
     method === 'cp.fromHost' ||
     method.startsWith('tool.') ||
-    // Only the kind a cloud box supports: env/config/claude still fail at once
-    // as unsupported rather than waiting on a PC that would refuse them too.
-    method === 'download.workspace'
+    method === 'download.workspace' ||
+    method === 'download.env' ||
+    method === 'download.config' ||
+    method === 'download.claude'
+  );
+}
+
+/**
+ * Whether this relay hands a box's request to a PC over host-reach instead of
+ * running it itself. Only a control box brokers (a local hub IS the PC), only
+ * for a cloud box, only for {@link isHostReachMethod}, and only when the box's
+ * workspace is not on this disk (`agentbox hub expose` serves from its own).
+ */
+export function brokersToHostReach(input: {
+  controlPlane: boolean;
+  boxKind: string | undefined;
+  method: string;
+  workspaceHere: boolean;
+}): boolean {
+  return (
+    input.controlPlane &&
+    input.boxKind === 'cloud' &&
+    isHostReachMethod(input.method) &&
+    !input.workspaceHere
   );
 }
 
@@ -3693,6 +3720,7 @@ export function downloadUnreachableMessage(
   boxName: string,
   reason: HostReachUnreachable,
   originLabel?: string,
+  kind: DownloadKind = 'workspace',
 ): string {
   const who = originLabel
     ? `the computer it was created from (${originLabel})`
@@ -3703,13 +3731,31 @@ export function downloadUnreachableMessage(
       : reason === 'declined'
         ? `${who} could not take it (see below)`
         : `${who} is not connected to this hub`;
+  const why =
+    kind === 'claude'
+      ? [
+          "A Claude download adds the box's extensions to ~/.claude on the computer it was",
+          'created from, so only that computer takes it; nothing is written on this hub.',
+        ]
+      : [
+          'A download writes this box into the project it was created from, so only that',
+          'computer takes it: another computer with the same repo would have its own working',
+          'tree overwritten, and there is no cached copy to fall back to.',
+        ];
+  // The PC CLI's own `download env` / `download config` read a docker box only,
+  // so for those there is no command to offer: retrying is the way.
+  const there =
+    kind === 'workspace'
+      ? `agentbox download ${boxName}`
+      : kind === 'claude'
+        ? `agentbox download claude ${boxName}`
+        : undefined;
+  const start = 'Start AgentBox there (`agentbox relay start`) and retry';
   return [
     `download could not run: ${lead}.`,
     '',
-    'A download writes this box into the project it was created from, so only that',
-    'computer takes it: another computer with the same repo would have its own working',
-    'tree overwritten, and there is no cached copy to fall back to.',
-    `Start AgentBox there (\`agentbox relay start\`) and retry, or run it there: agentbox download ${boxName}`,
+    ...why,
+    there ? `${start}, or run it there: ${there}` : `${start}.`,
     '',
   ].join('\n');
 }

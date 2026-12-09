@@ -1791,9 +1791,13 @@ With a control box configured, cloud-box **management** runs on the control box
   every metric.
 - **Daytona dashboard lag**: `sb.delete()` returns immediately but the
   UI lags ~30s. Cosmetic. (6.2)
-- **`download.env|config|claude`** for cloud isn't implemented — those
-  source paths live in per-agent volumes that need a separate route.
-  `download.workspace` works.
+- **A box's `agentbox-ctl download env|config|claude`** works for cloud:
+  the host executor pulls the env/config files by name into the project
+  (`pullCloudFilesByName`) and claude through its registered agent pull
+  into `~/.claude`. On a control box every kind is brokered to the box's
+  origin PC over host-reach. The host CLI's own `agentbox download env|config
+  <box>` still reads a docker box only (`download <box> --with-env` is the
+  cloud equivalent).
 - **Login shells change a `set -e` script's exit code**: hetzner, vercel
   and e2b run box commands with `bash -lc`. There `exit N` first sources
   `~/.bash_logout`, and Debian's runs `clear_console`, which fails without a

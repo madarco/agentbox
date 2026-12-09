@@ -26,7 +26,13 @@ import {
   resolve as hostResolve,
 } from 'node:path';
 import { posix } from 'node:path';
-import type { CloudBackend, CloudHandle } from '@agentbox/core';
+import type { AgentId, CloudBackend, CloudHandle } from '@agentbox/core';
+import {
+  agentPull,
+  buildHostEnvFindArgs,
+  registeredAgentPullModules,
+} from '@agentbox/sandbox-core';
+import { createCloudSyncTransport } from './sync/sync-transport.js';
 import { bashScript, quoteShellArg } from './shell.js';
 
 const REMOTE_UP_TAR = '/tmp/agentbox-cp-up.tar.gz';
@@ -187,6 +193,96 @@ export async function pullCloudDirContents(
     await rm(stage, { recursive: true, force: true });
   }
   return { finalPath: dstAbs };
+}
+
+export interface CloudNamedPullResult {
+  finalPath: string;
+  /** Paths relative to `boxSrcDir` that were copied; empty when nothing matched. */
+  files: string[];
+}
+
+/**
+ * Pull the files under an in-sandbox directory whose BASENAME matches one of
+ * `patterns` into the same relative paths under a host directory, overwriting
+ * what is there. The cloud half of `agentbox-ctl download env` / `download
+ * config`: these files are gitignored, so the workspace pull's selection never
+ * takes them. Same `find` as the host side of the env concern (heavy dirs and
+ * `.git` pruned), best-effort like it: an unreadable dir or file is skipped,
+ * not fatal. Nothing under a `.git` is ever unpacked on the host.
+ */
+export async function pullCloudFilesByName(
+  backend: CloudBackend,
+  handle: CloudHandle,
+  boxSrcDir: string,
+  hostDstDir: string,
+  patterns: readonly string[],
+): Promise<CloudNamedPullResult> {
+  const dstAbs = hostResolve(hostDstDir);
+  if (patterns.length === 0) return { finalPath: dstAbs, files: [] };
+  const find = buildHostEnvFindArgs([...patterns])
+    .map((a) => quoteShellArg(a))
+    .join(' ');
+  // Per-call paths: two downloads of one box must not share a list or tarball.
+  // The tarball's path is the first stdout line, the matched files follow.
+  const packScript = [
+    `set -euo pipefail`,
+    `cd ${quoteShellArg(boxSrcDir)}`,
+    `work=$(mktemp -d /tmp/agentbox-named-XXXXXX)`,
+    `${find} > "$work/list" 2>/dev/null || true`,
+    `if [ -s "$work/list" ]; then`,
+    `  tar -czf "$work/payload.tar.gz" --ignore-failed-read --null -T "$work/list" 2>/dev/null || true`,
+    `fi`,
+    `echo "$work"`,
+    `tr '\\0' '\\n' < "$work/list"`,
+  ].join('\n');
+  const r = await backend.exec(handle, bashScript(packScript));
+  if (r.exitCode !== 0) {
+    throw new Error(`cloud file pack failed: ${r.stderr || r.stdout}`);
+  }
+  const [work = '', ...listed] = r.stdout.split('\n');
+  const remoteWork = work.trim();
+  const files = listed
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0)
+    .map((p) => (p.startsWith('./') ? p.slice(2) : p));
+  const cleanup = (): Promise<unknown> =>
+    remoteWork.startsWith('/tmp/agentbox-named-')
+      ? backend.exec(handle, `rm -rf ${quoteShellArg(remoteWork)}`).catch(() => undefined)
+      : Promise.resolve();
+  if (files.length === 0) {
+    await cleanup();
+    return { finalPath: dstAbs, files };
+  }
+  mkdirSync(dstAbs, { recursive: true });
+  const stage = await mkdtemp(hostJoin(tmpdir(), 'agentbox-pull-'));
+  const localTar = hostJoin(stage, 'payload.tar.gz');
+  try {
+    await backend.downloadFile(handle, posix.join(remoteWork, 'payload.tar.gz'), localTar);
+    await execa('tar', ['-xzf', localTar, '-C', dstAbs, '--exclude=.git']);
+  } finally {
+    await cleanup();
+    await rm(stage, { recursive: true, force: true });
+  }
+  return { finalPath: dstAbs, files };
+}
+
+/**
+ * An agent's box-side config pulled back to this host through its REGISTERED
+ * pull module (`agentbox-ctl download claude`). Lives here, not in the relay,
+ * because the relay bin bundles its own `sandbox-core` whose registry nobody
+ * fills: the loader that hands this module over registers the agents in its own
+ * graph. With no module registered the spec-driven default would silently drop
+ * what only the module knows (claude's plugin registries), so that refuses.
+ */
+export async function pullAgentConfigFromCloudBox(
+  backend: CloudBackend,
+  handle: CloudHandle,
+  agent: AgentId,
+): Promise<{ newItems: string[] }> {
+  if (!registeredAgentPullModules().some((m) => m.id === agent)) {
+    throw new Error(`this AgentBox has no ${agent} download module loaded`);
+  }
+  return agentPull(agent, createCloudSyncTransport({ backend, handle }));
 }
 
 async function downloadOneFromCloudBox(

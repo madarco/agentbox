@@ -41,6 +41,7 @@ CLI, not the raw commits.
 - **Propagating settings or a login from a cloud box to docker boxes works.** The local helper container that writes a docker box's volume ran the source box's recorded image, a snapshot or remote-engine name this machine's docker cannot start; it now uses a local docker box's image or the docker base image.
 - **A replaced setup token or API key reaches running boxes**, and `credentials add` names the id the account was stored under.
 - **A computer with no cloud token can attach to and start hub boxes**, and `-d` without a terminal exits 0 after a successful create.
+- **A box's `agentbox-ctl download env`, `download config` and `download claude` on a control box land on your computer.** They ran on the control box against a project folder that no longer exists there. Like `download` (the workspace), each one now goes to the computer the box was created from, which asks you first and writes into your project (or `~/.claude`); with that computer off, the box is told so. The same kinds now work for a cloud box on a local hub too, where they used to fail as unsupported.
 - **agentbox's own git calls inside a box bypass the box's git shim.**
 
 ## [0.35.0] - 2026-12-03
