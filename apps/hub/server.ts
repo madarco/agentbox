@@ -123,9 +123,16 @@ import {
   engineClassFromFacts,
   type EngineClass,
 } from './app/(benchmarks)/lib/docker-machine';
-import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-server';
+import {
+  createMcpServer,
+  MCP_BOX_INSTRUCTIONS,
+  MCP_HUB_INSTRUCTIONS,
+  MCP_INSTRUCTIONS,
+  type McpHubScope,
+} from './lib/mcp-server';
 import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
+import { boxesMcpTools } from './app/(boxes)/lib/mcp-boxes';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
 import { createMcpLive } from './app/(mcp)/lib/wire';
 import { createHubMcpPcBackend } from './app/(mcp)/lib/mcp-pc-wiring';
@@ -894,6 +901,8 @@ async function main(): Promise<void> {
     name: 'agentbox',
     version: process.env.AGENTBOX_CLI_VERSION ?? 'dev',
     instructions: MCP_INSTRUCTIONS,
+    hubInstructions: MCP_HUB_INSTRUCTIONS,
+    boxInstructions: MCP_BOX_INSTRUCTIONS,
     toolSets: [
       (() => {
         const tools = historyMcpTools({
@@ -908,6 +917,10 @@ async function main(): Promise<void> {
           store: () => custody,
           log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
         });
+        return () => tools;
+      })(),
+      (() => {
+        const tools = boxesMcpTools();
         return () => tools;
       })(),
     ],
@@ -936,6 +949,7 @@ async function main(): Promise<void> {
         ...hubMcpScope,
         skillBytes: opts?.skillBytes === true,
         ...(opts?.tenant ? { tenant: opts.tenant } : {}),
+        ...(opts?.rpc ? { rpc: opts.rpc } : {}),
       }),
   };
 
