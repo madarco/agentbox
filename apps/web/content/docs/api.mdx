@@ -789,7 +789,10 @@ URL (docker, hetzner), and is `null` on daytona/vercel/e2b because their signed
 preview URLs expire. Gate the affordance on `vncEnabled` and fetch the URL from
 `GET /boxes/{id}/vnc` when the user clicks. `nativeScreen: true` marks a box that
 also has a window of its own on the hub's Mac (vz-macos, vz-omarchy; absent
-otherwise), opened with `POST /boxes/{id}/display`. `hostedHere: true` marks a box this hub runs
+otherwise), opened with `POST /boxes/{id}/display`. `sshForwardLinks: true` marks a hetzner or DigitalOcean box, whose web and VNC URLs are SSH forwards
+on the loopback of the machine whose hub resolves them: a client on another machine than this hub
+asks the hub on its own machine for the same box id (`GET /boxes/{id}/web`, `/vnc`), which opens its
+own forward. `hostedHere: true` marks a box this hub runs
 itself (a docker box it built, a vz VM on its Mac); it is `false` for a cloud box, a copy adopted from
 a control box and a box the hub knows only through its registration. A PC with a control box
 configured reads it from its **own** hub to tell its local boxes from those copies; it is absent on

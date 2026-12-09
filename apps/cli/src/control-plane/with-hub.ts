@@ -241,6 +241,33 @@ export function boxUrlsResolveHere(box: HubOwned): boolean {
 }
 
 /**
+ * A link (web, VNC) for a box whose links resolve on THIS machine
+ * (`boxLinksResolveOnThisMachine`: a hetzner/DO box a control box knows). The
+ * control box keeps the lifecycle, so `onOwner` runs there (the auto-start) and
+ * ONLY there: `withOwningHub` would retry a `not_found` on this machine's hub,
+ * which holds an adopted copy and would start the server from here, behind the
+ * control box's back. The URL comes from the hub on this machine, which opens
+ * its own SSH forward and Portless route. A control box that no longer knows the
+ * box is not fatal here: this machine's hub answers for its copy and reports
+ * what it finds.
+ */
+export async function resolveLinkOnThisMachine<T>(
+  onOwner: (client: HubApiClient) => Promise<void>,
+  resolve: (client: HubApiClient) => Promise<T>,
+): Promise<T | undefined> {
+  const owned = await withHubClient({ preferLocal: false }, async (client) => {
+    try {
+      await onOwner(client);
+    } catch (err) {
+      if (!(err instanceof HubApiError && err.code === 'not_found')) throw err;
+    }
+    return true;
+  });
+  if (owned === undefined) return undefined;
+  return withHubClient({ preferLocal: true }, resolve);
+}
+
+/**
  * The `preferLocal` answer for an op that reads THIS machine's files. It follows
  * who can dial the box, not who owns it: the local hub reaches any remote
  * docker engine registered here, so it pushes your tree into a `docker:hub` box too,

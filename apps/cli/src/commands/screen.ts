@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { resolve as resolvePath } from 'node:path';
 import { log } from '@clack/prompts';
-import type { BoxRecord } from '@agentbox/core';
+import { boxLinksResolveOnThisMachine, type BoxRecord } from '@agentbox/core';
 import { hostOpenCommand } from '@agentbox/sandbox-core';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
@@ -14,7 +14,11 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { boxUrlsResolveHere, withOwningHub } from '../control-plane/with-hub.js';
+import {
+  boxUrlsResolveHere,
+  resolveLinkOnThisMachine,
+  withOwningHub,
+} from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -195,6 +199,31 @@ export const screenCommand = new Command('screen')
 
       if (opts.native || opts.screenshot !== undefined) {
         await nativeScreen(box, opts);
+        return;
+      }
+
+      // A hetzner/DO box a control box knows: the control box would answer with
+      // an SSH forward on ITS loopback, so the hub on this machine opens its own.
+      // Its record may predate the VNC fields (an older adoption); that hub asks
+      // the control box, so the local `vncEnabled` is not the answer here.
+      if (!opts.loopback && boxLinksResolveOnThisMachine(box)) {
+        const ttl = parseTtlOrExit(opts.ttl);
+        const resolved = await resolveLinkOnThisMachine(
+          async (owner) => {
+            const b = await owner.getBox(box.id);
+            if (b.state && b.state !== 'running') {
+              process.stderr.write(
+                `box ${box.name} was ${b.state}; started it to resolve a live URL\n`,
+              );
+              await owner.lifecycle(box.id, 'start');
+            }
+            // The in-box browser, as below; it runs in the box, so the owner does it.
+            await owner.lifecycle(box.id, 'screen').catch(() => {});
+          },
+          (local) => local.vncUrl(box.id, { ttl }),
+        );
+        if (resolved === undefined) return; // hub error; already reported
+        emitUrl(resolved.url, opts);
         return;
       }
 

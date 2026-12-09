@@ -261,6 +261,12 @@ export const boxSchema = z.object({
       "This hub owns and runs the box itself, whether or not a control box is configured: a docker or remote-docker box it built, or a vz VM on its Mac. `false` for a cloud-provider box, a copy adopted from a control box, and a box known only through its registration. Read it only from the local hub's listing (a PC listing its own boxes beside a control box's). Absent on older hubs and on the hosted plane.",
     )
     .optional(),
+  sshForwardLinks: z
+    .boolean()
+    .describe(
+      "The box's web and VNC URLs are SSH forwards on the loopback of the machine whose hub resolves them (hetzner, digitalocean). A client on another machine than this hub must not open this hub's `GET /boxes/{id}/web` or `/vnc` answer: it asks the hub on ITS OWN machine (`agentbox hub target --json --all`, the `onThisMachine` entry) for the same box id, which opens its own forward and Portless route, and on `not_found` (no adopted copy there yet) runs `agentbox url <id> --print` / `agentbox screen <id> --print`, which adopt the box first. Absent for every other provider.",
+    )
+    .optional(),
   nativeScreen: z
     .boolean()
     .describe(

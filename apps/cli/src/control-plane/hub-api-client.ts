@@ -130,6 +130,8 @@ export interface HubApiBox {
    * an adopted control-box copy. Absent on older hubs. Read only from the local hub.
    */
   hostedHere?: boolean;
+  /** Web/VNC URLs are SSH forwards on the resolving hub's loopback (hetzner, DO). */
+  sshForwardLinks?: boolean;
   /** The box opens in a native window on the hub's Mac (vz-macos, vz-omarchy). */
   nativeScreen?: boolean;
   /** A running vz box's memory on the hub's Mac: what the VM holds against its size, MiB. */

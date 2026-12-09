@@ -48,3 +48,29 @@ export function boxOwningHubIsLocal(box: HubOwned): boolean {
   if (!isDockerProvider(provider)) return false;
   return !box.cloud?.controlPlaneUrl || box.cloud.hostSeeded === true;
 }
+
+/**
+ * Providers whose web and VNC URLs are an SSH `-L` forward on the loopback of
+ * whichever machine opens it (hetzner, digitalocean). Such a URL is only usable
+ * on the machine that minted it.
+ */
+export function isSshForwardProvider(name: string): boolean {
+  return name === 'hetzner' || name === 'digitalocean';
+}
+
+/**
+ * True for an SSH-forward box (hetzner/DO) that a control box knows (its record
+ * carries `cloud.controlPlaneUrl`), as seen from a machine that is NOT that
+ * control box. Its owning hub answers web/VNC with a forward on ITS loopback,
+ * useless anywhere else, so the URL is resolved on this machine instead: this
+ * machine's hub opens its own forward over the box's ControlMaster and routes the
+ * Portless name to it. Lifecycle stays with the owning hub.
+ *
+ * The caller says whether it is the control box itself (`isControlBoxProcess`),
+ * whose own records carry its URL too and resolve as usual.
+ */
+export function boxLinksResolveOnThisMachine(box: HubOwned, thisIsControlBox = false): boolean {
+  if (thisIsControlBox) return false;
+  if (!isSshForwardProvider(box.provider ?? 'docker')) return false;
+  return Boolean(box.cloud?.controlPlaneUrl);
+}
