@@ -480,6 +480,15 @@ export function HeroChart({
   const slot = Math.max(0, (W - L - R) / n);
   const gap = slot > 8 ? 2 : slot > 3 ? 1 : 0;
   const bw = Math.max(1, Math.min(28, slot - gap));
+  // A narrow chart drops a label that would run into the one before (30 then 1).
+  let lastLabelX = -Infinity;
+  const labels = rows.map((r, i) => {
+    const text = dayTick(r.date, i, rows.length);
+    const cx = L + slot * i + slot / 2;
+    if (!text || cx - lastLabelX < text.length * 7 + 8) return null;
+    lastLabelX = cx;
+    return text;
+  });
   return (
     <div ref={ref} className="chart-wrap hero-chart">
       <svg
@@ -499,7 +508,7 @@ export function HeroChart({
         ))}
         {rows.map((r, i) => {
           const x = L + slot * i + (slot - bw) / 2;
-          const label = dayTick(r.date, i, rows.length);
+          const label = labels[i];
           const present = series.filter((s) => (r.parts[s.key] ?? 0) > 0);
           let acc = 0;
           return (

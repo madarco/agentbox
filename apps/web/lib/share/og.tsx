@@ -201,6 +201,12 @@ function Headline({
   );
 }
 
+/** Whole agents on the axis, its top on a gridline: steps of 1 up to 6, then 2, then a quarter. */
+function axisTop(peak: number): { top: number; grid: number } {
+  const grid = peak <= 6 ? 1 : peak <= 12 ? 2 : Math.ceil(peak / 4);
+  return { top: Math.max(2, Math.ceil(peak / grid) * grid), grid };
+}
+
 /** A sliver for a day with no activity, so the timeline still reads as days. */
 const EMPTY_H = 3;
 
@@ -214,9 +220,8 @@ function atOnceChart(s: DailySeries): ReactElement {
   const step = plotW / s.bars.length;
   const gap = step > 8 ? 2 : step > 3 ? 1 : 0;
   const bar = Math.max(1, step - Math.max(gap, Math.min(6, step * 0.22)));
-  const top = Math.max(2, s.maxPeak);
+  const { top, grid } = axisTop(s.maxPeak);
   const y = (v: number): number => CHART_H - (v / top) * (CHART_H - 6);
-  const grid = top <= 6 ? 1 : top <= 12 ? 2 : Math.ceil(top / 4);
   const lines: number[] = [];
   for (let v = 0; v <= top; v += grid) lines.push(v);
   return (
@@ -274,8 +279,8 @@ function atOnceChart(s: DailySeries): ReactElement {
   );
 }
 
-function Axis({ top }: { top: number }) {
-  const max = Math.max(2, top);
+function Axis({ peak }: { peak: number }) {
+  const max = axisTop(peak).top;
   return (
     <div
       style={{
@@ -445,7 +450,7 @@ function OgCard({ share }: { share: UsageShare }) {
             </div>
           </div>
           <div style={{ display: 'flex', position: 'relative' }}>
-            <Axis top={s.maxPeak} />
+            <Axis peak={s.maxPeak} />
             {atOnceChart(s)}
           </div>
           <div style={{ display: 'flex', marginTop: 12, marginLeft: AXIS_W }}>
