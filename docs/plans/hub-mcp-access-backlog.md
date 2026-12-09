@@ -5,12 +5,14 @@ section; strike an item through when it lands, with the PR.
 
 ## Phase 2 (OAuth clients + page)
 
-- Build it per the plan: store, endpoints, gate credential, scopes on tools, the
-  Settings > MCP clients page, the public docs page.
-- Decide the hub's public origin for the metadata on a control box behind a tunnel or a
-  custom domain (the configured URL; refuse to serve metadata when none is set?).
-- DCR rate limit and the 24 h cleanup of clients without a grant (Codex registers one per
-  `add` and per `login`).
+- ~~Build it per the plan~~ (`feat/mcp-oauth-clients`).
+- The hub's public origin on a hub without `BETTER_AUTH_URL` is the request's (forwarded
+  proto/host first). Behind a tunnel that rewrites the Host this names the wrong issuer; a
+  `hub.publicUrl` setting would pin it.
+- The tray and the agentbox-status plugin do not show MCP clients; neither reads
+  `/mcp-clients`. Add a row to the tray's settings if people ask for it.
+- Approvals parked by an OAuth client (`memory_propose`) are attributed to the hub, not the
+  grant's person (the MCP scope's `origin` is the hub's).
 - Verify claude.ai / desktop "custom connector" against a control box: the redirect is an
   `https://claude.ai/...` callback, so the https branch of DCR validation gets its first
   real client there.

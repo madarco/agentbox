@@ -55,7 +55,7 @@ const DOCUMENTED_NOW: Record<string, string[]> = {
 };
 
 /** Contract domains that never had a hand-written route: nothing to compare against. */
-const BORN_ON_CONTRACT = new Set(['iam', 'user', 'mcp']);
+const BORN_ON_CONTRACT = new Set(['iam', 'user', 'mcp', 'mcpClients']);
 
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
 const ADDED_SINCE: readonly string[] = [

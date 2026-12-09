@@ -35,6 +35,11 @@ export interface McpHubScope {
    * tools refuse.
    */
   rpc?: McpRpc;
+  /**
+   * An OAuth-approved client's scopes (`read`, `boxes:write`): it sees and calls
+   * only the tools they cover. Absent for a hub credential, which has them all.
+   */
+  grantScopes?: readonly string[];
   origin: MemoryOrigin;
   approve(req: McpApprovalRequest): Promise<boolean>;
   redact(bytes: Uint8Array): Promise<Uint8Array>;
@@ -60,6 +65,8 @@ export interface McpTool {
    * calls it (a box does not drive other boxes).
    */
   hubOnly?: true;
+  /** The OAuth scope a client needs for it; absent = `read`. */
+  scope?: 'read' | 'boxes:write';
   run(args: Record<string, unknown>, scope: McpScope): Promise<McpToolResult>;
 }
 
@@ -126,14 +133,28 @@ export function createMcpServer(opts: {
   toolSets: ReadonlyArray<() => McpTool[]>;
 }): McpServer {
   const tools = (): McpTool[] => opts.toolSets.flatMap((set) => set());
-  const toolsFor = (scope: McpScope): McpTool[] =>
-    tools().filter((t) => scope.kind === 'hub' || !t.hubOnly);
+  const allowedFor = (scope: McpScope, t: McpTool): boolean => {
+    if (scope.kind !== 'hub') return !t.hubOnly;
+    return !scope.grantScopes || scope.grantScopes.includes(t.scope ?? 'read');
+  };
+  const toolsFor = (scope: McpScope): McpTool[] => tools().filter((t) => allowedFor(scope, t));
 
   async function callTool(params: unknown, scope: McpScope): Promise<Record<string, unknown>> {
     const p = isRecord(params) ? params : {};
     const name = typeof p.name === 'string' ? p.name : '';
     const tool = toolsFor(scope).find((t) => t.name === name);
-    if (!tool) throw Object.assign(new Error(`unknown tool: ${name}`), { rpcCode: -32602 });
+    if (!tool) {
+      const hidden = tools().find((t) => t.name === name);
+      if (hidden && scope.kind === 'hub' && scope.grantScopes) {
+        throw Object.assign(
+          new Error(
+            `${name} needs the ${hidden.scope ?? 'read'} scope; this client was granted: ${scope.grantScopes.join(' ') || 'none'}. Connect it again and allow that scope.`,
+          ),
+          { rpcCode: -32602 },
+        );
+      }
+      throw Object.assign(new Error(`unknown tool: ${name}`), { rpcCode: -32602 });
+    }
     const args = isRecord(p.arguments) ? p.arguments : {};
     let result: McpToolResult;
     try {

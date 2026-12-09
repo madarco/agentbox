@@ -16,7 +16,10 @@ import {
   DEVICE_TEAM_HEADER,
   DEVICE_USER_HEADER,
   DEVICE_ROLE_HEADER,
+  MCP_GRANT_HEADER,
+  parseMcpGrantStamp,
 } from '@/lib/peer';
+import { hubOrigin, mcpChallenge, MCP_RESOURCE_PATH } from '@/app/(mcp-clients)/lib/oauth';
 import { ACTOR_HEADER } from '@/lib/request-actor';
 import {
   gateScope,
@@ -59,7 +62,9 @@ function bearerOf(request: NextRequest): string {
   return m ? m[1].trim() : '';
 }
 
-function apiUnauthorized(): NextResponse {
+function apiUnauthorized(request?: NextRequest): NextResponse {
+  // An MCP client discovers the OAuth server from this header (RFC 9728).
+  const mcp = request?.nextUrl.pathname === MCP_RESOURCE_PATH;
   return NextResponse.json(
     {
       error: {
@@ -67,8 +72,30 @@ function apiUnauthorized(): NextResponse {
         message: 'Missing or invalid credentials. Send Authorization: Bearer <hub token>.',
       },
     },
-    { status: 401 },
+    {
+      status: 401,
+      ...(mcp
+        ? {
+            headers: {
+              'www-authenticate': mcpChallenge(hubOrigin(request, process.env.BETTER_AUTH_URL)),
+            },
+          }
+        : {}),
+    },
   );
+}
+
+/** The MCP grant server.ts verified for this request, on `/api/mcp` only. */
+function mcpGrantTenantOf(request: NextRequest): DeviceTenant | null {
+  if (hubProfile() === 'vercel' || request.nextUrl.pathname !== MCP_RESOURCE_PATH) return null;
+  const stamp = parseMcpGrantStamp(request.headers.get(MCP_GRANT_HEADER));
+  if (!stamp) return null;
+  return {
+    organizationId: stamp.organizationId,
+    teamId: stamp.teamId,
+    userId: stamp.userId,
+    ...(isValidRole(stamp.role) ? { role: stamp.role } : {}),
+  };
 }
 
 function deviceRoleOf(request: NextRequest): Pick<DeviceTenant, 'role'> {
@@ -106,6 +133,10 @@ function readGateInput(request: NextRequest): GateInput {
   // sets it after verifying the Bearer (lib/peer.ts). Vercel has no such server.
   const deviceId =
     hubProfile() === 'vercel' ? '' : (request.headers.get(DEVICE_ID_HEADER) ?? '').trim();
+  const mcpGrantId =
+    hubProfile() === 'vercel' || pathname !== MCP_RESOURCE_PATH
+      ? ''
+      : (parseMcpGrantStamp(request.headers.get(MCP_GRANT_HEADER))?.id ?? '');
 
   return {
     mode,
@@ -113,6 +144,7 @@ function readGateInput(request: NextRequest): GateInput {
     publicPath: API_PUBLIC.has(pathname),
     bearerApiKeyOk: Boolean(apiKey) && tokenEq(bearer, apiKey),
     ...(deviceId ? { deviceId } : {}),
+    ...(mcpGrantId ? { mcpGrantId } : {}),
     hubTokenOk:
       Boolean(expectedToken) &&
       (tokenEq(bearer, expectedToken) || tokenEq(cookieToken, expectedToken) || queryTokenOk),
@@ -339,7 +371,7 @@ async function forward(
       if (decision === 'as-member') scope = { ...scope, role: 'member' };
     }
   } else {
-    scope = gateScope({ actor, device: deviceTenant }) ?? {
+    scope = gateScope({ actor, device: deviceTenant, mcpGrant: mcpGrantTenantOf(request) }) ?? {
       organizationId: DEFAULT_ORGANIZATION_ID,
       teamId: DEFAULT_TEAM_ID,
       role: LEAST_PRIVILEGED_ROLE,
@@ -370,7 +402,7 @@ function render(request: NextRequest, outcome: GateOutcome): NextResponse {
       return apiUnauthorized();
     }
     case 'api-401':
-      return apiUnauthorized();
+      return apiUnauthorized(request);
     case 'signin-redirect':
       return NextResponse.redirect(
         new URL(signinRedirectPath(request.nextUrl.pathname, request.nextUrl.search), request.url),
@@ -457,6 +489,6 @@ export const config = {
   // that path would make the probe recurse into itself. The PROBE_HEADER guard
   // catches it, but only by denying.
   matcher: [
-    '/((?!api/auth|signin|invite/|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
+    '/((?!api/auth|api/oauth/|\\.well-known/|signin|invite/|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
   ],
 };

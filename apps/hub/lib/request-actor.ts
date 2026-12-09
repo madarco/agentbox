@@ -10,6 +10,8 @@ export const ACTOR_HEADER = 'x-agentbox-actor';
 
 export type RequestActor =
   | { kind: 'device'; deviceId: string }
+  /** An MCP client a person approved over OAuth; `/api/mcp` only. */
+  | { kind: 'mcp-client'; grantId: string }
   | { kind: 'api-key' | 'session' | 'hub-token' | 'open' | 'anonymous' };
 
 export function parseActor(raw: string | null | undefined): RequestActor {
@@ -17,6 +19,10 @@ export function parseActor(raw: string | null | undefined): RequestActor {
   if (v.startsWith('device:')) {
     const deviceId = v.slice('device:'.length);
     if (deviceId) return { kind: 'device', deviceId };
+  }
+  if (v.startsWith('mcp:')) {
+    const grantId = v.slice('mcp:'.length);
+    if (grantId) return { kind: 'mcp-client', grantId };
   }
   switch (v) {
     case 'api-key':

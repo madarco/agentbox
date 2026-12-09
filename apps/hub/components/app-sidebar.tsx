@@ -201,6 +201,7 @@ const SETTINGS: SubItem[] = [
   { to: '/settings/mcp', label: 'MCP servers' },
   { to: '/settings/files', label: 'Files' },
   { to: '/settings/devices', label: 'Devices' },
+  { to: '/settings/mcp-clients', label: 'MCP clients' },
   { to: '/settings/system', label: 'System' },
 ];
 
@@ -227,6 +228,7 @@ function profileItems(
     },
     { to: '/settings/files', label: 'Files' },
     { to: '/settings/devices', label: 'Devices' },
+    { to: '/settings/mcp-clients', label: 'MCP clients' },
     { to: '/settings/security', label: 'Security' },
   ];
 }
