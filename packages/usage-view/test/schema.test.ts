@@ -51,15 +51,29 @@ describe('toShare', () => {
       'this Mac',
       'checkout-api',
       'personal',
+      'agentbox-tray',
+      'agent-box.sh',
+      'mgr-subs',
+      'b-fix',
     ]) {
       expect(json).not.toContain(name);
     }
-    expect(share.gantt.find((g) => g.date === '2026-11-19')!.lanes[0]).toEqual({
+    const first = share.gantt.find((g) => g.date === '2026-11-19')!.lanes[0]!;
+    expect(first).toMatchObject({
       agent: 'claude',
       provider: 'hetzner',
       intervals: [[8.5, 15.2]],
       merged: true,
     });
+    // Its project and manager session, as numbers only.
+    expect(first.group).toEqual([expect.any(Number), expect.any(Number)]);
+    expect(Object.keys(first).sort()).toEqual([
+      'agent',
+      'group',
+      'intervals',
+      'merged',
+      'provider',
+    ]);
     expect(Object.keys(share.sessions[0]!).sort()).toEqual([
       'agent',
       'boxes',
@@ -332,6 +346,7 @@ describe('share size', () => {
       provider: 'remote-docker' as const,
       intervals: fill(SHARE_LIMITS.intervalsPerLane, [47.9, 47.9] as [number, number]),
       merged: false,
+      group: [SHARE_LIMITS.lanes, SHARE_LIMITS.lanes] as [number, number],
     };
     const base = toShare(usageFixture(), 'a'.repeat(39));
     const max = {
@@ -406,6 +421,10 @@ describe('share size', () => {
       intervals: i === 0 ? many : [[i % 20, (i % 20) + 1 + i / 100]],
       box: `b${i}`,
       pr: null,
+      boxId: null,
+      project: null,
+      manager: null,
+      tokens: 0,
     }));
     const share = toShare(f, 'me');
     const lanes = share.gantt[0]!.lanes;

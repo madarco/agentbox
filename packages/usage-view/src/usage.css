@@ -1279,3 +1279,91 @@
   background: #2a2d33;
   box-shadow: none;
 }
+
+/* Gantt groups: a project, then a manager session, each a collapsible row */
+.usage .gantt-group {
+  cursor: pointer;
+  outline: none;
+}
+.usage .gantt-group:focus-visible .group-bar {
+  stroke: var(--green);
+  stroke-width: 2;
+}
+.usage .gantt-group .chev {
+  fill: var(--muted);
+}
+.usage svg text.group-label {
+  fill: var(--ink);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.usage svg text.group-label.manager {
+  font-weight: 500;
+  fill: var(--ink-2);
+}
+.usage .group-bar {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.usage svg text.group-tag {
+  font: 500 10.5px var(--mono);
+  fill: var(--ink);
+  pointer-events: none;
+}
+.usage svg text.group-tag.out {
+  fill: var(--muted);
+}
+.usage .gantt-link line {
+  stroke: var(--faint);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.usage .gantt-link circle {
+  fill: var(--card);
+  stroke: var(--faint);
+  stroke-width: 1.2;
+}
+.usage .chart-wrap a .seg {
+  cursor: pointer;
+}
+.usage .chart-wrap a:hover .seg,
+.usage .chart-wrap a:focus-visible .seg {
+  filter: brightness(1.08);
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+.usage .now-cursor line {
+  stroke: var(--blue);
+  stroke-width: 1.5;
+}
+.usage .now-cursor rect {
+  fill: var(--blue);
+}
+.usage svg .now-cursor text {
+  fill: #fff;
+  font: 600 10.5px var(--mono);
+}
+.usage .tip .tip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.usage .tip .tip-act {
+  margin-left: auto;
+  font-weight: 500;
+  font-size: 11px;
+  color: #a9d8bf;
+  white-space: nowrap;
+}
+.usage .tip .tip-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: #a4a9b0;
+  font-size: 11.5px;
+}
+.usage .tip .tip-stats b {
+  color: #eef0ee;
+  font-weight: 600;
+  margin-right: 3px;
+}

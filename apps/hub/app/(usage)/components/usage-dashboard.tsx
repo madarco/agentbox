@@ -222,6 +222,7 @@ export function UsageDashboard() {
         data={stats}
         onRangeChange={setRange}
         onGanttDayChange={pickGanttDay}
+        boxHref={(id) => `/boxes/${encodeURIComponent(id)}`}
         actions={actions}
         footer={footer}
         title={false}

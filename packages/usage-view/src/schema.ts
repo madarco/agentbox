@@ -291,6 +291,17 @@ export const LaneShare = z.strictObject({
     .min(1)
     .max(SHARE_LIMITS.intervalsPerLane),
   merged: z.boolean(),
+  /**
+   * `[project, manager session]` as numbers local to the share (1, 2, … in order of
+   * appearance; 0 = none), so lanes group as on the hub without naming either.
+   * Absent on shares made before grouping: those draw flat.
+   */
+  group: z
+    .tuple([
+      z.number().int().min(0).max(SHARE_LIMITS.lanes),
+      z.number().int().min(0).max(SHARE_LIMITS.lanes),
+    ])
+    .optional(),
 });
 export const LaneStats = z.strictObject({
   agent: AgentId,
@@ -299,6 +310,14 @@ export const LaneStats = z.strictObject({
   box: name,
   /** `repo#123` of the PR merged at the end of the lane. */
   pr: name.nullable(),
+  /** The hub's box id, for a link; null for a host session or another PC's box. */
+  boxId: name.nullable(),
+  /** The box's project, as the page names it; null when unknown. */
+  project: name.nullable(),
+  /** The manager session that made the box, with its title when the hub has one. */
+  manager: z.strictObject({ id: name, title: name.nullable() }).nullable(),
+  /** Tokens recorded while the lane ran; null with no box (a host session's are not split out). */
+  tokens: tokens.nullable(),
 });
 export type LaneShare = z.infer<typeof LaneShare>;
 export type LaneStats = z.infer<typeof LaneStats>;

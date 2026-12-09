@@ -481,6 +481,7 @@ export function contributionRows(
     boxId: b.boxId,
     // The name stays on the PC: the box reads by its id here.
     name: b.boxId,
+    remote: true,
     agent: b.agent as Agent,
     provider: b.provider,
     ...(b.managerId ? { managerId: b.managerId } : {}),

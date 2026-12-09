@@ -83,6 +83,8 @@ export interface BoxInfo {
   agent: AgentId;
   provider: ProviderId;
   managerId?: string | null;
+  /** Another PC's box, from its usage contribution: this hub has no page for it. */
+  remote?: boolean;
 }
 
 export interface PushEvent {
@@ -1009,6 +1011,15 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     }
   }
   const dayEnd = (date: string): number => dayStart(addDays(date, 2), tz);
+  const tokensByBox = new Map<string, TokenRow[]>();
+  for (const t of input.tokens ?? []) {
+    if (t.boxId) tokensByBox.set(t.boxId, [...(tokensByBox.get(t.boxId) ?? []), t]);
+  }
+  const tokensBetween = (boxId: string, from: number, to: number): number =>
+    (tokensByBox.get(boxId) ?? []).reduce(
+      (a, t) => (t.at >= from && t.at < to ? a + t.tokens : a),
+      0,
+    );
   const ganttDays: GanttDayRef[] = [...startsByDay]
     .filter(([d]) => d >= range.since && d <= lastDay)
     .map(([date, byLane]) => {
@@ -1062,6 +1073,19 @@ export function buildUsageStats(input: BuildInput): UsageStats {
         }),
         box: clip(info?.name ?? l.key),
         pr: pr ? clip(pr.repo && pr.number ? `${pr.repo}#${pr.number}` : 'a pull request') : null,
+        // Only a box this hub holds has a page to link; another PC's box does not.
+        boxId: l.boxId && info && !info.remote ? clip(l.boxId) : null,
+        project: clipOrNull(info?.project),
+        manager: l.managerId
+          ? { id: clip(l.managerId), title: clipOrNull(input.sessionTitles?.[l.managerId]) }
+          : null,
+        // The box's tokens over the whole day, and on past midnight while the lane runs (another
+        // PC sends a day's tokens as one row at noon); unknown with no box.
+        tokens: l.boxId
+          ? Math.round(
+              tokensBetween(l.boxId, d0, Math.max(lastEnd, dayStart(addDays(date, 1), tz))),
+            )
+          : null,
       });
     }
     laneRows.sort((a, b) => a.intervals[0]![0] - b.intervals[0]![0]);

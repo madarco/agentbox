@@ -31,6 +31,7 @@ CLI, not the raw commits.
 
 ### Changed
 
+- **Box lanes grouped by project and manager session.** The usage page's "Running in parallel" Gantt and the hub overview's **Your day** lanes nest each box under its project and the manager session that made it. Group rows show when their boxes ran and how many at once, and collapse on click. Each stretch has a hover card (time, duration, tokens or pushes, the merged PR), and today shows a "now" line. The overview's By project list groups a project's boxes by manager session. A public share numbers its projects and sessions instead of naming them.
 - **Usage: the multiplier counts only time with 2+ boxes running, and the hero is a chart.** The speed-up on the Usage page, `agentbox usage`, shares and their link previews is agent-hours over wall hours while two or more boxes ran (one-box time no longer pulls it towards 1x; hours saved is unchanged). The page's top card shows the multiplier and hours saved big over a chart of boxes at once per day, stacked by agent, and the "Running in parallel" Gantt reaches every day with work (arrows and a day list, the busiest by default). Shares made before this render with the new multiplier.
 - **The hub's default GitHub token becomes a git account** on a hub with users, so pushes keep working after an update without adding one by hand.
 - **Host copies go to the box owner's computers** before the cache, and only the computer that created a box auto-approves its requests.
