@@ -161,6 +161,7 @@ export function toShare(stats: UsageStats, name?: string): UsageShare {
       minutes: int(s.minutes, 9_999_999),
     })),
     punchcard: stats.punchcard.map((row) => row.map((v) => h1(v, 99_999))),
+    cost: shareCost(stats),
     providers: stats.providers.map((p) => ({
       id: p.id,
       hours: h1(p.hours, 999_999),
@@ -190,6 +191,42 @@ export function upgradeShare(share: UsageShare): UsageShare {
     hero: { ...h, speedup },
     kpis: { ...share.kpis, speedup: { value: speedup, delta: null } },
     gantt: [...share.gantt].sort((a, b) => (a.date < b.date ? -1 : 1)),
+  };
+}
+
+const c2 = (v: number): number => Math.round(Math.min(Math.max(v, 0), 1e9) * 100) / 100;
+const kinds2 = (k: UsageStats['cost']['byKind']): UsageStats['cost']['byKind'] => ({
+  input: c2(k.input),
+  output: c2(k.output),
+  cacheRead: c2(k.cacheRead),
+  cacheWrite: c2(k.cacheWrite),
+});
+
+/**
+ * The estimate at API prices, without the unpriced models' names (free text) or any
+ * subscription. Its daily column follows the share's daily columns (the last days).
+ */
+function shareCost(stats: UsageStats): UsageShare['cost'] {
+  const c = stats.cost;
+  return {
+    asOf: c.asOf,
+    total: c2(c.total),
+    reported: c2(c.reported),
+    estimated: c2(c.estimated),
+    byKind: kinds2(c.byKind),
+    pricedTokens: Math.round(c.pricedTokens),
+    unpricedTokens: Math.round(c.unpricedTokens),
+    byModel: c.byModel.slice(0, SHARE_LIMITS.costModels).map((m) => ({
+      model: m.model,
+      tokens: Math.round(m.tokens),
+      usd: c2(m.usd),
+      reported: c2(m.reported),
+      byKind: kinds2(m.byKind),
+    })),
+    byAgent: Object.fromEntries(
+      Object.entries(c.byAgent).map(([a, v]) => [a, c2(v)]),
+    ) as UsageStats['cost']['byAgent'],
+    daily: c.daily.slice(-SHARE_LIMITS.dailyDays).map(c2),
   };
 }
 

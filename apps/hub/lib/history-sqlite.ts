@@ -4,6 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { repoKey } from '@agentbox/config';
+import { PROMPT_TIERS } from '@agentbox/usage-view';
 import {
   DEFAULT_TENANT_SCOPE,
   ensureTenantColumns,
@@ -592,6 +593,9 @@ export function projectKeyOf(value: string): string | undefined {
 }
 
 /** A usage row's time: its own, else its session's last activity, else ingest time. */
+/** A message's prompt: what the long-context prices are measured against. */
+const PROMPT = '(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)';
+
 const USAGE_TIME = `COALESCE(u.ts_ms,
   CAST(ROUND((julianday(s.last_ts) - 2440587.5) * 86400000) AS INTEGER), s.updated_at)`;
 
@@ -1560,14 +1564,21 @@ export async function openSqliteHistoryRepo(
       return (
         db
           .prepare(
+            // Grouped by model, by the long-context tier of each message's prompt and by
+            // whether it reported a cost too: each group is priced one way.
             `SELECT u.session_key AS session_key, (${USAGE_TIME} + ${offset}) / 86400000 AS d,
+               u.model AS model,
+               (CASE WHEN ${PROMPT} > ${PROMPT_TIERS[1]} THEN 2 WHEN ${PROMPT} > ${PROMPT_TIERS[0]} THEN 1 ELSE 0 END) AS tier,
+               (u.cost_usd IS NOT NULL) AS has_cost,
                SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens) AS tok,
+               SUM(u.input_tokens) AS inp, SUM(u.output_tokens) AS outp,
+               SUM(u.cache_read_tokens) AS cr, SUM(u.cache_write_tokens) AS cw,
                SUM(u.cost_usd) AS cost
              FROM history_usage u JOIN history_sessions s ON s.key = u.session_key
              WHERE ((u.ts_ms >= ? AND u.ts_ms < ?)
                OR (u.ts_ms IS NULL AND ${USAGE_TIME} >= ? AND ${USAGE_TIME} < ?))${o.sql}
                ${acct ? 'AND s.account = ?' : ''}
-             GROUP BY session_key, d`,
+             GROUP BY session_key, d, model, tier, has_cost`,
           )
           .all(
             q.sinceMs,
@@ -1582,6 +1593,12 @@ export async function openSqliteHistoryRepo(
         day: n(r.d),
         tokens: n(r.tok),
         costUsd: r.cost === null || r.cost === undefined ? null : n(r.cost),
+        model: r.model === null || r.model === undefined ? null : String(r.model),
+        input: n(r.inp),
+        output: n(r.outp),
+        cacheRead: n(r.cr),
+        cacheWrite: n(r.cw),
+        promptTier: n(r.tier),
       }));
     },
     async refreshSpans(limit, parserVersions = {}) {

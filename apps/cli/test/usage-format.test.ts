@@ -70,6 +70,9 @@ describe('usageHeroLines', () => {
     }
     expect(text).toMatch(/Agent-hours\s+612\.0 h/);
     expect(text).toMatch(/Speed-up\s+3\.39x while 2\+ boxes ran \(168\.0 h\)/);
+    expect(text).toMatch(
+      /At API prices\s+\$[\d,]+\.\d\d estimate \(list prices of 2026-12-09; \$31\.40 reported by agents\)/,
+    );
     const old = { ...usageFixture(), version: 1 } as unknown as Parameters<
       typeof usageHeroLines
     >[0];

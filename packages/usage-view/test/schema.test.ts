@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_IDS,
+  PRICED_MODEL_IDS,
   PROVIDER_IDS,
   UsageRange,
   UsageShare,
@@ -108,6 +109,8 @@ describe('toShare', () => {
       'digitalocean',
       'host',
       'month',
+      // The price table's model ids: a closed set, never a recorded name.
+      ...PRICED_MODEL_IDS,
     ]);
     for (const s of strings) {
       const value = s.slice(s.indexOf('=') + 1);
@@ -398,6 +401,34 @@ describe('share size', () => {
       }),
       punchcard: fill(7, fill(24, 99_998.9)),
       providers: PROVIDER_IDS.map((id) => ({ id, hours: 999_998.9, boxes: 99_999 })),
+      cost: {
+        asOf: '2026-12-09',
+        total: 999_999_999.99,
+        reported: 999_999_999.99,
+        estimated: 999_999_999.99,
+        byKind: {
+          input: 99_999_999.99,
+          output: 99_999_999.99,
+          cacheRead: 99_999_999.99,
+          cacheWrite: 99_999_999.99,
+        },
+        pricedTokens: 9_999_999_999_999,
+        unpricedTokens: 9_999_999_999_999,
+        byModel: PRICED_MODEL_IDS.slice(0, SHARE_LIMITS.costModels).map((model) => ({
+          model,
+          tokens: 9_999_999_999_999,
+          usd: 99_999_999.99,
+          reported: 99_999_999.99,
+          byKind: {
+            input: 99_999_999.99,
+            output: 99_999_999.99,
+            cacheRead: 99_999_999.99,
+            cacheWrite: 99_999_999.99,
+          },
+        })),
+        byAgent: Object.fromEntries(AGENT_IDS.map((a) => [a, 99_999_999.99])),
+        daily: fill(SHARE_LIMITS.dailyDays, 99_999_999.99),
+      },
     };
     const parsed = UsageShare.parse(max);
     const bytes = new TextEncoder().encode(JSON.stringify(parsed)).length;

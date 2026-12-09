@@ -117,6 +117,14 @@ function speedupText(s: UsageStats): string {
     : 'none, no time with 2+ boxes';
 }
 
+/** `$249.12 estimate (list prices of 2026-12-09; $31.40 reported by agents; 2.1M tokens unpriced)` */
+function costText(c: UsageStats['cost']): string {
+  const notes = [`list prices of ${c.asOf}`];
+  if (c.reported > 0) notes.push(`$${nf(c.reported, 2)} reported by agents`);
+  if (c.unpricedTokens > 0) notes.push(`${nf(c.unpricedTokens)} tokens unpriced`);
+  return `$${nf(c.total, 2)} estimate (${notes.join('; ')})`;
+}
+
 export function usageHeroLines(s: UsageStats): string[] {
   const h = s.hero;
   const rows: Array<[string, string]> = [
@@ -130,6 +138,9 @@ export function usageHeroLines(s: UsageStats): string[] {
     ['Lines', `+${nf(h.additions)} / -${nf(h.deletions)}`],
     ['Box-hours', `${nf(s.kpis.boxHours.value, 1)} h over ${nf(s.kpis.boxHours.boxes)} boxes`],
   ];
+  // An older hub sends no cost.
+  const c = (s as Partial<UsageStats>).cost;
+  if (c) rows.push(['At API prices', costText(c)]);
   const w = Math.max(...rows.map(([k]) => k.length));
   return [
     `${s.range.since} to ${s.range.until < s.range.today ? s.range.until : s.range.today} (${s.range.tz})`,

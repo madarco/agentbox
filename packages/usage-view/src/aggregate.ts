@@ -20,6 +20,8 @@ import type {
   WallDay,
 } from './schema.js';
 import { LIMITS, USAGE_VERSION } from './schema.js';
+import { buildCost } from './cost.js';
+import type { TokenKinds } from './api-prices.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -121,6 +123,12 @@ export interface TokenRow {
   /** The agent session, for a host session's rows (no box). */
   sessionId?: string;
   tokens: number;
+  /** The model as recorded, the four kinds, and the long-context tier: for the cost. */
+  model?: string | null;
+  kinds?: TokenKinds;
+  promptTier?: number;
+  /** The agent's own cost for these tokens, when it reported one. */
+  reportedCostUsd?: number | null;
 }
 
 /** A box's running time from the lifecycle ledger (start to stop/destroy). */
@@ -1310,6 +1318,20 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     },
   };
 
+  // ---- cost at API prices
+  const cost = buildCost(
+    rangeTokens.map((t) => ({
+      day: dayKey(t.at, tz),
+      agent: t.agent,
+      tokens: t.tokens,
+      ...(t.model !== undefined ? { model: t.model } : {}),
+      ...(t.kinds ? { kinds: t.kinds } : {}),
+      ...(t.promptTier !== undefined ? { promptTier: t.promptTier } : {}),
+      ...(t.reportedCostUsd !== undefined ? { reportedCostUsd: t.reportedCostUsd } : {}),
+    })),
+    daily.map((d) => d.date),
+  );
+
   return {
     version: USAGE_VERSION,
     generatedAt: new Date(input.now).toISOString(),
@@ -1329,5 +1351,6 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     boxes,
     projects,
     subscriptions: [...(input.subscriptions ?? [])],
+    cost,
   };
 }

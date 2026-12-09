@@ -25,6 +25,8 @@ import {
   daysBetween,
   hoursSaved,
   parallelSpeedup,
+  planPrice,
+  rowCost,
   lanesFromSessions,
   totalMs,
   zoneSegments,
@@ -78,6 +80,8 @@ export interface UsageStatsDeps {
    * the ledger keeps only a PR's repo and number.
    */
   prDetails?: () => Promise<ReadonlyMap<string, PrDetail>>;
+  /** The plan (`max`, `plus`) each subscription's login names, by `<agent>/<account>`. */
+  accountPlans?: () => Promise<Readonly<Record<string, string>>>;
   /** Manager sessions' display names by id, for the Gantt's groups. */
   managerTitles?: () => Promise<Readonly<Record<string, string>>>;
   now?: () => number;
@@ -285,7 +289,7 @@ export interface UsageRows {
   /** Earliest span start read, Infinity when none. */
   firstSpanStart: number;
   /** Token totals per subscription inside `[from, to)`. */
-  subs: Map<string, { tokens: number; cost: number | null }>;
+  subs: Map<string, { tokens: number; cost: number | null; apiCost: number | null }>;
   /** Each PR's newest state. */
   prState: Map<string, string>;
   /** Host sessions held here (no box), by agent session id. */
@@ -392,7 +396,7 @@ export async function loadUsageRows(
   }
 
   const tokens: TokenRow[] = [];
-  const subs = new Map<string, { tokens: number; cost: number | null }>();
+  const subs = new Map<string, { tokens: number; cost: number | null; apiCost: number | null }>();
   for (const t of tokenRows) {
     const m = metas.get(t.sessionKey);
     if (!m) continue;
@@ -407,11 +411,30 @@ export async function loadUsageRows(
       boxId: m.boxId,
       ...(m.boxId ? {} : { sessionId: m.sessionId }),
       tokens: t.tokens,
+      model: t.model,
+      kinds: { input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite },
+      promptTier: t.promptTier,
+      reportedCostUsd: t.costUsd,
     });
     if (tAt >= from && tAt < to && m.account) {
-      const s = subs.get(m.account) ?? { tokens: 0, cost: null };
+      const s = subs.get(m.account) ?? { tokens: 0, cost: null, apiCost: null };
       s.tokens += t.tokens;
       if (t.costUsd !== null) s.cost = (s.cost ?? 0) + t.costUsd;
+      const c = rowCost({
+        day: '',
+        agent: asAgent(m.agent),
+        tokens: t.tokens,
+        model: t.model,
+        kinds: {
+          input: t.input,
+          output: t.output,
+          cacheRead: t.cacheRead,
+          cacheWrite: t.cacheWrite,
+        },
+        promptTier: t.promptTier,
+        reportedCostUsd: t.costUsd,
+      });
+      if (!c.unpriced) s.apiCost = (s.apiCost ?? 0) + c.usd;
       subs.set(m.account, s);
     }
   }
@@ -555,15 +578,24 @@ export async function computeUsageStats(
   }
   const { sessions, tokens, events, boxes, boxRuns, rows, subs, prState } = own;
 
+  // The plan each login names, for its price beside what the tokens would cost.
+  const plans = subs.size && deps.accountPlans ? await deps.accountPlans().catch(() => null) : null;
   const subscriptions: SubscriptionRow[] = [...subs]
     .sort((a, b) => b[1].tokens - a[1].tokens)
     .slice(0, LIMITS.subscriptions)
-    .map(([key, s]) => ({
-      agent: asAgent(key.split('/')[0]),
-      label: key.slice(0, LIMITS.name),
-      tokens: Math.round(s.tokens),
-      cost: s.cost === null ? null : Math.round(s.cost * 100) / 100,
-    }));
+    .map(([key, s]) => {
+      const agent = key.split('/')[0] ?? '';
+      const plan = plans?.[key] ?? null;
+      return {
+        agent: asAgent(agent),
+        label: key.slice(0, LIMITS.name),
+        tokens: Math.round(s.tokens),
+        cost: s.cost === null ? null : Math.round(s.cost * 100) / 100,
+        apiCost: s.apiCost === null ? null : Math.round(s.apiCost * 100) / 100,
+        plan: plan ? plan.slice(0, LIMITS.name) : null,
+        planMonthlyUsd: planPrice(agent, plan)?.monthlyUsd ?? null,
+      };
+    });
 
   // The previous window of the same length, when there is anything before this one.
   const hasEarlier = own.firstSpanStart < from || rows.some((e) => atMs(e) < from);

@@ -10,3 +10,5 @@ export * from './bench-prices.js';
 export * from './bench-rank.js';
 export * from './bench-providers.js';
 export * from './lanes.js';
+export * from './api-prices.js';
+export * from './cost.js';
