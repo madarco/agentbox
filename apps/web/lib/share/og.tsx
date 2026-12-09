@@ -4,7 +4,7 @@ import { hoursSaved } from '@agentbox/usage-view';
 import type { AgentId, ProviderId, UsageShare } from '@agentbox/usage-view';
 import { OG, boxMark, loadOgFonts } from '@/lib/og';
 import { SPEEDUP_LABEL, TAGLINE, dayMonth, hasSaving, num, shareTitle } from './format';
-import { dailySeries } from './og-series';
+import { axisTop, dailySeries, slotLayout } from './og-series';
 import type { DailySeries } from './og-series';
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
@@ -201,11 +201,8 @@ function Headline({
   );
 }
 
-/** Whole agents on the axis, its top on a gridline: steps of 1 up to 6, then 2, then a quarter. */
-function axisTop(peak: number): { top: number; grid: number } {
-  const grid = peak <= 6 ? 1 : peak <= 12 ? 2 : Math.ceil(peak / 4);
-  return { top: Math.max(2, Math.ceil(peak / grid) * grid), grid };
-}
+/** The chart's y for a count: the baseline is CHART_H, the top a few pixels down. */
+const yOf = (v: number, top: number): number => CHART_H - (v / top) * (CHART_H - 6);
 
 /** A sliver for a day with no activity, so the timeline still reads as days. */
 const EMPTY_H = 3;
@@ -217,11 +214,11 @@ const EMPTY_H = 3;
  */
 function atOnceChart(s: DailySeries): ReactElement {
   const plotW = CHART_W - AXIS_W;
-  const step = plotW / s.bars.length;
+  const { step, left } = slotLayout(s.bars.length, plotW);
   const gap = step > 8 ? 2 : step > 3 ? 1 : 0;
-  const bar = Math.max(1, step - Math.max(gap, Math.min(6, step * 0.22)));
+  const bar = Math.max(1, step - Math.max(gap, Math.min(10, step * 0.22)));
   const { top, grid } = axisTop(s.maxPeak);
-  const y = (v: number): number => CHART_H - (v / top) * (CHART_H - 6);
+  const y = (v: number): number => yOf(v, top);
   const lines: number[] = [];
   for (let v = 0; v <= top; v += grid) lines.push(v);
   return (
@@ -237,8 +234,8 @@ function atOnceChart(s: DailySeries): ReactElement {
         />
       ))}
       {s.bars.map((b, i) => {
-        const x = AXIS_W + i * step + (step - bar) / 2;
-        if (!b || b.peak === 0 || b.wall <= 0)
+        const x = AXIS_W + left + i * step + (step - bar) / 2;
+        if (b.peak === 0 || b.wall <= 0)
           return (
             <rect
               key={i}
@@ -279,25 +276,34 @@ function atOnceChart(s: DailySeries): ReactElement {
   );
 }
 
+/**
+ * The top and 0 of the axis, each centred on its gridline (satori draws no SVG text,
+ * so these are positioned divs over the chart).
+ */
 function Axis({ peak }: { peak: number }) {
-  const max = axisTop(peak).top;
-  return (
+  const { top } = axisTop(peak);
+  const label = (v: number) => (
     <div
+      key={v}
       style={{
         display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between',
         position: 'absolute',
         left: 0,
-        top: -6,
-        height: CHART_H,
+        top: yOf(v, top) - 10,
+        height: 20,
+        alignItems: 'center',
         fontFamily: mono,
         fontSize: 15,
         color: OG.muted,
       }}
     >
-      <div style={{ display: 'flex' }}>{num(max)}</div>
-      <div style={{ display: 'flex' }}>0</div>
+      {num(v)}
+    </div>
+  );
+  return (
+    <div style={{ display: 'flex', position: 'absolute', left: 0, top: 0, height: CHART_H }}>
+      {label(top)}
+      {label(0)}
     </div>
   );
 }
@@ -444,15 +450,29 @@ function OgCard({ share }: { share: UsageShare }) {
                 color: OG.muted,
               }}
             >
-              {s.peakDay
-                ? `${num(s.maxPeak)} on ${dayMonth(s.peakDay)}${s.partial ? `, last ${s.days} days` : ''}`
-                : ''}
+              {s.peakDay ? `${num(s.maxPeak)} on ${dayMonth(s.peakDay)}` : ''}
             </div>
           </div>
           <div style={{ display: 'flex', position: 'relative' }}>
             <Axis peak={s.maxPeak} />
             {atOnceChart(s)}
           </div>
+          {s.firstDay && s.lastDay && s.firstDay !== s.lastDay ? (
+            <div
+              style={{
+                display: 'flex',
+                marginTop: 6,
+                marginLeft: AXIS_W + slotLayout(s.bars.length, CHART_W - AXIS_W).left,
+                marginRight: slotLayout(s.bars.length, CHART_W - AXIS_W).left,
+                fontFamily: mono,
+                fontSize: 15,
+                color: OG.muted,
+              }}
+            >
+              <div style={{ display: 'flex' }}>{dayMonth(s.firstDay)}</div>
+              <div style={{ display: 'flex', marginLeft: 'auto' }}>{dayMonth(s.lastDay)}</div>
+            </div>
+          ) : null}
           <div style={{ display: 'flex', marginTop: 12, marginLeft: AXIS_W }}>
             <Legend agents={s.agents} />
           </div>

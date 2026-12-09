@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { UsageShare, encodeDaily, toShare, usageFixture } from '@agentbox/usage-view';
 import type { DailyStats } from '@agentbox/usage-view';
-import { MAX_BARS, MIN_SLOTS, dailySeries } from '@/lib/share/og-series';
+import { MAX_BARS, MAX_SLOT_W, axisTop, dailySeries, slotLayout } from '@/lib/share/og-series';
 import { periodText, shareMeta } from '@/lib/share/format';
 
 const split = (h: number) => ({ tokens: 1000, agentHours: h, commits: 1 });
@@ -40,21 +40,62 @@ function withDays(days: DailyStats[]): UsageShare {
 const iso = (i: number): string => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10);
 
 describe('dailySeries', () => {
-  it('pads a single day to the minimum slots, latest on the right', () => {
+  it('draws one day as one bar', () => {
     const s = dailySeries(withDays([day('2026-11-26', 1, { claude: split(0.4) })]));
-    expect(s.bars).toHaveLength(MIN_SLOTS);
-    expect(s.bars.slice(0, -1).every((b) => b === null)).toBe(true);
-    expect(s.bars.at(-1)).toEqual({ peak: 1, hours: [0.4], wall: 0.4 });
+    expect(s.bars).toEqual([{ peak: 1, hours: [0.4], wall: 0.4 }]);
     expect(s).toMatchObject({
       bucketDays: 1,
       agents: ['claude'],
       maxPeak: 1,
       peakDay: '2026-11-26',
+      peakIndex: 0,
       partial: false,
+      firstDay: '2026-11-26',
+      lastDay: '2026-11-26',
     });
     const later = withDays([day('2026-11-26', 1, { claude: split(0.4) })]);
     const since = { ...later, range: { ...later.range, since: '2026-11-01' } };
     expect(dailySeries(since).partial).toBe(true);
+  });
+
+  it('cuts the days with no work at either end, keeping the ones between', () => {
+    const idle = (d: string) => day(d, 0, {});
+    const work = (d: string, peak: number) => day(d, peak, { claude: split(2) });
+    // Work only in the last days of the window.
+    const late = dailySeries(
+      withDays([
+        ...Array.from({ length: 20 }, (_, i) => idle(iso(i))),
+        work(iso(20), 3),
+        idle(iso(21)),
+        work(iso(22), 5),
+      ]),
+    );
+    expect(late.bars.map((b) => b.peak)).toEqual([3, 0, 5]);
+    expect(late).toMatchObject({
+      firstDay: iso(20),
+      lastDay: iso(22),
+      peakIndex: 2,
+      partial: true,
+    });
+    // Only in the middle.
+    const mid = dailySeries(
+      withDays([
+        idle(iso(0)),
+        idle(iso(1)),
+        work(iso(2), 2),
+        work(iso(3), 4),
+        idle(iso(4)),
+        idle(iso(5)),
+      ]),
+    );
+    expect(mid.bars.map((b) => b.peak)).toEqual([2, 4]);
+    expect(mid).toMatchObject({ firstDay: iso(2), lastDay: iso(3), days: 2 });
+    // None at all.
+    expect(dailySeries(withDays([idle(iso(0)), idle(iso(1))]))).toMatchObject({
+      bars: [],
+      firstDay: null,
+      peakDay: null,
+    });
   });
 
   it('draws the longest share window (62 days) per day', () => {
@@ -93,7 +134,7 @@ describe('dailySeries', () => {
       ]),
     );
     expect(s.peakDay).toBe('2026-11-24');
-    expect(s.peakIndex).toBe(MIN_SLOTS - 3);
+    expect(s.peakIndex).toBe(0);
   });
 
   it('names the top three agents and sums the rest as other', () => {
@@ -128,6 +169,21 @@ describe('dailySeries', () => {
       ]),
     );
     expect(s.agents).toEqual(['claude', 'codex', 'pi', 'opencode']);
+  });
+});
+
+describe('the OG chart geometry', () => {
+  it('fits the axis to the most at once, on a gridline', () => {
+    expect(axisTop(9)).toEqual({ top: 9, grid: 1 });
+    expect(axisTop(3)).toEqual({ top: 3, grid: 1 });
+    expect(axisTop(0)).toEqual({ top: 1, grid: 1 });
+    expect(axisTop(13)).toEqual({ top: 14, grid: 2 });
+    expect(axisTop(37)).toEqual({ top: 40, grid: 8 });
+  });
+
+  it('widens the bars as days drop, up to a cap, centred', () => {
+    expect(slotLayout(30, 600)).toEqual({ step: 20, left: 0 });
+    expect(slotLayout(2, 600)).toEqual({ step: MAX_SLOT_W, left: (600 - 2 * MAX_SLOT_W) / 2 });
   });
 });
 

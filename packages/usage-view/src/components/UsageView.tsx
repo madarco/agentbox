@@ -277,7 +277,14 @@ const SPEEDUP_HINT =
   'Agent-hours over hours on the clock, counting only the time when two or more boxes ran at once.';
 
 function heroRows(v: View): { rows: HeroRow[]; series: StackSeries[] } {
-  const days = v.daily.filter((d) => d.date <= v.range.today);
+  // From the first day with work to the last: idle days at either end would leave part
+  // of the chart blank. The idle days between stay, so the bars still read as days.
+  const all = v.daily.filter((d) => d.date <= v.range.today);
+  const worked = (d: (typeof all)[number]): boolean => d.peak > 0 || d.agentHours > 0;
+  const first = all.findIndex(worked);
+  let last = all.length - 1;
+  while (last > first && !worked(all[last]!)) last--;
+  const days = first < 0 ? all : all.slice(first, last + 1);
   const agents = AGENT_IDS.filter((a) => days.some((d) => (d.byAgent[a]?.agentHours ?? 0) > 0));
   return {
     series: agents.map((a) => ({ key: a, label: AGENT_LABEL[a], color: AGENT_COLOR[a] })),
