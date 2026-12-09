@@ -15,6 +15,7 @@ import {
   setPortlessDirectProbeForTests,
   setPortlessReAliasForTests,
   setPortlessRouteProbeForTests,
+  setPortlessRouteSettleForTests,
   type PortlessRouteState,
 } from '../src/portless.js';
 
@@ -33,12 +34,15 @@ beforeEach(() => {
     return true;
   });
   setPortlessDirectProbeForTests(async (p) => livePorts.has(p));
+  // Keep the "stays broken" cases fast; the settle window has its own tests.
+  setPortlessRouteSettleForTests({ windowMs: 20, intervalMs: 2 });
 });
 
 afterEach(() => {
   setPortlessRouteProbeForTests(null);
   setPortlessReAliasForTests(null);
   setPortlessDirectProbeForTests(null);
+  setPortlessRouteSettleForTests(null);
 });
 
 /** A probe answering from a queue; the last answer sticks. */
@@ -133,6 +137,31 @@ describe('routedPortlessUrl', () => {
     probe('not-routed', 'routed');
     expect(await routedPortlessUrl('p', HTTPS, { port: 50080 })).toBe('https://p.localhost');
     expect(aliasCalls).toEqual([['p', 50080]]);
+  });
+
+  it('waits for the proxy to load a route it just registered (the first `url` of a forward)', async () => {
+    // Measured on a Mac: the alias is served a moment after `portless alias`
+    // returns, so the probe right after it still sees no route.
+    setPortlessRouteSettleForTests({ windowMs: 2_000, intervalMs: 1 });
+    const fn = probe('not-routed', 'not-routed', 'not-routed', 'routed');
+    const onWarn = vi.fn();
+    expect(
+      await routedPortlessUrl('design-system', HTTPS, { port: async () => 41055, onWarn }),
+    ).toBe('https://design-system.localhost');
+    expect(aliasCalls).toEqual([['design-system', 41055]]);
+    expect(fn).toHaveBeenCalledTimes(4);
+    expect(onWarn).not.toHaveBeenCalled();
+  });
+
+  it('stops waiting at the end of the window and falls back', async () => {
+    setPortlessRouteSettleForTests({ windowMs: 30, intervalMs: 5 });
+    const fn = probe('not-routed');
+    const started = Date.now();
+    expect(
+      await routedPortlessUrl('slow', HTTPS, { port: 50099, onWarn: vi.fn() }),
+    ).toBeUndefined();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(30);
+    expect(fn.mock.calls.length).toBeGreaterThan(2);
   });
 
   it('resolves a port function only when it needs one (a cloud box forward)', async () => {

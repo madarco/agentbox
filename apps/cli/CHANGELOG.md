@@ -35,7 +35,7 @@ CLI, not the raw commits.
 
 ### Fixed
 
-- **Open Web and the desktop of a control box's hetzner or DigitalOcean box work from your machine.** `agentbox url`, `agentbox screen`, the links in `agentbox ls` and this machine's hub answered with the control box's own `http://127.0.0.1:<port>` forward, and `screen` said VNC was disabled. They now open a forward from this machine and serve it at `https://<box>.localhost` (`https://vnc-<box>.localhost`) through Portless; the box's VNC password comes from the control box on the first click. The Box payload gains `sshForwardLinks`.
+- **Open Web and the desktop of a control box's hetzner or DigitalOcean box work from your machine.** `agentbox url`, `agentbox screen`, the links in `agentbox ls` and this machine's hub answered with the control box's own `http://127.0.0.1:<port>` forward, and `screen` said VNC was disabled. They now open a forward from this machine and serve it at `https://<box>.localhost` (`https://vnc-<box>.localhost`) through Portless; the box's VNC password comes from the control box on the first click. The Box payload gains `sshForwardLinks`. The first `url` or `screen` of a fresh forward also waits briefly for Portless to load the route it just registered instead of printing the loopback URL.
 - **A checkpoint from a box no longer takes a control box's hub down.** An in-box `checkpoint --set-default` restarted the hub as a plain local one and locked every device out; nothing run on a control box stops or replaces its hub now.
 - **An out-of-memory kill takes a build, not the agent**, and a box whose agent died stops showing `working`.
 - **A cloud box's `origin/*` mirrors the host's `origin`**, not the host's local branches.

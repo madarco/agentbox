@@ -30,6 +30,7 @@ import { dockerProvider } from '../src/docker-provider.js';
 import {
   setPortlessReAliasForTests,
   setPortlessRouteProbeForTests,
+  setPortlessRouteSettleForTests,
   type PortlessRouteState,
 } from '../src/portless.js';
 import { listBoxes } from '../src/lifecycle.js';
@@ -84,6 +85,7 @@ beforeEach(() => {
   aliasCalls.length = 0;
   routeAnswers = {};
   // Never the real CLI: it would write the route registry of whoever runs the tests.
+  setPortlessRouteSettleForTests({ windowMs: 20, intervalMs: 2 });
   setPortlessReAliasForTests(async (name, port) => {
     aliasCalls.push([name, port]);
     return true;
