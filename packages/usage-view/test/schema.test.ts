@@ -29,7 +29,7 @@ describe('fixture', () => {
     expect(f.hero.peakAtOnce).toBe(9);
     expect(f.daily).toHaveLength(26);
     expect(f.daily.find((d) => d.date === '2026-11-19')!.peak).toBe(9);
-    expect(f.gantt[0]!.lanes).toHaveLength(13);
+    expect(f.gantt.find((g) => g.date === '2026-11-19')!.lanes).toHaveLength(13);
     expect(f.wall[0]!.date).toBe('2025-11-23');
     expect(f.wall.at(-1)!.date).toBe('2026-11-26');
   });
@@ -54,7 +54,7 @@ describe('toShare', () => {
     ]) {
       expect(json).not.toContain(name);
     }
-    expect(share.gantt[0]!.lanes[0]).toEqual({
+    expect(share.gantt.find((g) => g.date === '2026-11-19')!.lanes[0]).toEqual({
       agent: 'claude',
       provider: 'hetzner',
       intervals: [[8.5, 15.2]],

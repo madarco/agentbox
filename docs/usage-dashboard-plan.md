@@ -43,11 +43,17 @@ data accumulates, and destroyed boxes' transcripts cannot be backfilled.
   input never counts.
 - **Agent-hours**: the sum of active intervals. **Wall hours**: their union, the
   hours with at least one agent busy (not the hours a session was open).
-- **Speed-up**: agent-hours / wall hours.
+- **Speed-up** (the multiplier): agent-hours / wall hours over the time with 2 or
+  more boxes running only (`parallelSpeedup`, from `overlapAtLeast(spans, 2)`), 0
+  when boxes never overlapped. Over the whole window one-box time pulled it towards
+  1x (the owner's 30 days read 2.0x, 2.9x while 2+ ran). Payload `version` 2; a
+  version 1 share is upgraded on read (`upgradeShare`): its 2+ box multiplier is
+  `(agentHours - wallHours + parallelHours) / parallelHours`.
 - **Hours saved**: agent-hours - wall hours, at least 0, to 0.1 h (`hoursSaved()` in
   `@agentbox/usage-view`, the one definition the hub, CLI, React view and share card
   use). Time against running the same work one agent at a time, not a person's time.
-  Stated in words only past a 1.1x speed-up and 1 h (`claimsHoursSaved()`). The live
+  The same number over the 2+ box time only: one-box time is in both terms. Stated
+  in words only with a multiplier (boxes overlapped) and 1 h (`claimsHoursSaved()`). The live
   stats carry `kpis.hoursSaved` with the change from the previous window; a share
   leaves it out and derives it from the hero, so the share schema is unchanged and
   old shares show it too.

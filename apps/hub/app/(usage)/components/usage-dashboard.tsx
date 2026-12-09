@@ -74,13 +74,17 @@ export function UsageDashboard() {
   const [sharing, setSharing] = useState(false);
   // The answer to an older query must not replace a newer one.
   const seq = useRef(0);
+  // The Gantt day picked in the view: its lanes ride along on every refresh of this window.
+  const ganttDay = useRef<string | undefined>(undefined);
 
   const load = useCallback(async () => {
     // A subscription this hub has never heard of has nothing to show.
     if (unknown) return;
     const n = ++seq.current;
     try {
-      const s = await fetchStats(usageStatsQuery(range, localDay(), browserZone(), subscription));
+      const s = await fetchStats(
+        usageStatsQuery(range, localDay(), browserZone(), subscription, ganttDay.current),
+      );
       if (n !== seq.current) return;
       setStats(s);
       setError(null);
@@ -93,10 +97,17 @@ export function UsageDashboard() {
   useEffect(() => {
     setStats(null);
     setError(null);
+    ganttDay.current = undefined;
     void load();
     const t = setInterval(() => void load(), REFRESH_MS);
     return () => clearInterval(t);
   }, [load]);
+
+  const pickGanttDay = (day: string): void => {
+    ganttDay.current = day;
+    // The busiest days come with every answer; any other day is fetched now.
+    if (!stats?.gantt.some((g) => g.date === day)) void load();
+  };
 
   const setRange = (id: RangeId): void => {
     const q = new URLSearchParams(params.toString());
@@ -210,6 +221,7 @@ export function UsageDashboard() {
       <UsageView
         data={stats}
         onRangeChange={setRange}
+        onGanttDayChange={pickGanttDay}
         actions={actions}
         footer={footer}
         title={false}

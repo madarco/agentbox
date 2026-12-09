@@ -1,6 +1,6 @@
 import { useId, useMemo } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { maxOf, minOf, overlapProfile } from '../aggregate.js';
+import { maxOf, minOf, overlapAtLeast, overlapProfile } from '../aggregate.js';
 import type { AgentId, ProviderId } from '../schema.js';
 import {
   AGENT_COLOR,
@@ -90,14 +90,18 @@ export function ganttSummary(lanes: readonly GanttLane[]): {
   hours: number;
   busy: number;
   prs: number;
+  /** Agent-hours over clock hours while 2+ boxes ran; 0 when none overlapped. */
+  speedup: number;
 } {
   const spans = lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end })));
   const prof = overlapProfile(spans);
+  const par = overlapAtLeast(spans, 2);
   return {
     peak: max0(prof.map((p) => p.n)),
     hours: spans.reduce((a, s) => a + s.end - s.start, 0),
     busy: prof.reduce((a, p) => a + p.end - p.start, 0),
     prs: lanes.filter((l) => l.merged).length,
+    speedup: par.wallMs > 0 ? par.agentMs / par.wallMs : 0,
   };
 }
 
@@ -440,6 +444,148 @@ export function ConcChart({ rows }: { rows: readonly ConcRow[] }): ReactElement 
   );
 }
 
+// ---------------------------------------------------------------------------
+// Hero: boxes at once over the window, stacked by agent, with each day's peak
+
+export interface HeroRow {
+  date: string;
+  /** Average boxes at once while any ran, by series key: agent-hours over wall hours. */
+  parts: Record<string, number>;
+  peak: number;
+  agentHours: number;
+  wallHours: number;
+}
+
+export function HeroChart({
+  rows,
+  series,
+}: {
+  rows: readonly HeroRow[];
+  series: readonly StackSeries[];
+}): ReactElement {
+  const [ref, W] = useWidth<HTMLDivElement>(680);
+  const tip = useTip();
+  const H = W < 520 ? 170 : 210;
+  const L = 26;
+  const R = 4;
+  const T = 14;
+  const B = 22;
+  const top = max0(rows.map((r) => r.peak));
+  // Whole boxes on the axis: steps of 1 up to 6, then 2, then a quarter of the top.
+  const step = top <= 6 ? 1 : top <= 12 ? 2 : Math.ceil(top / 4);
+  const max = top <= 6 ? Math.max(2, top) : Math.ceil(top / step) * step;
+  const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step);
+  const y = (v: number): number => T + (H - T - B) * (1 - v / max);
+  const n = Math.max(rows.length, 1);
+  const slot = Math.max(0, (W - L - R) / n);
+  const gap = slot > 8 ? 2 : slot > 3 ? 1 : 0;
+  const bw = Math.max(1, Math.min(28, slot - gap));
+  return (
+    <div ref={ref} className="chart-wrap hero-chart">
+      <svg
+        width="100%"
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`Boxes at once per day, by agent; most at once ${top}`}
+      >
+        {ticks.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v ? 'grid-line' : 'axis-line'} />
+            <text x={L - 8} y={y(v) + 4} textAnchor="end">
+              {nf(v)}
+            </text>
+          </g>
+        ))}
+        {rows.map((r, i) => {
+          const x = L + slot * i + (slot - bw) / 2;
+          const label = dayTick(r.date, i, rows.length);
+          const present = series.filter((s) => (r.parts[s.key] ?? 0) > 0);
+          let acc = 0;
+          return (
+            <g key={r.date}>
+              <g className="u-grow" style={{ animationDelay: `${i * 12}ms` }}>
+                {present.map((s, si) => {
+                  const v = r.parts[s.key] ?? 0;
+                  const y1 = y(acc + v);
+                  const y0 = y(acc);
+                  acc += v;
+                  const h = Math.max(0, y0 - y1 - (si ? gap : 0));
+                  if (h <= 0.4) return null;
+                  return (
+                    <path
+                      key={s.key}
+                      d={
+                        si === present.length - 1
+                          ? barPath(x, y1, bw, h, Math.min(4, bw / 2))
+                          : `M${x},${y1}h${bw}v${h}h${-bw}z`
+                      }
+                      style={{ fill: s.color }}
+                    />
+                  );
+                })}
+              </g>
+              {r.peak > 0 && (
+                <line
+                  x1={x - (bw > 6 ? 1 : 0)}
+                  x2={x + bw + (bw > 6 ? 1 : 0)}
+                  y1={y(r.peak)}
+                  y2={y(r.peak)}
+                  className="peak-tick"
+                />
+              )}
+              {label && (
+                <text x={x + bw / 2} y={H - 6} textAnchor="middle">
+                  {label}
+                </text>
+              )}
+              <rect
+                x={L + slot * i}
+                y={T}
+                width={slot}
+                height={H - T - B}
+                fill="transparent"
+                onMouseMove={(ev) =>
+                  tip.show(
+                    <>
+                      <div className="t">{dayMonth(r.date)}</div>
+                      {r.peak > 0 ? (
+                        <>
+                          {[...present]
+                            .sort((a, b) => (r.parts[b.key] ?? 0) - (r.parts[a.key] ?? 0))
+                            .map((s) => (
+                              <TipRow
+                                key={s.key}
+                                color={s.color}
+                                label={s.label}
+                                value={(r.parts[s.key] ?? 0).toFixed(1)}
+                              />
+                            ))}
+                          <div className="hr" />
+                          <div className="r">
+                            Most at once<b>{r.peak}</b>
+                          </div>
+                          <div className="r muted">
+                            {nf(r.agentHours)} agent-hours in {nf(r.wallHours)} h
+                          </div>
+                        </>
+                      ) : (
+                        <div className="r muted">No boxes ran</div>
+                      )}
+                    </>,
+                    ev,
+                  )
+                }
+                onMouseLeave={tip.hide}
+              />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 /** Which x labels to print: day 1 and every 5th in a month, sparser for longer windows. */
 export function dayTick(date: string, i: number, n: number): string | null {
   const d = dayNum(date);
@@ -754,42 +900,6 @@ export function Wall({
         })}
       </svg>
     </div>
-  );
-}
-
-export function HeroPixels({ values }: { values: readonly number[] }): ReactElement {
-  const cell = 9;
-  const gap = 3;
-  const weeks = 30;
-  const recent = values.slice(-weeks * 7);
-  const max = max0(recent) || 1;
-  const tones = [
-    'var(--px0)',
-    'var(--px1)',
-    'var(--px2)',
-    'var(--px3)',
-    'var(--px4)',
-    'var(--px5)',
-  ];
-  return (
-    <svg className="hero-pixels" width={weeks * (cell + gap)} height={7 * (cell + gap)} aria-hidden>
-      {recent.map((v, i) => {
-        const w = Math.floor(i / 7);
-        const lv = v ? Math.min(5, 1 + Math.floor((v / max) * 5)) : 0;
-        return (
-          <rect
-            key={i}
-            x={w * (cell + gap)}
-            y={(i % 7) * (cell + gap)}
-            width={cell}
-            height={cell}
-            rx={2}
-            style={{ fill: tones[lv] }}
-            opacity={0.25 + (w / weeks) * 0.75}
-          />
-        );
-      })}
-    </svg>
   );
 }
 

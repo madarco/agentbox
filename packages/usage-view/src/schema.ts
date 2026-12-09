@@ -33,6 +33,7 @@ export const LIMITS = {
   /** Longest window: a year plus a leap day. */
   rangeDays: 367,
   wallDays: 371,
+  /** Days with lanes: the busiest three plus the days a page asked for. */
   ganttDays: 7,
   lanes: 64,
   intervalsPerLane: 48,
@@ -47,7 +48,7 @@ export const LIMITS = {
 /**
  * The public share's own, tighter bounds: with every array full and every number at
  * its longest, a share still serializes under `SHARE_MAX_BYTES` (tested). The share
- * keeps the last two months of the daily chart and the three Gantt days the page shows.
+ * keeps the last two months of the daily chart and the three busiest Gantt days.
  */
 export const SHARE_LIMITS = {
   dailyDays: 62,
@@ -57,6 +58,13 @@ export const SHARE_LIMITS = {
   sessions: 10,
 } as const;
 export const SHARE_MAX_BYTES = 64 * 1024;
+
+/**
+ * The payload version. 2: `hero.speedup` and `kpis.speedup` count only the time with
+ * two or more boxes running (version 1: over the whole window), and the Gantt days are
+ * in date order (the stats list every day with work in `ganttDays`). A version 1 share still parses; `upgradeShare` brings it to 2.
+ */
+export const USAGE_VERSION = 2;
 
 const MIN_DAY = '2020-01-01';
 const MAX_DAY = '2100-12-31';
@@ -218,6 +226,7 @@ export type WallColumns = z.infer<typeof WallColumns>;
 export const Hero = z.strictObject({
   agentHours: hours,
   wallHours: hours,
+  /** Agent-hours over wall hours while two or more boxes ran; 0 with no overlap. */
   speedup: ratio,
   peakAtOnce: count,
   peakDate: day.nullable(),
@@ -304,6 +313,14 @@ export const GanttDayStats = z.strictObject({
 });
 export type GanttDayShare = z.infer<typeof GanttDayShare>;
 export type GanttDayStats = z.infer<typeof GanttDayStats>;
+
+/** A day of the window with work: what the day picker lists. Its lanes come on request. */
+export const GanttDayRef = z.strictObject({
+  date: day,
+  peak: count,
+  agentHours: hours,
+});
+export type GanttDayRef = z.infer<typeof GanttDayRef>;
 
 const sessionCore = {
   /** The agent and provider most of the session's boxes ran. */
@@ -473,7 +490,7 @@ const unq = <T extends z.ZodType>(
 ) => arr.refine((xs) => unique(xs.map(key)), { message: `duplicate ${what}` });
 
 const coreShape = {
-  version: z.literal(1),
+  version: z.literal(USAGE_VERSION),
   range: UsageRange,
   hero: Hero,
   kpis: Kpis,
@@ -482,6 +499,7 @@ const coreShape = {
 
 export const UsageShare = z.strictObject({
   ...coreShape,
+  version: z.union([z.literal(1), z.literal(USAGE_VERSION)]),
   name: z.string().regex(SHARE_NAME_RE).optional(),
   punchcard: PunchcardShare,
   daily: DailyColumns,
@@ -500,6 +518,8 @@ export const UsageStats = z.strictObject({
   daily: unq(z.array(DailyStats).max(LIMITS.dailyDays), (d) => d.date, 'daily date'),
   wall: unq(z.array(WallDay).max(LIMITS.wallDays), (w) => w.date, 'wall date'),
   gantt: unq(z.array(GanttDayStats).max(LIMITS.ganttDays), (g) => g.date, 'Gantt day'),
+  /** Every day of the range with work, in date order; `gantt` holds the lanes of some. */
+  ganttDays: unq(z.array(GanttDayRef).max(LIMITS.rangeDays), (g) => g.date, 'Gantt day'),
   sessions: z.array(SessionStats).max(LIMITS.sessions),
   providers: unq(z.array(ProviderStats).max(PROVIDER_IDS.length), (p) => p.id, 'provider'),
   feed: z.array(FeedItem).max(LIMITS.feed),

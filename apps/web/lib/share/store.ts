@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import postgres from 'postgres';
-import { UsageShare } from '@agentbox/usage-view';
+import { UsageShare, upgradeShare } from '@agentbox/usage-view';
 import { SHARE_DDL } from '@/db/schema.mjs';
 
 export type Sql = postgres.Sql;
@@ -129,7 +129,7 @@ export async function getShare(sql: Sql, id: string): Promise<StoredShare | null
   );
   if (!row) return null;
   const parsed = UsageShare.safeParse(row.snapshot);
-  return parsed.success ? { share: parsed.data, createdAt: row.created_at } : null;
+  return parsed.success ? { share: upgradeShare(parsed.data), createdAt: row.created_at } : null;
 }
 
 /**

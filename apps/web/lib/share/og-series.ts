@@ -13,6 +13,8 @@ export interface Bar {
   peak: number;
   /** Agent-hours by legend agent, in `agents` order. */
   hours: number[];
+  /** Hours with at least one agent busy: `hours[k] / wall` is agent k's share of the boxes at once. */
+  wall: number;
 }
 
 export interface DailySeries {
@@ -60,9 +62,10 @@ export function dailySeries(share: UsageShare): DailySeries {
   // Buckets end on the newest day, so a short remainder is the oldest bar, not today's.
   const first = days.length % bucketDays || bucketDays;
   for (let i = 0; i < days.length; i = i === 0 ? first : i + bucketDays) {
-    const bar: Bar = { peak: 0, hours: agents.map(() => 0) };
+    const bar: Bar = { peak: 0, hours: agents.map(() => 0), wall: 0 };
     for (const d of days.slice(i, i === 0 ? first : i + bucketDays)) {
       bar.peak = Math.max(bar.peak, d.peak);
+      bar.wall += d.wallHours;
       if (d.peak > peakBest) {
         peakBest = d.peak;
         peakDay = d.date;

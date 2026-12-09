@@ -66,7 +66,11 @@ export function periodText(share: UsageShare): string {
 export const shareTitle = (share: UsageShare): string =>
   `${share.name ? `${share.name}'s coding agents` : 'Coding agents'} · ${periodText(share)}`;
 
+/** The multiplier counts only the time with 2+ agents running; 0 when they never overlapped. */
 export const hasSpeedup = (share: UsageShare): boolean => share.hero.speedup >= MIN_SPEEDUP;
+
+/** What the multiplier means, wherever it is printed. */
+export const SPEEDUP_LABEL = 'the work of one agent, while 2+ ran';
 
 export const hasSaving = (share: UsageShare): boolean => claimsHoursSaved(share.hero);
 
@@ -83,7 +87,7 @@ export function shareMeta(share: UsageShare): { title: string; description: stri
   const peak = `${plural(h.peakAtOnce, 'agent')} running at the same time (peak)`;
   const work =
     `${plural(h.agentHours, 'hour')} of agent work in ${plural(h.wallHours, 'hour')}` +
-    (hasSpeedup(share) ? `, ${speedup(h.speedup)} faster than one agent` : '') +
+    (hasSpeedup(share) ? `, ${speedup(h.speedup)} ${SPEEDUP_LABEL}` : '') +
     (hasSaving(share) ? `. ${savedText(share)} vs. running one agent at a time` : '');
   return {
     title: shareTitle(share),

@@ -44,7 +44,7 @@ describe('dailySeries', () => {
     const s = dailySeries(withDays([day('2026-11-26', 1, { claude: split(0.4) })]));
     expect(s.bars).toHaveLength(MIN_SLOTS);
     expect(s.bars.slice(0, -1).every((b) => b === null)).toBe(true);
-    expect(s.bars.at(-1)).toEqual({ peak: 1, hours: [0.4] });
+    expect(s.bars.at(-1)).toEqual({ peak: 1, hours: [0.4], wall: 0.4 });
     expect(s).toMatchObject({
       bucketDays: 1,
       agents: ['claude'],
@@ -80,7 +80,7 @@ describe('dailySeries', () => {
     expect(s.bars.length).toBeLessThanOrEqual(MAX_BARS);
     expect(s.bucketDays).toBe(4);
     // 366 = 2 + 91 * 4: the short bucket is the oldest one.
-    expect(s.bars[0]).toEqual({ peak: 2, hours: [2] });
+    expect(s.bars[0]).toEqual({ peak: 2, hours: [2], wall: 2 });
     expect(s.bars.at(-1)!.hours).toEqual([4]);
   });
 
@@ -164,16 +164,17 @@ describe('share wording', () => {
     );
     expect(m.description).toContain('9 agents running at the same time (peak).');
     expect(m.description).toContain(
-      '612 hours of agent work in 211 hours, 2.9x faster than one agent.',
+      '612 hours of agent work in 211 hours, 3.4x the work of one agent, while 2+ ran.',
     );
     expect(m.description).toContain('401 hours saved vs. running one agent at a time.');
     expect(m.description).not.toMatch(/—/);
   });
 
   it('claims no hours saved without a real speed-up', () => {
-    const hero = { ...share.hero, agentHours: 3, wallHours: 2.9, speedup: 1.03 };
+    const hero = { ...share.hero, agentHours: 3, wallHours: 3, parallelHours: 0, speedup: 0 };
     expect(shareMeta({ ...share, hero }).description).not.toContain('saved');
-    const one = { ...share.hero, agentHours: 2.2, wallHours: 1.2, speedup: 1.8 };
+    expect(shareMeta({ ...share, hero }).description).not.toContain('while 2+ ran');
+    const one = { ...share.hero, agentHours: 2.2, wallHours: 1.2, parallelHours: 1, speedup: 2 };
     expect(shareMeta({ ...share, hero: one }).description).toContain('1 hour saved');
   });
 });
