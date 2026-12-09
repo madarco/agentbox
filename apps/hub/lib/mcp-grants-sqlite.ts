@@ -31,6 +31,8 @@ interface GrantRow {
   revoked_at: number | null;
   access_hash: string | null;
   access_expires_at: number | null;
+  prev_access_hash: string | null;
+  prev_access_expires_at: number | null;
   refresh_hash: string | null;
   prev_refresh_hash: string | null;
   refresh_expires_at: number | null;
@@ -58,6 +60,8 @@ const toGrant = (r: GrantRow): McpGrantRecord => ({
   revokedAt: num(r.revoked_at),
   accessHash: r.access_hash,
   accessExpiresAt: num(r.access_expires_at),
+  prevAccessHash: r.prev_access_hash,
+  prevAccessExpiresAt: num(r.prev_access_expires_at),
   refreshHash: r.refresh_hash,
   prevRefreshHash: r.prev_refresh_hash,
   refreshExpiresAt: num(r.refresh_expires_at),
@@ -77,6 +81,8 @@ const COLUMN: Record<keyof McpGrantRecord, string> = {
   revokedAt: 'revoked_at',
   accessHash: 'access_hash',
   accessExpiresAt: 'access_expires_at',
+  prevAccessHash: 'prev_access_hash',
+  prevAccessExpiresAt: 'prev_access_expires_at',
   refreshHash: 'refresh_hash',
   prevRefreshHash: 'prev_refresh_hash',
   refreshExpiresAt: 'refresh_expires_at',
@@ -92,7 +98,8 @@ export async function openSqliteMcpGrantRepo(path: string): Promise<McpGrantRepo
     client_id TEXT PRIMARY KEY,
     client_name TEXT NOT NULL,
     redirect_uris TEXT NOT NULL,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    granted INTEGER NOT NULL DEFAULT 0
   )`);
   db.exec(`CREATE TABLE IF NOT EXISTS mcp_oauth_grant (
     id TEXT PRIMARY KEY,
@@ -107,6 +114,8 @@ export async function openSqliteMcpGrantRepo(path: string): Promise<McpGrantRepo
     revoked_at INTEGER,
     access_hash TEXT UNIQUE,
     access_expires_at INTEGER,
+    prev_access_hash TEXT,
+    prev_access_expires_at INTEGER,
     refresh_hash TEXT UNIQUE,
     prev_refresh_hash TEXT,
     refresh_expires_at INTEGER
@@ -118,16 +127,19 @@ export async function openSqliteMcpGrantRepo(path: string): Promise<McpGrantRepo
   );
   const getClient = db.prepare('SELECT * FROM mcp_oauth_client WHERE client_id = ?');
   const deleteUnused = db.prepare(
-    `DELETE FROM mcp_oauth_client WHERE created_at < ?
-       AND client_id NOT IN (SELECT client_id FROM mcp_oauth_grant)`,
+    // Only registrations that never got a grant: a client whose grants were
+    // revoked keeps its id, which it reuses on its next sign-in.
+    'DELETE FROM mcp_oauth_client WHERE created_at < ? AND granted = 0',
   );
   const insertGrant = db.prepare(
     `INSERT INTO mcp_oauth_grant (id, client_id, user_id, organization_id, team_id, scopes,
        redirect_uri, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const getGrant = db.prepare('SELECT * FROM mcp_oauth_grant WHERE id = ?');
+  const markGranted = db.prepare('UPDATE mcp_oauth_client SET granted = 1 WHERE client_id = ?');
   const byColumn = {
     access: db.prepare('SELECT * FROM mcp_oauth_grant WHERE access_hash = ?'),
+    prevAccess: db.prepare('SELECT * FROM mcp_oauth_grant WHERE prev_access_hash = ?'),
     refresh: db.prepare('SELECT * FROM mcp_oauth_grant WHERE refresh_hash = ?'),
     prevRefresh: db.prepare('SELECT * FROM mcp_oauth_grant WHERE prev_refresh_hash = ?'),
   };
@@ -159,6 +171,7 @@ export async function openSqliteMcpGrantRepo(path: string): Promise<McpGrantRepo
         g.redirectUri,
         g.createdAt,
       );
+      markGranted.run(g.clientId);
     },
     updateGrant(id, patch) {
       const keys = (Object.keys(patch) as Array<keyof McpGrantRecord>).filter(

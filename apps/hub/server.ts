@@ -713,6 +713,8 @@ async function main(): Promise<void> {
     const service = createMcpGrantService({
       repo: await openSqliteMcpGrantRepo(MCP_GRANTS_DB_PATH),
       roleOf: (userId, organizationId) => devices?.memberRole(userId, organizationId) ?? null,
+      // A grant with no person stands for the operator of a hub without users only.
+      operatorRole: () => (authMode() === 'password' ? null : 'owner'),
     });
     service.sweep();
     setInterval(() => service.sweep(), 10 * 60_000).unref();

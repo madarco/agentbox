@@ -42,7 +42,7 @@ out). It shows:
 | Read      | `sessions_*`, `memory_*`, `skills_*`, `boxes_list`, `box_get`, `projects_list`, `job_get`, `approvals_list` |
 | Run boxes | `box_create`, `box_start`, `box_stop`, `box_pause`, `box_resume`                                            |
 
-No scope destroys a box. A client sees only the tools its scopes allow; calling another one
+Read also lets a client propose a memory change or a skill (`memory_propose`, `skills_propose_install`); a proposal writes nothing until a person approves it in the hub. No scope destroys a box. A client sees only the tools its scopes allow; calling another one
 answers which scope it needs.
 
 A connected client acts as **you, with your current role**, in the organization you were in when

@@ -46,6 +46,9 @@ export interface McpGrantRecord {
   revokedAt: number | null;
   accessHash: string | null;
   accessExpiresAt: number | null;
+  /** The access token the last refresh replaced: still good until it expires. */
+  prevAccessHash: string | null;
+  prevAccessExpiresAt: number | null;
   refreshHash: string | null;
   /** The refresh token this one replaced: presenting it again revokes the grant. */
   prevRefreshHash: string | null;
@@ -55,12 +58,15 @@ export interface McpGrantRecord {
 export interface McpGrantRepo {
   insertClient(c: McpClientRecord): void;
   getClient(clientId: string): McpClientRecord | null;
-  /** Clients created before `before` with no grant at all. */
+  /** Clients created before `before` that never got a grant. */
   deleteUnusedClients(before: number): number;
   insertGrant(g: McpGrantRecord): void;
   updateGrant(id: string, patch: Partial<McpGrantRecord>): void;
   getGrant(id: string): McpGrantRecord | null;
-  grantBy(column: 'access' | 'refresh' | 'prevRefresh', hash: string): McpGrantRecord | null;
+  grantBy(
+    column: 'access' | 'prevAccess' | 'refresh' | 'prevRefresh',
+    hash: string,
+  ): McpGrantRecord | null;
   listGrants(): McpGrantRecord[];
   /** Revoked or refresh-expired grants older than `before`. */
   deleteStaleGrants(before: number): number;
@@ -125,6 +131,14 @@ interface PendingCode {
 
 /** How often `lastUsedAt` is written for one grant. */
 const TOUCH_EVERY_MS = 60_000;
+/** How long a spent refresh token still gets back the pair it was exchanged for. */
+const REFRESH_REPLAY_MS = 60_000;
+
+/** A cached refresh answer without the grant id kept beside it. */
+function publicResponse(r: TokenResponse): TokenResponse {
+  const { grantId: _grantId, ...body } = r.body;
+  return { status: r.status, body };
+}
 
 function withQuery(uri: string, params: Record<string, string | null>): string {
   const u = new URL(uri);
@@ -141,6 +155,12 @@ export function createMcpGrantService(deps: {
   repo: McpGrantRepo;
   /** A person's current role in an organization; null = not a member. */
   roleOf: (userId: string, organizationId: string) => MemberRole | null;
+  /**
+   * The role of a grant with no person (approved with the hub cookie, or with
+   * auth off): the operator's while the hub has no users, else none, so such a
+   * grant dies when the hub moves to a password profile.
+   */
+  operatorRole: () => MemberRole | null;
   now?: () => number;
   newId?: () => string;
 }): McpGrantService {
@@ -149,6 +169,10 @@ export function createMcpGrantService(deps: {
   const newId = deps.newId ?? (() => newSecret('').slice(0, 22));
   const codes = new Map<string, PendingCode>(); // by code hash
   const touched = new Map<string, number>();
+  // A refresh answered in the last minute, by the refresh token it spent: a
+  // retry, or a second process sharing the client's stored tokens, gets the
+  // same pair instead of tripping the reuse check.
+  const recentRefresh = new Map<string, { response: TokenResponse; until: number }>();
 
   const resourceOk = (resource: string | null | undefined): boolean => {
     if (!resource) return true;
@@ -160,7 +184,7 @@ export function createMcpGrantService(deps: {
   };
 
   const roleFor = (g: McpGrantRecord): MemberRole | null =>
-    g.userId === null ? 'owner' : deps.roleOf(g.userId, g.organizationId);
+    g.userId === null ? deps.operatorRole() : deps.roleOf(g.userId, g.organizationId);
 
   function issue(grant: McpGrantRecord): TokenResponse {
     const t = now();
@@ -169,6 +193,8 @@ export function createMcpGrantService(deps: {
     repo.updateGrant(grant.id, {
       accessHash: hashSecret(access),
       accessExpiresAt: t + ACCESS_TOKEN_TTL_MS,
+      prevAccessHash: grant.accessHash,
+      prevAccessExpiresAt: grant.accessExpiresAt,
       prevRefreshHash: grant.refreshHash,
       refreshHash: hashSecret(refresh),
       refreshExpiresAt: t + REFRESH_TOKEN_TTL_MS,
@@ -193,12 +219,18 @@ export function createMcpGrantService(deps: {
         revokedAt: now(),
         accessHash: null,
         accessExpiresAt: null,
+        prevAccessHash: null,
+        prevAccessExpiresAt: null,
         refreshHash: null,
         prevRefreshHash: null,
         refreshExpiresAt: null,
       });
     }
     for (const [hash, c] of codes) if (c.grantId === id) codes.delete(hash);
+    for (const [hash, r] of recentRefresh) {
+      if (r.response.body.grantId === id) recentRefresh.delete(hash);
+    }
+    touched.delete(id);
     return true;
   }
 
@@ -283,11 +315,12 @@ export function createMcpGrantService(deps: {
 
     approve(req, scopes, who) {
       const granted = parseScopes(scopes.join(' ')).filter((s) => req.scopes.includes(s));
+      if (granted.length === 0) throw new Error('none of the chosen scopes was asked for');
       const code = newSecret('');
       codes.set(hashSecret(code), {
         grantId: `mcpg_${newId()}`,
         request: req,
-        scopes: granted.length > 0 ? granted : ['read'],
+        scopes: granted,
         who,
         expiresAt: now() + AUTH_CODE_TTL_MS,
       });
@@ -340,6 +373,8 @@ export function createMcpGrantService(deps: {
           revokedAt: null,
           accessHash: null,
           accessExpiresAt: null,
+          prevAccessHash: null,
+          prevAccessExpiresAt: null,
           refreshHash: null,
           prevRefreshHash: null,
           refreshExpiresAt: null,
@@ -349,6 +384,11 @@ export function createMcpGrantService(deps: {
       }
       if (form.grant_type === 'refresh_token') {
         const hash = hashSecret(form.refresh_token ?? '');
+        const recent = recentRefresh.get(hash);
+        if (recent && recent.until >= now()) {
+          const g = repo.getGrant(String(recent.response.body.grantId));
+          if (g && !g.revokedAt) return publicResponse(recent.response);
+        }
         const reused = repo.grantBy('prevRefresh', hash);
         if (reused) {
           // A refresh token that was already rotated: someone else holds a copy.
@@ -372,7 +412,12 @@ export function createMcpGrantService(deps: {
         if (roleFor(grant) === null) {
           return oauthError(400, 'invalid_grant', 'the person is no longer a member of this hub');
         }
-        return issue(grant);
+        const response = issue(grant);
+        recentRefresh.set(hash, {
+          response: { ...response, body: { ...response.body, grantId: grant.id } },
+          until: now() + REFRESH_REPLAY_MS,
+        });
+        return response;
       }
       return oauthError(
         400,
@@ -389,8 +434,12 @@ export function createMcpGrantService(deps: {
 
     verifyAccess(token) {
       if (!token.startsWith(ACCESS_TOKEN_PREFIX)) return null;
-      const grant = repo.grantBy('access', hashSecret(token));
-      if (!grant || grant.revokedAt || (grant.accessExpiresAt ?? 0) < now()) return null;
+      const hash = hashSecret(token);
+      const current = repo.grantBy('access', hash);
+      const previous = current ? null : repo.grantBy('prevAccess', hash);
+      const grant = current ?? previous;
+      const expiresAt = current ? current.accessExpiresAt : previous?.prevAccessExpiresAt;
+      if (!grant || grant.revokedAt || (expiresAt ?? 0) < now()) return null;
       const role = roleFor(grant);
       if (!role) return null;
       const t = now();
@@ -418,6 +467,8 @@ export function createMcpGrantService(deps: {
     sweep() {
       const t = now();
       for (const [hash, c] of codes) if (c.expiresAt < t) codes.delete(hash);
+      for (const [hash, r] of recentRefresh) if (r.until < t) recentRefresh.delete(hash);
+      for (const [id, at] of touched) if (t - at > TOUCH_EVERY_MS) touched.delete(id);
       repo.deleteStaleGrants(t - REFRESH_TOKEN_TTL_MS);
       repo.deleteUnusedClients(t - UNUSED_CLIENT_TTL_MS);
     },

@@ -64,7 +64,8 @@ function bearerOf(request: NextRequest): string {
 
 function apiUnauthorized(request?: NextRequest): NextResponse {
   // An MCP client discovers the OAuth server from this header (RFC 9728).
-  const mcp = request?.nextUrl.pathname === MCP_RESOURCE_PATH;
+  // Not on vercel: the grant service runs only in the embedded server.
+  const mcp = request?.nextUrl.pathname === MCP_RESOURCE_PATH && hubProfile() !== 'vercel';
   return NextResponse.json(
     {
       error: {

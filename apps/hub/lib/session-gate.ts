@@ -142,8 +142,8 @@ export type GateCredential = 'none' | 'bearer' | 'query' | 'cookie';
 
 /** The credential {@link gateOutcome} allowed `i` on. Same precedence as the gate. */
 export function gateCredential(i: GateInput): GateCredential {
-  if (i.mode === 'off') return 'none';
   if (i.surface === 'api' && i.mcpGrantId) return 'bearer';
+  if (i.mode === 'off') return 'none';
   if (i.mode === 'token') return i.hubTokenOk ? (i.hubTokenVia ?? 'cookie') : 'none';
   if (i.surface === 'api' && (i.bearerApiKeyOk || i.deviceId)) return 'bearer';
   if (i.evidence.kind !== 'absent') return 'cookie';
@@ -266,8 +266,9 @@ export type GateActor =
 
 /** The actor for a request {@link gateOutcome} allowed. Same precedence as the gate. */
 export function gateActor(i: GateInput): GateActor {
-  if (i.mode === 'off') return 'open';
+  // Before auth-off: a grant's scopes still limit its tools there.
   if (i.surface === 'api' && i.mcpGrantId) return `mcp:${i.mcpGrantId}`;
+  if (i.mode === 'off') return 'open';
   if (i.mode === 'token') return i.hubTokenOk ? 'hub-token' : 'anonymous';
   if (i.surface === 'api' && i.bearerApiKeyOk) return 'api-key';
   if (i.surface === 'api' && i.deviceId) return `device:${i.deviceId}`;

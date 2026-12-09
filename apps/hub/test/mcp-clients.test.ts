@@ -99,10 +99,12 @@ describe('OAuth rules', () => {
 
 let t = 1_000_000;
 let roles: Map<string, MemberRole>;
+let operator: MemberRole | null;
 let grants: McpGrantService;
 
 beforeEach(async () => {
   t = 1_000_000;
+  operator = 'owner';
   roles = new Map([
     ['u-a', 'member'],
     ['u-o', 'owner'],
@@ -110,6 +112,7 @@ beforeEach(async () => {
   grants = createMcpGrantService({
     repo: await openSqliteMcpGrantRepo(':memory:'),
     roleOf: (userId) => roles.get(userId) ?? null,
+    operatorRole: () => operator,
     now: () => t,
   });
 });
@@ -202,20 +205,25 @@ describe('the grant lifecycle', () => {
     expect(exchange(client, code).body.error).toBe('invalid_grant');
   });
 
-  it('refresh rotates; presenting the old refresh token again revokes the grant', () => {
+  it('refresh rotates; a retry within a minute gets the same pair, a later reuse revokes the grant', () => {
     const client = register();
     const first = exchange(client, codeFor(client)).body;
-    const second = grants.token({
-      grant_type: 'refresh_token',
-      refresh_token: first.refresh_token as string,
-      client_id: client,
-    });
+    const refresh = (token: unknown) =>
+      grants.token({
+        grant_type: 'refresh_token',
+        refresh_token: token as string,
+        client_id: client,
+      });
+    const second = refresh(first.refresh_token);
     expect(second.status).toBe(200);
+    // The access token it replaced still works until it expires (another process may hold it).
+    expect(grants.verifyAccess(first.access_token as string)).not.toBeNull();
     expect(grants.verifyAccess(second.body.access_token as string)).not.toBeNull();
-    const reuse = grants.token({
-      grant_type: 'refresh_token',
-      refresh_token: first.refresh_token as string,
-    });
+    // A retry, or a second process sharing the stored tokens: the same answer, no alarm.
+    const replay = refresh(first.refresh_token);
+    expect(replay.body).toEqual(second.body);
+    t += 61_000;
+    const reuse = refresh(first.refresh_token);
     expect(reuse.body.error).toBe('invalid_grant');
     expect(grants.verifyAccess(second.body.access_token as string)).toBeNull();
     expect(grants.list()[0]!.revokedAt).not.toBeNull();
@@ -263,10 +271,29 @@ describe('the grant lifecycle', () => {
     ).toBe('invalid_grant');
   });
 
-  it('a hub without users: the grant acts as its operator', () => {
+  it('a hub without users: the grant acts as its operator, and dies when the hub gets users', () => {
     const client = register();
     const tokens = exchange(client, codeFor(client, null)).body;
     expect(grants.verifyAccess(tokens.access_token as string)?.role).toBe('owner');
+    operator = null;
+    expect(grants.verifyAccess(tokens.access_token as string)).toBeNull();
+    expect(
+      grants.token({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token as string })
+        .body.error,
+    ).toBe('invalid_grant');
+  });
+
+  it('never grants a scope nobody chose', () => {
+    const client = register();
+    const check = grants.checkAuthorize(authorizeParams(client, { scope: 'boxes:write' }));
+    if (!check.ok) throw new Error(check.description);
+    expect(() =>
+      grants.approve(check.request, ['read'], {
+        userId: 'u-a',
+        organizationId: 'org_default',
+        teamId: null,
+      }),
+    ).toThrow(/none of the chosen scopes/);
   });
 
   it('one live grant per client and person: approving again replaces it', () => {
@@ -286,6 +313,12 @@ describe('the grant lifecycle', () => {
     t += 25 * 60 * 60 * 1000;
     grants.sweep();
     expect(grants.client(unused)).toBeNull();
+    expect(grants.client(used)).not.toBeNull();
+    // A revoked client's grant is swept after 30 days; its registration stays, so it can sign in again.
+    grants.revoke(grants.list()[0]!.id);
+    t += 31 * 24 * 60 * 60 * 1000;
+    grants.sweep();
+    expect(grants.list()).toHaveLength(0);
     expect(grants.client(used)).not.toBeNull();
   });
 
@@ -316,7 +349,7 @@ describe('the gate', () => {
   };
 
   it('lets a stamped grant in on both profiles, as its own actor and a bearer', () => {
-    for (const mode of ['password', 'token'] as const) {
+    for (const mode of ['password', 'token', 'off'] as const) {
       const i = { ...base, mode, mcpGrantId: 'mcpg_1' };
       expect(gateOutcome(i)).toEqual({ kind: 'allow' });
       expect(gateActor(i)).toBe('mcp:mcpg_1');

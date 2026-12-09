@@ -14,7 +14,8 @@ import { hubRpc } from '@/lib/orpc-client';
 const SCOPE_TEXT: Record<string, { title: string; detail: string }> = {
   read: {
     title: 'Read',
-    detail: 'Past sessions, agent memory and skills; your boxes, projects, jobs and approvals.',
+    detail:
+      'Past sessions, agent memory and skills; your boxes, projects, jobs and approvals. It may also propose a memory change or a skill, which waits for a person to approve.',
   },
   'boxes:write': {
     title: 'Run boxes',

@@ -130,8 +130,12 @@ export const mcpClientsRouter = hub.mcpClients.router({
         throw apiError('invalid_request', check.description);
       }
       if (!approve) return { redirectTo: grants.deny(check.request) };
-      const scopes = chosen ?? check.request.scopes;
-      if (scopes.length === 0) throw apiError('invalid_request', 'choose at least one scope');
+      const scopes = (chosen ?? check.request.scopes).filter((s) =>
+        check.request.scopes.includes(s),
+      );
+      if (scopes.length === 0) {
+        throw apiError('invalid_request', 'choose at least one of the scopes the client asked for');
+      }
       const redirectTo = grants.approve(check.request, scopes, {
         userId: context.actor.kind === 'session' ? context.userId : null,
         organizationId: context.organizationId,
