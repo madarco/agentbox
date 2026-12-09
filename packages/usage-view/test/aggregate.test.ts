@@ -783,7 +783,8 @@ describe('Gantt lanes across midnight', () => {
     expect(stats.gantt[0]!.lanes).toHaveLength(1);
     expect(stats.gantt[0]!.lanes[0]!.intervals[0]![0]).toBe(21);
     expect(stats.gantt[0]!.lanes[0]!.intervals.at(-1)![1]).toBeGreaterThan(26);
-    expect(stats.gantt[1]!.lanes).toHaveLength(0);
+    // The 19th has no interval starting in it, so it is not a Gantt day.
+    expect(stats.gantt.map((g) => g.date)).toEqual(['2026-11-18']);
   });
 });
 

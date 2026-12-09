@@ -24,6 +24,7 @@ import {
   dayStart,
   daysBetween,
   hoursSaved,
+  parallelSpeedup,
   lanesFromSessions,
   totalMs,
   zoneSegments,
@@ -56,6 +57,8 @@ export interface UsageStatsQuery {
   tz: string;
   /** `agent/account`. */
   subscription?: string;
+  /** A day of the window whose Gantt lanes the page picked. */
+  day?: string;
 }
 
 export interface UsageStatsDeps {
@@ -103,7 +106,14 @@ function rangeIdFor(days: number, since: string, until: string): RangeId {
  * default UTC.
  */
 export function parseUsageStatsQuery(
-  raw: { since?: string; until?: string; tz?: string; range?: string; subscription?: string },
+  raw: {
+    since?: string;
+    until?: string;
+    tz?: string;
+    range?: string;
+    subscription?: string;
+    day?: string;
+  },
   now: number,
 ): { ok: true; query: UsageStatsQuery } | { ok: false; message: string } {
   const tz = canonicalTimeZone(raw.tz ?? 'UTC');
@@ -152,7 +162,14 @@ export function parseUsageStatsQuery(
   if (subscription !== undefined && !SUBSCRIPTION_RE.test(subscription)) {
     return { ok: false, message: 'subscription must be <agent>/<account>' };
   }
-  return { ok: true, query: { ...range, ...(subscription ? { subscription } : {}) } };
+  const day = raw.day?.trim() || undefined;
+  if (day !== undefined && (!isDay(day) || day < since || day > until)) {
+    return { ok: false, message: 'day must be a date (YYYY-MM-DD) inside the window' };
+  }
+  return {
+    ok: true,
+    query: { ...range, ...(subscription ? { subscription } : {}), ...(day ? { day } : {}) },
+  };
 }
 
 const asAgent = (a: string | null | undefined): AgentId =>
@@ -555,7 +572,7 @@ export async function computeUsageStats(
     const c = concurrency(lanesFromSessions(sessions), prevFrom, from);
     previous = {
       peak: c.peak,
-      speedup: c.wallMs > 0 ? Math.round((c.agentMs / c.wallMs) * 100) / 100 : 0,
+      speedup: parallelSpeedup(c),
       hoursSaved: hoursSaved({ agentHours: c.agentMs / HOUR, wallHours: c.wallMs / HOUR }),
       prsMerged: events.filter((e) => e.type === 'pr.merged' && e.at >= prevFrom && e.at < from)
         .length,
@@ -594,6 +611,7 @@ export async function computeUsageStats(
     ...(previous ? { previous } : {}),
     runningNow,
     waitingReview,
+    ...(q.day ? { ganttDay: q.day } : {}),
   });
 }
 
@@ -619,6 +637,7 @@ export function usageStats(deps: UsageStatsDeps, q: UsageStatsQuery): Promise<Us
     q.today,
     q.tz,
     q.subscription ?? null,
+    q.day ?? null,
   ]);
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_TTL_MS) return hit.value;

@@ -1683,7 +1683,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "version": 1,
+      "version": 2,
       "generatedAt": "2026-11-22T12:00:00.000Z",
       "range": {
         "id": "7d",
@@ -5247,6 +5247,7 @@
         "bestDay": null
       },
       "gantt": [],
+      "ganttDays": [],
       "sessions": [],
       "punchcard": [
         [
@@ -5470,7 +5471,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "version": 1,
+      "version": 2,
       "generatedAt": "2026-11-22T12:00:00.000Z",
       "range": {
         "id": "7d",
@@ -9034,6 +9035,7 @@
         "bestDay": null
       },
       "gantt": [],
+      "ganttDays": [],
       "sessions": [],
       "punchcard": [
         [
@@ -10018,7 +10020,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "version": 1,
+      "version": 2,
       "generatedAt": "2026-11-22T12:00:00.000Z",
       "range": {
         "id": "7d",
@@ -10030,7 +10032,7 @@
       "hero": {
         "agentHours": 1,
         "wallHours": 1,
-        "speedup": 1,
+        "speedup": 0,
         "peakAtOnce": 1,
         "peakDate": "2026-11-21",
         "parallelHours": 0,
@@ -10054,7 +10056,7 @@
           "runningNow": 0
         },
         "speedup": {
-          "value": 1,
+          "value": 0,
           "delta": null
         },
         "hoursSaved": {
@@ -13600,6 +13602,13 @@
           ]
         }
       ],
+      "ganttDays": [
+        {
+          "date": "2026-11-21",
+          "peak": 1,
+          "agentHours": 1
+        }
+      ],
       "sessions": [
         {
           "agent": "claude",
@@ -13960,7 +13969,7 @@
     },
     "body": {
       "share": {
-        "version": 1,
+        "version": 2,
         "range": {
           "id": "7d",
           "since": "2026-11-16",
@@ -13971,7 +13980,7 @@
         "hero": {
           "agentHours": 1,
           "wallHours": 1,
-          "speedup": 1,
+          "speedup": 0,
           "peakAtOnce": 1,
           "peakDate": "2026-11-21",
           "parallelHours": 0,
@@ -13995,7 +14004,7 @@
             "runningNow": 0
           },
           "speedup": {
-            "value": 1,
+            "value": 0,
             "delta": null
           },
           "prs": {
@@ -16730,7 +16739,7 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "message": "share is not a valid usage share: [\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      1\n    ],\n    \"path\": [\n      \"version\"\n    ],\n    \"message\": \"Invalid input: expected 1\"\n  },\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"range\"\n    ],\n    \"message\": \"Invalid input: expected object, received"
+        "message": "share is not a valid usage share: [\n  {\n    \"code\": \"invalid_union\",\n    \"errors\": [\n      [\n        {\n          \"code\": \"invalid_value\",\n          \"values\": [\n            1\n          ],\n          \"path\": [],\n          \"message\": \"Invalid input: expected 1\"\n        }\n      ],\n      [\n        {\n          \"code\": \"invalid_value\",\n    "
       }
     }
   },

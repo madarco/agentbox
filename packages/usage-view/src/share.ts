@@ -1,5 +1,12 @@
+import { peakOverlap } from './aggregate.js';
 import { encodeDaily, encodeWall } from './columns.js';
-import { SHARE_LIMITS, SHARE_NAME_RE, SHARE_MAX_BYTES, UsageShare } from './schema.js';
+import {
+  SHARE_LIMITS,
+  SHARE_NAME_RE,
+  SHARE_MAX_BYTES,
+  USAGE_VERSION,
+  UsageShare,
+} from './schema.js';
 import type { DailyColumns, LaneStats, UsageStats, WallColumns } from './schema.js';
 
 /** Clamp into [0, max] and round to one decimal: the share's precision for hours. */
@@ -67,6 +74,23 @@ function fitIntervals(intervals: LaneStats['intervals'], max: number): [number, 
 
 const laneHours = (l: LaneStats): number => l.intervals.reduce((a, [s, e]) => a + e - s, 0);
 
+/** The share's Gantt days: the busiest (most at once, then agent-hours), in date order. */
+function busiestDays(gantt: UsageStats['gantt']): UsageStats['gantt'] {
+  const ranked = gantt.map((g) => {
+    const spans = g.lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end })));
+    return {
+      g,
+      peak: peakOverlap(spans).peak,
+      hours: g.lanes.reduce((a, l) => a + laneHours(l), 0),
+    };
+  });
+  return ranked
+    .sort((a, b) => b.peak - a.peak || b.hours - a.hours)
+    .slice(0, SHARE_LIMITS.ganttDays)
+    .map((r) => r.g)
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
 /**
  * The public subset of `stats`: numbers, dates and enum ids. Box, project, branch,
  * PR and session names stay behind; lanes and sessions keep only agent + provider.
@@ -76,7 +100,7 @@ const laneHours = (l: LaneStats): number => l.intervals.reduce((a, [s, e]) => a 
 export function toShare(stats: UsageStats, name?: string): UsageShare {
   if (name !== undefined && !SHARE_NAME_RE.test(name)) throw new Error(`invalid name: ${name}`);
   return UsageShare.parse({
-    version: stats.version,
+    version: USAGE_VERSION,
     ...(name !== undefined ? { name } : {}),
     range: stats.range,
     hero: stats.hero,
@@ -91,7 +115,7 @@ export function toShare(stats: UsageStats, name?: string): UsageShare {
     daily: fitDaily(encodeDaily(stats.daily.slice(-SHARE_LIMITS.dailyDays), stats.range.since)),
     wall: fitWall(encodeWall(stats.wall, stats.range.since)),
     streaks: stats.streaks,
-    gantt: stats.gantt.slice(0, SHARE_LIMITS.ganttDays).map((g) => ({
+    gantt: busiestDays(stats.gantt).map((g) => ({
       date: g.date,
       // The busiest lanes, back in the order they started.
       lanes: [...g.lanes]
@@ -120,6 +144,30 @@ export function toShare(stats: UsageStats, name?: string): UsageShare {
       boxes: int(p.boxes, 99_999),
     })),
   });
+}
+
+/**
+ * A share in the current version's meaning. A version 1 share's multiplier was agent
+ * hours over wall hours across the whole window; the 2+ box one is derived from its hero
+ * (hours saved is the same in both, and `parallelHours` is the 2+ box wall time), to the
+ * hero's 0.1 h rounding. Its change from the previous window cannot be derived and is
+ * dropped. Its Gantt days, stored busiest first, go into date order.
+ */
+export function upgradeShare(share: UsageShare): UsageShare {
+  if (share.version === USAGE_VERSION) return share;
+  const h = share.hero;
+  const parallelAgent = h.agentHours - h.wallHours + h.parallelHours;
+  const speedup =
+    h.parallelHours > 0
+      ? Math.max(0, Math.round((parallelAgent / h.parallelHours) * 100) / 100)
+      : 0;
+  return {
+    ...share,
+    version: USAGE_VERSION,
+    hero: { ...h, speedup },
+    kpis: { ...share.kpis, speedup: { value: speedup, delta: null } },
+    gantt: [...share.gantt].sort((a, b) => (a.date < b.date ? -1 : 1)),
+  };
 }
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);

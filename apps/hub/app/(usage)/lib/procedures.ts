@@ -158,6 +158,7 @@ export const usageRouter = hub.usage.router({
           tz: str('tz'),
           range: str('range'),
           subscription: str('subscription'),
+          day: str('day'),
         },
         Date.now(),
       );

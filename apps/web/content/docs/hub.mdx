@@ -251,11 +251,14 @@ the token), or, with `hub.gitAuth app`, the GitHub App and the accounts it is
 installed on.
 
 The **Usage** page shows what your agents did side by side and what they
-shipped: agent-hours against wall-clock hours (the speed-up over one agent; an
-hour counts while at least one agent is busy in a turn, never while it waits for
-your next prompt, see [how hours are counted](/docs/cli#usage)), the
+shipped. Its top card puts two numbers first: the multiplier (agent-hours over
+wall-clock hours while two or more boxes ran at once) and the hours saved against
+one agent at a time, over a chart of the boxes at once each day, stacked by agent.
+An hour counts while at least one agent is busy in a turn, never while it waits for
+your next prompt (see [how hours are counted](/docs/cli#usage)). Below it: the
 most boxes running at once, merged pull requests, commits, lines and files, a
-Gantt of the busiest days, the biggest sessions, the last 30 days as an activity
+Gantt of one day (the busiest by default; the arrows and the day list next to it
+reach every day of the window with work, each loaded when you pick it), the biggest sessions, the last 30 days as an activity
 grid (one square per day, a sprint at a glance), the pull requests merged lately
 (named by their GitHub title, or their branch when no workspace timeline saw the
 PR), when your agents work, the providers they ran on and the top boxes and projects. Pick
@@ -331,8 +334,8 @@ against another deployment, set [`share.endpoint`](/docs/configuration#share)
 on the hub's machine.
 
 - **What is sent**: numbers, dates, and agent and provider ids (`claude`,
-  `hetzner`, …): agents at once, agent-hours and wall hours (the card's hours saved is one minus the other), PRs merged, commits,
-  lines and files changed, the daily chart, the activity grid, the three Gantt
+  `hetzner`, …): agents at once, agent-hours and wall hours (the card's hours saved is one minus the other), the multiplier while two or more agents ran, PRs merged, commits,
+  lines and files changed, the daily chart, the activity grid, the three busiest Gantt
   days and the biggest sessions, each labeled only "claude on hetzner". The only
   text is the name to show, if you type one (lowercase letters, digits and `-`,
   up to 39 characters), and the IANA time zone the days are counted in

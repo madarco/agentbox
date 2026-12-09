@@ -107,12 +107,22 @@ function savedDelta(s: UsageStats): string {
   return ` (${d >= 0 ? '+' : '-'}${nf(Math.abs(d), 1)} h vs. the previous window)`;
 }
 
+/** The multiplier, labelled by what the hub's payload version means by it. */
+function speedupText(s: UsageStats): string {
+  const h = s.hero;
+  // A hub before payload version 2 sends agent-hours over wall hours across the window.
+  if ((s.version as number) < 2) return `${nf(h.speedup, 2)}x over the whole window`;
+  return h.speedup > 0
+    ? `${nf(h.speedup, 2)}x while 2+ boxes ran (${nf(h.parallelHours, 1)} h)`
+    : 'none, no time with 2+ boxes';
+}
+
 export function usageHeroLines(s: UsageStats): string[] {
   const h = s.hero;
   const rows: Array<[string, string]> = [
     ['Agent-hours', `${nf(h.agentHours, 1)} h`],
     ['Wall hours', `${nf(h.wallHours, 1)} h`],
-    ['Speed-up', `${nf(h.speedup, 2)}x`],
+    ['Speed-up', speedupText(s)],
     ['Hours saved', `${nf(s.kpis.hoursSaved.value, 1)} h vs. one agent at a time${savedDelta(s)}`],
     ['Peak at once', h.peakDate ? `${nf(h.peakAtOnce)} (${h.peakDate})` : nf(h.peakAtOnce)],
     ['PRs merged', nf(h.prsMerged)],

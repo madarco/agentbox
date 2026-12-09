@@ -172,6 +172,14 @@ describe('parseUsageStatsQuery', () => {
     expect(y.ok && y.query.id).toBe('year');
   });
 
+  it('takes a Gantt day inside the window only', () => {
+    const r = parseUsageStatsQuery({ since: '7d', day: '2026-11-18' }, NOW);
+    expect(r.ok && r.query.day).toBe('2026-11-18');
+    for (const day of ['2026-11-01', '2026-11-22', 'tuesday']) {
+      expect(parseUsageStatsQuery({ since: '7d', day }, NOW).ok).toBe(false);
+    }
+  });
+
   it('refuses a year 9999, a window over a year, a bad zone and free text', () => {
     const bad = [
       { since: '2026-01-01', until: '9999-12-31' },

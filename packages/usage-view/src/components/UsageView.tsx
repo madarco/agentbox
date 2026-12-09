@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { addDays, claimsHoursSaved, hoursSaved, maxOf } from '../aggregate.js';
 import { decodeDaily, decodeWall } from '../columns.js';
+import { upgradeShare } from '../share.js';
 import { AGENT_IDS, PROVIDER_IDS } from '../schema.js';
 import type {
   AgentId,
@@ -21,13 +22,13 @@ import {
   DailyChart,
   DiffChart,
   Gantt,
-  HeroPixels,
+  HeroChart,
   Punchcard,
   Spark,
   Wall,
   ganttSummary,
 } from './charts.js';
-import type { GanttLane, StackRow, StackSeries, WallCell } from './charts.js';
+import type { GanttLane, HeroRow, StackRow, StackSeries, WallCell } from './charts.js';
 import {
   AGENT_COLOR,
   AGENT_LABEL,
@@ -58,6 +59,11 @@ export interface UsageViewProps {
   data: UsageStats | UsageShare;
   /** The window control; omitted, the page shows no range switch. */
   onRangeChange?: (id: RangeId) => void;
+  /**
+   * A day picked in "Running in parallel". Hub stats carry the lanes of the busiest days
+   * only: the page fetches the picked day's (`?day=`) and keeps asking for it.
+   */
+  onGanttDayChange?: (date: string) => void;
   /** Extra header controls: the subscription filter, Export CSV, Share. */
   actions?: ReactNode;
   /** Replaces the footer line. */
@@ -81,6 +87,8 @@ interface View {
   streaks: UsageStats['streaks'];
   punchcard: number[][];
   gantt: { date: string; lanes: GanttLane[] }[];
+  /** Every day the picker offers; a day may be listed before its lanes have arrived. */
+  ganttDays: { date: string; peak: number; agentHours: number }[];
   sessions: {
     agent: AgentId;
     provider: ProviderId;
@@ -100,8 +108,9 @@ interface View {
   generatedAt: string | null;
 }
 
-function toView(data: UsageStats | UsageShare): View {
-  if (!('generatedAt' in data)) {
+function toView(raw: UsageStats | UsageShare): View {
+  if (!('generatedAt' in raw)) {
+    const data = upgradeShare(raw);
     return {
       share: true,
       name: data.name ?? null,
@@ -116,6 +125,10 @@ function toView(data: UsageStats | UsageShare): View {
         date: g.date,
         lanes: g.lanes.map((l) => ({ ...l, label: null, pr: null })),
       })),
+      ganttDays: data.gantt.map((g) => {
+        const s = ganttSummary(g.lanes.map((l) => ({ ...l, label: null, pr: null })));
+        return { date: g.date, peak: s.peak, agentHours: s.hours };
+      }),
       sessions: data.sessions.map((s) => ({ ...s, title: null, project: null })),
       providers: data.providers.map((p) => ({ ...p, note: null })),
       feed: null,
@@ -126,6 +139,7 @@ function toView(data: UsageStats | UsageShare): View {
       generatedAt: null,
     };
   }
+  const data = raw;
   return {
     share: false,
     name: null,
@@ -140,6 +154,7 @@ function toView(data: UsageStats | UsageShare): View {
       date: g.date,
       lanes: g.lanes.map((l) => ({ ...l, label: l.box, merged: l.pr !== null })),
     })),
+    ganttDays: data.ganttDays,
     sessions: data.sessions,
     providers: data.providers,
     feed: data.feed,
@@ -180,6 +195,7 @@ function Delta({
 export function UsageView({
   data,
   onRangeChange,
+  onGanttDayChange,
   actions,
   footer,
   title = true,
@@ -192,7 +208,7 @@ export function UsageView({
         <Header v={v} onRangeChange={onRangeChange} actions={actions} title={title} />
         <Hero v={v} />
         <Kpis v={v} />
-        <Parallel v={v} />
+        <Parallel v={v} onDayChange={onGanttDayChange} />
         <Daily v={v} />
         <Activity v={v} />
         <Boxes v={v} />
@@ -255,136 +271,89 @@ function Header({
 
 const AGENT_HOURS_HINT =
   'Time agents spent busy in a turn, summed over agents. Waiting for the next prompt never counts, nor a wakeup the agent did nothing with.';
-const WALL_HOURS_HINT = 'Hours with at least one agent busy, not hours a session was open.';
+
+/** What the multiplier counts, said wherever it is shown. */
+const SPEEDUP_HINT =
+  'Agent-hours over hours on the clock, counting only the time when two or more boxes ran at once.';
+
+function heroRows(v: View): { rows: HeroRow[]; series: StackSeries[] } {
+  // From the first day with work to the last: idle days at either end would leave part
+  // of the chart blank. The idle days between stay, so the bars still read as days.
+  const all = v.daily.filter((d) => d.date <= v.range.today);
+  const worked = (d: (typeof all)[number]): boolean => d.peak > 0 || d.agentHours > 0;
+  const first = all.findIndex(worked);
+  let last = all.length - 1;
+  while (last > first && !worked(all[last]!)) last--;
+  const days = first < 0 ? all : all.slice(first, last + 1);
+  const agents = AGENT_IDS.filter((a) => days.some((d) => (d.byAgent[a]?.agentHours ?? 0) > 0));
+  return {
+    series: agents.map((a) => ({ key: a, label: AGENT_LABEL[a], color: AGENT_COLOR[a] })),
+    rows: days.map((d) => ({
+      date: d.date,
+      parts: Object.fromEntries(
+        agents.map((a) => [a, d.wallHours > 0 ? (d.byAgent[a]?.agentHours ?? 0) / d.wallHours : 0]),
+      ),
+      peak: d.peak,
+      agentHours: d.agentHours,
+      wallHours: d.wallHours,
+    })),
+  };
+}
 
 function Hero({ v }: { v: View }): ReactElement {
   const h = v.hero;
   const saved = hoursSaved(h);
-  const top = [...v.providers].sort((a, b) => b.hours - a.hours);
-  const provTotal = top.reduce((a, p) => a + p.hours, 0);
-  const faces = top.slice(0, 3);
-  const rest = top.length - faces.length;
-  const names = faces.map((p) => (
-    <b key={p.id}>
-      {PROVIDER_LABEL[p.id]} <span>{provTotal ? Math.round((p.hours / provTotal) * 100) : 0}%</span>
-    </b>
-  ));
-  const who = v.share ? (v.name ? `${v.name}'s agents` : 'These agents') : 'Your agents';
+  const claims = claimsHoursSaved(h);
+  const { rows, series } = useMemo(() => heroRows(v), [v]);
+  const line =
+    h.agentHours <= 0
+      ? 'No agent work in this window yet.'
+      : h.parallelHours <= 0
+        ? 'One box at a time so far: run two or more side by side to see the multiplier.'
+        : `Up to ${h.peakAtOnce} boxes at once${h.peakDate ? ` on ${shortDay(h.peakDate)}` : ''}, ${hoursLabel(h.parallelHours)} with 2 or more running.`;
   return (
     <section className="hero">
-      <div>
+      <div className="hero-main">
         <div className="eyebrow">
           {rangeLabel(v.range.id, v.range.since, v.range.until, v.range.today)}
         </div>
-        <h2>
-          {who} did{' '}
-          <b title={AGENT_HOURS_HINT}>
-            <CountUp value={h.agentHours} format={nf} /> hours
-          </b>{' '}
-          of work in <b title={WALL_HOURS_HINT}>{nf(h.wallHours)} hours</b>. Side by side, they got{' '}
-          <b>{h.speedup.toFixed(1)}×</b> as much done as one agent alone
-          {claimsHoursSaved(h) ? (
-            <>
-              , <b>{hoursLabel(saved)}</b> saved vs. one agent at a time
-            </>
-          ) : null}
-          . <em>Up to {h.peakAtOnce} ran at the same time.</em>
-        </h2>
-        <div className="chips">
-          <span className="chip">
-            {Icons.lanes}
-            <span>
-              <b>{h.peakAtOnce} boxes</b> at once{h.peakDate ? ` on ${shortDay(h.peakDate)}` : ''}
-            </span>
-          </span>
-          <span className="chip">
-            {Icons.pr}
-            <span>
-              <b>
-                {h.maxPrsInSession} pull {h.maxPrsInSession === 1 ? 'request' : 'requests'}
-              </b>{' '}
-              in one session
-            </span>
-          </span>
-          <span className="chip">
-            {Icons.clock}
-            <span>
-              <b>{nf(h.parallelHours)} hours</b> with 2+ boxes running
-            </span>
-          </span>
-          <span className="chip">
-            {Icons.flame}
-            <span>
-              <b>
-                {h.streakDays} {h.streakDays === 1 ? 'day' : 'days'}
-              </b>{' '}
-              in a row with commits
-            </span>
-          </span>
-        </div>
-        {faces.length > 0 && (
-          <div className="faces">
-            <div className="face-stack">
-              {faces.map((p, i) => (
-                <span
-                  key={p.id}
-                  className="face"
-                  style={{ zIndex: 3 - i }}
-                  title={`${PROVIDER_LABEL[p.id]}: ${nf(p.hours)} h`}
-                >
-                  <ProviderLogo id={p.id} size={38} />
-                </span>
-              ))}
-              {rest > 0 && <span className="face more">+{rest}</span>}
+        {claims ? (
+          <div className="hero-big">
+            <div title={SPEEDUP_HINT}>
+              <div className="n">
+                {h.speedup.toFixed(1)}
+                <small>×</small>
+              </div>
+              <div className="l">the work of one agent, while 2+ boxes ran</div>
             </div>
-            <div className="face-text">
-              <div className="eyebrow">Most used sandboxes</div>
-              {names.length > 1 ? (
-                <>
-                  {names.slice(0, -1).flatMap((n, i) => (i ? [', ', n] : [n]))} and{' '}
-                  {names[names.length - 1]}
-                </>
-              ) : (
-                names[0]
-              )}
-              <small>
-                share of {nf(provTotal)} agent-hours, {top.length}{' '}
-                {top.length === 1 ? 'provider' : 'providers'} in all
-              </small>
+            <div title={`${nf(h.agentHours)} agent-hours in ${nf(h.wallHours)} hours on the clock`}>
+              <div className="n">
+                <CountUp value={saved} format={hrs} />
+                <small>h</small>
+              </div>
+              <div className="l">saved vs. one agent at a time</div>
+            </div>
+          </div>
+        ) : (
+          <div className="hero-big quiet">
+            <div title={AGENT_HOURS_HINT}>
+              <div className="n">
+                <CountUp value={h.agentHours} format={hrs} />
+                <small>h</small>
+              </div>
+              <div className="l">of agent work</div>
+            </div>
+            <div>
+              <div className="n">
+                <CountUp value={h.peakAtOnce} format={nf} />
+              </div>
+              <div className="l">most boxes at once</div>
             </div>
           </div>
         )}
+        <p className="hero-line">{line}</p>
       </div>
       <div className="hero-right">
-        <div className="eyebrow">Side by side</div>
-        <div className="hero-stats">
-          <div>
-            <div className="n">
-              <CountUp value={h.peakAtOnce} format={nf} />
-            </div>
-            <div className="l">most boxes at once</div>
-          </div>
-          <div>
-            <div className="n">
-              {h.speedup.toFixed(1)}
-              <small>×</small>
-            </div>
-            <div className="l">the work of one agent</div>
-          </div>
-          <div>
-            <div className="n">
-              <CountUp value={saved} format={hrs} />
-              <small>h</small>
-            </div>
-            <div className="l">saved vs. one agent at a time</div>
-          </div>
-          <div>
-            <div className="n">
-              <CountUp value={h.sessionsWith3Plus} format={nf} />
-            </div>
-            <div className="l">sessions with 3 or more boxes</div>
-          </div>
-        </div>
         <div className="eyebrow">Shipped</div>
         <div className="hero-stats shipped">
           <div>
@@ -418,7 +387,24 @@ function Hero({ v }: { v: View }): ReactElement {
           </div>
         </div>
       </div>
-      <HeroPixels values={v.wall.map((w) => w.all)} />
+      <div className="hero-plot">
+        <div className="legend">
+          <span className="lt">Boxes at once, by agent</span>
+          {series.map((s) => (
+            <span key={s.key}>
+              <i style={{ background: s.color }} />
+              {s.label}
+            </span>
+          ))}
+          {series.length > 0 && (
+            <span>
+              <i className="tick" />
+              Most at once
+            </span>
+          )}
+        </div>
+        <HeroChart rows={rows} series={series} />
+      </div>
     </section>
   );
 }
@@ -459,12 +445,15 @@ function Kpis({ v }: { v: View }): ReactElement {
           </span>
         </div>
         <div className="v">
-          {k.speedup.value.toFixed(1)}
-          <small>×</small>
+          {k.speedup.value > 0 ? k.speedup.value.toFixed(1) : '–'}
+          {k.speedup.value > 0 && <small>×</small>}
         </div>
-        <div className="meta" title={WALL_HOURS_HINT}>
+        <div
+          className="meta"
+          title={`${SPEEDUP_HINT} ${hrs(v.hero.parallelHours)} h with 2+ boxes in this window.`}
+        >
           <Delta value={k.speedup.delta} suffix="×" />
-          {nf(v.hero.agentHours)} h of work in {nf(v.hero.wallHours)} h
+          {v.hero.parallelHours > 0 ? 'while 2+ boxes ran' : 'no time with 2+ boxes yet'}
         </div>
         <Spark values={days.map((d) => d.avgAtOnce)} color="var(--blue)" />
       </div>
@@ -536,10 +525,30 @@ function SectionTitle({ title, sub }: { title: string; sub: string }): ReactElem
   );
 }
 
-function Parallel({ v }: { v: View }): ReactElement {
-  const [day, setDay] = useState(v.gantt[0]?.date ?? '');
-  const current = v.gantt.find((g) => g.date === day) ?? v.gantt[0];
+function Parallel({
+  v,
+  onDayChange,
+}: {
+  v: View;
+  onDayChange?: (date: string) => void;
+}): ReactElement {
+  // '' until the user picks a day: the busiest, even as a refresh changes which that is.
+  // A picked day stays picked across refreshes while the window still has it.
+  const [day, setDay] = useState('');
+  const days = v.ganttDays;
+  const busiest = days.reduce<(typeof days)[number] | null>(
+    (a, d) => (!a || d.peak > a.peak || (d.peak === a.peak && d.agentHours > a.agentHours) ? d : a),
+    null,
+  );
+  const shown = days.some((d) => d.date === day) ? day : (busiest?.date ?? '');
+  const current = v.gantt.find((g) => g.date === shown);
+  const loading = !current && shown !== '';
   const sum = current ? ganttSummary(current.lanes) : null;
+  const peakShown = sum?.peak ?? days.find((d) => d.date === shown)?.peak ?? 0;
+  const pick = (d: string): void => {
+    setDay(d);
+    onDayChange?.(d);
+  };
   const agents = AGENT_IDS.filter((a) => current?.lanes.some((l) => l.agent === a));
   const rows = v.daily;
   return (
@@ -548,50 +557,66 @@ function Parallel({ v }: { v: View }): ReactElement {
         title="Running in parallel"
         sub="Many boxes at the same time is where the hours come from."
       />
-      {current && sum && (
+      {shown !== '' && (
         <div className="card">
           <div className="card-h">
             <div>
               <h2>
-                {dayMonth(current.date)}: {sum.peak} {sum.peak === 1 ? 'box' : 'boxes'} at once
+                {dayMonth(shown)}: {peakShown} {peakShown === 1 ? 'box' : 'boxes'} at once
               </h2>
               <div className="sub">
-                {current.lanes.length} boxes · {sum.prs} PRs merged · {Math.round(sum.hours)}{' '}
-                agent-hours in {sum.busy.toFixed(1)} h on the clock (
-                {sum.busy > 0 ? (sum.hours / sum.busy).toFixed(1) : '0'}×)
+                {current && sum ? (
+                  <>
+                    {current.lanes.length} boxes · {sum.prs} PRs merged · {Math.round(sum.hours)}{' '}
+                    agent-hours in {sum.busy.toFixed(1)} h on the clock
+                    {sum.speedup > 0 && (
+                      <span title={SPEEDUP_HINT}> ({sum.speedup.toFixed(1)}× while 2+ ran)</span>
+                    )}
+                  </>
+                ) : (
+                  'Loading this day…'
+                )}
               </div>
             </div>
-            {v.gantt.length > 1 && (
+            {days.length > 1 && (
               <div className="tools">
-                <Seg
-                  small
-                  label="Day"
-                  options={v.gantt.map((g) => [g.date, shortDay(g.date)] as const)}
-                  value={current.date}
-                  onChange={setDay}
+                <DayPicker
+                  days={days}
+                  value={shown}
+                  busiest={busiest?.date ?? null}
+                  onChange={pick}
                 />
               </div>
             )}
           </div>
-          <div className="legend">
-            {agents.map((a) => (
-              <span key={a}>
-                <i style={{ background: AGENT_COLOR[a] }} />
-                {AGENT_LABEL[a]}
-              </span>
-            ))}
-            <span>
-              <i style={{ background: 'var(--violet)', borderRadius: '50%' }} />
-              PR merged
-            </span>
-            <span>
-              <i
-                style={{ background: 'var(--green-soft)', border: '1px solid var(--green-line)' }}
-              />
-              Most at once
-            </span>
-          </div>
-          <Gantt key={current.date} lanes={current.lanes} />
+          {current ? (
+            <>
+              <div className="legend">
+                {agents.map((a) => (
+                  <span key={a}>
+                    <i style={{ background: AGENT_COLOR[a] }} />
+                    {AGENT_LABEL[a]}
+                  </span>
+                ))}
+                <span>
+                  <i style={{ background: 'var(--violet)', borderRadius: '50%' }} />
+                  PR merged
+                </span>
+                <span>
+                  <i
+                    style={{
+                      background: 'var(--green-soft)',
+                      border: '1px solid var(--green-line)',
+                    }}
+                  />
+                  Most at once
+                </span>
+              </div>
+              <Gantt key={current.date} lanes={current.lanes} />
+            </>
+          ) : (
+            <div className="gantt-loading" aria-busy={loading} />
+          )}
         </div>
       )}
       <div className="grid2" style={{ marginTop: 14 }}>
@@ -675,6 +700,50 @@ function Parallel({ v }: { v: View }): ReactElement {
         </div>
       </div>
     </>
+  );
+}
+
+/** Previous / next day with work, and a select of every one of them. */
+function DayPicker({
+  days,
+  value,
+  busiest,
+  onChange,
+}: {
+  days: readonly { date: string; peak: number }[];
+  value: string;
+  busiest: string | null;
+  onChange: (d: string) => void;
+}): ReactElement {
+  const i = days.findIndex((d) => d.date === value);
+  const prev = i > 0 ? days[i - 1] : undefined;
+  const next = i >= 0 && i < days.length - 1 ? days[i + 1] : undefined;
+  return (
+    <div className="day-picker" role="group" aria-label="Day">
+      <button
+        type="button"
+        aria-label={prev ? `Previous day with work, ${dayMonth(prev.date)}` : 'No earlier day'}
+        disabled={!prev}
+        onClick={() => prev && onChange(prev.date)}
+      >
+        ‹
+      </button>
+      <select value={value} aria-label="Day with work" onChange={(e) => onChange(e.target.value)}>
+        {days.map((d) => (
+          <option key={d.date} value={d.date}>
+            {dayMonth(d.date)} · {d.peak} at once{d.date === busiest ? ' (busiest)' : ''}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        aria-label={next ? `Next day with work, ${dayMonth(next.date)}` : 'No later day'}
+        disabled={!next}
+        onClick={() => next && onChange(next.date)}
+      >
+        ›
+      </button>
+    </div>
   );
 }
 

@@ -2,6 +2,7 @@ import type {
   AgentId,
   DailyStats,
   FeedItem,
+  GanttDayRef,
   GanttDayStats,
   Hero,
   StatsKpis,
@@ -18,7 +19,7 @@ import type {
   UsageStats,
   WallDay,
 } from './schema.js';
-import { LIMITS } from './schema.js';
+import { LIMITS, USAGE_VERSION } from './schema.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -468,6 +469,37 @@ export interface ConcurrencySummary {
   peakAt: number | null;
   /** Time with two or more lanes active. */
   parallelMs: number;
+  /** Agent time inside `parallelMs`: each of those segments times its lane count. */
+  parallelAgentMs: number;
+}
+
+/**
+ * Agent time and wall time over the segments of `spans` with `k` or more open, from
+ * the overlap profile.
+ */
+export function overlapAtLeast(
+  spans: readonly Span[],
+  k: number,
+): { agentMs: number; wallMs: number } {
+  let agentMs = 0;
+  let wallMs = 0;
+  for (const s of overlapProfile(spans)) {
+    if (s.n < k) continue;
+    wallMs += s.end - s.start;
+    agentMs += (s.end - s.start) * s.n;
+  }
+  return { agentMs, wallMs };
+}
+
+/**
+ * The parallel multiplier: agent time over wall time, counting only the time when two
+ * or more boxes ran. One-box time would pull any window towards 1x, so it is left out;
+ * 0 when boxes overlapped for less than 0.05 h (the hero's `parallelHours` reads 0.0).
+ * Whenever it is not 0 it is at least 2.
+ */
+export function parallelSpeedup(c: { parallelAgentMs: number; parallelMs: number }): number {
+  // Under 3 minutes the 2+ box hours print as 0.0 h; no multiplier beside them either.
+  return round(c.parallelMs / HOUR, 1) > 0 ? round(c.parallelAgentMs / c.parallelMs, 2) : 0;
 }
 
 export function concurrency(
@@ -477,12 +509,14 @@ export function concurrency(
 ): ConcurrencySummary {
   const spans = lanes.flatMap((l) => clipSpans(l.spans, from, to));
   const { peak, at } = peakOverlap(spans);
+  const par = overlapAtLeast(spans, 2);
   return {
     agentMs: totalMs(spans),
     wallMs: totalMs(unionSpans(spans)),
     peak,
     peakAt: at,
-    parallelMs: timeAtLeast(spans, 2),
+    parallelMs: par.wallMs,
+    parallelAgentMs: par.agentMs,
   };
 }
 
@@ -730,8 +764,10 @@ export interface BuildInput {
   };
   runningNow?: number;
   waitingReview?: number;
-  /** Days to lay out in the Gantt; default the three busiest of the range. */
+  /** Days to lay out in the Gantt, exactly; default the three busiest plus `ganttDay`. */
   ganttDays?: readonly string[];
+  /** A day the page picked: its lanes come along with the busiest days'. */
+  ganttDay?: string;
   intervals?: IntervalOptions;
 }
 
@@ -752,10 +788,18 @@ export function hoursSaved(h: { agentHours: number; wallHours: number }): number
   return Math.max(0, round(h.agentHours - h.wallHours, 1));
 }
 
-/** Below this there is no speed-up worth claiming: one agent at a time, near enough. */
+/**
+ * Below this there is no speed-up worth claiming. The multiplier counts only time with
+ * 2+ boxes, so it is 0 (no overlap) or at least 2; this still guards a share whose
+ * multiplier was derived from rounded hours (`upgradeShare`).
+ */
 export const MIN_SPEEDUP = 1.1;
 
-/** Hours saved worth stating in words: a real speed-up and at least an hour. */
+/**
+ * Hours saved worth stating in words: boxes that overlapped and at least an hour saved.
+ * Hours saved is agent-hours minus wall hours over the whole window, which equals the
+ * same difference over the 2+ box time only: one-box time is in both and cancels.
+ */
 export const claimsHoursSaved = (h: {
   agentHours: number;
   wallHours: number;
@@ -942,37 +986,65 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     };
   });
 
-  // ---- gantt
-  const ganttDates =
-    input.ganttDays ??
-    [...daily]
-      .filter((d) => d.peak > 0)
-      .sort((a, b) => b.peak - a.peak || b.agentHours - a.agentHours)
-      .slice(0, 3)
-      .map((d) => d.date);
+  // ---- gantt: every day of the range with work is listed (`ganttDays`); the lanes of the
+  // three busiest and of the day the page picked come along. Lanes for every day of a busy
+  // year would be megabytes on every refresh.
   const mergesByBox = new Map<string, PrMergedEvent[]>();
   for (const e of input.events) {
     if (e.type !== 'pr.merged' || !e.boxId) continue;
     mergesByBox.set(e.boxId, [...(mergesByBox.get(e.boxId) ?? []), e]);
   }
-  const gantt: GanttDayStats[] = ganttDates.slice(0, LIMITS.ganttDays).map((date) => {
+  // An interval belongs to the day it starts in, and keeps going past midnight (up to
+  // the end of the next day). One that started the evening before is that day's.
+  // Bucketed once by start day, so listing every day stays one pass over the spans.
+  const startsByDay = new Map<string, Map<Lane, Span[]>>();
+  const wanted = input.ganttDays ? new Set(input.ganttDays) : null;
+  for (const l of lanes) {
+    for (const s of l.spans) {
+      const d = dayKey(s.start, tz);
+      if (!inRange(s.start) && !wanted?.has(d)) continue;
+      let byLane = startsByDay.get(d);
+      if (!byLane) startsByDay.set(d, (byLane = new Map()));
+      byLane.set(l, [...(byLane.get(l) ?? []), s]);
+    }
+  }
+  const dayEnd = (date: string): number => dayStart(addDays(date, 2), tz);
+  const ganttDays: GanttDayRef[] = [...startsByDay]
+    .filter(([d]) => d >= range.since && d <= lastDay)
+    .map(([date, byLane]) => {
+      const spans = [...byLane.values()].flatMap((ss) =>
+        clipSpans(ss, dayStart(date, tz), dayEnd(date)),
+      );
+      return {
+        date,
+        peak: peakOverlap(spans).peak,
+        agentHours: round(totalMs(spans) / HOUR, 1),
+      };
+    })
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  const busiestDays = [...ganttDays]
+    .sort((a, b) => b.peak - a.peak || b.agentHours - a.agentHours)
+    .slice(0, 3)
+    .map((d) => d.date);
+  const picked =
+    input.ganttDay && ganttDays.some((d) => d.date === input.ganttDay) ? [input.ganttDay] : [];
+  const ganttDates = (
+    input.ganttDays ? [...input.ganttDays] : [...new Set([...busiestDays, ...picked])]
+  )
+    .filter((d) => startsByDay.has(d))
+    .sort()
+    .slice(0, LIMITS.ganttDays);
+  const gantt: GanttDayStats[] = ganttDates.map((date) => {
     const d0 = dayStart(date, tz);
     // Day ends from the zone, not d0 + 24 h: a DST day is 23 or 25 hours long.
-    const d1 = dayStart(addDays(date, 1), tz);
-    const d2 = dayStart(addDays(date, 2), tz);
+    const d2 = dayEnd(date);
     // Lane hours are the local clock's (hours since local midnight on the wall), so a
     // 14:00 interval reads 14 on a DST day too; never running backwards in the repeated hour.
     const clock0 = d0 + zoneOffset(d0, tz);
     const clockHour = (t: number): number => (t + zoneOffset(t, tz) - clock0) / HOUR;
     const laneRows: LaneStats[] = [];
-    for (const l of lanes) {
-      // An interval belongs to the day it starts in, and keeps going past midnight (up to
-      // the end of the next day). One that started the evening before is that day's.
-      const spans = clipSpans(
-        l.spans.filter((s) => s.start >= d0 && s.start < d1),
-        d0,
-        d2,
-      );
+    for (const [l, starts] of startsByDay.get(date)!) {
+      const spans = clipSpans(starts, d0, d2);
       if (spans.length === 0) continue;
       const info = l.boxId ? boxInfo.get(l.boxId) : undefined;
       const lastEnd = spans[spans.length - 1]!.end;
@@ -1148,11 +1220,10 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     ...rangeLanes.flatMap((l) => (l.boxId ? [l.boxId] : [])),
     ...(input.boxRuns ?? []).filter((r) => r.end > from && r.start < to).map((r) => r.boxId),
   ]);
-  const speedup = conc.wallMs > 0 ? conc.agentMs / conc.wallMs : 0;
   const hero: Hero = {
     agentHours: round(conc.agentMs / HOUR, 1),
     wallHours: round(conc.wallMs / HOUR, 1),
-    speedup: round(speedup, 2),
+    speedup: parallelSpeedup(conc),
     peakAtOnce: conc.peak,
     peakDate: conc.peakAt === null ? null : dayKey(conc.peakAt, tz),
     parallelHours: round(conc.parallelMs / HOUR, 1),
@@ -1189,7 +1260,12 @@ export function buildUsageStats(input: BuildInput): UsageStats {
       delta: prev ? conc.peak - prev.peak : null,
       runningNow: input.runningNow ?? 0,
     },
-    speedup: { value: hero.speedup, delta: prev ? round(hero.speedup - prev.speedup, 2) : null },
+    // No change against a window without overlap: 0 to 2x is not a speed-up of 2.
+    speedup: {
+      value: hero.speedup,
+      delta:
+        prev && prev.speedup > 0 && hero.speedup > 0 ? round(hero.speedup - prev.speedup, 2) : null,
+    },
     hoursSaved: {
       value: hoursSaved(hero),
       delta: prev ? round(hoursSaved(hero) - prev.hoursSaved, 1) : null,
@@ -1211,7 +1287,7 @@ export function buildUsageStats(input: BuildInput): UsageStats {
   };
 
   return {
-    version: 1,
+    version: USAGE_VERSION,
     generatedAt: new Date(input.now).toISOString(),
     range: { ...range },
     hero,
@@ -1220,6 +1296,7 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     wall,
     streaks: streakOut,
     gantt,
+    ganttDays,
     sessions,
     punchcard: punchcard.map((row) => row.map((h) => round(h))),
     providers,

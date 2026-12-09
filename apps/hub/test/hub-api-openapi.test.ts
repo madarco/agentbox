@@ -148,6 +148,8 @@ const PARAMS_ADDED_SINCE: Record<string, Json[]> = {
   'put /skill-bindings': [{ in: 'query', name: 'kind' }],
   // One person's sessions, for their member page (multi-user Phase 11b).
   'get /history/sessions': [{ in: 'query', name: 'user' }],
+  // The Gantt day the usage page picked, its lanes loaded on demand.
+  'get /usage/stats': [{ in: 'query', name: 'day' }],
 };
 
 /**
@@ -239,6 +241,8 @@ const RESPONSE_FIELDS_ADDED_SINCE: [string, string[], string[], string[]?][] = [
     ['properties', 'file', 'properties', 'origin', 'properties'],
     ['user'],
   ],
+  // Every day with work, for the usage page's day picker.
+  ['get /usage/stats', ['properties'], ['ganttDays']],
 ];
 
 /** Operations that gained an optional body since the frozen document (it had none). */

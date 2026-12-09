@@ -1,4 +1,4 @@
-import { maxOf } from './aggregate.js';
+import { maxOf, peakOverlap } from './aggregate.js';
 import type {
   AgentId,
   DailyStats,
@@ -15,7 +15,11 @@ import type {
  * mockup's own seeded generator so the components can be compared with it side by side.
  * Sample data only: the totals in the hero are the mockup's, not sums of the days.
  */
-export function usageFixture(): UsageStats {
+/**
+ * The design mockup's numbers as UsageStats. `ganttDay` adds that day's lanes, as the hub
+ * does for the day a page picked.
+ */
+export function usageFixture(opts: { ganttDay?: string } = {}): UsageStats {
   let seed = 7;
   const rnd = (): number => {
     seed = (seed * 16807) % 2147483647;
@@ -180,11 +184,36 @@ export function usageFixture(): UsageStats {
   ]);
   const lanes = (ls: L[]): LaneStats[] =>
     ls.map(([box, agent, provider, intervals, pr]) => ({ box, agent, provider, intervals, pr }));
-  const gantt: GanttDayStats[] = [
-    { date: '2026-11-19', lanes: lanes(DAY19) },
-    { date: '2026-11-18', lanes: lanes(DAY18) },
+  // Quieter days, so the day picker has more than the busiest three to step through.
+  const quiet = (n: number, shift: number): L[] =>
+    DAY16.filter((_, i) => (i + n) % 3 !== 0).map((l) => [
+      l[0],
+      l[1],
+      l[2],
+      l[3].map(([a, b]) => [a + shift, b + shift] as [number, number]),
+      l[4],
+    ]);
+  const allDays: GanttDayStats[] = [
+    { date: '2026-11-03', lanes: lanes(quiet(0, 0.5)) },
+    { date: '2026-11-05', lanes: lanes(quiet(1, -1)) },
+    { date: '2026-11-10', lanes: lanes(quiet(2, 1.5)) },
+    { date: '2026-11-12', lanes: lanes(quiet(0, -0.5)) },
     { date: '2026-11-16', lanes: lanes(DAY16) },
+    { date: '2026-11-18', lanes: lanes(DAY18) },
+    { date: '2026-11-19', lanes: lanes(DAY19) },
+    { date: '2026-11-24', lanes: lanes(quiet(1, 0)) },
+    { date: '2026-11-26', lanes: lanes(quiet(2, -2)) },
   ];
+  const ganttDays = allDays.map((g) => {
+    const spans = g.lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end })));
+    return {
+      date: g.date,
+      peak: peakOverlap(spans).peak,
+      agentHours: Math.round(spans.reduce((a, x) => a + x.end - x.start, 0) * 10) / 10,
+    };
+  });
+  const busiest = ['2026-11-16', '2026-11-18', '2026-11-19'];
+  const gantt = allDays.filter((g) => busiest.includes(g.date) || g.date === opts.ganttDay);
 
   // The mockup's punchcard rows run Mon..Sun; UsageStats indexes by weekday, 0 = Sunday.
   const order = [1, 2, 3, 4, 5, 6, 0];
@@ -202,7 +231,7 @@ export function usageFixture(): UsageStats {
   });
 
   return {
-    version: 1,
+    version: 2,
     generatedAt: '2026-11-26T15:30:00.000Z',
     range: {
       id: 'month',
@@ -214,10 +243,10 @@ export function usageFixture(): UsageStats {
     hero: {
       agentHours: 612,
       wallHours: 211,
-      speedup: 2.9,
+      speedup: 3.39,
       peakAtOnce: 9,
       peakDate: '2026-11-19',
-      parallelHours: 401,
+      parallelHours: 168,
       maxPrsInSession: 6,
       sessionsWith3Plus: 14,
       streakDays: 19,
@@ -233,7 +262,7 @@ export function usageFixture(): UsageStats {
     },
     kpis: {
       peak: { value: 9, delta: 4, runningNow: 4 },
-      speedup: { value: 2.9, delta: 0.8 },
+      speedup: { value: 3.39, delta: 0.8 },
       hoursSaved: { value: 401, delta: 132 },
       prs: { value: 47, delta: 9, waitingReview: 3 },
       boxHours: { value: 612, deltaPct: 24, boxes: 64, tokens: 126.4e6 },
@@ -251,6 +280,7 @@ export function usageFixture(): UsageStats {
       bestDay: { date: '2026-11-19', commits: 94 },
     },
     gantt,
+    ganttDays,
     sessions: [
       {
         title: 'Subscriptions: switch at the limit',
