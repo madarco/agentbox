@@ -896,6 +896,26 @@ function Cost({ v, cost }: { v: View; cost: CostStats }): ReactElement {
     0,
   );
   const tokensTotal = cost.pricedTokens + cost.unpricedTokens;
+  if (cost.total <= 0) {
+    // Nothing priced: no chart of zeros, one line saying why.
+    return (
+      <>
+        <SectionTitle
+          title="What the tokens would cost"
+          sub="An estimate at the vendors' API list prices."
+        />
+        <div className="card">
+          <div className="cost-note cost-empty">
+            {tokensTotal > 0
+              ? `None of the window's ${fmt(tokensTotal)} tokens could be priced: their model has no list price here, or another PC sent only their total${
+                  cost.unpricedModels.length ? ` (${cost.unpricedModels.join(', ')})` : ''
+                }.`
+              : 'No tokens recorded in this window.'}
+          </div>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <SectionTitle
@@ -948,7 +968,7 @@ function Cost({ v, cost }: { v: View; cost: CostStats }): ReactElement {
           {cost.unpricedTokens > 0 && (
             <div className="cost-note">
               {fmt(cost.unpricedTokens)} tokens are not in the total: their model has no list price
-              here
+              here, or another PC sent only their total
               {cost.unpricedModels.length ? ` (${cost.unpricedModels.join(', ')})` : ''}.
             </div>
           )}
@@ -1019,12 +1039,12 @@ function Cost({ v, cost }: { v: View; cost: CostStats }): ReactElement {
                 </tr>
               </thead>
               <tbody>
-                {subs.map((s) => {
+                {subs.map((s, i) => {
                   const planShare = s.planMonthlyUsd
                     ? (s.planMonthlyUsd * windowDays) / 30.44
                     : null;
                   return (
-                    <tr key={s.label}>
+                    <tr key={`${s.agent}:${s.label}:${i}`}>
                       <td>
                         <div className="who">
                           <AgentIcon agent={s.agent} />
@@ -1042,7 +1062,9 @@ function Cost({ v, cost }: { v: View; cost: CostStats }): ReactElement {
                         {planShare !== null ? (
                           <>
                             {usd(planShare)}
-                            <small className="plan-rate">{usd(s.planMonthlyUsd!)}/mo</small>
+                            <small className="plan-rate">
+                              ${Math.round(s.planMonthlyUsd!).toLocaleString('en-US')}/mo
+                            </small>
                             {s.apiCost !== null && planShare > 0 && s.apiCost > planShare && (
                               <small className="plan-x">
                                 {(s.apiCost / planShare).toFixed(1)}× the plan

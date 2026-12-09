@@ -1431,3 +1431,7 @@
 .usage .plan-x {
   color: var(--amber);
 }
+.usage .cost-empty {
+  padding: 16px 20px;
+  font-size: 13px;
+}

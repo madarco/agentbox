@@ -34,6 +34,9 @@ describe('the price table', () => {
     expect(modelPrice('claude-sonnet-4-5-20250929')?.id).toBe('claude-sonnet-4-5');
     expect(modelPrice('anthropic/claude-sonnet-4.5')?.id).toBe('claude-sonnet-4-5');
     expect(modelPrice('us.anthropic.claude-opus-4-1-20250805-v1:0')?.id).toBe('claude-opus-4-1');
+    expect(modelPrice('global.anthropic.claude-sonnet-4-5-20250929-v1:0')?.id).toBe(
+      'claude-sonnet-4-5',
+    );
     expect(modelPrice('claude-opus-4-5@20251101')?.id).toBe('claude-opus-4-5');
     expect(modelPrice('claude-opus-5-5[1m]')?.id).toBe('claude-opus-5-5');
     expect(modelPrice('openai/gpt-5.1-codex-mini')?.id).toBe('gpt-5.1-codex-mini');
@@ -48,7 +51,9 @@ describe('the price table', () => {
   });
 
   it('knows a plan price only where the vendor page gave one', () => {
-    expect(planPrice('claude', 'max')?.monthlyUsd).toBe(100);
+    // `max` names two tiers at two prices: no price rather than a guess.
+    expect(planPrice('claude', 'max')).toBeNull();
+    expect(planPrice('claude', 'ultra')?.monthlyUsd).toBe(200);
     expect(planPrice('claude', 'Pro')?.monthlyUsd).toBe(20);
     expect(planPrice('codex', 'plus')).toBeNull();
     expect(planPrice('claude', null)).toBeNull();
@@ -138,6 +143,8 @@ describe('buildCost', () => {
         model: 'mystery-1',
         kinds: kinds(7000, 0, 0, 0),
       },
+      // Another PC's contribution: a total, no kinds, no model.
+      { day: '2026-11-20', agent: 'claude', tokens: 3000 },
       // Outside the days: not counted.
       {
         day: '2026-11-01',
@@ -158,8 +165,8 @@ describe('buildCost', () => {
       estimated: 25,
       byKind: { input: 4, output: 20, cacheRead: 1, cacheWrite: 0 },
       pricedTokens: 12_005_000,
-      unpricedTokens: 7000,
-      unpricedModels: ['mystery-1'],
+      unpricedTokens: 10_000,
+      unpricedModels: ['mystery-1', 'other PCs (totals only)'],
       daily: [24, 1.25],
       byAgent: { claude: 25, opencode: 0.25 },
     });

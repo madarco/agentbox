@@ -592,10 +592,10 @@ export function projectKeyOf(value: string): string | undefined {
   return urlish || keyish ? repoKey(v) : undefined;
 }
 
-/** A usage row's time: its own, else its session's last activity, else ingest time. */
 /** A message's prompt: what the long-context prices are measured against. */
 const PROMPT = '(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)';
 
+/** A usage row's time: its own, else its session's last activity, else ingest time. */
 const USAGE_TIME = `COALESCE(u.ts_ms,
   CAST(ROUND((julianday(s.last_ts) - 2440587.5) * 86400000) AS INTEGER), s.updated_at)`;
 

@@ -568,21 +568,21 @@ export function usageFixture(opts: { ganttDay?: string } = {}): UsageStats {
     subscriptions: [
       {
         agent: 'claude',
-        label: 'personal · max',
+        label: 'personal · ultra',
         tokens: 93.5e6,
         cost: null,
         apiCost: r2(claudeCost * (93.5 / 115)),
-        plan: 'max',
-        planMonthlyUsd: 100,
+        plan: 'ultra',
+        planMonthlyUsd: 200,
       },
       {
         agent: 'claude',
-        label: 'work · max',
+        label: 'work · pro',
         tokens: 21.5e6,
         cost: null,
         apiCost: r2(claudeCost * (21.5 / 115)),
-        plan: 'max',
-        planMonthlyUsd: 100,
+        plan: 'pro',
+        planMonthlyUsd: 20,
       },
       {
         agent: 'codex',

@@ -553,9 +553,9 @@ function Breakdown({
             {dim === 'model' ? (
               <th
                 className="px-2 py-2 text-right font-normal"
-                title="At the vendor's API list price, base rates; unpriced models show none"
+                title="The vendor's base API list rates, before long-context rates and the agents' own reported costs (the Work view's cost has both); unpriced models show none"
               >
-                At API prices
+                At base list rates
               </th>
             ) : null}
             <th className="px-2 py-2 text-right font-normal">Resp.</th>

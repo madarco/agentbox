@@ -148,8 +148,17 @@ export const MODEL_PRICES: readonly ModelPrice[] = [
   openai('gpt-5', 'GPT-5', 1.25, 0.125, 10),
 ];
 
-/** The table's ids: the only model names a public share may carry. */
-export const PRICED_MODEL_IDS = MODEL_PRICES.map((p) => p.id) as [string, ...string[]];
+/**
+ * Ids of rows taken out of MODEL_PRICES. Append-only: a share stored with a model id
+ * must keep parsing after its row is gone, so a removed row's id moves here.
+ */
+export const RETIRED_MODEL_IDS: readonly string[] = [];
+
+/** The ids a public share may name a model by: a closed set, never a recorded name. */
+export const PRICED_MODEL_IDS = [...MODEL_PRICES.map((p) => p.id), ...RETIRED_MODEL_IDS] as [
+  string,
+  ...string[],
+];
 
 const byId = new Map(MODEL_PRICES.map((p) => [p.id, p]));
 
@@ -165,7 +174,8 @@ export function modelPrice(model: string | null | undefined): ModelPrice | null 
   let m = model.trim().toLowerCase();
   m = m.replace(/\[[^\]]*\]$/, '');
   m = m.slice(m.lastIndexOf('/') + 1);
-  m = m.replace(/^(?:[a-z]{2,4}\.)?anthropic\./, '');
+  // Bedrock's region (`us.`, `apac.`) or `global.` inference-profile prefix.
+  m = m.replace(/^(?:[a-z]{2,6}\.)?anthropic\./, '');
   m = m.replace(/@.*$/, '').replace(/-v\d+(?::\d+)?$/, '');
   if (m.startsWith('claude-')) m = m.replace(/\./g, '-');
   // A dated snapshot of a priced id (`claude-sonnet-4-5-20250929`, `gpt-5-2025-08-07`) is
@@ -202,15 +212,15 @@ export function priceTokens(
 
 /**
  * Subscription plans' monthly list prices (USD, billed monthly), by agent and the plan
- * name its credential carries. Only plans whose price was read on the vendor's page;
- * any other plan shows no plan price.
+ * name its credential carries. Only plans whose price was read on the vendor's page and
+ * that one name prices unambiguously; any other plan shows no plan price. Claude's `max`
+ * names both Max ($100) and the older Max 20x ($200), so it has none.
  */
 export const PLAN_PRICES: Readonly<
   Record<string, Readonly<Record<string, { label: string; monthlyUsd: number; source: string }>>>
 > = {
   claude: {
     pro: { label: 'Claude Pro', monthlyUsd: 20, source: 'https://claude.com/pricing' },
-    max: { label: 'Claude Max', monthlyUsd: 100, source: 'https://claude.com/pricing' },
     ultra: { label: 'Claude Ultra', monthlyUsd: 200, source: 'https://claude.com/pricing' },
   },
 };

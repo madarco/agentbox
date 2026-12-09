@@ -110,7 +110,8 @@ export function buildCost(rows: readonly CostInput[], days: readonly string[]): 
     const n = tokensOf(r);
     if (c.unpriced) {
       unpriced += n;
-      const m = r.model?.trim() || 'unknown';
+      // A row with only a total is another PC's (a usage contribution carries no model).
+      const m = r.kinds ? r.model?.trim() || 'no model recorded' : 'other PCs (totals only)';
       unpricedModels.set(m, (unpricedModels.get(m) ?? 0) + n);
       continue;
     }
