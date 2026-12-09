@@ -73,6 +73,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
       { label: 'Files', icon: Icons.file, run: go('/settings/files'), kw: 'settings custody' },
       { label: 'Devices', icon: Icons.host, run: go('/settings/devices'), kw: 'settings pc' },
       {
+        label: 'MCP clients',
+        icon: Icons.key,
+        run: go('/settings/mcp-clients'),
+        kw: 'settings oauth claude codex connect',
+      },
+      {
         label: 'System',
         icon: Icons.server,
         run: go('/settings/system'),

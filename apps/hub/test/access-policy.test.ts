@@ -9,7 +9,7 @@ import {
   roleAllows,
   twoFactorOwedDecision,
 } from '../lib/access-policy';
-import { API_PUBLIC } from '../lib/api-surface';
+import { API_PUBLIC, OAUTH_UNGATED_PREFIXES } from '../lib/api-surface';
 import { MEMBERS_CREATE_BOXES } from '../lib/permissions';
 import { config } from '../proxy';
 
@@ -90,9 +90,18 @@ describe('every route is decided by the access table', () => {
     expect(text).toBe(readFileSync(FIXTURE, 'utf8'));
   });
 
-  it('only better-auth is outside the gate, and the relay half of the catch-all', () => {
+  it('only better-auth and the MCP OAuth endpoints are outside the gate, and the relay half of the catch-all', () => {
     const outside = routes.filter((r) => !gated(sample(r.pattern))).map((r) => r.pattern);
-    expect(outside).toEqual(['/api/auth/:all*']);
+    // The OAuth protocol endpoints take no cookie and no hub credential (lib/api-surface.ts).
+    const oauth = outside.filter((p) => OAUTH_UNGATED_PREFIXES.some((pre) => p.startsWith(pre)));
+    expect(outside.filter((p) => !oauth.includes(p))).toEqual(['/api/auth/:all*']);
+    expect(oauth.sort()).toEqual([
+      '/.well-known/oauth-authorization-server/:path*',
+      '/.well-known/oauth-protected-resource/:path*',
+      '/api/oauth/register',
+      '/api/oauth/revoke',
+      '/api/oauth/token',
+    ]);
     // `app/[...path]` (vercel) is the relay only for the prefixes the matcher
     // leaves out; any other path it serves is a page, and gated as one.
     expect(gated('/remote/x')).toBe(false);

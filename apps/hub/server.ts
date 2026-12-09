@@ -84,11 +84,15 @@ import {
   DEVICE_TEAM_HEADER,
   DEVICE_USER_HEADER,
   DEVICE_ROLE_HEADER,
+  MCP_GRANT_HEADER,
+  type McpGrantStamp,
   PEER_LOOPBACK_HEADER,
   SOURCE_IP_HEADER,
   sourceAddress,
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './app/(devices)/lib/devices';
+import { createMcpGrantService, type McpGrantService } from './app/(mcp-clients)/lib/grants';
+import { ACCESS_TOKEN_PREFIX as MCP_ACCESS_TOKEN_PREFIX } from './app/(mcp-clients)/lib/oauth';
 import { stripGateHeaders } from './lib/request-scope';
 import { borrowingAgentIds, subscriptionOf } from './app/(subscriptions)/lib/accounts';
 import {
@@ -613,8 +617,14 @@ async function main(): Promise<void> {
   // localhost: provision the token gate secret and hand it to the middleware via
   // env (unless auth is explicitly off). Do this before Next starts so the mode
   // is settled for the first request.
-  const { authMode, DEVICES_DB_PATH, HISTORY_ARCHIVE_DIR, HISTORY_DB_PATH, STORE_DB_PATH } =
-    await import('./lib/auth-config');
+  const {
+    authMode,
+    DEVICES_DB_PATH,
+    HISTORY_ARCHIVE_DIR,
+    HISTORY_DB_PATH,
+    MCP_GRANTS_DB_PATH,
+    STORE_DB_PATH,
+  } = await import('./lib/auth-config');
   if (process.env.AGENTBOX_HUB_PROFILE === 'localhost' && process.env.AGENTBOX_HUB_AUTH !== 'off') {
     const { ensureHubToken } = await import('./lib/hub-token');
     process.env.AGENTBOX_HUB_TOKEN = await ensureHubToken();
@@ -693,7 +703,29 @@ async function main(): Promise<void> {
         );
       });
     }, owners.OWNER_ROLES_RELOAD_MS).unref();
-  } else if (bootMode === 'locked') {
+  }
+  // MCP clients a person approved over OAuth (docs/plans/hub-mcp-access-plan.md,
+  // Phase 2), on every profile: a local hub's operator approves with the hub cookie.
+  // A grant acts with its person's current role, which the device service keeps.
+  let mcpGrants: McpGrantService | undefined;
+  try {
+    const { openSqliteMcpGrantRepo } = await import('./lib/mcp-grants-sqlite');
+    const service = createMcpGrantService({
+      repo: await openSqliteMcpGrantRepo(MCP_GRANTS_DB_PATH),
+      roleOf: (userId, organizationId) => devices?.memberRole(userId, organizationId) ?? null,
+      // A grant with no person stands for the operator of a hub without users only.
+      operatorRole: () => (authMode() === 'password' ? null : 'owner'),
+    });
+    service.sweep();
+    setInterval(() => service.sweep(), 10 * 60_000).unref();
+    mcpGrants = service;
+    globalThis.__AGENTBOX_HUB_MCP_GRANTS = service;
+  } catch (err) {
+    process.stdout.write(
+      `agentbox-hub: MCP client sign-in disabled — ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+  }
+  if (bootMode === 'locked') {
     process.stdout.write(
       'agentbox-hub: WARNING — BETTER_AUTH_SECRET is not set, so nobody can sign in and every ' +
         'request will be refused with 503. Redeploy with `agentbox hub update`, or set ' +
@@ -950,6 +982,7 @@ async function main(): Promise<void> {
         skillBytes: opts?.skillBytes === true,
         ...(opts?.tenant ? { tenant: opts.tenant } : {}),
         ...(opts?.rpc ? { rpc: opts.rpc } : {}),
+        ...(opts?.grantScopes ? { grantScopes: opts.grantScopes } : {}),
       }),
   };
 
@@ -1053,6 +1086,28 @@ async function main(): Promise<void> {
         if (device.userId) req.headers[DEVICE_USER_HEADER] = device.userId;
         const role = devices?.roleOf(device);
         if (role) req.headers[DEVICE_ROLE_HEADER] = role;
+      }
+      // An MCP client's OAuth access token opens `/api/mcp` and nothing else.
+      delete req.headers[MCP_GRANT_HEADER];
+      const bearer = bearerOf(req.headers.authorization);
+      if (
+        mcpGrants &&
+        bearer.startsWith(MCP_ACCESS_TOKEN_PREFIX) &&
+        (req.url ?? '').split('?')[0] === '/api/mcp'
+      ) {
+        const verified = mcpGrants.verifyAccess(bearer);
+        if (verified) {
+          const g = verified.grant;
+          const stamp: McpGrantStamp = {
+            id: g.id,
+            organizationId: g.organizationId,
+            teamId: g.teamId,
+            userId: g.userId,
+            role: verified.role,
+            scopes: g.scopes,
+          };
+          req.headers[MCP_GRANT_HEADER] = JSON.stringify(stamp);
+        }
       }
       void handle(req, res);
     },

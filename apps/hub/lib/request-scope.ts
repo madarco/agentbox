@@ -87,6 +87,7 @@ export function actorRole(actor: RequestActor): MemberRole | null {
       return 'owner';
     case 'device':
       return 'admin';
+    case 'mcp-client':
     case 'session':
     case 'anonymous':
       return null;
@@ -101,6 +102,8 @@ export function actorRole(actor: RequestActor): MemberRole | null {
 export function gateScope(a: {
   actor: GateActor;
   device?: DeviceTenant | null;
+  /** An MCP client grant's organization, person and role, as server.ts stamped them. */
+  mcpGrant?: DeviceTenant | null;
   membership?: SessionMembership | null;
 }): RequestScope | null {
   const actor = parseActor(a.actor);
@@ -121,6 +124,14 @@ export function gateScope(a: {
       teamId: a.device.teamId,
       role: a.device.role ?? 'admin',
       userId: a.device.userId || null,
+    };
+  }
+  if (actor.kind === 'mcp-client' && a.mcpGrant) {
+    return {
+      organizationId: a.mcpGrant.organizationId,
+      teamId: a.mcpGrant.teamId,
+      role: a.mcpGrant.role ?? LEAST_PRIVILEGED_ROLE,
+      userId: a.mcpGrant.userId || null,
     };
   }
   return { ...DEFAULT_TENANT_SCOPE, role: actorRole(actor) ?? LEAST_PRIVILEGED_ROLE, userId: null };

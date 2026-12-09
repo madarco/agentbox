@@ -54,6 +54,44 @@ export const DEVICE_USER_HEADER = 'x-agentbox-device-user';
 export const DEVICE_ROLE_HEADER = 'x-agentbox-device-role';
 
 /**
+ * Trusted header carrying a verified MCP client grant (docs/plans/hub-mcp-access-plan.md,
+ * Phase 2) as JSON ({@link McpGrantStamp}). Same strip-then-stamp contract as
+ * {@link DEVICE_ID_HEADER}; server.ts sets it only on `POST /api/mcp`, so an MCP
+ * access token never opens any other path.
+ */
+export const MCP_GRANT_HEADER = 'x-agentbox-mcp-grant';
+
+export interface McpGrantStamp {
+  id: string;
+  organizationId: string;
+  teamId: string | null;
+  userId: string | null;
+  /** The grant's person's current role (a hub without users: owner). */
+  role: string;
+  scopes: string[];
+}
+
+/** The stamp server.ts set, or null when absent or malformed. */
+export function parseMcpGrantStamp(raw: string | null | undefined): McpGrantStamp | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<McpGrantStamp>;
+    if (typeof v.id !== 'string' || !v.id || typeof v.organizationId !== 'string') return null;
+    if (typeof v.role !== 'string' || !Array.isArray(v.scopes)) return null;
+    return {
+      id: v.id,
+      organizationId: v.organizationId,
+      teamId: typeof v.teamId === 'string' ? v.teamId : null,
+      userId: typeof v.userId === 'string' ? v.userId : null,
+      role: v.role,
+      scopes: v.scopes.filter((s): s is string => typeof s === 'string'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Trusted header carrying the request's source address, for display and
  * per-source limits (device enrollment). server.ts strips any client copy and
  * sets it from the socket peer — or, when that peer is loopback (Caddy, or a

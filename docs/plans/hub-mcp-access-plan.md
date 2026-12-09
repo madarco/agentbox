@@ -1,7 +1,8 @@
 # Hub MCP access: box tools, and OAuth for MCP clients
 
-Status: Phase 0 done (findings below), Phase 1 in review (`feat/mcp-box-tools`), Phase 2
-designed, not started. Live backlog: [`hub-mcp-access-backlog.md`](./hub-mcp-access-backlog.md).
+Status: Phase 0 done (findings below), Phase 1 in review (`feat/mcp-box-tools`, PR #709),
+Phase 2 built (`feat/mcp-oauth-clients`; where it differs from the design below is listed under
+"Phase 2 as built"). Live backlog: [`hub-mcp-access-backlog.md`](./hub-mcp-access-backlog.md).
 
 ## Why
 
@@ -243,6 +244,27 @@ rotation and reuse detection (a reused refresh token revokes the grant), scope f
 `tools/list`/`tools/call`, the gate's path limit, revoke taking effect on the next call, who may
 list and revoke whose grant. Live: `claude mcp add --transport http` against a box-local hub
 signed in with a minted sign-in link, a tool call, revoke on the page, the next call refused.
+
+### Phase 2 as built
+
+- Contract domain `mcpClients` (`packages/hub-api/src/mcp-clients.ts`): `list`, `revoke`,
+  `authorizeView` (`POST /mcp-clients/authorize/check`, the consent screen's read; a POST so the
+  PKCE challenge stays out of URLs) and `authorize` (approve or deny, returns `redirectTo`). No
+  `connect` procedure: the page builds the client lines from its own origin.
+- Authorization codes live in memory (60 s); a grant row is written only when a code is
+  exchanged, so an abandoned consent leaves nothing behind. The store is
+  `~/.agentbox/hub/mcp-clients.db` (`lib/mcp-grants-sqlite.ts`), opened on every profile.
+- The gate: server.ts verifies an `abmcp_at_` Bearer on `/api/mcp` only and stamps one trusted
+  JSON header (`x-agentbox-mcp-grant`: id, organization, team, person, current role, scopes);
+  `proxy.ts` reads it for `/api/mcp` only, so the token never opens another path. The actor is
+  `mcp:<grantId>` (`RequestActor` kind `mcp-client`). A person's current role comes from the
+  device service's role map, refreshed as for device owners.
+- The OAuth endpoints (`/.well-known/*`, `/api/oauth/*`) are outside the gate's matcher, like
+  `/api/auth`, and answer CORS `*` (they take no cookie). Registration is limited to 30 per hour
+  per source address.
+- An OAuth client never gets the elevated skill byte read (`skill_get` file contents).
+- `boxes:destroy` is not advertised in `scopes_supported` (no destroy tool yet), so clients do
+  not ask for it.
 
 ## Phase 3: box tools inside boxes (opt-in, later)
 

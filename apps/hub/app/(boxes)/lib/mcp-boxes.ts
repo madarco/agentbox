@@ -134,6 +134,7 @@ function lifecycleTool(action: McpBoxAction): McpTool {
     inputSchema: { type: 'object', properties: boxProp, required: ['box'] },
     annotations: { ...WRITE, idempotentHint: true },
     hubOnly: true,
+    scope: 'boxes:write',
     async run(args, scope): Promise<McpToolResult> {
       const rpc = rpcOf(scope);
       const box = await resolveBox(rpc, required(args, 'box'));
@@ -269,6 +270,7 @@ export function boxesMcpTools(): McpTool[] {
       },
       annotations: WRITE,
       hubOnly: true,
+      scope: 'boxes:write',
       async run(args, scope) {
         const rpc = rpcOf(scope);
         const projectId = optionalString(args, 'projectId');

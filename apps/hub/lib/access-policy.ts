@@ -347,6 +347,26 @@ export const ACCESS_EXCEPTIONS: readonly AccessRule[] = [
     level: 'admin',
     why: 'who was invited, by whom: the invitation managers only',
   },
+  // MCP clients over OAuth (app/(mcp-clients)/): everyone approves and revokes
+  // their own; the procedures decide whose grant a revoke may touch.
+  {
+    methods: ['POST'],
+    path: '/api/v1/mcp-clients/authorize/check',
+    level: 'member',
+    why: 'reads an authorization request for the consent screen; a POST only to keep its PKCE challenge out of URLs',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/mcp-clients/authorize',
+    level: 'member',
+    why: 'a member approves an MCP client as themselves; it acts with their role',
+  },
+  {
+    methods: ['POST'],
+    path: '/api/v1/mcp-clients/:id/revoke',
+    level: 'member',
+    why: 'revoking your own MCP client (the procedure checks whose it is)',
+  },
   {
     methods: '*',
     path: '/api/mcp',

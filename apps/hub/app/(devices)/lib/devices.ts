@@ -149,6 +149,8 @@ export interface DeviceService {
    * acts as an admin.
    */
   roleOf(device: DeviceRecord): MemberRole | null;
+  /** A person's current role in an organization, as recorded here (null: not a member). */
+  memberRole(userId: string, organizationId: string): MemberRole | null;
   /** Record a person's current role in an organization (null: not a member). */
   setOwnerRole(userId: string, organizationId: string, role: MemberRole | null): void;
   /**
@@ -482,6 +484,8 @@ export function createDeviceService(deps: { repo: DeviceRepo; now?: () => number
     },
 
     roleOf,
+
+    memberRole: (userId, organizationId) => ownerRoles.get(roleKey(organizationId, userId)) ?? null,
 
     setOwnerRole(userId, organizationId, role) {
       if (role) ownerRoles.set(roleKey(organizationId, userId), role);
