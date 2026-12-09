@@ -4,7 +4,13 @@ import type { CloudBackend, CloudHandle } from '@agentbox/core';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { downloadFromCloudBox, pullCloudDirContents, uploadToCloudBox } from '../src/cloud-cp.js';
+import {
+  downloadFromCloudBox,
+  pullAgentConfigFromCloudBox,
+  pullCloudDirContents,
+  pullCloudFilesByName,
+  uploadToCloudBox,
+} from '../src/cloud-cp.js';
 import { makeMockCloudBackend } from '../src/mock-backend.js';
 
 let workspace: string;
@@ -186,5 +192,57 @@ describe('the workspace download never unpacks a .git (#432, owner decision)', (
     expect(await readFile(join(host, '.git', 'HEAD'), 'utf8')).toBe('ref: refs/heads/main\n');
     expect(await readFile(join(host, '.git', 'config'), 'utf8')).toBe('[remote "origin"]\n');
     await expect(readFile(join(host, 'nested', '.git', 'HEAD'), 'utf8')).rejects.toThrow();
+  });
+});
+
+describe('pullCloudFilesByName (download env / config on a cloud box)', () => {
+  it('lands only the named files at their relative paths, skipping pruned dirs and .git', async () => {
+    const box = join(workspace, 'box');
+    await mkdir(join(box, 'api'), { recursive: true });
+    await mkdir(join(box, 'node_modules', 'x'), { recursive: true });
+    await mkdir(join(box, '.git'), { recursive: true });
+    await writeFile(join(box, '.env'), 'A=box');
+    await writeFile(join(box, 'api', '.env.local'), 'B=box');
+    await writeFile(join(box, 'agentbox.yaml'), 'tasks: {}');
+    await writeFile(join(box, 'README.md'), 'not an env file');
+    await writeFile(join(box, 'node_modules', 'x', '.env'), 'pruned');
+    await writeFile(join(box, '.git', '.env'), 'pruned');
+    const pc = join(workspace, 'pc');
+    await mkdir(pc, { recursive: true });
+    await writeFile(join(pc, '.env'), 'A=pc');
+    await writeFile(join(pc, 'README.md'), 'the pc readme');
+
+    const r = await pullCloudFilesByName(localBackend(), {} as CloudHandle, box, pc, [
+      '.env',
+      '.env.*',
+      'agentbox.yaml',
+    ]);
+    expect([...r.files].sort()).toEqual(['.env', 'agentbox.yaml', 'api/.env.local']);
+    expect(await readFile(join(pc, '.env'), 'utf8')).toBe('A=box');
+    expect(await readFile(join(pc, 'api', '.env.local'), 'utf8')).toBe('B=box');
+    expect(await readFile(join(pc, 'README.md'), 'utf8')).toBe('the pc readme');
+    await expect(readFile(join(pc, 'node_modules', 'x', '.env'), 'utf8')).rejects.toThrow();
+    await expect(readFile(join(pc, '.git', '.env'), 'utf8')).rejects.toThrow();
+  });
+
+  it('reports nothing and writes nothing when no file matches', async () => {
+    const box = join(workspace, 'box2');
+    await mkdir(box, { recursive: true });
+    await writeFile(join(box, 'README.md'), 'x');
+    const pc = join(workspace, 'pc2');
+    const r = await pullCloudFilesByName(localBackend(), {} as CloudHandle, box, pc, [
+      'agentbox.yaml',
+    ]);
+    expect(r.files).toEqual([]);
+    await expect(readFile(join(pc, 'README.md'), 'utf8')).rejects.toThrow();
+  });
+});
+
+describe('pullAgentConfigFromCloudBox', () => {
+  it('refuses rather than fall back to a partial pull when the agent module is not loaded', async () => {
+    // No agent registered in this test's module graph, as in a bare relay bin.
+    await expect(
+      pullAgentConfigFromCloudBox(localBackend(), {} as CloudHandle, 'claude'),
+    ).rejects.toThrow(/no claude download module loaded/);
   });
 });

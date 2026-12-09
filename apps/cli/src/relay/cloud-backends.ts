@@ -40,5 +40,14 @@ export const cloudBackendLoader: CloudBackendLoader = {
   // sandbox-docker → relay, so a static import here would load a second copy of
   // the relay graph inside the relay process. This way it lands in its own lazy
   // chunk, loaded only by a `download.*` action.
-  loadCloudCp: async (): Promise<CloudCpModule> => import('@agentbox/sandbox-cloud'),
+  // The agents are registered here too: `download.claude` runs the agent's own
+  // pull from this module graph, and the relay bin's bundled registry is empty.
+  loadCloudCp: async (): Promise<CloudCpModule> => {
+    const [cp, agents] = await Promise.all([
+      import('@agentbox/sandbox-cloud'),
+      import('@agentbox/agent-modules'),
+    ]);
+    agents.registerAllAgentModules();
+    return cp;
+  },
 };

@@ -145,11 +145,18 @@ export function hostReachRouteFor(
   // any PC that merely knows the box (one that adopted it to serve a cp) would
   // have its own clone overwritten. Refused, not handed to whoever polls.
   if (method.startsWith('download.') && !reg.originMachineId) {
+    const kind = method.slice('download.'.length);
+    const run =
+      kind === 'workspace'
+        ? 'run `agentbox download <box>` on the computer you want it on'
+        : kind === 'claude'
+          ? 'run `agentbox download claude <box>` on the computer you want it on'
+          : 'copy the files with `agentbox cp <box>:<path> <dest>` on the computer you want them on';
     return {
       kind: 'refused',
       error:
         'this box has no recorded computer it was created from, so its download has nowhere ' +
-        'safe to land; run `agentbox download <box>` on the computer you want it on',
+        `safe to land; ${run}`,
     };
   }
   if (paths === undefined) return originOnly();

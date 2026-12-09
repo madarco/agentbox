@@ -148,8 +148,11 @@ export {
 export {
   downloadFromCloudBox,
   pullCloudDirContents,
+  pullAgentConfigFromCloudBox,
+  pullCloudFilesByName,
   uploadToCloudBox,
   type CloudCpResult,
+  type CloudNamedPullResult,
 } from './cloud-cp.js';
 export {
   CLOUD_CHECKPOINTS_ROOT,

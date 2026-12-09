@@ -296,6 +296,11 @@ export async function executeHostReachAction(
   if (route?.role === 'owner' && !recordOk && folder === undefined && route.repoKey) {
     folder = await (deps.localCheckoutOf ?? defaultLocalCheckoutOf)(route.repoKey);
   }
+  // A Claude download writes ~/.claude, not the project: a checkout that moved
+  // since is no reason to refuse it (a box this PC has no record of still is).
+  if (folder !== undefined && action.method === 'download.claude' && !existsSync(folder)) {
+    folder = undefined;
+  }
   if (folder !== undefined && !existsSync(folder)) {
     return {
       decline: `its checkout ${folder} is gone (run \`agentbox workspace rescan\` there to update the hub)`,

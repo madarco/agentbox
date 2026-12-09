@@ -76,13 +76,6 @@ describe('executeCloudAction routing', () => {
     expect(r2.exitCode).toBe(64);
   });
 
-  it('download.* with non-workspace kind returns clear "not supported" error', async () => {
-    const result = await executeCloudAction(action('download.env'), makeDeps());
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain('download.env is not yet supported');
-    expect(result.stderr).toContain('only download.workspace');
-  });
-
   it('checkpoint.create without AGENTBOX_CLI_ENTRY returns exit 64', async () => {
     const prevEntry = process.env['AGENTBOX_CLI_ENTRY'];
     delete process.env['AGENTBOX_CLI_ENTRY'];
