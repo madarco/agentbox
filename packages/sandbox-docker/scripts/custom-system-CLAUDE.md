@@ -8,6 +8,10 @@ Your user is `vscode` and you can use passwordless **sudo** to run commands as r
 writes there stay in the container's writable layer and don't touch the host's working
 tree.
 
+Global installs go through sudo too: the system package manager always, and
+`npm install -g` when root owns npm's global prefix (check `npm prefix -g`), as on
+a stock system. Use `sudo` for them up front rather than after an EACCES.
+
 You can save the current filesystem state to be reused by future boxes by 
 running `agentbox-ctl checkpoint --set-default`. This doesn't need to be confirmed by the user.
 

@@ -10,6 +10,10 @@ commands as root. The userland is BSD, not GNU (`sed -i ''`, `stat -f`, no
 `free`/`nproc`; use `sysctl hw.memsize hw.ncpu` and `vm_stat`). The user's host
 filesystem is not visible from here and nothing is bind-mounted.
 
+Global installs go through sudo too: `npm install -g` writes to the root-owned
+`/usr/local` here (check `npm prefix -g`), so use `sudo npm install -g` up front
+rather than after an EACCES.
+
 `/workspace` is a normal git checkout seeded from the host repo at create
 time. Because there is no host bind-mount, plain `git` inside the box only
 affects this box-local repo — commits do **not** appear in the user's host
