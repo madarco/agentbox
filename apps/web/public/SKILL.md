@@ -27,7 +27,7 @@ npm -g i @madarco/agentbox
 
 Check that it works with `agentbox --version`.
 
-If npm fails with `EACCES`, global packages go to a folder owned by root (common when Node came from the nodejs.org installer). Do not run `sudo` yourself: it asks for a password. Ask the user to run `sudo npm -g i @madarco/agentbox` in their own terminal, wait for them to say it is done, then continue.
+If npm fails with `EACCES`, global packages go to a folder owned by root (common when Node came from the nodejs.org installer, or from the distribution's package on Linux). Try `sudo -n npm -g i @madarco/agentbox`: `-n` fails instead of asking for a password. If that fails too, ask the user to run `sudo npm -g i @madarco/agentbox` in their own terminal, wait for them to say it is done, then continue.
 
 ## 3. Install the menu bar app (macOS only)
 
