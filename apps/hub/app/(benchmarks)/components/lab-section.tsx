@@ -147,7 +147,7 @@ function StateTag({ state }: { state: string }) {
   );
 }
 
-const head = 'text-left font-mono text-[11px] uppercase text-[var(--faint)]';
+const head = 'text-left text-[12px] text-muted-foreground';
 
 export function LabSection() {
   const [runs, setRuns] = useState<LabRun[] | null>(null);

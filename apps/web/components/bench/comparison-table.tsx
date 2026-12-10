@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { benchProviderName, pluginOf } from '@agentbox/usage-view';
+import { BenchProviderLogo } from '@agentbox/usage-view/react';
 import { mbps, ms, noPrice, score, usdHour } from '@/lib/bench/format';
 import { providerHref } from '@/lib/bench/meta';
 import { sourceLine, type ProviderView } from '@/lib/bench/provider';
@@ -20,7 +21,7 @@ export function ComparisonTable({
     <div className="overflow-x-auto rounded-lg border border-fd-border bg-fd-card">
       <table className="w-full min-w-[640px] border-collapse text-sm">
         <thead>
-          <tr className="border-b border-fd-border text-left font-mono text-[11px] uppercase tracking-wide text-fd-muted-foreground">
+          <tr className="border-b border-fd-border text-left text-[12px] text-fd-muted-foreground">
             <th className="px-3 py-2 font-medium">Provider</th>
             <th className="px-3 py-2 font-medium">Boot p50</th>
             <th className="px-3 py-2 font-medium">CPU score</th>
@@ -36,23 +37,24 @@ export function ComparisonTable({
             return (
               <tr key={v.id} className={here ? 'bg-fd-accent/40' : undefined}>
                 <td className="px-3 py-2">
-                  {here ? (
-                    <span className="font-medium text-fd-foreground">
-                      {benchProviderName(v.id)}
-                    </span>
-                  ) : (
-                    <Link
-                      href={providerHref(v.id, v.source)}
-                      className="font-medium text-fd-primary underline-offset-2 hover:underline"
-                    >
-                      {benchProviderName(v.id)}
-                    </Link>
-                  )}
-                  {pluginOf(v.id) ? (
-                    <span className="ml-2 font-mono text-[10px] uppercase tracking-wide text-fd-muted-foreground">
-                      plugin
-                    </span>
-                  ) : null}
+                  <span className="flex items-center gap-2">
+                    <BenchProviderLogo id={v.id} name={benchProviderName(v.id)} size={22} />
+                    {here ? (
+                      <span className="font-medium text-fd-foreground">
+                        {benchProviderName(v.id)}
+                      </span>
+                    ) : (
+                      <Link
+                        href={providerHref(v.id, v.source)}
+                        className="font-medium text-fd-primary underline-offset-2 hover:underline"
+                      >
+                        {benchProviderName(v.id)}
+                      </Link>
+                    )}
+                    {pluginOf(v.id) ? (
+                      <span className="text-[12px] text-fd-muted-foreground">plugin</span>
+                    ) : null}
+                  </span>
                 </td>
                 <td className="px-3 py-2 font-mono text-[13px] tabular-nums">
                   {v.headline.boot ? ms(v.headline.boot.value) : dash}

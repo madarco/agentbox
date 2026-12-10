@@ -8,8 +8,13 @@
 // client. `?box=<id>` picks the timeline's box, so a box page
 // can link here.
 
-import type { ChartMetric, RankMetric, Rankings } from '@agentbox/usage-view';
-import { BenchRanking } from '@agentbox/usage-view/react';
+import {
+  benchProviderName,
+  type ChartMetric,
+  type RankMetric,
+  type Rankings,
+} from '@agentbox/usage-view';
+import { BenchProviderLogo, BenchRanking } from '@agentbox/usage-view/react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ORPCError } from '@orpc/client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -226,6 +231,30 @@ const placement = (g: {
 }): string =>
   [g.provider ?? 'unknown', g.size, g.location ?? 'unknown location'].filter(Boolean).join(' · ');
 
+/** A provider's logo and name, with its size and location after it, muted. */
+function Placement({
+  g,
+  logo = 18,
+}: {
+  /** Without `location` (a per-provider row) only the provider shows. */
+  g: { provider: string | null; size?: string | null; location?: string | null };
+  logo?: number;
+}) {
+  const where = g.location === undefined ? null : (g.location ?? 'unknown location');
+  const rest = [g.size, where].filter(Boolean).join(' · ');
+  if (!g.provider || g.provider === 'unknown')
+    return <span>{[g.provider ?? 'unknown', rest].filter(Boolean).join(' · ')}</span>;
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <BenchProviderLogo id={g.provider} name={benchProviderName(g.provider)} size={logo} />
+      <span className="truncate">
+        <span className="font-medium">{benchProviderName(g.provider)}</span>
+        {rest ? <span className="font-normal text-muted-foreground"> · {rest}</span> : null}
+      </span>
+    </span>
+  );
+}
+
 function secs(ms: number | null): string {
   if (ms === null) return '-';
   return ms >= 60_000 ? `${(ms / 60_000).toFixed(1)} min` : `${(ms / 1000).toFixed(1)} s`;
@@ -397,6 +426,7 @@ function RankingSection({ range, lab }: { range: string; lab: boolean }) {
       {lab ? switcher : null}
       <BenchRanking
         rankings={data.rankings}
+        winners
         className={lab ? 'mt-3' : 'mt-6'}
         emptyMessage={(m) => RANK_EMPTY[m]}
         captions={RANK_CAPTIONS}
@@ -489,10 +519,11 @@ function BootSection({ range }: { range: string }) {
               unit="s"
               empty={`fewer than ${String(data.minSamples)} boots`}
               rows={[...data.groups]
-                .sort((a, b) => (b.totalMs.p50 ?? -1) - (a.totalMs.p50 ?? -1))
+                .sort((a, b) => (a.totalMs.p50 ?? Infinity) - (b.totalMs.p50 ?? Infinity))
                 .map((g) => ({
                   key: placement(g),
                   label: placement(g),
+                  node: <Placement g={g} />,
                   value: g.totalMs.p50 !== null ? g.totalMs.p50 / 1000 : null,
                   tick: g.totalMs.p90 !== null ? g.totalMs.p90 / 1000 : null,
                   note:
@@ -516,7 +547,9 @@ function BootSection({ range }: { range: string }) {
                     key={g.provider}
                     className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-[12.5px] max-sm:grid-cols-[1fr_auto]"
                   >
-                    <div className="truncate font-medium">{g.provider}</div>
+                    <div className="min-w-0 truncate">
+                      <Placement g={{ provider: g.provider }} />
+                    </div>
                     <div
                       className="h-1.5 overflow-hidden rounded-full bg-muted max-sm:col-span-2 max-sm:row-start-2"
                       title={topErrors(g.errors)}
@@ -546,7 +579,7 @@ function BootSection({ range }: { range: string }) {
       {data && data.ops.length > 0 && !asTable ? (
         <Card className="mt-3 overflow-x-auto">
           <table className="w-full text-[12.5px] tabular-nums">
-            <thead className="text-left font-mono text-[11px] uppercase text-[var(--faint)]">
+            <thead className="text-left text-[12px] text-muted-foreground">
               <tr>
                 <th className="px-5 py-2 font-normal">Provider</th>
                 <th className="px-2 py-2 font-normal">Op</th>
@@ -560,7 +593,9 @@ function BootSection({ range }: { range: string }) {
             <tbody>
               {data.ops.map((o) => (
                 <tr key={`${o.provider}:${o.op}`} className="border-t border-border/60">
-                  <td className="px-5 py-1.5 font-medium">{o.provider}</td>
+                  <td className="px-5 py-1.5">
+                    <Placement g={{ provider: o.provider }} />
+                  </td>
                   <td className="px-2 py-1.5">{o.op}</td>
                   <td className="px-2 py-1.5 text-right">{secs(o.ms.p50)}</td>
                   <td className="px-2 py-1.5 text-right">{secs(o.ms.p90)}</td>
@@ -579,7 +614,7 @@ function BootSection({ range }: { range: string }) {
 
 function BootTable({ data }: { data: BootReport }) {
   const steps = [...new Set(data.groups.flatMap((g) => g.steps.map((s) => s.step)))];
-  const head = 'text-left font-mono text-[11px] uppercase text-[var(--faint)]';
+  const head = 'text-left text-[12px] text-muted-foreground';
   return (
     <div className="flex flex-col gap-3">
       <Card className="overflow-x-auto">
@@ -599,7 +634,9 @@ function BootTable({ data }: { data: BootReport }) {
           <tbody>
             {data.groups.map((g) => (
               <tr key={placement(g)} className="border-t border-border/60">
-                <td className="px-5 py-1.5 font-medium">{placement(g)}</td>
+                <td className="px-5 py-1.5">
+                  <Placement g={g} />
+                </td>
                 <td className="px-2 py-1.5 text-right">{g.ready}</td>
                 <td className="px-2 py-1.5 text-right">
                   {secs(g.totalMs.p50)} / {secs(g.totalMs.p90)}{' '}
@@ -641,7 +678,9 @@ function BootTable({ data }: { data: BootReport }) {
           <tbody>
             {data.failures.map((g) => (
               <tr key={g.provider} className="border-t border-border/60">
-                <td className="px-5 py-1.5 font-medium">{g.provider}</td>
+                <td className="px-5 py-1.5">
+                  <Placement g={{ provider: g.provider }} />
+                </td>
                 <td className="px-2 py-1.5 text-right">{g.ready}</td>
                 <td className="px-2 py-1.5 text-right">
                   {g.failed}
@@ -697,7 +736,7 @@ function ThroughputSection({ range }: { range: string }) {
         <>
           <Card className="overflow-x-auto">
             <table className="w-full text-[12.5px] tabular-nums">
-              <thead className="text-left font-mono text-[11px] uppercase text-[var(--faint)]">
+              <thead className="text-left text-[12px] text-muted-foreground">
                 <tr>
                   <th className="px-5 py-2 font-normal">Agent · model</th>
                   <th className="px-2 py-2 font-normal">Placement</th>
@@ -722,7 +761,9 @@ function ThroughputSection({ range }: { range: string }) {
                       {g.agent} ·{' '}
                       <span className="font-mono text-[12px]">{g.model ?? 'unknown model'}</span>
                     </td>
-                    <td className="px-2 py-1.5">{placement(g)}</td>
+                    <td className="px-2 py-1.5">
+                      <Placement g={g} />
+                    </td>
                     <td className="px-2 py-1.5 text-right">
                       {g.turns}{' '}
                       <span className="text-muted-foreground">({g.measured} measured)</span>
@@ -835,7 +876,7 @@ function PlacementCharts({
       ) : asTable ? (
         <div className="overflow-x-auto">
           <table className="w-full text-[12.5px] tabular-nums">
-            <thead className="text-left font-mono text-[11px] uppercase text-[var(--faint)]">
+            <thead className="text-left text-[12px] text-muted-foreground">
               <tr>
                 <th className="py-1 pr-4 font-normal">Placement</th>
                 <th className="py-1 pr-4 font-normal">Hour</th>
@@ -996,9 +1037,7 @@ function BoxSection({ boxId, onBox }: { boxId: string | null; onBox: (id: string
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <Card className="p-4 px-5">
-      <div className="font-mono text-[11px] uppercase tracking-[.1em] text-[var(--faint)]">
-        {label}
-      </div>
+      <div className="text-[12px] text-muted-foreground">{label}</div>
       <div className="mt-1 text-[22px] font-semibold tabular-nums tracking-[-0.02em]">{value}</div>
       {sub ? <div className="mt-0.5 text-[12px] text-muted-foreground">{sub}</div> : null}
     </Card>
@@ -1202,7 +1241,7 @@ function BoxTable({ xs, bs }: { xs: number[]; bs: Array<Bucket | null> }) {
   return (
     <div className="max-h-[480px] overflow-auto">
       <table className="w-full text-[12.5px] tabular-nums">
-        <thead className="sticky top-0 bg-card text-left font-mono text-[11px] uppercase text-[var(--faint)]">
+        <thead className="sticky top-0 bg-card text-left text-[12px] text-muted-foreground">
           <tr>
             <th className="py-1 pr-3 font-normal">Minute</th>
             <th className="py-1 pr-3 font-normal">State</th>
