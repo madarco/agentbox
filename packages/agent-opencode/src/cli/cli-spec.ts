@@ -32,7 +32,7 @@ export const opencodeCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
     attachDescription:
       'Attach to an OpenCode tmux session in a box, starting one if none is running (auto-unpause/start; never re-syncs config — use `opencode start` for that)',
     startDescription:
-      'Start an OpenCode tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.',
+      'Start an OpenCode tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.',
     loginDescription:
       'Sign in to OpenCode for use in sandboxes. Runs `opencode auth login` in a throwaway container against the shared opencode-config volume (interactive provider picker; pass e.g. `-- --provider anthropic`). Usable before the first `agentbox opencode`.',
     loginArgsHelp:
