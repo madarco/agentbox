@@ -20,7 +20,7 @@ import {
   unpauseBox,
   type BoxRecord,
 } from '@agentbox/sandbox-docker';
-import { boxAccount, runModelAuthIngest } from '@agentbox/sandbox-core';
+import { boxAccount, ensureAgentInstalled, runModelAuthIngest } from '@agentbox/sandbox-core';
 import type { Command } from 'commander';
 import { intro, log, outro, spinner } from '@agentbox/cli-kit';
 import { reattachRef, resolveBoxOrExit, resolveBoxOrShift } from '../../box-ref.js';
@@ -392,6 +392,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
         }
       }
       if ((box.provider ?? 'docker') !== 'docker') {
+        await installMissingCloudAgent(a, box);
         const cfg = await loadEffectiveConfig(box.workspacePath, {
           cliOverrides: {
             ...(attachIn ? { attach: { openIn: attachIn } } : {}),
@@ -457,4 +458,27 @@ function loopbackEndpointsOf(result: unknown): LoopbackEndpoint[] {
   if (typeof result !== 'object' || result === null) return [];
   const list = (result as { loopbackEndpoints?: unknown }).loopbackEndpoints;
   return Array.isArray(list) ? (list as LoopbackEndpoint[]) : [];
+}
+
+/**
+ * A cloud-shaped box made without this agent (`agentbox create`, or a snapshot
+ * that predates it) has no binary, and its session died at once with a bare
+ * tmux error. Install it, with its login, as the docker start path does.
+ */
+async function installMissingCloudAgent(a: AgentCliSpec, box: BoxRecord): Promise<void> {
+  const provider = await providerForBox(box);
+  const transport = provider.syncTransport?.(box);
+  if (!transport) return;
+  const s = spinner();
+  let started = false;
+  const r = await ensureAgentInstalled(transport, a.id, {
+    account: box.accounts?.[a.id],
+    onProgress: (line) => {
+      if (!started) {
+        s.start(line);
+        started = true;
+      } else s.message(clampSpinnerLine(line));
+    },
+  });
+  if (started) s.stop(r.installed ? `${a.id} installed into ${box.name}` : `${a.id} checked`);
 }

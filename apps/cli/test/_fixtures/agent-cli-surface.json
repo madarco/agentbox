@@ -448,7 +448,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start a Claude Code tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start a Claude Code tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",
@@ -1000,7 +1000,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start a Codex tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start a Codex tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",
@@ -1822,7 +1822,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start an OpenCode tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start an OpenCode tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",
@@ -2353,7 +2353,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start a Pi tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start a Pi tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",
