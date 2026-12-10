@@ -2,13 +2,32 @@ import type { ReactElement } from 'react';
 import { hoursSaved } from '../index.js';
 import type { AgentId, ProviderId, UsageShare } from '../index.js';
 import { OG, boxMark } from './tokens.js';
-import { TAGLINE, dayMonth, hasSaving, num, periodText, shareTitle } from './format.js';
-import { AXIS_W, ROW_GAP, axisTop, barWidth, chartLayout, dailySeries } from './series.js';
-import type { DailySeries } from './series.js';
+import {
+  TAGLINE,
+  dayMonth,
+  hasSaving,
+  hm,
+  num,
+  periodText,
+  sessionsTitle,
+  shareTitle,
+  usdText,
+} from './format.js';
+import {
+  AXIS_W,
+  MAX_BARS,
+  ROW_GAP,
+  axisTop,
+  barWidth,
+  chartLayout,
+  dailySeries,
+  dayProfile,
+} from './series.js';
+import type { DailySeries, DayProfile } from './series.js';
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 export const OG_ALT =
-  'Usage shared from AgentBox: how many times the work of one agent the coding agents did while two or more ran, the hours saved against one agent at a time, and a chart of agents at once over the period';
+  'Usage shared from AgentBox: how many times the work of one agent the coding agents did while two or more ran, the hours saved against one agent at a time, and a chart of boxes at once and of what the tokens would cost at API prices over the period';
 
 const mono = 'IBM Plex Mono';
 const sans = 'IBM Plex Sans';
@@ -23,6 +42,8 @@ const AGENT_COLOR: Record<AgentId, string> = {
   other: '#a4a9b0',
 };
 const INK_2 = '#3d434c';
+/** The API-cost line: a hue no agent uses. */
+const SPEND = '#7c5cff';
 const BAR_EMPTY = '#ebebe6';
 
 // Round provider marks in brand colour, as drawn by usage-view's ProviderLogo. Copied
@@ -270,7 +291,150 @@ function atOnceChart(s: DailySeries, CHART_H: number, maxPlotW?: number): ReactE
           </g>
         );
       })}
+      {spendLine(s, step, CHART_H)}
     </svg>
+  );
+}
+
+/**
+ * What each bar's tokens would cost at API prices, as a line over the bars on its own
+ * scale (the dearest bar at about four fifths of the height, under the top ticks). Its values are printed in the header and legend,
+ * not on an axis. Nothing without cost.
+ */
+function spendLine(s: DailySeries, step: number, h: number): ReactElement | null {
+  if (s.maxSpend <= 0) return null;
+  const pts = s.bars.map(
+    (b, i) => [AXIS_W + i * step + step / 2, h - 2 - (b.spend / s.maxSpend) * h * 0.78] as const,
+  );
+  const d = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join('');
+  const dots = step >= 12 || pts.length === 1;
+  return (
+    <g>
+      {pts.length > 1 && (
+        <path
+          d={d}
+          fill="none"
+          stroke={SPEND}
+          strokeWidth={2.5}
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )}
+      {dots &&
+        pts.map(([x, y], i) => (
+          <circle key={i} cx={x} cy={y} r={3.5} fill={SPEND} stroke={OG.paper} strokeWidth={1.5} />
+        ))}
+    </g>
+  );
+}
+
+/** Where the day chart's plot starts below its top: room for the peak label. */
+const DAY_TOP = 34;
+
+/**
+ * Today's boxes at once over the hours of the day, as the page draws it: a step line
+ * with the peak shaded and labelled, its axis and hours as divs over the SVG.
+ */
+function DayChart({ p, width, height }: { p: DayProfile; width: number; height: number }) {
+  const { top, grid } = axisTop(p.peak);
+  const plotW = width - AXIS_W - 6;
+  const x = (h: number): number => AXIS_W + ((h - p.from) / (p.to - p.from)) * plotW;
+  const y = (n: number): number => height - (n / top) * (height - DAY_TOP);
+  let d = `M${x(p.from)},${y(0)}`;
+  let t = p.from;
+  for (const s of p.steps) {
+    if (s.start > t) d += `L${x(t)},${y(0)}L${x(s.start)},${y(0)}`;
+    d += `L${x(s.start)},${y(s.n)}L${x(s.end)},${y(s.n)}`;
+    t = s.end;
+  }
+  d += `L${x(t)},${y(0)}L${x(p.to)},${y(0)}`;
+  const lines: number[] = [];
+  for (let v = 0; v <= top; v += grid) lines.push(v);
+  const span = p.to - p.from;
+  const every = span > 16 ? 4 : span > 8 ? 2 : 1;
+  const ticks: number[] = [];
+  for (let h = Math.ceil(p.from / every) * every; h <= p.to; h += every) ticks.push(h);
+  const peakX = (x(p.peakStart) + x(p.peakEnd)) / 2;
+  const label = `${num(p.peak)} at once · ${hm(p.peakStart)}`;
+  const labelW = label.length * 11.5;
+  const muted = { fontFamily: mono, fontSize: 15, color: OG.muted } as const;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width }}>
+      <div style={{ display: 'flex', position: 'relative', width, height }}>
+        <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+          {lines.map((v) => (
+            <rect
+              key={v}
+              x={AXIS_W}
+              y={y(v) - 0.5}
+              width={plotW}
+              height={1}
+              fill={v ? '#ededea' : '#d9d9d3'}
+            />
+          ))}
+          <rect
+            x={x(p.peakStart)}
+            y={y(p.peak) - 6}
+            width={Math.max(3, x(p.peakEnd) - x(p.peakStart))}
+            height={y(0) - y(p.peak) + 6}
+            fill={OG.accentSoft}
+          />
+          <path d={`${d}Z`} fill={OG.accent} fillOpacity={0.12} />
+          <path d={d} fill="none" stroke={OG.accent} strokeWidth={3} strokeLinejoin="round" />
+        </svg>
+        {[top, 0].map((v) => (
+          <div
+            key={v}
+            style={{
+              ...muted,
+              display: 'flex',
+              position: 'absolute',
+              left: 0,
+              top: y(v) - 10,
+              height: 20,
+              alignItems: 'center',
+            }}
+          >
+            {num(v)}
+          </div>
+        ))}
+        <div
+          style={{
+            display: 'flex',
+            position: 'absolute',
+            top: y(p.peak) - 32,
+            left: Math.min(Math.max(AXIS_W, peakX - labelW / 2), width - labelW),
+            width: labelW,
+            justifyContent: 'center',
+            whiteSpace: 'nowrap',
+            fontFamily: mono,
+            fontWeight: 600,
+            fontSize: 18,
+            color: OG.accent,
+          }}
+        >
+          {label}
+        </div>
+      </div>
+      <div style={{ display: 'flex', position: 'relative', height: 22, marginTop: 6 }}>
+        {ticks.map((h) => (
+          <div
+            key={h}
+            style={{
+              ...muted,
+              display: 'flex',
+              position: 'absolute',
+              top: 0,
+              left: Math.min(Math.max(0, x(h) - 24), width - 48),
+              width: 48,
+              justifyContent: 'center',
+            }}
+          >
+            {`${String(h % 24).padStart(2, '0')}:00`}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -307,7 +471,15 @@ function Axis({ peak, height }: { peak: number; height: number }) {
 }
 
 /** Compact: smaller type and no "most" entry, for a narrow chart. */
-function Legend({ agents, compact }: { agents: AgentId[]; compact: boolean }) {
+function Legend({
+  agents,
+  compact,
+  spend,
+}: {
+  agents: AgentId[];
+  compact: boolean;
+  spend: boolean;
+}) {
   const size = compact ? 15 : 17;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 16px', alignItems: 'center' }}>
@@ -343,8 +515,87 @@ function Legend({ agents, compact }: { agents: AgentId[]; compact: boolean }) {
           </div>
         </div>
       )}
+      {spend && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div
+            style={{
+              display: 'flex',
+              width: 18,
+              height: 3,
+              borderRadius: 2,
+              backgroundColor: SPEND,
+            }}
+          />
+          <div style={{ display: 'flex', fontFamily: mono, fontSize: size, color: OG.muted }}>
+            API cost
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+/**
+ * "42 boxes · up to 10 at once": every box the window used and the most at the same
+ * time. Without a claim the second headline is already the most at once.
+ */
+function BoxesLine({ share, size, peak }: { share: UsageShare; size: number; peak: boolean }) {
+  const h = share.hero;
+  const strong = { color: OG.ink, fontWeight: 600 } as const;
+  return (
+    <div style={{ display: 'flex', alignItems: 'baseline', fontSize: size, color: INK_2 }}>
+      <span style={strong}>{num(h.boxes)}</span>
+      <span>{`\u00a0${num(h.boxes) === '1' ? 'box' : 'boxes'} used`}</span>
+      {peak ? <span>{'\u00a0·\u00a0up to\u00a0'}</span> : null}
+      {peak ? <span style={strong}>{num(h.peakAtOnce)}</span> : null}
+      {peak ? <span>{'\u00a0at once'}</span> : null}
+    </div>
+  );
+}
+
+/** The chart's header: what it counts on the left, the period's API cost or peak on the right. */
+function ChartHead({
+  title,
+  right,
+  narrow,
+  size,
+}: {
+  title: string;
+  right: string;
+  narrow: boolean;
+  size: number;
+}) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: narrow ? 'column' : 'row',
+        alignItems: narrow ? 'flex-start' : 'baseline',
+        marginBottom: 12,
+      }}
+    >
+      <div style={{ display: 'flex', fontSize: size, fontWeight: 600, color: OG.ink }}>{title}</div>
+      <div
+        style={{
+          display: 'flex',
+          marginLeft: narrow ? 0 : 'auto',
+          marginTop: narrow ? 4 : 0,
+          fontFamily: mono,
+          fontSize: Math.round(size * 0.78),
+          color: OG.muted,
+        }}
+      >
+        {right}
+      </div>
+    </div>
+  );
+}
+
+/** "$1,240 at API prices" when the share carries cost, else the busiest day. */
+function chartRight(share: UsageShare, s: DailySeries): string {
+  const total = share.cost?.total ?? 0;
+  if (total > 0) return `${usdText(total)} at API prices`;
+  return s.peakDay ? `${num(s.maxPeak)} on ${dayMonth(s.peakDay)}` : '';
 }
 
 type Big = { value: string; unit?: string; label: string; color: string };
@@ -363,7 +614,7 @@ function bigNumbers(share: UsageShare): [Big, Big] {
         { value: compact(h.agentHours), unit: 'h', label: 'of agent work', color: OG.accent },
         {
           value: num(h.peakAtOnce),
-          label: `${one(h.peakAtOnce, 'agent', 'agents')} at once, at most`,
+          label: `${one(h.peakAtOnce, 'box', 'boxes')} at once, at most`,
           color: OG.ink,
         },
       ];
@@ -393,7 +644,7 @@ function Lines({ share, size }: { share: UsageShare; size: number }) {
 }
 
 /**
- * "Marco's coding agents" with the name leading in ink and the rest muted, then the
+ * "Marco's coding sessions" with the name leading in ink and the rest muted, then the
  * period; "Coding agents" without a name.
  */
 function ShareTitle({
@@ -423,10 +674,10 @@ function ShareTitle({
       }}
     >
       <div style={{ display: 'flex', color: OG.ink }}>
-        {share.name ? `${share.name}'s` : 'Coding agents'}
+        {share.name ? `${share.name}'s` : 'Coding sessions'}
         {share.name ? (
           <span style={{ color: OG.accent, marginLeft: Math.round(size * 0.28) }}>
-            coding agents
+            coding sessions
           </span>
         ) : null}
       </div>
@@ -445,22 +696,119 @@ function ShareTitle({
   );
 }
 
-export function OgCard({ share }: { share: UsageShare }) {
-  const s = dailySeries(share);
-  const layout = chartLayout(s.bars.length);
-  // Under about 4 days the chart is narrow: its title shortens and stacks, the numbers
-  // sit side by side in the width it leaves.
-  const narrow = layout.chartW < 400;
-  const wide = layout.leftW >= 520;
-  const chartH = narrow ? NARROW_CHART_H : CHART_H;
+/** "Boxes at once, per day" over the bars, or the day's hours for a Today share. */
+function Chart({
+  share,
+  s,
+  day,
+  width,
+  height,
+  narrow,
+  maxPlotW,
+  titleSize,
+}: {
+  share: UsageShare;
+  s: DailySeries;
+  day: DayProfile | null;
+  width: number;
+  height: number;
+  narrow: boolean;
+  maxPlotW?: number;
+  titleSize: number;
+}) {
+  const spend = share.cost?.total ?? 0;
+  if (day) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', width }}>
+        <ChartHead
+          title="Boxes at once, through the day"
+          right={spend > 0 ? `${usdText(spend)} at API prices` : ''}
+          narrow={false}
+          size={titleSize}
+        />
+        <DayChart p={day} width={width} height={height} />
+      </div>
+    );
+  }
   const per =
     s.bucketDays === 1 ? 'per day' : s.bucketDays === 7 ? 'per week' : `per ${s.bucketDays} days`;
-  const title = shareTitle(share);
-  const period = periodText(share);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width }}>
+      <ChartHead
+        title={narrow ? 'Boxes at once' : `Boxes at once, ${per}`}
+        right={chartRight(share, s)}
+        narrow={narrow}
+        size={titleSize}
+      />
+      <div style={{ display: 'flex', position: 'relative' }}>
+        <Axis peak={s.maxPeak} height={height} />
+        {atOnceChart(s, height, maxPlotW)}
+      </div>
+      {s.firstDay && s.lastDay ? (
+        <div
+          style={{
+            display: 'flex',
+            marginTop: 6,
+            marginLeft: AXIS_W,
+            justifyContent: s.firstDay === s.lastDay ? 'center' : 'flex-start',
+            fontFamily: mono,
+            fontSize: 15,
+            color: OG.muted,
+          }}
+        >
+          <div style={{ display: 'flex' }}>{dayMonth(s.firstDay)}</div>
+          {s.firstDay !== s.lastDay ? (
+            <div style={{ display: 'flex', marginLeft: 'auto' }}>{dayMonth(s.lastDay)}</div>
+          ) : null}
+        </div>
+      ) : null}
+      <div style={{ display: 'flex', marginTop: 12, marginLeft: narrow ? 0 : AXIS_W }}>
+        <Legend agents={s.agents} compact={narrow} spend={s.maxSpend > 0} />
+      </div>
+    </div>
+  );
+}
+
+function Footer({ share, size }: { share: UsageShare; size: number }) {
   const providers = [...share.providers].sort((a, b) => b.hours - a.hours).slice(0, 3);
   const names = providers.map((p) => PROVIDER[p.id].label);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', marginTop: 'auto' }}>
+      {providers.map((p, i) => (
+        <ProviderAvatar key={p.id} id={p.id} size={size + 9} overlap={i > 0} />
+      ))}
+      {names.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            fontFamily: mono,
+            fontSize: size - 5,
+            color: OG.muted,
+            marginLeft: 10,
+          }}
+        >
+          on {names.join(', ')}
+        </div>
+      )}
+      <div style={{ display: 'flex', marginLeft: 'auto' }}>
+        <Lines share={share} size={size} />
+      </div>
+    </div>
+  );
+}
 
+export function OgCard({ share }: { share: UsageShare }) {
+  const s = dailySeries(share);
+  const day = dayProfile(share);
+  // Today's hours take the whole chart width; under about 4 days the bars make a narrow
+  // chart, whose title shortens and stacks, and the numbers sit side by side.
+  const layout = chartLayout(day ? MAX_BARS : s.bars.length);
+  const narrow = layout.chartW < 400;
+  const wide = layout.leftW >= 520;
+  const title = shareTitle(share);
+  const period = periodText(share);
   const big = bigNumbers(share);
+  const claims = hasSaving(share);
 
   return (
     <div
@@ -498,91 +846,32 @@ export function OgCard({ share }: { share: UsageShare }) {
 
       <div style={{ display: 'flex', marginTop: 22, gap: ROW_GAP }}>
         {wide ? (
-          // A short window's narrow chart leaves room for the numbers side by side.
-          <div style={{ display: 'flex', width: layout.leftW, gap: 40, alignItems: 'flex-start' }}>
-            <Headline {...big[0]!} width={(layout.leftW - 40) / 2} size={112} />
-            <Headline {...big[1]!} width={(layout.leftW - 40) / 2} size={112} />
+          <div style={{ display: 'flex', flexDirection: 'column', width: layout.leftW, gap: 24 }}>
+            <div style={{ display: 'flex', gap: 40, alignItems: 'flex-start' }}>
+              <Headline {...big[0]} width={(layout.leftW - 40) / 2} size={112} />
+              <Headline {...big[1]} width={(layout.leftW - 40) / 2} size={112} />
+            </div>
+            <BoxesLine share={share} size={24} peak={claims} />
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', width: layout.leftW, gap: 26 }}>
-            <Headline {...big[0]!} width={layout.leftW} size={112} />
-            <Headline {...big[1]!} width={layout.leftW} size={76} />
+          <div style={{ display: 'flex', flexDirection: 'column', width: layout.leftW, gap: 24 }}>
+            <Headline {...big[0]} width={layout.leftW} size={112} />
+            <Headline {...big[1]} width={layout.leftW} size={76} />
+            <BoxesLine share={share} size={22} peak={claims} />
           </div>
         )}
-        <div style={{ display: 'flex', flexDirection: 'column', width: layout.chartW }}>
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: narrow ? 'column' : 'row',
-              alignItems: narrow ? 'flex-start' : 'baseline',
-              marginBottom: 12,
-            }}
-          >
-            <div style={{ display: 'flex', fontSize: 22, fontWeight: 600, color: OG.ink }}>
-              {narrow ? 'Agents at once' : `Agents at once, ${per}`}
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                marginLeft: narrow ? 0 : 'auto',
-                marginTop: narrow ? 4 : 0,
-                fontFamily: mono,
-                fontSize: 17,
-                color: OG.muted,
-              }}
-            >
-              {s.peakDay ? `${num(s.maxPeak)} on ${dayMonth(s.peakDay)}` : ''}
-            </div>
-          </div>
-          <div style={{ display: 'flex', position: 'relative' }}>
-            <Axis peak={s.maxPeak} height={chartH} />
-            {atOnceChart(s, chartH)}
-          </div>
-          {s.firstDay && s.lastDay ? (
-            <div
-              style={{
-                display: 'flex',
-                marginTop: 6,
-                marginLeft: AXIS_W,
-                justifyContent: s.firstDay === s.lastDay ? 'center' : 'flex-start',
-                fontFamily: mono,
-                fontSize: 15,
-                color: OG.muted,
-              }}
-            >
-              <div style={{ display: 'flex' }}>{dayMonth(s.firstDay)}</div>
-              {s.firstDay !== s.lastDay ? (
-                <div style={{ display: 'flex', marginLeft: 'auto' }}>{dayMonth(s.lastDay)}</div>
-              ) : null}
-            </div>
-          ) : null}
-          <div style={{ display: 'flex', marginTop: 12, marginLeft: narrow ? 0 : AXIS_W }}>
-            <Legend agents={s.agents} compact={narrow} />
-          </div>
-        </div>
+        <Chart
+          share={share}
+          s={s}
+          day={day}
+          width={layout.chartW}
+          height={narrow ? NARROW_CHART_H : CHART_H}
+          narrow={narrow}
+          titleSize={22}
+        />
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', marginTop: 'auto' }}>
-        {providers.map((p, i) => (
-          <ProviderAvatar key={p.id} id={p.id} size={30} overlap={i > 0} />
-        ))}
-        {names.length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              fontFamily: mono,
-              fontSize: 16,
-              color: OG.muted,
-              marginLeft: 10,
-            }}
-          >
-            on {names.join(', ')}
-          </div>
-        )}
-        <div style={{ display: 'flex', marginLeft: 'auto' }}>
-          <Lines share={share} size={21} />
-        </div>
-      </div>
+      <Footer share={share} size={21} />
     </div>
   );
 }
@@ -593,15 +882,10 @@ const SQ_W = 1080 - 2 * 64;
 /** The same story stacked for a square post: name, the two numbers, the chart, what shipped. */
 export function SquareCard({ share }: { share: UsageShare }) {
   const s = dailySeries(share);
+  const day = dayProfile(share);
   const big = bigNumbers(share);
   const period = periodText(share);
-  const title = share.name ? `${share.name}'s coding agents` : 'Coding agents';
-  const maxPlot = SQ_W - AXIS_W;
-  const per =
-    s.bucketDays === 1 ? 'per day' : s.bucketDays === 7 ? 'per week' : `per ${s.bucketDays} days`;
-  const providers = [...share.providers].sort((a, b) => b.hours - a.hours).slice(0, 3);
-  const names = providers.map((p) => PROVIDER[p.id].label);
-  const chartH = 320;
+  const title = sessionsTitle(share);
   return (
     <div
       style={{
@@ -636,62 +920,32 @@ export function SquareCard({ share }: { share: UsageShare }) {
         share={share}
         period={period}
         size={fit(title, 60, SQ_W)}
-        marginTop={40}
+        marginTop={36}
         stacked
       />
 
-      <div style={{ display: 'flex', gap: 48, marginTop: 44 }}>
+      <div style={{ display: 'flex', gap: 48, marginTop: 38 }}>
         <Headline {...big[0]} width={(SQ_W - 48) / 2} size={150} />
         <Headline {...big[1]} width={(SQ_W - 48) / 2} size={150} />
       </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', marginTop: 48 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', marginBottom: 12 }}>
-          <div style={{ display: 'flex', fontSize: 24, fontWeight: 600, color: OG.ink }}>
-            {`Agents at once, ${per}`}
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              marginLeft: 'auto',
-              fontFamily: mono,
-              fontSize: 18,
-              color: OG.muted,
-            }}
-          >
-            {s.peakDay ? `${num(s.maxPeak)} on ${dayMonth(s.peakDay)}` : ''}
-          </div>
-        </div>
-        <div style={{ display: 'flex', position: 'relative' }}>
-          <Axis peak={s.maxPeak} height={chartH} />
-          {atOnceChart(s, chartH, maxPlot)}
-        </div>
-        <div style={{ display: 'flex', marginTop: 12, marginLeft: AXIS_W }}>
-          <Legend agents={s.agents} compact={false} />
-        </div>
+      <div style={{ display: 'flex', marginTop: 22 }}>
+        <BoxesLine share={share} size={26} peak={hasSaving(share)} />
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', marginTop: 'auto' }}>
-        {providers.map((p, i) => (
-          <ProviderAvatar key={p.id} id={p.id} size={32} overlap={i > 0} />
-        ))}
-        {names.length > 0 && (
-          <div
-            style={{
-              display: 'flex',
-              fontFamily: mono,
-              fontSize: 17,
-              color: OG.muted,
-              marginLeft: 10,
-            }}
-          >
-            on {names.join(', ')}
-          </div>
-        )}
-        <div style={{ display: 'flex', marginLeft: 'auto' }}>
-          <Lines share={share} size={22} />
-        </div>
+      <div style={{ display: 'flex', marginTop: 40 }}>
+        <Chart
+          share={share}
+          s={s}
+          day={day}
+          width={SQ_W}
+          height={day ? 270 : 250}
+          narrow={false}
+          maxPlotW={SQ_W - AXIS_W}
+          titleSize={24}
+        />
       </div>
+
+      <Footer share={share} size={22} />
       <div style={{ display: 'flex', marginTop: 14, fontSize: 18, color: OG.muted }}>{TAGLINE}</div>
     </div>
   );

@@ -12,6 +12,7 @@ import {
   barWidth,
   chartLayout,
   dailySeries,
+  dayProfile,
 } from '@/lib/share/og-series';
 import { periodText, shareMeta } from '@/lib/share/format';
 
@@ -45,6 +46,7 @@ function withDays(days: DailyStats[]): UsageShare {
     ...s,
     range: { ...s.range, id: '90d', since: first, today: last, until: last },
     daily: encodeDaily(days, first),
+    cost: undefined,
   });
 }
 
@@ -53,7 +55,7 @@ const iso = (i: number): string => new Date(Date.UTC(2026, 0, 1 + i)).toISOStrin
 describe('dailySeries', () => {
   it('draws one day as one bar', () => {
     const s = dailySeries(withDays([day('2026-11-26', 1, { claude: split(0.4) })]));
-    expect(s.bars).toEqual([{ peak: 1, hours: [0.4], wall: 0.4 }]);
+    expect(s.bars).toEqual([{ peak: 1, hours: [0.4], wall: 0.4, spend: 0 }]);
     expect(s).toMatchObject({
       bucketDays: 1,
       agents: ['claude'],
@@ -128,11 +130,12 @@ describe('dailySeries', () => {
       ...base,
       range: { ...base.range, since: iso(0), today: iso(365), until: iso(365) },
       daily: encodeDaily(days, iso(0)),
+      cost: undefined,
     } as UsageShare);
     expect(s.bars.length).toBeLessThanOrEqual(MAX_BARS);
     expect(s.bucketDays).toBe(4);
     // 366 = 2 + 91 * 4: the short bucket is the oldest one.
-    expect(s.bars[0]).toEqual({ peak: 2, hours: [2], wall: 2 });
+    expect(s.bars[0]).toEqual({ peak: 2, hours: [2], wall: 2, spend: 0 });
     expect(s.bars.at(-1)!.hours).toEqual([4]);
   });
 
@@ -180,6 +183,47 @@ describe('dailySeries', () => {
       ]),
     );
     expect(s.agents).toEqual(['claude', 'codex', 'pi', 'opencode']);
+  });
+});
+
+describe('the cost line and the Today chart', () => {
+  it("sums each bar's API cost from the day it follows, past the cut idle days", () => {
+    const days = [
+      day('2026-11-20', 0, {}),
+      day('2026-11-21', 2, { claude: split(2) }),
+      day('2026-11-22', 3, { claude: split(3) }),
+    ];
+    const base = withDays(days);
+    const cost = toShare(usageFixture(), 'test').cost!;
+    const share = { ...base, cost: { ...cost, daily: [9, 1.5, 4.25] } };
+    const s = dailySeries(share);
+    expect(s.bars.map((b) => b.spend)).toEqual([1.5, 4.25]);
+    expect(s.maxSpend).toBe(4.25);
+    expect(dailySeries(base).maxSpend).toBe(0);
+  });
+
+  it('draws a Today share as boxes at once through the day', () => {
+    const base = toShare(usageFixture(), 'test');
+    const g = base.gantt[0]!;
+    const lane = (a: number, b: number) => ({
+      ...g.lanes[0]!,
+      intervals: [[a, b]] as [number, number][],
+    });
+    const range = { ...base.range, id: '1d' as const, since: g.date, today: g.date, until: g.date };
+    const share = {
+      ...base,
+      range,
+      gantt: [{ date: g.date, lanes: [lane(9.5, 12), lane(10, 11.25), lane(10.5, 14.2)] }],
+    };
+    expect(dayProfile(share)).toMatchObject({
+      peak: 3,
+      peakStart: 10.5,
+      peakEnd: 11.25,
+      from: 9,
+      to: 15,
+    });
+    expect(dayProfile(base)).toBeNull();
+    expect(dayProfile({ ...share, gantt: [] })).toBeNull();
   });
 });
 
@@ -237,11 +281,11 @@ describe('share wording', () => {
 
   it('labels the numbers in the metadata', () => {
     const m = shareMeta(share);
-    expect(m.title).toBe("example's coding agents · 1 Nov - 26 Nov 2026");
+    expect(m.title).toBe("example's coding sessions · 1 Nov - 26 Nov 2026");
     expect(shareMeta({ ...share, name: undefined }).title).toBe(
-      'Coding agents · 1 Nov - 26 Nov 2026',
+      'Coding sessions · 1 Nov - 26 Nov 2026',
     );
-    expect(m.description).toContain('9 agents running at the same time (peak).');
+    expect(m.description).toContain('64 boxes, up to 9 running at the same time.');
     expect(m.description).toContain(
       '612 hours of agent work in 211 hours, 3.4x the work of one agent, while 2+ ran.',
     );
