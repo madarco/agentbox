@@ -779,6 +779,14 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
       await liveTarget(h.sandboxId);
     },
 
+    async bootDiagnostics(h: CloudHandle): Promise<string | undefined> {
+      if (!isOwnId(h.sandboxId)) return undefined;
+      const tail = await readFile(helperPaths(boxDir(h.sandboxId)).consoleLog, 'utf8')
+        .then((t) => t.trimEnd().split('\n').slice(-20).join('\n'))
+        .catch(() => '');
+      return tail ? `--- console.log ---\n${tail}` : undefined;
+    },
+
     async destroy(h: CloudHandle): Promise<void> {
       checkId(h.sandboxId);
       await forceStop(h.sandboxId);
