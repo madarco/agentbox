@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { log, spinner } from '@clack/prompts';
 import {
+  AgentAuthError,
   boxLlmProxyPreamble,
   buildCloudAttachInnerCommand,
   seedDeclaredFilesForLaunch,
@@ -307,6 +308,25 @@ export async function cloudAgentStartDetached(args: {
   extraArgs?: string[];
 }): Promise<void> {
   const provider = await providerForBox(args.box);
+  try {
+    await startDetachedCloud(provider, args);
+  } catch (err) {
+    // The agent's login screen appears before any transcript line, so nothing
+    // else tells the hub the account is dead (`credentials ls` read it as ok).
+    if (err instanceof AgentAuthError) {
+      const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
+      await withHubClientQuiet({ preferLocal: true }, (c) =>
+        c.loginRefused(args.box.id, err.agent),
+      );
+    }
+    throw err;
+  }
+}
+
+async function startDetachedCloud(
+  provider: Awaited<ReturnType<typeof providerForBox>>,
+  args: Parameters<typeof cloudAgentStartDetached>[0],
+): Promise<void> {
   await startDetachedCloudAgent({
     provider,
     probeState: (box) => probeBoxState(provider, box),

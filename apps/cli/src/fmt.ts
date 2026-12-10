@@ -45,12 +45,25 @@ function gibOf(mib: number): string {
   return t.endsWith('.0') ? t.slice(0, -2) : t;
 }
 
-/** A vz box's memory: `3.6 / 8 GB` (what the VM holds / its size). */
-export function fmtMemory(m: { usedMiB: number; sizeMiB: number }): string {
-  return `${gibOf(m.usedMiB)} / ${gibOf(m.sizeMiB)} GB`;
+type VzMemory = { usedMiB: number; sizeMiB: number; guestUsedMiB?: number };
+
+/**
+ * A vz box's memory: `2.1 GB in use, 8.1 / 8 GB held on this Mac`, or `3.6 / 8 GB`
+ * (what the VM holds / its size) when the guest sent no reading.
+ */
+export function fmtMemory(m: VzMemory): string {
+  const held = `${gibOf(m.usedMiB)} / ${gibOf(m.sizeMiB)} GB`;
+  return m.guestUsedMiB === undefined
+    ? held
+    : `${gibOf(m.guestUsedMiB)} GB in use, ${held} held on this Mac`;
 }
 
-/** The same, compact for a table cell: `3.6/8G`. */
-export function fmtMemoryShort(m: { usedMiB: number; sizeMiB: number }): string {
-  return `${gibOf(m.usedMiB)}/${gibOf(m.sizeMiB)}G`;
+/**
+ * The same, compact for a table cell: `2.1/8G (Mac 8.1)` (in use / size, then
+ * what the Mac holds, which VZ never takes back), or `3.6/8G` (held / size).
+ */
+export function fmtMemoryShort(m: VzMemory): string {
+  return m.guestUsedMiB === undefined
+    ? `${gibOf(m.usedMiB)}/${gibOf(m.sizeMiB)}G`
+    : `${gibOf(m.guestUsedMiB)}/${gibOf(m.sizeMiB)}G (Mac ${gibOf(m.usedMiB)})`;
 }

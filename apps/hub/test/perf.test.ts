@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxResources } from '@agentbox/core';
-import { createPerfService, foldSample, minuteOf } from '../app/(benchmarks)/lib/perf';
+import {
+  createPerfService,
+  foldSample,
+  minuteOf,
+  GUEST_MEMORY_FRESH_MS,
+} from '../app/(benchmarks)/lib/perf';
 import { openSqlitePerfRepo } from '../lib/perf-sqlite';
 
 const T0 = Date.parse('2026-11-28T10:00:00Z');
@@ -59,6 +64,16 @@ describe('perf service on sqlite', () => {
     const repo = await openSqlitePerfRepo(':memory:');
     return createPerfService({ repo, retentionDays: 7, now: () => now.t });
   }
+
+  it("keeps the guest's newest memory reading for a few minutes", async () => {
+    const now = { t: T0 + 10_000 };
+    const perf = await service(now);
+    expect(perf.guestMemory('box1')).toBeNull();
+    perf.ingest('box1', { resources: sample() });
+    expect(perf.guestMemory('box1')).toEqual({ usedMiB: 2048, totalMiB: 4096 });
+    now.t += GUEST_MEMORY_FRESH_MS + 1;
+    expect(perf.guestMemory('box1')).toBeNull();
+  });
 
   it('folds samples per minute, drops resends, and reads min/avg/max back', async () => {
     const now = { t: T0 + 120_000 };

@@ -33,6 +33,22 @@ function setup(answers: Array<{ usedMiB: number; sizeMiB: number } | null | Erro
 }
 
 describe('vz memory on the box list', () => {
+  it("adds the guest's own use when the box sent a resource sample", async () => {
+    const m = createVzMemory({
+      read: () => Promise.resolve({ usedMiB: 8300, sizeMiB: 8192 }),
+      guestUsed: (id) => (id === 'b1' ? 2150.4 : null),
+    });
+    expect((await m.apply(box())).memory).toEqual({
+      usedMiB: 8300,
+      sizeMiB: 8192,
+      guestUsedMiB: 2150,
+    });
+    expect((await m.apply(box({ id: 'b2', sandboxId: 'vzo-2' }))).memory).toEqual({
+      usedMiB: 8300,
+      sizeMiB: 8192,
+    });
+  });
+
   it('adds memory to a running vz box and keeps it a few seconds', async () => {
     const s = setup([{ usedMiB: 3710, sizeMiB: 8192 }]);
     expect((await s.m.apply(box())).memory).toEqual({ usedMiB: 3710, sizeMiB: 8192 });

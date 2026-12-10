@@ -281,6 +281,12 @@ export const boxSchema = z.object({
           "What the VM holds on the hub's Mac: its footprint, capped at the size plus 600 MiB of VZ overhead; a box restored from a save counts as that cap (a restore commits the whole guest).",
         ),
       sizeMiB: z.number().describe('The size the box was started with (`--size`).'),
+      guestUsedMiB: z
+        .number()
+        .describe(
+          "What the guest itself has in use (its total minus available memory), from the box's latest resource sample. Usually well under `usedMiB`: VZ does not take memory back from a guest. Absent when the box sent no sample in the last 3 minutes.",
+        )
+        .optional(),
     })
     .describe(
       "A running vz box's memory on the hub's Mac (vz, vz-omarchy, vz-macos). Nothing is given back until the box stops. Absent for every other box, a paused or stopped one, and when the box's helper does not answer.",
@@ -1359,6 +1365,30 @@ export const boxesContract = {
       ),
     )
     .output(asReturned(z.object({ ok: z.literal(true) }))),
+  loginRefused: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/login-refused',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: "Report that a box's agent refused its login",
+      description:
+        "Records the refusal as evidence on the account the box runs `agent` on, so `agentbox credentials ls` and Settings > Subscriptions mark it revoked until it is renewed or a box gets a reply on it. Sent by the create worker when the agent's first screen says its login expired, which happens before any transcript line exists.",
+      successDescription: 'Recorded, or nothing to record (`recorded: false`)',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
+    .input(
+      asReturned(
+        z.object({
+          params: z.object({ id: z.string() }),
+          body: z.object({
+            agent: z.string().describe('The agent whose login was refused (`claude`).'),
+          }),
+        }),
+        { check: z.object({ params: z.object({ id: z.string() }) }) },
+      ),
+    )
+    .output(asReturned(z.object({ recorded: z.boolean() }))),
   assign: hubContract
     .route({
       method: 'POST',

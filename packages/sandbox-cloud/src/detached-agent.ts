@@ -171,13 +171,25 @@ const AGENT_AUTH_FAILURE =
 /** The agent's own "log in again" lines: specific enough to outrank ctl's first-turn error. */
 const AGENT_LOGIN_EXPIRED = /Please run \/login|Login expired|Invalid authentication credentials/i;
 
-class AgentAuthError extends Error {}
+/** The agent's login was refused at launch; `account` is the one the box runs it on. */
+export class AgentAuthError extends Error {
+  constructor(
+    message: string,
+    readonly agent: string,
+    readonly account: string,
+  ) {
+    super(message);
+    this.name = 'AgentAuthError';
+  }
+}
 
-function authFailure(binary: string): AgentAuthError {
+function authFailure(binary: string, boxName: string, account = 'default'): AgentAuthError {
   return new AgentAuthError(
-    `box ${binary} credentials were rejected: the agent launched but its login is expired or refused, so no work will run. ` +
-      `Sign the login in again with \`agentbox credentials renew ${binary}\` (add the account name for a named account), ` +
-      `or move the box to another login with \`agentbox credentials switch <box> ${binary} <account>\`.`,
+    `box ${binary} credentials were rejected: the agent launched but the login of its ${binary} account '${account}' is expired or refused, so no work will run. ` +
+      `Sign that login in again with \`agentbox credentials renew ${binary} ${account}\`, ` +
+      `or move the box to another account with \`agentbox credentials switch ${boxName} ${binary} <account>\`.`,
+    binary,
+    account,
   );
 }
 
@@ -201,12 +213,13 @@ export async function verifyDetachedSession(
   binary: string,
   opts: VerifySessionOpts = {},
 ): Promise<void> {
+  const account = opts.account ?? box.accounts?.[binary];
   await verifyAgentSessionStaysUp(
     (argv) => provider.exec(box, argv, { user: 'vscode' }),
     box.name,
     sessionName,
     binary,
-    opts,
+    account ? { ...opts, account } : opts,
   );
 }
 
@@ -266,6 +279,8 @@ export interface VerifySessionOpts {
    * failures there.
    */
   scanAuth?: boolean;
+  /** The named account the box runs the agent on, for the refusal's hint. */
+  account?: string;
 }
 
 export async function verifyAgentSessionStaysUp(
@@ -311,7 +326,9 @@ export async function verifyAgentSessionStaysUp(
       }
       // An expired or rejected login also reports a first-turn error; name it,
       // since the generic message sends the user looking at the model.
-      if (scanAuth && AGENT_LOGIN_EXPIRED.test(pane)) throw authFailure(binary);
+      if (scanAuth && AGENT_LOGIN_EXPIRED.test(pane)) {
+        throw authFailure(binary, boxName, opts.account);
+      }
       if (
         errorsSince !== null &&
         reportedError(status.slice(nl + 1), [binary, sessionName], errorsSince)
@@ -327,7 +344,7 @@ export async function verifyAgentSessionStaysUp(
       if (err instanceof Error && err.message.startsWith(`agent '${binary}'`)) throw err;
       if (err instanceof AgentAuthError) throw err;
     }
-    if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) throw authFailure(binary);
+    if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) throw authFailure(binary, boxName, opts.account);
     if (Date.now() >= deadline) break;
     await sleep(pollMs);
   }

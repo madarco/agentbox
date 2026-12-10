@@ -51,6 +51,8 @@ interface ShellOptions {
   sshConfig?: boolean;
   /** --json: machine-readable output (only meaningful with --ssh-config). */
   json?: boolean;
+  /** Set by `shell exec`: a command is required, never an interactive shell. */
+  oneShot?: boolean;
 }
 
 function buildShellCliOverrides(opts: ShellOptions): Partial<UserConfig> {
@@ -318,184 +320,212 @@ export const shellCommand = new Command('shell')
     'write a ~/.ssh/config alias for this box (Hetzner cloud boxes) and print connection details for Codex / Claude desktop, instead of opening a shell',
   )
   .option('--json', 'with --ssh-config: emit the connection details as JSON')
-  .action(async (idOrName: string | undefined, cmd: string[], opts: ShellOptions) => {
-    try {
-      // resolveBoxOrShift handles the `agentbox shell -- ls` case: commander
-      // binds "ls" to [box], which doesn't resolve; if auto-pick succeeds we
-      // treat "ls" as the first cmd token instead.
-      // eslint-disable-next-line prefer-const -- `box` is reassigned by provider.start() below
-      let { box, shifted } = await resolveBoxOrShift(idOrName);
-      const effectiveCmd = shifted && idOrName ? [idOrName, ...cmd] : cmd;
+  // Options of `shell` go before a subcommand, so `shell exec` can pass the
+  // command's own flags (`ls -la`) through untouched.
+  .enablePositionalOptions()
+  .action(shellAction);
 
-      // `--ssh-config` short-circuits the shell: it only writes the SSH alias
-      // and prints connection details for external apps.
-      if (opts.sshConfig) {
-        await runSshConfig(box, opts);
-        return;
-      }
-
-      await assertMayAttach(box);
-      const cfg = await loadEffectiveConfig(box.workspacePath, {
-        cliOverrides: buildShellCliOverrides(opts),
-      });
-      const user = cfg.effective.shell.user;
-      const login = cfg.effective.shell.login;
-      const tmux = cfg.effective.shell.tmux;
-
-      // Cloud boxes: attach via SSH (provider.buildAttach), not docker exec.
-      // The flow keeps the same options (tmux session, one-shot cmd, etc.)
-      // but goes over the SSH token Daytona mints per attach.
-      if ((box.provider ?? 'docker') !== 'docker') {
-        const provider = await providerForBox(box);
-        const oneShot = effectiveCmd.length > 0;
-
-        // Resume first if the box isn't running — BOTH branches below need it.
-        // `exec` goes straight at the sandbox and fails against a paused one
-        // (daytona: a 502 from the proxy), and `buildAttach` mints an SSH
-        // token/tunnel a paused sandbox can't serve either. `agentbox shell` is
-        // a normal way back into a box that's been paused — by the user, by a
-        // provider TTL, or by the relay's idle sweep — so it has to wake it, the
-        // way `cloudAgentAttach` and `cloudAgentStartDetached` already do.
-        // `start()` returns the record with refreshed preview URLs / relay
-        // tokens, so everything downstream must use IT, not the stale `box`.
-        // Through the hub where this PC holds no credential for the provider.
-        const state = await probeBoxState(provider, box);
-        if (state === 'missing') {
-          throw new Error(`cloud sandbox for ${box.name} is missing; was it destroyed?`);
-        }
-        if (state !== 'running') {
-          const s = spinner();
-          s.start(state === 'paused' ? 'resuming box' : 'starting box');
-          box = await startBoxVia(provider, box);
-          s.stop('box running');
-        }
-
-        // Establish first, with the firewall self-heal: a machine that isn't on
-        // the box's per-device allowlist yet (the box came from another PC) or
-        // whose IP changed is added here, before the one-shot exec or the
-        // interactive attach. A no-op for providers without a per-box firewall.
-        await ensureFirewallReach(provider, box, {
-          enabled: true,
-          // stderr for a one-shot: its stdout is the command's, and may be piped.
-          onLog: (line) => (oneShot ? process.stderr.write(`${line}\n`) : log.success(line)),
-        });
-
-        // One-shot (`agentbox shell <box> -- cmd`) goes through the backend
-        // `exec` primitive, not the interactive PTY attach. The PTY path
-        // (buildAttach) always allocates a TTY and the wrapper waits for it
-        // to close — fine for `tmux attach`, but hangs forever on a plain
-        // `whoami`. exec is the same primitive used at create-time and for
-        // file ops; it returns when the command exits.
-        if (oneShot) {
-          const argv = oneShotBashArgv(effectiveCmd, login);
-          const r = await provider.exec(box, argv, { user });
-          if (r.stdout) process.stdout.write(r.stdout);
-          if (r.stderr) process.stderr.write(r.stderr);
-          process.exit(r.exitCode);
-        }
-
-        if (!provider.buildAttach) {
-          throw new Error(`provider '${provider.name}' does not support interactive attach`);
-        }
-        const innerCmd = login ? 'bash -l' : 'bash';
-        // Resolve `--name` / `--new` like the docker branch: list existing
-        // tmux shell sessions over SSH (`tmux list-sessions -F ...`) and
-        // pick the next free `shell-N`. The session naming helpers in
-        // sandbox-docker are pure string ops — safe to reuse here.
-        const sessionName = await resolveCloudShellSessionName(box, provider, user, opts);
-        const spec = await provider.buildAttach(box, 'shell', {
-          sessionName,
-          user,
-          command: innerCmd,
-          // `--no-tmux` skips the tmux wrap. (One-shot exited above.)
-          noTmux: !tmux,
-        });
-        try {
-          const code = await runWrappedAttach({
-            container: box.name,
-            command: spec.argv[0],
-            dockerArgv: spec.argv.slice(1),
-            env: spec.env,
-            initialInput: spec.initialInput,
-            ...(await attachRelayOptions(box)),
-            boxId: box.id,
-            boxName: box.name,
-            projectIndex: box.projectIndex,
-            mode: 'shell',
-            detachable: tmux,
-          });
-          process.exit(code);
-        } finally {
-          if (spec.cleanup) await spec.cleanup();
-        }
-      }
-
-      await ensureBoxRunning(box);
-
-      // Inherit TERM so bash declares the outer terminal's true-color +
-      // hyperlink capabilities (docker exec defaults to TERM=xterm).
-      const term = process.env['TERM'] ?? 'xterm-256color';
-
-      // -i always (so stdin pipes / heredocs work). -t only when stdout is a
-      // real TTY — `docker exec -t` errors with "cannot attach stdin to a
-      // TTY-enabled container because stdin is not a terminal" when run under
-      // a script or another agent that piped its output.
-      const isInteractive = process.stdout.isTTY && process.stdin.isTTY;
-
-      // Plain `docker exec` argv — used for one-shot `-- cmd`, non-interactive
-      // runs, and the interactive `--no-tmux` shell. One-shot/piped use is
-      // never tmux-wrapped: machine-readable stdout and heredocs must stay
-      // clean.
-      // One-shot (`-- cmd…`) runs the command argv verbatim (see oneShotBashArgv);
-      // no cmd → an interactive `bash`/`bash -l` shell.
-      const bashInvocation =
-        effectiveCmd.length > 0
-          ? oneShotBashArgv(effectiveCmd, login)
-          : login
-            ? ['bash', '-l']
-            : ['bash'];
-      const ttyFlag = isInteractive ? '-it' : '-i';
-      const plainArgv = [
-        'exec',
-        ttyFlag,
-        '-e',
-        `TERM=${term}`,
-        '--user',
-        user,
-        box.container,
-        ...bashInvocation,
-      ];
-
-      // One-shot exec (`agentbox shell box -- cmd…`) and any piped use both
-      // need machine-readable stdout — the wrapped pty would corrupt it with
-      // a footer, and a tmux session makes no sense. Stay on the plain
-      // spawnSync path in those cases (`-n` / `--new` don't apply).
-      if (!isInteractive || effectiveCmd.length > 0) {
-        const child = spawnSync('docker', plainArgv, { stdio: 'inherit' });
-        process.exit(child.status ?? 0);
-      }
-
-      // Interactive shell. Default: run inside a detachable tmux session so
-      // `Ctrl+a d` leaves it running (reattach with `agentbox shell attach`).
-      // `--no-tmux` keeps the plain wrapped `docker exec` shell — closing the
-      // terminal kills it.
-      if (tmux) {
-        const sessionName = await resolveTargetSession(box, user, opts);
-        await startOrAttachShell(box, { user, login, sessionName });
-      }
-      const code = await runWrappedAttach({
-        container: box.container,
-        dockerArgv: plainArgv,
-        ...(await attachRelayOptions(box)),
-        boxId: box.id,
-        boxName: box.name,
-        projectIndex: box.projectIndex,
-        mode: 'shell',
-      });
-      process.exit(code);
-    } catch (err) {
-      handleLifecycleError(err);
+async function shellAction(
+  idOrName: string | undefined,
+  cmd: string[],
+  opts: ShellOptions,
+): Promise<void> {
+  try {
+    // resolveBoxOrShift handles the `agentbox shell -- ls` case: commander
+    // binds "ls" to [box], which doesn't resolve; if auto-pick succeeds we
+    // treat "ls" as the first cmd token instead.
+    // eslint-disable-next-line prefer-const -- `box` is reassigned by provider.start() below
+    let { box, shifted } = await resolveBoxOrShift(idOrName);
+    const effectiveCmd = shifted && idOrName ? [idOrName, ...cmd] : cmd;
+    if (opts.oneShot && effectiveCmd.length === 0) {
+      throw new Error('give a command to run: `agentbox shell exec <box> <cmd> [args...]`');
     }
+
+    // `--ssh-config` short-circuits the shell: it only writes the SSH alias
+    // and prints connection details for external apps.
+    if (opts.sshConfig) {
+      await runSshConfig(box, opts);
+      return;
+    }
+
+    await assertMayAttach(box);
+    const cfg = await loadEffectiveConfig(box.workspacePath, {
+      cliOverrides: buildShellCliOverrides(opts),
+    });
+    const user = cfg.effective.shell.user;
+    const login = cfg.effective.shell.login;
+    const tmux = cfg.effective.shell.tmux;
+
+    // Cloud boxes: attach via SSH (provider.buildAttach), not docker exec.
+    // The flow keeps the same options (tmux session, one-shot cmd, etc.)
+    // but goes over the SSH token Daytona mints per attach.
+    if ((box.provider ?? 'docker') !== 'docker') {
+      const provider = await providerForBox(box);
+      const oneShot = effectiveCmd.length > 0;
+
+      // Resume first if the box isn't running — BOTH branches below need it.
+      // `exec` goes straight at the sandbox and fails against a paused one
+      // (daytona: a 502 from the proxy), and `buildAttach` mints an SSH
+      // token/tunnel a paused sandbox can't serve either. `agentbox shell` is
+      // a normal way back into a box that's been paused — by the user, by a
+      // provider TTL, or by the relay's idle sweep — so it has to wake it, the
+      // way `cloudAgentAttach` and `cloudAgentStartDetached` already do.
+      // `start()` returns the record with refreshed preview URLs / relay
+      // tokens, so everything downstream must use IT, not the stale `box`.
+      // Through the hub where this PC holds no credential for the provider.
+      const state = await probeBoxState(provider, box);
+      if (state === 'missing') {
+        throw new Error(`cloud sandbox for ${box.name} is missing; was it destroyed?`);
+      }
+      if (state !== 'running') {
+        const s = spinner();
+        s.start(state === 'paused' ? 'resuming box' : 'starting box');
+        box = await startBoxVia(provider, box);
+        s.stop('box running');
+      }
+
+      // Establish first, with the firewall self-heal: a machine that isn't on
+      // the box's per-device allowlist yet (the box came from another PC) or
+      // whose IP changed is added here, before the one-shot exec or the
+      // interactive attach. A no-op for providers without a per-box firewall.
+      await ensureFirewallReach(provider, box, {
+        enabled: true,
+        // stderr for a one-shot: its stdout is the command's, and may be piped.
+        onLog: (line) => (oneShot ? process.stderr.write(`${line}\n`) : log.success(line)),
+      });
+
+      // One-shot (`agentbox shell <box> -- cmd`) goes through the backend
+      // `exec` primitive, not the interactive PTY attach. The PTY path
+      // (buildAttach) always allocates a TTY and the wrapper waits for it
+      // to close — fine for `tmux attach`, but hangs forever on a plain
+      // `whoami`. exec is the same primitive used at create-time and for
+      // file ops; it returns when the command exits.
+      if (oneShot) {
+        const argv = oneShotBashArgv(effectiveCmd, login);
+        const r = await provider.exec(box, argv, { user });
+        if (r.stdout) process.stdout.write(r.stdout);
+        if (r.stderr) process.stderr.write(r.stderr);
+        process.exit(r.exitCode);
+      }
+
+      if (!provider.buildAttach) {
+        throw new Error(`provider '${provider.name}' does not support interactive attach`);
+      }
+      const innerCmd = login ? 'bash -l' : 'bash';
+      // Resolve `--name` / `--new` like the docker branch: list existing
+      // tmux shell sessions over SSH (`tmux list-sessions -F ...`) and
+      // pick the next free `shell-N`. The session naming helpers in
+      // sandbox-docker are pure string ops — safe to reuse here.
+      const sessionName = await resolveCloudShellSessionName(box, provider, user, opts);
+      const spec = await provider.buildAttach(box, 'shell', {
+        sessionName,
+        user,
+        command: innerCmd,
+        // `--no-tmux` skips the tmux wrap. (One-shot exited above.)
+        noTmux: !tmux,
+      });
+      try {
+        const code = await runWrappedAttach({
+          container: box.name,
+          command: spec.argv[0],
+          dockerArgv: spec.argv.slice(1),
+          env: spec.env,
+          initialInput: spec.initialInput,
+          ...(await attachRelayOptions(box)),
+          boxId: box.id,
+          boxName: box.name,
+          projectIndex: box.projectIndex,
+          mode: 'shell',
+          detachable: tmux,
+        });
+        process.exit(code);
+      } finally {
+        if (spec.cleanup) await spec.cleanup();
+      }
+    }
+
+    await ensureBoxRunning(box);
+
+    // Inherit TERM so bash declares the outer terminal's true-color +
+    // hyperlink capabilities (docker exec defaults to TERM=xterm).
+    const term = process.env['TERM'] ?? 'xterm-256color';
+
+    // -i always (so stdin pipes / heredocs work). -t only when stdout is a
+    // real TTY — `docker exec -t` errors with "cannot attach stdin to a
+    // TTY-enabled container because stdin is not a terminal" when run under
+    // a script or another agent that piped its output.
+    const isInteractive = process.stdout.isTTY && process.stdin.isTTY;
+
+    // Plain `docker exec` argv — used for one-shot `-- cmd`, non-interactive
+    // runs, and the interactive `--no-tmux` shell. One-shot/piped use is
+    // never tmux-wrapped: machine-readable stdout and heredocs must stay
+    // clean.
+    // One-shot (`-- cmd…`) runs the command argv verbatim (see oneShotBashArgv);
+    // no cmd → an interactive `bash`/`bash -l` shell.
+    const bashInvocation =
+      effectiveCmd.length > 0
+        ? oneShotBashArgv(effectiveCmd, login)
+        : login
+          ? ['bash', '-l']
+          : ['bash'];
+    const ttyFlag = isInteractive ? '-it' : '-i';
+    const plainArgv = [
+      'exec',
+      ttyFlag,
+      '-e',
+      `TERM=${term}`,
+      '--user',
+      user,
+      box.container,
+      ...bashInvocation,
+    ];
+
+    // One-shot exec (`agentbox shell box -- cmd…`) and any piped use both
+    // need machine-readable stdout — the wrapped pty would corrupt it with
+    // a footer, and a tmux session makes no sense. Stay on the plain
+    // spawnSync path in those cases (`-n` / `--new` don't apply).
+    if (!isInteractive || effectiveCmd.length > 0) {
+      const child = spawnSync('docker', plainArgv, { stdio: 'inherit' });
+      process.exit(child.status ?? 0);
+    }
+
+    // Interactive shell. Default: run inside a detachable tmux session so
+    // `Ctrl+a d` leaves it running (reattach with `agentbox shell attach`).
+    // `--no-tmux` keeps the plain wrapped `docker exec` shell — closing the
+    // terminal kills it.
+    if (tmux) {
+      const sessionName = await resolveTargetSession(box, user, opts);
+      await startOrAttachShell(box, { user, login, sessionName });
+    }
+    const code = await runWrappedAttach({
+      container: box.container,
+      dockerArgv: plainArgv,
+      ...(await attachRelayOptions(box)),
+      boxId: box.id,
+      boxName: box.name,
+      projectIndex: box.projectIndex,
+      mode: 'shell',
+    });
+    process.exit(code);
+  } catch (err) {
+    handleLifecycleError(err);
+  }
+}
+
+const shellExecCommand = new Command('exec')
+  .description(
+    "Run one command in a box and exit with its status: stdout and stderr stay the command's, no tmux, no TTY",
+  )
+  .argument(
+    '[box]',
+    'box ref: project index, id, id prefix, name, or container (default: the only box in this project)',
+  )
+  .argument('[cmd...]', 'the command and its arguments, e.g. `agentbox shell exec smoke ls -la`')
+  .option('--user <name>', 'user inside the box (default from config; built-in: vscode)')
+  .option('--no-login', 'invoke `bash -c` instead of `bash -lc` (skip login profile)')
+  .passThroughOptions()
+  .action(async (idOrName: string | undefined, cmd: string[], opts: ShellOptions) => {
+    await shellAction(idOrName, cmd, { ...opts, oneShot: true });
   });
 
 const shellAttachCommand = new Command('attach')
@@ -623,6 +653,7 @@ const shellKillCommand = new Command('kill')
     }
   });
 
+shellCommand.addCommand(shellExecCommand);
 shellCommand.addCommand(shellAttachCommand);
 shellCommand.addCommand(shellLsCommand);
 shellCommand.addCommand(shellKillCommand);

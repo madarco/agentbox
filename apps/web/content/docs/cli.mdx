@@ -135,6 +135,7 @@ agentbox shell 1 --new
 # One-shot command after `--`:
 agentbox shell 1 -- ls /workspace               # multi-token: run as a literal argv
 agentbox shell 1 -- 'cd web && npm run build'   # single quoted string: run as a shell snippet
+agentbox shell exec 1 ls -la /workspace          # the same, no `--` needed: the command's flags pass through
 
 # Open the box's web app / desktop / IDE
 agentbox url 2

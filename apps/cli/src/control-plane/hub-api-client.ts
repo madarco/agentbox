@@ -1987,6 +1987,12 @@ export class HubApiClient {
     await this.call((api) => api.boxes.rename({ params: { id }, body: { displayName } }));
   }
 
+  /** Tell the hub `agent` refused its login in this box (`credentials ls` marks the account). */
+  async loginRefused(id: string, agent: string): Promise<boolean> {
+    const r = await this.call((api) => api.boxes.loginRefused({ params: { id }, body: { agent } }));
+    return r.recorded;
+  }
+
   // ── skills library (custody `skills` scope) ──
 
   listSkills(

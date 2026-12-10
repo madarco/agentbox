@@ -12,7 +12,13 @@ const READ_TIMEOUT_MS = 1_500;
 
 export interface VzMemoryDeps {
   read?: (sandboxId: string) => Promise<BoxMemory | null>;
+  /** The guest's own memory in use (MiB), from the box's resource samples. */
+  guestUsed?: (boxId: string) => number | null;
   now?: () => number;
+}
+
+function guestUsedFromPerf(boxId: string): number | null {
+  return globalThis.__AGENTBOX_HUB_PERF?.guestMemory(boxId)?.usedMiB ?? null;
 }
 
 async function readFromHelper(sandboxId: string): Promise<BoxMemory | null> {
@@ -32,6 +38,7 @@ async function readFromHelper(sandboxId: string): Promise<BoxMemory | null> {
 
 export function createVzMemory(deps: VzMemoryDeps = {}): { apply(box: Box): Promise<Box> } {
   const read = deps.read ?? readFromHelper;
+  const guestUsed = deps.guestUsed ?? guestUsedFromPerf;
   const now = deps.now ?? Date.now;
   const cache = new Map<string, { at: number; value: BoxMemory | null }>();
   const inflight = new Map<string, Promise<BoxMemory | null>>();
@@ -63,7 +70,14 @@ export function createVzMemory(deps: VzMemoryDeps = {}): { apply(box: Box): Prom
         return box;
       }
       const memory = await memoryOf(box.sandboxId);
-      return memory ? { ...box, memory } : box;
+      if (!memory) return box;
+      // VZ never takes memory back from a guest, so a box holds its size on the
+      // Mac after any busy moment; what it uses now is the guest's own reading.
+      const guest = guestUsed(box.id);
+      return {
+        ...box,
+        memory: guest === null ? memory : { ...memory, guestUsedMiB: Math.round(guest) },
+      };
     },
   };
 }
