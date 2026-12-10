@@ -310,6 +310,22 @@ describe('verifyAgentSessionStaysUp (the docker path runs it over docker exec)',
     ).rejects.toThrow(/credentials were rejected/);
   });
 
+  it('names an expired login even when ctl also reports a first-turn error', async () => {
+    const now = Date.now();
+    const status = JSON.stringify({
+      agents: { claude: { state: 'error', updatedAt: new Date(now).toISOString() } },
+    });
+    const exec = vi.fn<SessionProbeExec>(async () => ({
+      exitCode: 0,
+      stdout: `❯ fix it\n⏺ Login expired · Please run /login\n__AGENTBOX_CTL_STATUS__ ${String(now)}\n${status}`,
+    }));
+    const err = await verifyAgentSessionStaysUp(exec, 'b1', 'claude', 'claude', {
+      windowMs: 0,
+    }).catch((e: unknown) => e);
+    expect(String(err)).toMatch(/credentials were rejected.*agentbox credentials renew claude/s);
+    expect(String(err)).not.toMatch(/first turn/);
+  });
+
   it('scanAuth: false keeps only the stay-up check', async () => {
     const exec = vi.fn<SessionProbeExec>(async () => ({
       exitCode: 0,
