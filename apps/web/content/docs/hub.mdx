@@ -60,10 +60,13 @@ a cookie (30 days) and strips it from the address, so from then on a plain
   box operations: **Access** (open the box's [web / VNC URL](/docs/web-apps-and-tunnels),
   and, on a local hub running on macOS, an **Apps** row that opens the box in a host
   app — Claude, Codex, VS Code / Cursor, cmux, Herdr, iTerm2, or Finder; the same as
-  [`agentbox open --in`](/docs/access-your-box). Every button is always shown —
-  ones that can't work right now (app not installed, sshfs missing for Finder, not
-  supported for the box's provider, box paused) are disabled with the reason as a
-  hover tooltip),
+  [`agentbox open --in`](/docs/access-your-box). A button that can't work right now
+  (app not installed, sshfs missing for Finder, not supported for the box's provider,
+  box paused) is disabled with the reason as a hover tooltip. The row is yours to
+  arrange: hold a button to start, then drag it to move it or click its **X** to hide
+  it, and use the **⋯** menu at the end of the row to show or hide several at once,
+  bring a hidden one back, or reset. The arrangement is kept in your browser and
+  applies to every box),
   **Bot** (**back up** the box — workspace plus the agent's state dir,
   [identity included](/docs/sync-and-git#back-a-bot-up), shown only for an agent that
   has one to keep — and **clone** it, which deliberately does the opposite and gives

@@ -13,6 +13,7 @@ import { webOpenTarget } from '@/app/(boxes)/lib/web-open';
 import { SectionLabel } from '@/components/section-label';
 import { useDenied } from '@/app/(iam)/components/identity';
 import { hubRpc } from '@/lib/orpc-client';
+import { SortableApps } from './sortable-apps';
 
 // Display order + labels for the host "open in" apps (mirrors the tray's Open In
 // menu and the CLI's OPEN_IN_APPS). Codex gets its glyph; the terminal
@@ -211,26 +212,31 @@ export function Access({ box }: { box: Box }) {
                 Open the box project from the host
               </div>
             </div>
-            <div className="flex flex-none flex-wrap justify-end gap-1.5">
-              {apps.map(({ app, label, icon, disabledReason }) => {
+            <SortableApps
+              items={apps.map(({ app, label, icon, disabledReason }) => {
                 const Icon = Icons[icon];
-                return (
-                  <DisabledTip key={app} reason={attachDenied ?? disabledReason}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={
-                        attachDenied !== null || disabledReason !== null || pending !== null
-                      }
-                      onClick={() => void launch(app)}
-                    >
-                      <Icon />
-                      {label}
-                    </Button>
-                  </DisabledTip>
-                );
+                return {
+                  id: app,
+                  label,
+                  icon: Icon,
+                  node: (
+                    <DisabledTip reason={attachDenied ?? disabledReason}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          attachDenied !== null || disabledReason !== null || pending !== null
+                        }
+                        onClick={() => void launch(app)}
+                      >
+                        <Icon />
+                        {label}
+                      </Button>
+                    </DisabledTip>
+                  ),
+                };
               })}
-            </div>
+            />
           </div>
         ) : null}
       </Card>

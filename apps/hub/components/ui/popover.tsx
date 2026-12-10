@@ -41,8 +41,11 @@ export function Popover({
   const place = (): CSSProperties | null => {
     const r = anchor.current?.getBoundingClientRect();
     if (!r) return null;
+    // Fit the window; may scroll.
+    const room = side === 'top' ? r.top : window.innerHeight - r.bottom;
     return {
       position: 'fixed',
+      maxHeight: Math.max(room - 14, 120),
       ...(side === 'top' ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
       ...(align === 'end' ? { right: window.innerWidth - r.right } : { left: r.left }),
     };
