@@ -6,6 +6,10 @@ microVM on Amazon Linux 2023) provisioned just for this box. Your user is
 whole microVM is yours — the user's host filesystem is not visible from here
 and nothing is bind-mounted.
 
+Global installs go through sudo too: the system package manager always, and
+`npm install -g` when root owns npm's global prefix (check `npm prefix -g`), as on
+a stock system. Use `sudo` for them up front rather than after an EACCES.
+
 **Docker is available.** The box bakes the docker engine and `dockerd` is
 started automatically, so `docker` works out of the box — no sudo needed (the
 socket is opened to your user). Build images (buildx/BuildKit), run
