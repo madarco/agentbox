@@ -62,7 +62,7 @@ async function withMacosBase(w: FakeWorld): Promise<string> {
 }
 
 async function setup(
-  opts: { base?: boolean; xcode?: string; licence?: Record<string, string> } = {},
+  opts: { base?: boolean; xcode?: string; licence?: Record<string, string>; clean?: boolean } = {},
 ) {
   world = await fakeWorld({ withBase: false });
   if (opts.base !== false) await withMacosBase(world);
@@ -76,6 +76,7 @@ async function setup(
     },
     // Never the real global config.
     configuredXcode: async () => opts.xcode,
+    configuredClean: async () => opts.clean ?? false,
     hostXcodeLicence: async () => opts.licence ?? {},
   });
   return { w: world, backend, seeds };
@@ -204,6 +205,23 @@ describe('vz-macos Xcode share', () => {
       hostXcodeLicence: async () => ({}),
     }).provision({ name: 'x', image: '', onLog: (l) => lines.push(l) });
     expect(lines.some((l) => l.includes('sudo xcodebuild -license'))).toBe(true);
+  });
+
+  it('a clean box records it and runs the clean script at boot; a normal box does not', async () => {
+    const { w, backend } = await setup({ clean: true });
+    const h = await backend.provision({ name: 'c', image: '' });
+    const meta = JSON.parse(
+      await readFile(join(vzBoxDir(h.sandboxId, w.home), 'box.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(meta.clean).toBe(true);
+    const cleanExec = w.execs.find((e) => e.cmd.includes('/usr/local/bin/npx'));
+    expect(cleanExec?.cmd).toContain('#!/usr/local/lib/nodejs/bin/node');
+    expect(cleanExec?.cmd).toContain('/etc/claude-code/managed-settings.json');
+    expect(cleanExec?.cmd).not.toMatch(/ln [^\n]*CLAUDE\.md/);
+
+    const normal = await setup();
+    await normal.backend.provision({ name: 'n', image: '' });
+    expect(normal.w.execs.some((e) => e.cmd.includes('/usr/local/bin/npx'))).toBe(false);
   });
 
   it('shares nothing when unset, and refuses a path that is not an Xcode app', async () => {

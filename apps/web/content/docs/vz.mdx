@@ -219,6 +219,17 @@ A new box mounts that Xcode read-only at `/Applications/Xcode.app` (a virtiofs s
 
 The box's macOS must be one that Xcode supports, which holds while the base is the same macOS as your Mac. If your Mac has not accepted the licence, the box still gets the mount and the create says what to run. A box created with Xcode shared needs it at the same path to start: if you move or delete that Xcode, recreate the box.
 
+### A clean Mac, for testing a first install
+
+A macOS box normally has Node on the PATH and tells Claude Code it runs in an AgentBox box. To test how a first install behaves on a Mac nobody has set up, turn both off for new boxes:
+
+```bash
+agentbox config set --global box.vzMacosClean true
+agentbox vz-macos claude
+```
+
+In such a box `node`, `npm` and `npx` are not found (AgentBox's own supervisor keeps a private copy of Node), and Claude Code gets no AgentBox instructions, so it does not know it runs in a sandbox. `sudo` still needs no password. Codex, OpenCode and Pi still get the box instructions. The setting is read from your global config and applies to boxes created after you set it; unset it with `agentbox config unset --global box.vzMacosClean`.
+
 ### Caveats
 
 - **Only Claude Code, Codex, OpenCode and Pi.** Other agents (OpenClaw, plugin agents) are refused at create; use `vz` for them.
