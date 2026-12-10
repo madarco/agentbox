@@ -168,6 +168,16 @@ export async function startDetachedSession(
 const AGENT_AUTH_FAILURE =
   /Please run \/login|Invalid authentication credentials|API Error: 401|Invalid API key|\bUnauthorized\b/i;
 
+class AgentAuthError extends Error {}
+
+function authFailure(binary: string): AgentAuthError {
+  return new AgentAuthError(
+    `box ${binary} credentials were rejected: the agent launched but its login is expired or refused, so no work will run. ` +
+      `Sign the login in again with \`agentbox credentials renew ${binary}\` (add the account name for a named account), ` +
+      `or move the box to another login with \`agentbox credentials switch <box> ${binary} <account>\`.`,
+  );
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -296,6 +306,9 @@ export async function verifyAgentSessionStaysUp(
       if (errorsSince === null && Number.isFinite(boxNow) && boxNow > 0) {
         errorsSince = boxNow - 10_000;
       }
+      // An expired or rejected login also reports a first-turn error; name it,
+      // since the generic message sends the user looking at the model.
+      if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) throw authFailure(binary);
       if (
         errorsSince !== null &&
         reportedError(status.slice(nl + 1), [binary, sessionName], errorsSince)
@@ -309,12 +322,7 @@ export async function verifyAgentSessionStaysUp(
       // Re-throw our own diagnosis; a transport-level probe error is NOT proof
       // of death (don't false-fail on a flaky exec) — keep polling.
       if (err instanceof Error && err.message.startsWith(`agent '${binary}'`)) throw err;
-    }
-    if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) {
-      throw new Error(
-        `box ${binary} credentials were rejected — the agent launched but printed an auth error, so no work will run. ` +
-          `Refresh them with \`agentbox ${binary} login\`, then re-run.`,
-      );
+      if (err instanceof AgentAuthError) throw err;
     }
     if (Date.now() >= deadline) break;
     await sleep(pollMs);
