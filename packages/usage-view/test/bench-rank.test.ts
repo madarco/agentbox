@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  performanceRanking,
   costBars,
   displayLocation,
   displayModel,
@@ -166,5 +167,39 @@ describe('costBars preferDefault and sources', () => {
     expect(sourcesLabel({ lab: { samples: 1 }, users: { samples: 1, hubs: 3 } })).toBe(
       'lab + user data',
     );
+  });
+});
+
+describe('performanceRanking', () => {
+  const bar = (provider: string, value: number, size: string | null = 's', samples = 4) => ({
+    provider,
+    size,
+    location: 'l',
+    value,
+    samples,
+  });
+
+  it('adds CPU and disk points for the same cell, best first, with both parts', () => {
+    const r = performanceRanking(
+      { metric: 'cpu', bars: [bar('a', 1000), bar('b', 1500, 's', 2)], hidden: 0 },
+      { metric: 'io', bars: [bar('a', 2000), bar('b', 200)], hidden: 0 },
+    );
+    expect(r.metric).toBe('perf');
+    expect(r.bars.map((b) => [b.provider, b.value, b.samples])).toEqual([
+      ['a', 1500, 4],
+      ['b', 850, 2],
+    ]);
+    expect(r.bars[0]!.parts).toEqual({ cpu: 1000, io: 2000, cpuPoints: 500, ioPoints: 1000 });
+    expect(r.bars[0]!.spread).toBeUndefined();
+    expect(r.hidden).toBe(0);
+  });
+
+  it('leaves out a provider with one measure, or two different sizes, as hidden', () => {
+    const r = performanceRanking(
+      { metric: 'cpu', bars: [bar('a', 1000), bar('b', 900), bar('c', 800)], hidden: 0 },
+      { metric: 'io', bars: [bar('a', 500), bar('b', 400, 'other')], hidden: 1 },
+    );
+    expect(r.bars.map((b) => b.provider)).toEqual(['a']);
+    expect(r.hidden).toBe(3);
   });
 });

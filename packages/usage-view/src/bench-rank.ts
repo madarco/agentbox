@@ -8,6 +8,9 @@ import { providerPriced } from './bench-providers.js';
 
 export type RankMetric = 'boot' | 'cpu' | 'io' | 'cost';
 
+/** What the ranking chart can show: the four measured metrics plus `perf`, built from two of them. */
+export type ChartMetric = 'perf' | RankMetric;
+
 export const RANK_METRICS: readonly RankMetric[] = ['boot', 'cpu', 'io', 'cost'];
 
 /** Lower is better for boot time and cost, higher for CPU and I/O speed. */
@@ -52,6 +55,15 @@ export interface RankBar {
   sources?: BenchSources;
   /** `io`: the O_DIRECT read median, MB/s. `cost`: the idle price where CPU bills only when busy. */
   extra?: { readMBs?: number; idleUsdPerHour?: number };
+  /** `perf`: the CPU score and the disk write speed behind the bar, and the points each adds. */
+  parts?: { cpu: number; io: number; cpuPoints: number; ioPoints: number };
+}
+
+/** A ranking of any chart metric, `perf` included. */
+export interface ChartRanking {
+  metric: ChartMetric;
+  bars: RankBar[];
+  hidden: number;
 }
 
 export interface Ranking {
@@ -234,5 +246,51 @@ export function localRankings(groups: readonly LocalRankGroup[]): Rankings {
     cpu: rank('cpu', cpu, hiddenOf(cpu)),
     io: rank('io', io, hiddenOf(io)),
     cost: rank('cost', cost, hiddenOf(cost, pricedProvider)),
+  };
+}
+
+// ── performance: CPU and disk together ──
+
+/** Points each half of the performance score gives a reference box: one modern server core, 1 GB/s written with fsync. */
+export const PERF_HALF = 500;
+const CPU_REF = 1000;
+const IO_REF_MBS = 1000;
+
+/**
+ * The performance ranking: per provider, its CPU bar's work score and its I/O bar's
+ * write speed, each scaled so the reference is `PERF_HALF` points, then added. Only
+ * when both bars are the same cell (size and location), so the score is one size's;
+ * a provider with only one of them, or two different cells, counts in `hidden`. No
+ * whisker: the p10s of two measures do not add up to the p10 of their sum.
+ */
+export function performanceRanking(cpu: Ranking, io: Ranking): ChartRanking {
+  const ioOf = new Map(io.bars.map((b) => [b.provider, b]));
+  const bars: RankBar[] = [];
+  const seen = new Set([...cpu.bars, ...io.bars].map((b) => b.provider));
+  for (const c of cpu.bars) {
+    const d = ioOf.get(c.provider);
+    if (!d || d.size !== c.size || d.location !== c.location) continue;
+    const cpuPoints = (c.value / CPU_REF) * PERF_HALF;
+    const ioPoints = (d.value / IO_REF_MBS) * PERF_HALF;
+    const submitters =
+      c.submitters !== undefined && d.submitters !== undefined
+        ? Math.min(c.submitters, d.submitters)
+        : (c.submitters ?? d.submitters);
+    bars.push({
+      provider: c.provider,
+      size: c.size,
+      location: c.location,
+      value: cpuPoints + ioPoints,
+      samples: Math.min(c.samples, d.samples),
+      ...(submitters !== undefined ? { submitters } : {}),
+      ...(c.sources ? { sources: c.sources } : {}),
+      parts: { cpu: c.value, io: d.value, cpuPoints, ioPoints },
+    });
+  }
+  bars.sort((a, b) => b.value - a.value);
+  return {
+    metric: 'perf',
+    bars,
+    hidden: Math.max(cpu.hidden, io.hidden) + seen.size - bars.length,
   };
 }

@@ -4,12 +4,13 @@ import {
   pluginOf,
   benchProvider,
   benchProviderName,
-  type RankMetric,
+  performanceRanking,
+  type ChartMetric,
   type Rankings,
 } from '@agentbox/usage-view';
 import { OG, boxMark, loadOgFonts } from '@/lib/og';
 import { PROVIDER } from '@/lib/share/og';
-import { mbps, ms, noPrice, place, score, usdHour } from './format';
+import { ms, noPrice, place, score, usdHour } from './format';
 import { loadBench } from './load';
 import { benchHref, providerHref } from './meta';
 import { providerViews, type ProviderView } from './provider';
@@ -175,10 +176,10 @@ async function render(el: ReactElement): Promise<ImageResponse> {
   return new ImageResponse(el, { ...BENCH_OG_SIZE, fonts: fonts.length ? fonts : undefined });
 }
 
-const LEADER: Record<RankMetric, { label: string; fmt: (v: number) => string }> = {
+/** The card's tiles: performance (CPU and disk together) first, then boot time and cost. */
+const LEADER: Partial<Record<ChartMetric, { label: string; fmt: (v: number) => string }>> = {
+  perf: { label: 'Fastest box', fmt: (v) => `${score(v)} pts` },
   boot: { label: 'Fastest boot', fmt: ms },
-  cpu: { label: 'Fastest CPU', fmt: score },
-  io: { label: 'Fastest disk', fmt: mbps },
   cost: { label: 'Cheapest', fmt: usdHour },
 };
 
@@ -188,9 +189,10 @@ export function renderBenchOg(
   views: readonly ProviderView[],
   source: BenchSource = 'all',
 ): Promise<ImageResponse> {
-  const leaders = (Object.keys(LEADER) as RankMetric[]).flatMap((m) => {
-    const bar = rankings?.[m].bars[0];
-    return bar ? [{ m, bar }] : [];
+  const perf = rankings ? performanceRanking(rankings.cpu, rankings.io) : null;
+  const leaders = (Object.keys(LEADER) as ChartMetric[]).flatMap((m) => {
+    const bar = (m === 'perf' ? perf : rankings?.[m])?.bars[0];
+    return bar ? [{ m, bar, leader: LEADER[m]! }] : [];
   });
   return render(
     <Frame path={`agent-box.sh${benchHref(source)}`}>
@@ -201,15 +203,15 @@ export function renderBenchOg(
         <SourceTag source={source} />
       </div>
       <div style={{ fontSize: 30, color: OG.muted, marginTop: 14 }}>
-        Boot time, CPU, disk and cost of dev sandboxes, from real use.
+        CPU and disk speed, boot time and cost of dev sandboxes, from real use.
       </div>
       {leaders.length ? (
         <div style={{ display: 'flex', gap: 18, marginTop: 44 }}>
-          {leaders.map(({ m, bar }) => (
+          {leaders.map(({ m, bar, leader }) => (
             <Tile
               key={m}
-              label={LEADER[m].label}
-              value={LEADER[m].fmt(bar.value)}
+              label={leader.label}
+              value={leader.fmt(bar.value)}
               note={benchProviderName(bar.provider)}
               mark={bar.provider}
               small

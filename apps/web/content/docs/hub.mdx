@@ -306,7 +306,9 @@ The **Benchmarks** page (`/benchmarks`) shows how your boxes perform, measured o
 only, with every figure's sample count beside it (percentiles need 5 samples):
 
 - **Ranking**: the same chart as [agent-box.sh/bench](/docs/benchmark), from this hub's own
-  boxes. One bar per provider, the best first, for **Boot time** (median successful create),
+  boxes. One bar per provider, the best first. It opens on **Performance**: the CPU work score and
+  the disk write speed of the same size, each scaled so 500 points is one modern server core or
+  1 GB/s, stacked into one bar (both parts on hover). The other tabs are **Boot time** (median successful create),
   **CPU speed** (median work score per box), **I/O speed** (median disk write with fsync, the
   `O_DIRECT` read on hover) or **Cost** (list price per hour of the provider's busiest size). A
   metric with no samples yet says so instead of drawing bars. The window buttons apply to it too.

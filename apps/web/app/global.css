@@ -20,6 +20,8 @@
   --color-bench-card: var(--color-fd-card);
   --color-bench-bg: var(--color-fd-background);
   --color-bench-ring: var(--color-fd-ring);
+  /* The disk half of a performance bar: usage-view's series blue (--s1). */
+  --color-bench-io: #2a78d6;
 }
 
 /*

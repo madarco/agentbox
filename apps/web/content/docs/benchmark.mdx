@@ -5,8 +5,10 @@ description: The opt-in, anonymous sandbox benchmark at agent-box.sh/bench, what
 
 [agent-box.sh/bench](https://agent-box.sh/bench) is a live benchmark of dev
 sandboxes, built from how they perform while people actually use them. Its hero
-is a ranking of the providers, best on the left, by boot time, CPU speed, I/O
-speed or cost; below it are the detail tables: boot time, create failures, agent
+is a ranking of the providers, best on the left. It opens on performance, the CPU
+work score and the disk write speed of the same size added into one score (500
+points each for one modern server core or 1 GB/s), and switches to boot time,
+CPU speed, I/O speed or cost; below it are the detail tables: boot time, create failures, agent
 tokens/s, model API errors and resource pressure, by provider, size and location. The numbers come from AgentBox hubs whose owners
 turned sharing on. Sharing is **off** by default.
 
