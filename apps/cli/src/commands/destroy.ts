@@ -142,7 +142,8 @@ async function cancelInFlightCreate(job: HubApiJob): Promise<DestroyOutcome> {
     return 'error';
   }
   // A local docker create has no teardown of its own: it may have left a container.
-  if (job.name && isDockerProvider(job.provider ?? 'docker')) {
+  // An empty provider is the project default, docker unless configured otherwise.
+  if (job.name && isDockerProvider(job.provider || 'docker')) {
     const orphan = await findOrphanContainer(job.name);
     if (orphan) return reapOrphanContainer(orphan);
   }

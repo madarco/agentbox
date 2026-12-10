@@ -33,9 +33,24 @@ describe('cancelQueueJob', () => {
   it('drops a queued job without signalling anything', async () => {
     const kill = vi.fn();
     await writeJob(job({ id: id('q') }));
-    const after = await cancelQueueJob(id('q'), { kill });
+    const after = await cancelQueueJob(id('q'), { kill, pollMs: 50 });
     expect(after?.status).toBe('cancelled');
     expect(kill).not.toHaveBeenCalled();
+  });
+
+  it('stops a worker the loop started just as the queued job was cancelled', async () => {
+    const j = job({ id: id('race'), status: 'queued' });
+    await writeJob(j);
+    const kill = vi.fn((_pid: number, sig: string) => {
+      if (sig === 'SIGTERM') void writeJob({ ...j, status: 'cancelled', pid: 4250 });
+    });
+    const pending = cancelQueueJob(id('race'), { kill, alive: () => true, pollMs: 5 });
+    // The loop's claim lands after the cancel's write.
+    await new Promise((r) => setTimeout(r, 15));
+    await writeJob({ ...j, status: 'running', pid: 4250 });
+    const after = await pending;
+    expect(kill).toHaveBeenCalledWith(4250, 'SIGTERM');
+    expect(after?.status).toBe('cancelled');
   });
 
   it('returns a finished job unchanged', async () => {

@@ -1188,6 +1188,8 @@ export function workerAlive(pid: number, jobId: string): boolean {
 
 /** How long a cancelled worker gets to tear its sandbox down before it is killed. */
 export const CANCEL_GRACE_MS = 120_000;
+/** How long a cancel of a queued job watches for the loop having started it anyway. */
+const QUEUED_CANCEL_SETTLE_MS = 2_000;
 
 export interface CancelQueueJobDeps {
   /** Injectable for tests; defaults to `process.kill`. */
@@ -1225,13 +1227,31 @@ export async function cancelQueueJob(
     await writeJob(cancelled);
     return cancelled;
   };
-  if (job.status === 'queued') return markCancelled(job);
-  const pid = job.pid;
-  if (typeof pid !== 'number' || !alive(pid, id)) return markCancelled(job);
+  let running = job;
+  if (job.status === 'queued') {
+    const cancelled = await markCancelled(job);
+    // The loop re-reads a job right before claiming it, but a cancel landing
+    // between that read and its `running` write is overwritten. Watch for that
+    // flip briefly and stop the worker it started instead.
+    const settleBy = Date.now() + QUEUED_CANCEL_SETTLE_MS;
+    let flipped: QueueJob | null = null;
+    while (Date.now() < settleBy) {
+      await new Promise((r) => setTimeout(r, pollMs));
+      const now = await readJob(id);
+      if (now?.status === 'running') {
+        flipped = now;
+        if (typeof now.pid === 'number') break;
+      }
+    }
+    if (!flipped) return cancelled;
+    running = (await readJob(id)) ?? flipped;
+  }
+  const pid = running.pid;
+  if (typeof pid !== 'number' || !alive(pid, id)) return markCancelled(running);
   try {
     kill(pid, 'SIGTERM');
   } catch {
-    return markCancelled(job);
+    return markCancelled(running);
   }
   const deadline = Date.now() + graceMs;
   for (;;) {
