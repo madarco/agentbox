@@ -7,51 +7,65 @@ description: Install AgentBox on this machine and help the user start a first bo
 
 AgentBox runs coding agents (Claude Code, Codex, OpenCode, Pi, OpenClaw) in isolated boxes. A box runs in Docker on this machine, on the user's own server or on a cloud provider.
 
-Follow these steps in order. If a step fails, stop and tell the user.
+Follow these steps in order. If a step fails, stop and show the user the error.
+
+Do not run `agentbox install` yourself. It is an interactive setup wizard and refuses to run without a terminal. The commands below do the same setup without prompts.
 
 ## 1. Check the machine
 
-AgentBox needs all three:
-
-- macOS or Linux
-- Docker Desktop or OrbStack, running. Check with `docker info`.
+- macOS or Linux.
 - Node 22.12 or newer. Check with `node -v`.
+- Docker Desktop or OrbStack, running. Check with `docker info`.
 
-If one is missing, tell the user which one and how to get it. Do not install Docker or Node yourself unless the user asks.
+If Node is missing or too old, tell the user how to get it and stop. If Docker is missing or not running, continue: AgentBox installs without it, but local boxes need it. Tell the user at the end of the install. Do not install Docker or Node yourself unless the user asks.
 
 ## 2. Install the CLI
-
-Install the package:
 
 ```bash
 npm -g i @madarco/agentbox
 ```
 
-Then run the setup:
+Check that it works with `agentbox --version`.
+
+If npm fails with `EACCES`, global packages go to a folder owned by root (common when Node came from the nodejs.org installer). Do not run `sudo` yourself: it asks for a password. Ask the user to run `sudo npm -g i @madarco/agentbox` in their own terminal, wait for them to say it is done, then continue.
+
+## 3. Install the menu bar app (macOS only)
+
+On a Mac, install the AgentBox menu bar app. It shows the user's boxes and opens them in one click:
 
 ```bash
-agentbox install
+agentbox install app
 ```
 
-`agentbox install` checks Docker and builds the box image. The build can take a few minutes. If it fails, show the user the error.
+It downloads the app into `/Applications`. Open it with `open -a AgentBox`. Skip this step on Linux.
 
-On a Mac, the user can install the menu bar app instead: https://github.com/madarco/agentbox/releases/latest
+## 4. Prepare the box image
 
-## 3. Start the first box
+Only when Docker is running. This downloads the box image (about 1 GB), so it can take a few minutes; give the command a long timeout:
 
-Tell the user AgentBox is installed, then start a box when they ask for one. The command opens the agent's session in a terminal, so if your shell is not interactive, give the user the command to run themselves. It runs from the user's project folder:
+```bash
+agentbox prepare --provider docker -y
+```
+
+## 5. Install the AgentBox skill
+
+This lets the user manage their boxes from Claude Code or Codex with `/agentbox`:
+
+```bash
+agentbox install --skills-only
+```
+
+## 6. Tell the user how to start
+
+Tell the user AgentBox is installed. If Docker was missing, say they need Docker Desktop or OrbStack for local boxes, then `agentbox prepare --provider docker`.
+
+A box opens the agent's session in a terminal, so the user starts it from their own terminal, in their project folder:
 
 ```bash
 agentbox claude
 ```
 
-`claude` starts Claude Code. Use `codex`, `opencode` or `pi` instead if the user works with that agent. `agentbox openclaw` is different: it starts a box that hosts the OpenClaw service and prints its URL. To start the box on a cloud provider instead of this machine, put the provider first:
-
-```bash
-agentbox hetzner claude
-```
-
-## 4. Tell the user what they can do next
+The first time, AgentBox asks a few setup questions in the terminal (cloud providers, local `https://<box>.localhost` URLs). `claude` starts Claude Code; `codex`, `opencode` and `pi` start the other agents. To run the box on a cloud provider, put the provider first, for example `agentbox hetzner claude`.
 
 Give the user these commands:
 

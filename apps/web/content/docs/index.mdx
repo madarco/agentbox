@@ -52,7 +52,9 @@ Read https://agent-box.sh/SKILL.md and install AgentBox
 ```
 
 The agent reads [SKILL.md](https://agent-box.sh/SKILL.md), checks Docker and
-Node, installs the CLI and runs `agentbox install`.
+Node, then installs the CLI, the menu-bar app on a Mac and the box image. It
+skips the `agentbox install` wizard, which needs a terminal: the first box you
+start from your terminal asks its few remaining questions.
 
 During `agentbox install` you'll be prompted to log in to any cloud providers you
 want to use (Vercel, Hetzner, DigitalOcean, Daytona, E2B) — this is **not** needed for the
