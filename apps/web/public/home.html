@@ -216,22 +216,24 @@ img { display: block; }
 header.top { position: relative; display: flex; align-items: center; justify-content: space-between; height: 56px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 13px; }
 .top .brand { display: flex; align-items: center; gap: 9px; font-weight: 600; }
 .top .mark, .top .mark svg { width: 18px; height: 18px; display: block; }
-.top nav { display: flex; gap: 26px; color: var(--muted); }
+.top nav { display: flex; gap: 26px; color: var(--muted); white-space: nowrap; }
 .top nav a:hover { color: var(--ink); }
 .top .src { color: var(--accent); }
 .top .src:hover { text-decoration: underline; }
 .top-ext { display: flex; align-items: center; gap: 16px; }
 .top .ver { color: var(--accent); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 11.5px; line-height: 1; white-space: nowrap; }
 .menu-btn { display: none; }
-@media (max-width: 720px) {
+/* the collapse point follows the nav's width: widen it when the nav grows */
+@media (max-width: 900px) {
   .menu-btn { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); cursor: pointer; }
   .menu-btn svg { width: 17px; height: 17px; }
   .menu-btn .i-close, header.top.open .i-open { display: none; }
   header.top.open .i-close { display: block; }
   .top nav { display: none; position: absolute; top: 56px; left: 0; right: 0; z-index: 40; flex-direction: column; gap: 0; background: var(--panel); border-bottom: 1px solid var(--line); box-shadow: 0 16px 28px -20px rgba(20, 24, 30, .5); }
   header.top.open nav { display: flex; }
-  .top nav a { padding: 13px 20px; color: var(--ink-2); border-top: 1px solid var(--line-2); }
+  .top nav a { padding: 13px 40px; color: var(--ink-2); border-top: 1px solid var(--line-2); }
 }
+@media (max-width: 640px) { .top nav a { padding-left: 20px; padding-right: 20px; } }
 
 /* ── hero ── */
 .hero { padding-top: 52px; padding-bottom: 56px; }
@@ -1169,6 +1171,7 @@ footer { border-top: none; }
       <a href="#box">box</a>
       <a href="#install">install</a>
       <a href="/docs">docs</a>
+      <a href="/bench">sandbox benchmarks</a>
     </nav>
     <div class="top-ext">
       <a class="ver" id="agbVer" href="https://www.npmjs.com/package/@madarco/agentbox" target="_blank" rel="noopener" hidden></a>
