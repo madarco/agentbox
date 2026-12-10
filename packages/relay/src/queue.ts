@@ -1186,6 +1186,91 @@ export function workerAlive(pid: number, jobId: string): boolean {
   return cmdline.split('\0').includes(jobId);
 }
 
+/** How long a cancelled worker gets to tear its sandbox down before it is killed. */
+export const CANCEL_GRACE_MS = 120_000;
+/** How long a cancel of a queued job watches for the loop having started it anyway. */
+const QUEUED_CANCEL_SETTLE_MS = 2_000;
+
+export interface CancelQueueJobDeps {
+  /** Injectable for tests; defaults to `process.kill`. */
+  kill?: (pid: number, signal: NodeJS.Signals) => void;
+  /** Injectable for tests; defaults to {@link workerAlive}. */
+  alive?: (pid: number, jobId: string) => boolean;
+  graceMs?: number;
+  pollMs?: number;
+}
+
+/**
+ * Cancel a create job (`POST /jobs/{id}/cancel`). A queued job is marked
+ * `cancelled`. A running one gets SIGTERM: the worker aborts the create, which
+ * destroys the sandbox it provisioned, and marks itself `cancelled`. A worker
+ * still running after the grace period is killed and the job marked here.
+ * Resolves with the final manifest; a terminal job is returned unchanged.
+ */
+export async function cancelQueueJob(
+  id: string,
+  deps: CancelQueueJobDeps = {},
+): Promise<QueueJob | null> {
+  const kill = deps.kill ?? ((pid, sig) => process.kill(pid, sig));
+  const alive = deps.alive ?? workerAlive;
+  const graceMs = deps.graceMs ?? CANCEL_GRACE_MS;
+  const pollMs = deps.pollMs ?? 500;
+  const job = await readJob(id);
+  if (!job || TERMINAL_STATUSES.includes(job.status)) return job;
+  const markCancelled = async (j: QueueJob): Promise<QueueJob> => {
+    const cancelled: QueueJob = {
+      ...j,
+      status: 'cancelled',
+      finishedAt: new Date().toISOString(),
+      reason: 'cancelled by user',
+    };
+    await writeJob(cancelled);
+    return cancelled;
+  };
+  let running = job;
+  if (job.status === 'queued') {
+    const cancelled = await markCancelled(job);
+    // The loop re-reads a job right before claiming it, but a cancel landing
+    // between that read and its `running` write is overwritten. Watch for that
+    // flip briefly and stop the worker it started instead.
+    const settleBy = Date.now() + QUEUED_CANCEL_SETTLE_MS;
+    let flipped: QueueJob | null = null;
+    while (Date.now() < settleBy) {
+      await new Promise((r) => setTimeout(r, pollMs));
+      const now = await readJob(id);
+      if (now?.status === 'running') {
+        flipped = now;
+        if (typeof now.pid === 'number') break;
+      }
+    }
+    if (!flipped) return cancelled;
+    running = (await readJob(id)) ?? flipped;
+  }
+  const pid = running.pid;
+  if (typeof pid !== 'number' || !alive(pid, id)) return markCancelled(running);
+  try {
+    kill(pid, 'SIGTERM');
+  } catch {
+    return markCancelled(running);
+  }
+  const deadline = Date.now() + graceMs;
+  for (;;) {
+    const now = await readJob(id);
+    if (!now) return null;
+    if (TERMINAL_STATUSES.includes(now.status)) return now;
+    if (!alive(pid, id)) return markCancelled(now);
+    if (Date.now() >= deadline) {
+      try {
+        kill(pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+      return markCancelled(now);
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
 /** Terminal job manifests older than this are swept so `queue list` and the
  *  scheduler don't accumulate unbounded done/failed/cancelled entries (they
  *  never gate concurrency, but they pollute listings and were never cleaned). */

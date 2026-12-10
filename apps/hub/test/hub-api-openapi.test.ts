@@ -59,6 +59,8 @@ const BORN_ON_CONTRACT = new Set(['iam', 'user', 'mcp', 'mcpClients']);
 
 /** Operations (`get /x`) of the other domains that are newer than the frozen document. */
 const ADDED_SINCE: readonly string[] = [
+  // Cancel a create job (destroy of a box that is still creating).
+  'post /jobs/{id}/cancel',
   // A box's agent refused its login at launch (credentials ls marks the account).
   'post /boxes/{id}/login-refused',
   'post /devices/{id}/confirm-owner',

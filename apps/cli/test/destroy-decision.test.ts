@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { decideDestroy, decideDestroyBatch, resolveDestroyExit } from '../src/commands/destroy.js';
+import {
+  decideDestroy,
+  decideDestroyBatch,
+  matchInFlightCreate,
+  resolveDestroyExit,
+} from '../src/commands/destroy.js';
 
 /**
  * The core safety invariant of `agentbox destroy` (which-hub, Step 5): this
@@ -89,5 +94,23 @@ describe('resolveDestroyExit', () => {
     expect(resolveDestroyExit(['destroyed', 'refused'], 3)).toBe(2);
     expect(resolveDestroyExit(['destroyed'], 3)).toBe(0);
     expect(resolveDestroyExit(['cancelled'], 5)).toBe(0);
+  });
+});
+
+describe('matchInFlightCreate', () => {
+  const jobs = [
+    { id: 'j-done', status: 'done', name: 'web' },
+    { id: 'j-run', status: 'running', name: 'web' },
+    { id: 'j-queued', status: 'queued', name: 'api' },
+    { id: 'j-failed', status: 'failed', name: 'old' },
+  ];
+  it('finds a running or queued create by box name or job id', () => {
+    expect(matchInFlightCreate(jobs, 'web')?.id).toBe('j-run');
+    expect(matchInFlightCreate(jobs, 'api')?.id).toBe('j-queued');
+    expect(matchInFlightCreate(jobs, 'j-queued')?.id).toBe('j-queued');
+  });
+  it('ignores a create that already finished', () => {
+    expect(matchInFlightCreate(jobs, 'old')).toBeUndefined();
+    expect(matchInFlightCreate(jobs, 'nope')).toBeUndefined();
   });
 });

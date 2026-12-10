@@ -15,7 +15,8 @@ import { Command } from 'commander';
 import { collect } from '../lib/collect.js';
 import { resolveBoxOrExit } from '../box-ref.js';
 import { isDockerProvider } from '@agentbox/core';
-import { withOwningHub } from '../control-plane/with-hub.js';
+import { withHubClient, withHubClientQuiet, withOwningHub } from '../control-plane/with-hub.js';
+import type { HubApiJob } from '../control-plane/hub-api-client.js';
 import { handleLifecycleError } from './_errors.js';
 
 interface DestroyOptions {
@@ -101,6 +102,55 @@ async function findOrphanContainer(ref: string | undefined): Promise<string | nu
   return null;
 }
 
+/** A create job still queued or running whose box would be named `ref`, or whose id is `ref`. */
+export function matchInFlightCreate(
+  jobs: readonly HubApiJob[],
+  ref: string,
+): HubApiJob | undefined {
+  return jobs.find(
+    (j) => (j.status === 'queued' || j.status === 'running') && (j.name === ref || j.id === ref),
+  );
+}
+
+/**
+ * A ref that matches no box record may be a box that is still being created: it
+ * has no record until the create finishes. Asks this machine's hub (whose queue
+ * runs the create). Read-only, like {@link findOrphanContainer}.
+ */
+async function findInFlightCreate(ref: string | undefined): Promise<HubApiJob | null> {
+  if (ref === undefined) return null;
+  const project = await findProjectRoot(process.cwd());
+  if (resolveBoxRef(ref, await readState(), project.root).kind !== 'none') return null;
+  const res = await withHubClientQuiet({ preferLocal: true }, (client) => client.listJobs());
+  if (!res.ok) return null;
+  return matchInFlightCreate(res.value, ref) ?? null;
+}
+
+/** Stop a create {@link findInFlightCreate} found, and reap what it left. */
+async function cancelInFlightCreate(job: HubApiJob): Promise<DestroyOutcome> {
+  const label = job.name ?? job.id;
+  const res = await withHubClient({ preferLocal: true }, (client) => client.cancelJob(job.id));
+  if (!res) return 'error';
+  if (res.status !== 'cancelled') {
+    log.error(
+      `the create of ${label} finished (${res.status}) before it could be cancelled; run \`agentbox destroy ${label}\` again`,
+    );
+    return 'error';
+  }
+  if (res.boxId && !res.boxDestroyed) {
+    log.error(`cancelled the create of ${label}, but its box ${res.boxId} was not destroyed`);
+    return 'error';
+  }
+  // A local docker create has no teardown of its own: it may have left a container.
+  // An empty provider is the project default, docker unless configured otherwise.
+  if (job.name && isDockerProvider(job.provider || 'docker')) {
+    const orphan = await findOrphanContainer(job.name);
+    if (orphan) return reapOrphanContainer(orphan);
+  }
+  process.stdout.write(`destroyed ${label} (create cancelled, job ${job.id})\n`);
+  return 'destroyed';
+}
+
 /** Remove a container {@link findOrphanContainer} already identified. */
 async function reapOrphanContainer(name: string): Promise<DestroyOutcome> {
   const rm = await execa('docker', ['rm', '-f', name], { reject: false });
@@ -153,10 +203,16 @@ export const destroyCommand = new Command('destroy')
       // containers before a later typo aborted the run — and before a `no` at the
       // prompt that could not undo them.
       const orphans: string[] = [];
+      const creating: HubApiJob[] = [];
       for (const ref of refs) {
         const orphan = await findOrphanContainer(ref);
         if (orphan) {
           if (!orphans.includes(orphan)) orphans.push(orphan);
+          continue;
+        }
+        const job = await findInFlightCreate(ref);
+        if (job) {
+          if (!creating.some((j) => j.id === job.id)) creating.push(job);
           continue;
         }
         // A ref that resolves to nothing exits here, BEFORE anything in the
@@ -181,18 +237,22 @@ export const destroyCommand = new Command('destroy')
         }
         eligible.push(box);
       }
-      if (eligible.length === 0 && orphans.length === 0) {
+      if (eligible.length === 0 && orphans.length === 0 && creating.length === 0) {
         process.exitCode = decideDestroyBatch(outcomes);
         return;
       }
 
       // ONE confirmation for the whole set — four boxes must not mean four prompts.
-      const total = eligible.length + orphans.length;
+      const total = eligible.length + orphans.length + creating.length;
       if (!opts.yes) {
         log.warn('Will also wipe the box volume and agent work-in-progress');
         const blocks = [
           ...eligible.map((b) => describeForDestroy(b, opts)),
           ...orphans.map((c) => `${c}\norphan container (no state record)`),
+          ...creating.map(
+            (j) =>
+              `${j.name ?? j.id}\nstill creating (job ${j.id}${j.provider ? `, ${j.provider}` : ''}): the create is stopped and what it provisioned is torn down`,
+          ),
         ];
         log.info(blocks.join('\n\n'));
         const ok = await confirm({
@@ -209,6 +269,7 @@ export const destroyCommand = new Command('destroy')
       // doing them before the slow path keeps a confirmed teardown from being
       // half-applied if a later hub call hangs.
       for (const container of orphans) outcomes.push(await reapOrphanContainer(container));
+      for (const job of creating) outcomes.push(await cancelInFlightCreate(job));
 
       // Sequential: each is a hub round trip plus local cleanup, and one failure
       // must not strand the boxes behind it.

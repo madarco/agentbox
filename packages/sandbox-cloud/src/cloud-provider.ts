@@ -27,6 +27,7 @@ import {
   UserFacingError,
 } from '@agentbox/core';
 import type {
+  LifecycleStep,
   AttachKind,
   AttachSpec,
   BoxRecord,
@@ -902,7 +903,13 @@ export function createCloudProvider(
 
     async create(reqRaw: CreateBoxRequest): Promise<CreatedBox> {
       const req = normalizeCreateRequest(backend, reqRaw);
-      const step = req.onStep ?? (() => {});
+      const cancelled = (): UserFacingError => new UserFacingError('create cancelled');
+      // A cancel is noticed at the next step; one that lands mid-step is handled
+      // by destroying the sandbox under it (below), which fails that step.
+      const step = (s: LifecycleStep): void => {
+        if (req.signal?.aborted) throw cancelled();
+        req.onStep?.(s);
+      };
       step('preflight');
       // Refuse a workspace that isn't there BEFORE provisioning. Every downstream
       // check treats a missing directory as "not a git repo" (detectGitRepos
@@ -1155,6 +1162,20 @@ export function createCloudProvider(
         } else {
           throw err;
         }
+      }
+
+      // From here a sandbox exists: a cancel destroys it at once, which also ends
+      // an exec blocked on it, and the rollback below waits for that teardown.
+      let aborting: Promise<void> | undefined;
+      const provisioned = handle;
+      const onAbort = (): void => {
+        aborting ??= backend.destroy(provisioned).catch(() => {});
+      };
+      req.signal?.addEventListener('abort', onAbort, { once: true });
+      if (req.signal?.aborted) {
+        onAbort();
+        await aborting;
+        throw cancelled();
       }
 
       // Surface the real provisioned resources when the backend reports them
@@ -1852,18 +1873,29 @@ export function createCloudProvider(
           },
           createdAt: new Date().toISOString(),
         };
+        // Past this point the box is registered: a later cancel destroys it as
+        // a box (the cancel route does), not as a half-built sandbox.
+        req.signal?.removeEventListener('abort', onAbort);
+        if (req.signal?.aborted) throw cancelled();
         await recordBox(record);
         return { record, imageBuilt: false, resync };
       } catch (err) {
+        req.signal?.removeEventListener('abort', onAbort);
         // Best-effort teardown of the half-provisioned sandbox so a failed
         // create doesn't leave the user paying for an inert box.
-        try {
-          await backend.destroy(handle);
-        } catch {
-          // The user is going to see the original error; suppressing this
-          // secondary failure keeps the message clean.
+        if (aborting) {
+          await aborting;
+        } else {
+          try {
+            await backend.destroy(handle);
+          } catch {
+            // The user is going to see the original error; suppressing this
+            // secondary failure keeps the message clean.
+          }
         }
         await rm(repoClonesDir(id), { recursive: true, force: true }).catch(() => {});
+        // A step that failed because the cancel destroyed its sandbox reports the cancel.
+        if (req.signal?.aborted) throw cancelled();
         throw err;
       }
     },

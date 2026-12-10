@@ -378,6 +378,12 @@ export interface CreateBoxRequest {
    * as failed, so a provider marks phases and never needs a try/catch for it.
    */
   onStep?: (step: LifecycleStep) => void;
+  /**
+   * Cancels the create (`POST /jobs/{id}/cancel`). A provider that honours it
+   * tears down whatever it already provisioned and throws; one that does not
+   * runs on, and the worker is killed after a grace period.
+   */
+  signal?: AbortSignal;
 }
 
 export interface CreatedBox {

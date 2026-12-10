@@ -7,10 +7,9 @@ import {
   loadQueue,
   loadQueueConfig,
   readJob,
-  writeJob,
-  type QueueJob,
   type QueueJobStatus,
 } from '@agentbox/relay';
+import { withHubClient } from '../control-plane/with-hub.js';
 import { resolveBoxOrExit } from '../box-ref.js';
 import { providerForBox } from '../provider/registry.js';
 import type { HubApiJob } from '../control-plane/hub-api-client.js';
@@ -146,32 +145,23 @@ const queueShowCommand = new Command('show')
   });
 
 const queueCancelCommand = new Command('cancel')
-  .description('Cancel a queued job; running jobs are NOT killed — use `agentbox destroy` instead')
+  .description(
+    'Cancel a create job: a queued one is dropped, a running one is stopped and what it provisioned is torn down',
+  )
   .argument('<id>', 'queue job id (from `agentbox queue list`)')
   .action(async (id: string) => {
     intro(`Cancelling queue job ${id}...`);
-    const job = await readJob(id);
-    if (!job) {
-      log.error(`no job with id ${id}`);
-      process.exit(1);
+    const res = await withHubClient({ preferLocal: true }, (client) => client.cancelJob(id));
+    if (!res) return; // withHubClient reported the error and set the exit code
+    if (res.status !== 'cancelled') {
+      outro(`job ${id} had already finished (${res.status})`);
+      return;
     }
-    if (job.status !== 'queued') {
-      log.error(
-        `job ${id} is ${job.status}; cancel only flips 'queued' → 'cancelled'.` +
-          (job.status === 'running'
-            ? ` Use 'agentbox destroy ${job.boxName || id}' to stop the box.`
-            : ''),
-      );
-      process.exit(1);
-    }
-    const cancelled: QueueJob = {
-      ...job,
-      status: 'cancelled',
-      finishedAt: new Date().toISOString(),
-      reason: 'cancelled by user',
-    };
-    await writeJob(cancelled);
-    outro(`job ${id} cancelled`);
+    outro(
+      res.boxId
+        ? `job ${id} cancelled; box ${res.boxId} ${res.boxDestroyed ? 'destroyed' : 'was NOT destroyed, run `agentbox destroy` on it'}`
+        : `job ${id} cancelled`,
+    );
   });
 
 const queueClearCommand = new Command('clear')

@@ -1,14 +1,23 @@
 // The create jobs: the local file queue's and, on a control box, the Store's.
 import { ownsQueueJob } from './box-scope';
 import { DEFAULT_TENANT_SCOPE, ownerStampOf } from '@agentbox/core';
-import { loadQueue, queueLogPath, readJob, writeQueueLoginCode } from '@agentbox/relay';
+import {
+  cancelQueueJob,
+  loadQueue,
+  queueLogPath,
+  readJob,
+  writeQueueLoginCode,
+} from '@agentbox/relay';
 import type { HubBackend, JobListItem } from '../../../lib/boxes/backend-types';
 import type { BoxBackendDeps } from './box-access';
 import { createJobTiming, queueJobTiming } from './job-timing';
 
 export function createJobsBackend({
   handle,
-}: Pick<BoxBackendDeps, 'handle'>): Pick<HubBackend, 'getJob' | 'listJobs' | 'submitLoginCode'> {
+}: Pick<BoxBackendDeps, 'handle'>): Pick<
+  HubBackend,
+  'getJob' | 'listJobs' | 'submitLoginCode' | 'cancelJob'
+> {
   return {
     async getJob(id, filter = DEFAULT_TENANT_SCOPE) {
       const job = await readJob(id);
@@ -107,6 +116,23 @@ export function createJobsBackend({
       }
       items.sort((a, b) => ((a.createdAt ?? '') < (b.createdAt ?? '') ? 1 : -1));
       return items;
+    },
+    async cancelJob(id, filter = DEFAULT_TENANT_SCOPE) {
+      const found = await readJob(id);
+      if (!found || !ownsQueueJob(found, filter) || found.kind === 'prepare') {
+        const cp = await handle.store.getCreateJob?.(id, filter).catch(() => null);
+        if (cp) {
+          return {
+            ok: false,
+            code: 'conflict',
+            error: `job ${id} is a control-plane create; it cannot be cancelled yet`,
+          };
+        }
+        return null;
+      }
+      const after = await cancelQueueJob(id);
+      if (!after) return null;
+      return { ok: true, status: after.status, ...(after.boxId ? { boxId: after.boxId } : {}) };
     },
     async submitLoginCode(id, code, filter = DEFAULT_TENANT_SCOPE) {
       const found = await readJob(id);

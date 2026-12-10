@@ -85,12 +85,12 @@ For the full key reference and config precedence, see [configuration](/docs/conf
 
 ## Manage the queue
 
-`agentbox queue` inspects and manages background `-i` jobs: `queue list` shows queued + running jobs, `queue show <id>` dumps the manifest and tails the log, `queue cancel <id>` cancels a _queued_ job, `queue clear` sweeps terminal-state manifests, and `queue wait-for <event>` blocks until a queue/box event fires (the scripting gate). See [CLI commands](/docs/cli) for all flags.
+`agentbox queue` inspects and manages background `-i` jobs: `queue list` shows queued + running jobs, `queue show <id>` dumps the manifest and tails the log, `queue cancel <id>` cancels a job (a running create is stopped and what it built is torn down), `queue clear` sweeps terminal-state manifests, and `queue wait-for <event>` blocks until a queue/box event fires (the scripting gate). See [CLI commands](/docs/cli) for all flags.
 
 ```bash
 agentbox queue list            # active jobs (queued + running)
 agentbox queue show <id>       # manifest + tail the job log
-agentbox queue cancel <id>     # cancel a *queued* job (not a running one)
+agentbox queue cancel <id>     # cancel a job, queued or still creating
 ```
 
 `queue list` prints one row per job and a footer with the live cap:
@@ -108,7 +108,7 @@ queue.maxConcurrent = 5 (queue.enabled=true)
 `queue wait-for <event>` blocks on queue and box _lifecycle_ transitions (`empty-queue`, `box-running`/`box-paused`/`box-stopped`, `job-done`, …) — useful to settle a whole batch. See [CLI commands](/docs/cli) for the full event list and flags. For driving a single agent's turn, reach for `agent wait-for` below — that's the primary orchestration gate.
 
 <Callout type="warn" title="CANCEL VS DESTROY">
-`queue cancel` only stops jobs still in `queued`. A **running** job keeps going — stop it by destroying its box with `agentbox destroy <box>` (the error message tells you the box name).
+`queue cancel` drops a queued job. A **running** create is stopped: the worker tears down the sandbox it had provisioned, and a box it had already registered is destroyed. `agentbox destroy <name>` does the same for a box that is still being created. Once the create has finished, the job is done and `agentbox destroy <box>` removes the box as usual.
 </Callout>
 
 ## Orchestrate boxes from an agent

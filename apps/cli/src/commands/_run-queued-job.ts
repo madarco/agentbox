@@ -73,6 +73,7 @@ import {
   classifyLifecycleError,
   createStepClock,
   ownerStampOf,
+  UserFacingError,
   type LifecycleStep,
   type StepClock,
 } from '@agentbox/core';
@@ -225,6 +226,22 @@ async function ensureClaudeLoginFresh(args: {
   }
 }
 
+/** End a cancelled worker that has nothing to tear down (a local docker create). */
+async function exitCancelled(id: string, log: ReturnType<typeof openCommandLog>): Promise<void> {
+  log.write('cancel requested: stopping the create');
+  const cur = await readJob(id).catch(() => null);
+  if (cur) {
+    await writeJob({
+      ...cur,
+      status: 'cancelled',
+      finishedAt: new Date().toISOString(),
+      reason: 'cancelled by user',
+    }).catch(() => {});
+  }
+  log.close();
+  process.exit(130);
+}
+
 export const runQueuedJobCommand = new Command('_run-queued-job')
   .description('internal: run a queued background agent job (do not invoke directly)')
   .argument('<id>', 'queue job id (from ~/.agentbox/queue/<id>.json)')
@@ -243,6 +260,8 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
       log.write(`activity ledger unavailable: ${e instanceof Error ? e.message : String(e)}`),
     );
     let job: QueueJob | null = null;
+    // `POST /jobs/{id}/cancel` sends SIGTERM (relay `cancelQueueJob`).
+    const cancel = new AbortController();
     // Step timing for the job (docs/sandbox-benchmark-plan.md, Phase 1): the
     // provider marks its phases through `onStep`, this worker its own.
     const clock = createStepClock({ onLog: (line) => log.write(line) });
@@ -270,11 +289,27 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
       // box and must take the provider path (runCloudJob → the remote engine), not
       // the local `createBox` in runDockerJob.
       const providerSpec = resolveCreateProviderSpec(job.providerName, job.createOpts.remoteHost);
+      // `on`, not `once`: execa's signal-exit hook re-raises SIGTERM when it
+      // finds no other listener, and a spent `once` listener counts as none,
+      // so the worker died mid-teardown and leaked the sandbox.
       if (providerNameOf(providerSpec) === 'docker') {
+        // A local docker create has no teardown path of its own: a cancel ends
+        // the worker, and `destroy` reaps the container it may have left.
+        process.on('SIGTERM', () => {
+          if (cancel.signal.aborted) return;
+          cancel.abort();
+          void exitCancelled(id, log);
+        });
         await runDockerJob(job, log, onBoxCreated, clock);
       } else {
-        await runCloudJob(job, log, onBoxCreated, clock);
+        process.on('SIGTERM', () => {
+          if (cancel.signal.aborted) return;
+          log.write('cancel requested: tearing down what the create provisioned');
+          cancel.abort();
+        });
+        await runCloudJob(job, log, onBoxCreated, clock, cancel.signal);
       }
+      if (cancel.signal.aborted) throw new UserFacingError('create cancelled');
       clock.end(true);
       const readyAt = new Date().toISOString();
       if (job.boxId) await recordBoxReady(job.boxId, readyAt).catch(() => {});
@@ -309,9 +344,13 @@ export const runQueuedJobCommand = new Command('_run-queued-job')
           const persisted = await readJob(id);
           const failed: QueueJob = {
             ...job,
-            status: 'failed',
+            status: cancel.signal.aborted ? 'cancelled' : 'failed',
             finishedAt: new Date().toISOString(),
-            reason: err instanceof Error ? err.message : String(err),
+            reason: cancel.signal.aborted
+              ? 'cancelled by user'
+              : err instanceof Error
+                ? err.message
+                : String(err),
             errorCategory,
             exitCode: 1,
             login: persisted?.login,
@@ -677,6 +716,7 @@ async function runCloudJob(
   log: ReturnType<typeof openCommandLog>,
   onBoxCreated: (boxId: string) => void,
   clock: StepClock,
+  signal: AbortSignal,
 ): Promise<void> {
   const step = (s: LifecycleStep): void => clock.begin(s);
   const opts = job.createOpts;
@@ -780,6 +820,7 @@ async function runCloudJob(
     projectRoot,
     onLog: (line) => log.write(line),
     onStep: step,
+    signal,
     // Size / location / inbound: prefer the values the foreground `create`
     // resolved (createOpts) over config, so a `create --size/--location/--inbound`
     // routed through the queue isn't silently re-sized from config.
@@ -800,6 +841,12 @@ async function runCloudJob(
     },
   });
   log.write(`box created: ${result.record.id}`);
+  // Cancelled as the create finished: record the box (the cancel route destroys
+  // it by id) and start no session in it.
+  if (signal.aborted) {
+    onBoxCreated(result.record.id);
+    throw new UserFacingError('create cancelled');
+  }
 
   // Record boxId before the session starts so a crash mid-launch is still
   // attributable to a box and the working-agent gate can join it to its box.
