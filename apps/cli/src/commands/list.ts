@@ -796,9 +796,12 @@ function staleNote(listing: HubListing): string {
   if (listing.reason === 'no-token') {
     return '\ncontrol box configured but no API key — hub boxes not shown. Run `agentbox hub login`, or set AGENTBOX_HUB_API_KEY.';
   }
+  // Name the hub: with a control box, `ls` shows two, and an unnamed note under
+  // one read as this Mac's hub being down.
+  const which = listing.hub.mode === 'remote' ? 'control box' : "this Mac's hub";
   return listing.fetchedAt !== undefined
-    ? `\nhub unreachable — showing boxes as of ${cacheAge(listing.fetchedAt)}`
-    : '\nhub unreachable — no cached boxes to show';
+    ? `\n${which} unreachable — showing its boxes as of ${cacheAge(listing.fetchedAt)}`
+    : `\n${which} unreachable — no cached boxes to show`;
 }
 
 /** The listing the last {@link buildListText} rendered, for the exit code. */
