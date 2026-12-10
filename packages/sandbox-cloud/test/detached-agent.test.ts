@@ -4,6 +4,7 @@ import {
   startDetachedCloudAgent,
   verifyAgentSessionStaysUp,
   type SessionProbeExec,
+  AgentAuthError,
 } from '../src/detached-agent.js';
 
 // A live, authenticated pane — verifyDetachedSession sees the session and no
@@ -321,9 +322,14 @@ describe('verifyAgentSessionStaysUp (the docker path runs it over docker exec)',
     }));
     const err = await verifyAgentSessionStaysUp(exec, 'b1', 'claude', 'claude', {
       windowMs: 0,
+      account: 'second',
     }).catch((e: unknown) => e);
-    expect(String(err)).toMatch(/credentials were rejected.*agentbox credentials renew claude/s);
+    expect(String(err)).toMatch(
+      /account 'second' is expired.*agentbox credentials renew claude second.*credentials switch b1 claude/s,
+    );
     expect(String(err)).not.toMatch(/first turn/);
+    expect(err).toBeInstanceOf(AgentAuthError);
+    expect(err).toMatchObject({ agent: 'claude', account: 'second' });
   });
 
   it('scanAuth: false keeps only the stay-up check', async () => {

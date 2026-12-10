@@ -2,6 +2,7 @@
 // twin of `restoreAgentSessions({restoreOnly, force})` in apps/cli, which the
 // hub cannot import. Used after an account switch (hub settings 3c), when the
 // running session holds the old account's env.
+import { reportLoginRefused } from './login-refused';
 import { loadEffectiveConfig } from '@agentbox/config';
 import { isDefaultAccount, type BoxRecord, type Provider } from '@agentbox/core';
 import { loadAgentCliModule } from '@agentbox/agent-modules';
@@ -94,5 +95,10 @@ export async function restartBoxAgent(
     });
     return;
   }
-  await startDetachedCloudAgent({ provider, box, binary: agent, sessionName, extraArgs: args });
+  try {
+    await startDetachedCloudAgent({ provider, box, binary: agent, sessionName, extraArgs: args });
+  } catch (err) {
+    await reportLoginRefused(err, box);
+    throw err;
+  }
 }

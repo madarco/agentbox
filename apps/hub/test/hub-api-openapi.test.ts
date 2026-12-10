@@ -61,6 +61,8 @@ const BORN_ON_CONTRACT = new Set(['iam', 'user', 'mcp', 'mcpClients']);
 const ADDED_SINCE: readonly string[] = [
   // Cancel a create job (destroy of a box that is still creating).
   'post /jobs/{id}/cancel',
+  // A box's agent refused its login at launch (credentials ls marks the account).
+  'post /boxes/{id}/login-refused',
   'post /devices/{id}/confirm-owner',
   'get /folders',
   'get /projects/{id}',
@@ -113,7 +115,12 @@ const FIELDS_ADDED_SINCE: Record<string, Json> = {
     // A running vz box's memory (vz-memory-plan Phase 1).
     memory: {
       type: 'object',
-      properties: { usedMiB: { type: 'number' }, sizeMiB: { type: 'number' } },
+      properties: {
+        usedMiB: { type: 'number' },
+        sizeMiB: { type: 'number' },
+        // The guest's own use, from its resource samples.
+        guestUsedMiB: { type: 'number' },
+      },
       required: ['sizeMiB', 'usedMiB'],
     },
     // Multi-repo boxes (multi-repo-plan Phase 7): present only with 2+ repos.

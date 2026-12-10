@@ -1107,7 +1107,11 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
             box: e.boxName ?? e.boxId,
             ...(e.alive
               ? { kind: 'ok' as const }
-              : { kind: 'fail' as const, error: 'credentials-dead', source: 'box' as const }),
+              : {
+                  kind: 'fail' as const,
+                  error: e.error ?? 'credentials-dead',
+                  source: 'box' as const,
+                }),
             ts: e.ts,
           },
           DEFAULT_TENANT_SCOPE,

@@ -37,6 +37,7 @@ export {
   startDetachedSession,
   verifyAgentSessionStaysUp,
   verifyDetachedSession,
+  AgentAuthError,
   type SessionProbeExec,
   type StartDetachedCloudAgentArgs,
   type VerifySessionOpts,

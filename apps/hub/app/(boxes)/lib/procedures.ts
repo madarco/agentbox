@@ -4,6 +4,7 @@
 // Inputs arrive as sent (see packages/hub-api/src/boxes.ts): `input.ts` checks a
 // body where the route always did, between its other refusals, so the first
 // answer of a request with several problems never changes.
+import { recordLoginRefused } from './login-refused';
 import { PEER_LOOPBACK_HEADER } from '@/lib/peer';
 import {
   apiError,
@@ -487,6 +488,18 @@ export const boxesRouter = hub.boxes.router({
     const res = await (await backendForBox(context, id)).rename(id, displayName);
     if (!res.ok) throw refusal(res.error);
     return { ok: true as const };
+  }),
+
+  loginRefused: write.boxes.loginRefused.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    const body = input.body as { agent?: unknown } | null | undefined;
+    if (typeof body?.agent !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(body.agent)) {
+      throw apiError('invalid_request', 'body must be {"agent": "<agent id>"}');
+    }
+    const { boxes } = await stateFor(context);
+    const box = boxes.find((b) => b.id === id);
+    if (!box) throw apiError('not_found', `box not found: ${id}`);
+    return { recorded: await recordLoginRefused(box, body.agent) };
   }),
 
   account: memberProcedure.boxes.account.handler(async ({ context, input }) => {

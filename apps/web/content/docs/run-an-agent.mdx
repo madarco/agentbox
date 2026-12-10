@@ -201,7 +201,7 @@ refused (Claude's "Login expired · Please run /login" after another box's
 renewal signed it out, or a revoked setup token or API key) and has not had a
 real reply since, nor has the stored login been renewed. Each box counts on its
 own: another box working on the same account does not clear it, and the status
-names the box that is still failing. It reads `at limit` when a
+names the box that is still failing. A box created on an expired login fails its create with the account's name and the commands to fix it (`agentbox credentials renew claude work`, or `credentials switch <box> claude <account>`), and marks the account expired at once, before any turn. It reads `at limit` when a
 plan window is full, and `expiring` for a setup token in the last 30 days of its
 year. An expired login comes back with one command:
 
