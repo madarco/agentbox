@@ -63,20 +63,14 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
   // Pointer and grab offset.
   const drag = useRef<{
     id: string;
-    el: HTMLElement;
-    pointerId: number;
+    off: AbortController;
     x: number;
     y: number;
     gx: number;
     gy: number;
   } | null>(null);
   const row = useRef<HTMLDivElement>(null);
-  const press = useRef<{
-    timer: ReturnType<typeof setTimeout>;
-    off: AbortController;
-    x: number;
-    y: number;
-  } | null>(null);
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; off: AbortController } | null>(null);
   // Skip the long-press click.
   const swallowClick = useRef(false);
 
@@ -110,7 +104,7 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
     drag.current = null;
     setDragging(null);
     if (!d) return;
-    if (d.el.hasPointerCapture(d.pointerId)) d.el.releasePointerCapture(d.pointerId);
+    d.off.abort();
     // Glide into the outline.
     const el = bodyOf(d.id);
     if (el) {
@@ -169,7 +163,25 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
     }
     places.current = next;
     float();
+    onDragMove.current = dragMove;
   });
+
+  const dragMove = (x: number, y: number): void => {
+    const d = drag.current;
+    if (!d) return;
+    d.x = x;
+    d.y = y;
+    float();
+    const over = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-app-id]');
+    const target = over?.dataset['appId'];
+    if (!over || !target || target === d.id || !row.current?.contains(over)) return;
+    // Past the middle: go after.
+    const r = over.getBoundingClientRect();
+    const next = moveApp(ids, d.id, target, x > r.left + r.width / 2);
+    if (next.join('\n') !== ids.join('\n')) saveAppLayout({ ...layout, order: next });
+  };
+  // Latest, for window.
+  const onDragMove = useRef(dragMove);
 
   const startDrag = (
     el: HTMLElement,
@@ -178,14 +190,24 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
     x: number,
     y: number,
   ): void => {
-    try {
-      el.setPointerCapture(pointerId);
-    } catch {
-      // pointer already gone
-      return;
-    }
+    // Slots move; window stays.
+    const off = new AbortController();
+    const listen = { signal: off.signal };
+    const mine = (e: globalThis.PointerEvent): boolean => e.pointerId === pointerId;
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (mine(e)) onDragMove.current(e.clientX, e.clientY);
+      },
+      listen,
+    );
+    const end = (e: globalThis.PointerEvent): void => {
+      if (mine(e)) endDrag();
+    };
+    window.addEventListener('pointerup', end, listen);
+    window.addEventListener('pointercancel', end, listen);
     const r = el.getBoundingClientRect();
-    drag.current = { id, el, pointerId, x, y, gx: x - r.left, gy: y - r.top };
+    drag.current = { id, off, x, y, gx: x - r.left, gy: y - r.top };
     setSettling(null);
     setDragging(id);
   };
@@ -204,12 +226,17 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
     const listen = { capture: true, signal: off.signal };
     window.addEventListener('pointerup', cancelPress, listen);
     window.addEventListener('pointercancel', cancelPress, listen);
+    const { clientX: x0, clientY: y0 } = e;
+    window.addEventListener(
+      'pointermove',
+      (ev) => {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > PRESS_SLOP_PX) cancelPress();
+      },
+      listen,
+    );
     press.current = {
       off,
-      x: e.clientX,
-      y: e.clientY,
       timer: setTimeout(() => {
-        const at = press.current ?? { x: e.clientX, y: e.clientY };
         cancelPress();
         swallowClick.current = true;
         // The click fires first.
@@ -222,32 +249,9 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
         window.addEventListener('pointerup', clear, once);
         window.addEventListener('pointercancel', clear, once);
         setEditing(true);
-        startDrag(el, pointerId, id, at.x, at.y);
+        startDrag(el, pointerId, id, x0, y0);
       }, LONG_PRESS_MS),
     };
-  };
-
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>, id: string): void => {
-    const held = press.current;
-    if (held && Math.hypot(e.clientX - held.x, e.clientY - held.y) > PRESS_SLOP_PX) cancelPress();
-    if (dragging !== id || !drag.current) return;
-    drag.current.x = e.clientX;
-    drag.current.y = e.clientY;
-    float();
-    const over = document
-      .elementFromPoint(e.clientX, e.clientY)
-      ?.closest<HTMLElement>('[data-app-id]');
-    const target = over?.dataset['appId'];
-    if (!over || !target || target === id || !row.current?.contains(over)) return;
-    // Past the middle: go after.
-    const r = over.getBoundingClientRect();
-    const next = moveApp(ids, id, target, e.clientX > r.left + r.width / 2);
-    if (next.join('\n') !== ids.join('\n')) saveAppLayout({ ...layout, order: next });
-  };
-
-  const onPointerEnd = (): void => {
-    cancelPress();
-    if (dragging !== null) endDrag();
   };
 
   const onClickCapture = (e: MouseEvent<HTMLDivElement>): void => {
@@ -303,9 +307,6 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
             dragging === item.id && 'z-10 cursor-grabbing',
           )}
           onPointerDown={(e) => onPointerDown(e, item.id)}
-          onPointerMove={(e) => onPointerMove(e, item.id)}
-          onPointerUp={onPointerEnd}
-          onPointerCancel={onPointerEnd}
           onPointerLeave={cancelPress}
           onClickCapture={onClickCapture}
           onKeyDown={(e) => onKeyDown(e, item.id)}
@@ -354,7 +355,7 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
       ) : null}
       <Popover
         side={menuSide}
-        className="overflow-y-auto"
+        fit
         trigger={(open, toggle) => (
           <Button
             variant="ghost"
