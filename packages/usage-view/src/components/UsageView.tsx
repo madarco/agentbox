@@ -295,7 +295,7 @@ function Header({
         <div>
           {v.share && v.name ? (
             <h1 className="share-name">
-              {v.name}&rsquo;s <em>coding agents</em>
+              {v.name}&rsquo;s <em>coding sessions</em>
             </h1>
           ) : (
             <h1>
@@ -449,7 +449,7 @@ function Hero({ v }: { v: View }): ReactElement {
       ? 'No agent work in this window yet.'
       : h.parallelHours <= 0
         ? 'One box at a time so far: run two or more side by side to see the multiplier.'
-        : `Up to ${h.peakAtOnce} boxes at once.`;
+        : `${nf(h.boxes)} ${h.boxes === 1 ? 'box' : 'boxes'}, up to ${h.peakAtOnce} at once.`;
   return (
     <section className="hero">
       <div className="hero-main">
@@ -569,7 +569,9 @@ function Kpis({ v }: { v: View }): ReactElement {
         </div>
         <div className="v">
           {k.peak.value}
-          <small>peak</small>
+          <small>
+            peak · {nf(v.hero.boxes)} {v.hero.boxes === 1 ? 'box' : 'boxes'} used
+          </small>
         </div>
         <div className="meta">
           <Delta value={k.peak.delta} />

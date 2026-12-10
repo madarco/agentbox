@@ -62,9 +62,32 @@ export function periodText(share: UsageShare): string {
   return rangeText(share);
 }
 
-/** "madarco's coding agents · November 2026", or "Coding agents · November 2026" without a name. */
+/** "madarco's coding sessions", or "Coding sessions" without a name. */
+export const sessionsTitle = (share: UsageShare): string =>
+  share.name ? `${share.name}'s coding sessions` : 'Coding sessions';
+
+/** "madarco's coding sessions · November 2026". */
 export const shareTitle = (share: UsageShare): string =>
-  `${share.name ? `${share.name}'s coding agents` : 'Coding agents'} · ${periodText(share)}`;
+  `${sessionsTitle(share)} · ${periodText(share)}`;
+
+/** "42 boxes", "1 box". */
+export const boxesText = (n: number): string => plural(n, 'box', 'boxes');
+
+/** "09:30" from hours since midnight. */
+export const hm = (h: number): string => {
+  const m = Math.round((((h % 24) + 24) % 24) * 60);
+  return `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+};
+
+const usd0 = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+});
+const usd2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+/** $1,240 / $3.50: cents only under $100. */
+export const usdText = (v: number): string => (v >= 100 ? usd0 : usd2).format(v);
 
 /** The multiplier counts only the time with 2+ agents running; 0 when they never overlapped. */
 export const hasSpeedup = (share: UsageShare): boolean => share.hero.speedup >= MIN_SPEEDUP;
@@ -84,7 +107,7 @@ export const savedText = (share: UsageShare): string =>
  */
 export function shareMeta(share: UsageShare): { title: string; description: string } {
   const h = share.hero;
-  const peak = `${plural(h.peakAtOnce, 'agent')} running at the same time (peak)`;
+  const peak = `${boxesText(h.boxes)}, up to ${num(h.peakAtOnce)} running at the same time`;
   const work =
     `${plural(h.agentHours, 'hour')} of agent work in ${plural(h.wallHours, 'hour')}` +
     (hasSpeedup(share) ? `, ${speedup(h.speedup)} ${SPEEDUP_LABEL}` : '') +

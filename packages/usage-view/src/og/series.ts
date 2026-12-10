@@ -1,4 +1,4 @@
-import { AGENT_IDS, decodeDaily } from '../index.js';
+import { AGENT_IDS, decodeDaily, overlapProfile } from '../index.js';
 import type { AgentId, UsageShare } from '../index.js';
 
 /** At most this many bars: a long window is grouped into buckets of whole days. */
@@ -22,6 +22,8 @@ export interface Bar {
   hours: number[];
   /** Hours with at least one agent busy: `hours[k] / wall` is agent k's share of the boxes at once. */
   wall: number;
+  /** USD the bucket's tokens would cost at API prices (0 on a share without cost). */
+  spend: number;
 }
 
 export interface DailySeries {
@@ -32,6 +34,8 @@ export interface DailySeries {
   agents: AgentId[];
   maxPeak: number;
   maxHours: number;
+  /** The most any bar would cost at API prices; 0 without cost. */
+  maxSpend: number;
   /** The date of the day with the most agents at once, or null with no activity. */
   peakDay: string | null;
   /** The slot of `peakDay`'s bar (the one highlighted), or -1. */
@@ -54,6 +58,8 @@ const worked = (d: { peak: number; agentHours: number }): boolean => d.peak > 0 
  */
 export function dailySeries(share: UsageShare): DailySeries {
   const all = decodeDaily(share.daily).filter((d) => d.date <= share.range.today);
+  // The cost follows the daily columns day for day, and `all` keeps their order.
+  const spendOf = (i: number): number => share.cost?.daily[i] ?? 0;
   const first = all.findIndex(worked);
   const last = all.length - 1 - [...all].reverse().findIndex(worked);
   const days = first < 0 ? [] : all.slice(first, last + 1);
@@ -82,10 +88,13 @@ export function dailySeries(share: UsageShare): DailySeries {
   // Buckets end on the newest day, so a short remainder is the oldest bar, not today's.
   const head = days.length % bucketDays || bucketDays;
   for (let i = 0; i < days.length; i = i === 0 ? head : i + bucketDays) {
-    const bar: Bar = { peak: 0, hours: agents.map(() => 0), wall: 0 };
-    for (const d of days.slice(i, i === 0 ? head : i + bucketDays)) {
+    const bar: Bar = { peak: 0, hours: agents.map(() => 0), wall: 0, spend: 0 };
+    const end = i === 0 ? head : i + bucketDays;
+    for (let j = i; j < end && j < days.length; j++) {
+      const d = days[j]!;
       bar.peak = Math.max(bar.peak, d.peak);
       bar.wall += d.wallHours;
+      bar.spend += spendOf(first + j);
       if (d.peak > peakBest) {
         peakBest = d.peak;
         peakDay = d.date;
@@ -105,6 +114,7 @@ export function dailySeries(share: UsageShare): DailySeries {
     agents,
     maxPeak: Math.max(0, ...bars.map((b) => b.peak)),
     maxHours: Math.max(0, ...bars.map((b) => b.hours.reduce((a, v) => a + v, 0))),
+    maxSpend: Math.max(0, ...bars.map((b) => b.spend)),
     peakDay,
     peakIndex: peakBar,
     days: days.length,
@@ -146,4 +156,44 @@ export function chartLayout(
 export function barWidth(step: number): number {
   const gap = step > 8 ? Math.min(16, Math.max(2, step * 0.16)) : step > 3 ? 1 : 0;
   return Math.max(1, step - gap);
+}
+
+/** One day's boxes at once as a step function, in hours since that day's midnight. */
+export interface DayProfile {
+  date: string;
+  steps: { start: number; end: number; n: number }[];
+  peak: number;
+  /** When the peak was first reached and last held. */
+  peakStart: number;
+  peakEnd: number;
+  /** The whole hours the chart spans. */
+  from: number;
+  to: number;
+}
+
+/**
+ * A Today share's day, from its Gantt lanes: the time-of-day chart the page draws.
+ * Null for a longer window or a day with no lanes. A share keeps the day's busiest
+ * lanes only, so on a very busy day its peak can read below the hero's.
+ */
+export function dayProfile(share: UsageShare): DayProfile | null {
+  if (share.range.id !== '1d') return null;
+  const g = share.gantt.find((d) => d.date === share.range.today) ?? share.gantt.at(-1);
+  if (!g) return null;
+  const steps = overlapProfile(
+    g.lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end }))),
+  );
+  if (steps.length === 0) return null;
+  const peak = Math.max(...steps.map((p) => p.n));
+  const at = steps.filter((p) => p.n === peak);
+  const from = Math.floor(steps[0]!.start);
+  return {
+    date: g.date,
+    steps,
+    peak,
+    peakStart: at[0]!.start,
+    peakEnd: at[at.length - 1]!.end,
+    from,
+    to: Math.max(from + 1, Math.ceil(steps[steps.length - 1]!.end)),
+  };
 }
