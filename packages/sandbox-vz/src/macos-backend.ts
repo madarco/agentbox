@@ -46,6 +46,7 @@ import {
   xcodeShare,
   type XcodeLicence,
 } from './macos-xcode.js';
+import { macosCleanScript } from './macos-clean.js';
 import { vzBoxDir, vzBoxesDir, vzHome } from './paths.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { writeVmConfig } from './vm-config.js';
@@ -141,8 +142,14 @@ export interface VzMacosBackendOptions {
   writeSeed?: (isoPath: string, files: MacosSeedFiles) => Promise<void>;
   /** `box.vzMacosXcode` from the GLOBAL config (a project config must not share host folders). */
   configuredXcode?: () => Promise<string | undefined>;
+  /** `box.vzMacosClean` from the GLOBAL config. */
+  configuredClean?: () => Promise<boolean>;
   /** This Mac's Xcode licence acceptance. */
   hostXcodeLicence?: () => Promise<XcodeLicence>;
+}
+
+async function globalCleanSetting(): Promise<boolean> {
+  return (await loadGlobalConfigValues()).box?.vzMacosClean === true;
 }
 
 async function globalXcodeSetting(): Promise<string | undefined> {
@@ -153,6 +160,7 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
   const deps = options.deps ?? defaultVzDeps();
   const writeSeed = options.writeSeed ?? writeMacosSeedIso;
   const configuredXcode = options.configuredXcode ?? globalXcodeSetting;
+  const configuredClean = options.configuredClean ?? globalCleanSetting;
   const hostXcodeLicence = options.hostXcodeLicence ?? readHostXcodeLicence;
   const inner = makeVzBackend({ deps, idPrefix: VZ_MACOS_ID_PREFIX });
   const boxDir = (id: string): string => vzBoxDir(id, deps.home());
@@ -215,6 +223,22 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
       log(`vz-macos: could not set noVNC to the box's VNC password (${novnc.stderr.trim()})`);
     }
     await setupXcode(id, log);
+    await applyClean(id, log);
+  }
+
+  /** `box.vzMacosClean`, recorded on the box at create: no Node on the PATH, no instructions. */
+  async function applyClean(id: string, log: (l: string) => void): Promise<void> {
+    const meta = await readFile(join(boxDir(id), BOX_META), 'utf8')
+      .then((t) => JSON.parse(t) as { clean?: boolean })
+      .catch(() => ({}) as { clean?: boolean });
+    if (!meta.clean) return;
+    const r = await inner.exec({ sandboxId: id }, macosCleanScript(), { attemptTimeoutMs: 30_000 });
+    if (r.exitCode !== 0) {
+      throw new Error(
+        `vz-macos: could not make box ${id} clean (exit ${String(r.exitCode)}): ${(r.stderr || r.stdout).trim().slice(-400)}`,
+      );
+    }
+    log('vz-macos: clean box (no Node on the PATH, no AgentBox instructions)');
   }
 
   /** Mount and select the shared Xcode, if the box has one. Best effort: the box works without it. */
@@ -277,6 +301,7 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
       const base = resolveMacosBase(req, currentMacosBase(readMacosPreparedState(deps.home())));
       const { cpus, memoryGB } = parseVzMacosSize(req.size);
       const hostXcode = resolveHostXcode(await configuredXcode());
+      const clean = await configuredClean();
       const id = newSandboxId(VZ_MACOS_ID_PREFIX);
       const dir = boxDir(id);
       const t0 = Date.now();
@@ -286,7 +311,7 @@ export function makeVzMacosBackend(options: VzMacosBackendOptions = {}): CloudBa
       try {
         await writeFile(
           join(dir, BOX_META),
-          `${JSON.stringify({ name: req.name, base: base.description, kind: 'macos', ...(hostXcode ? { xcode: hostXcode } : {}), createdAt: new Date().toISOString() })}\n`,
+          `${JSON.stringify({ name: req.name, base: base.description, kind: 'macos', ...(hostXcode ? { xcode: hostXcode } : {}), ...(clean ? { clean: true } : {}), createdAt: new Date().toISOString() })}\n`,
           { mode: 0o600 },
         );
         const from = macosPaths(base.dir);

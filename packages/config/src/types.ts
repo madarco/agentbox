@@ -213,6 +213,7 @@ export interface UserConfig {
     daytonaVmBaseImage?: string;
     hetznerLocation?: string;
     vzMacosXcode?: string;
+    vzMacosClean?: boolean;
     digitaloceanRegion?: string;
     digitaloceanProject?: string;
     remoteDockerHost?: string;
@@ -540,6 +541,7 @@ export interface EffectiveConfig {
     daytonaVmBaseImage: string;
     hetznerLocation: string;
     vzMacosXcode: string;
+    vzMacosClean: boolean;
     digitaloceanRegion: string;
     digitaloceanProject: string;
     remoteDockerHost: string;
@@ -796,6 +798,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     daytonaVmBaseImage: '',
     hetznerLocation: 'nbg1',
     vzMacosXcode: '',
+    vzMacosClean: false,
     digitaloceanRegion: 'nyc3',
     // Empty = leave boxes in the account's default project (DigitalOcean's own
     // behavior). There is no sane default id to pick — it differs per account.
@@ -1344,6 +1347,13 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       'Hetzner datacenter location new --provider hetzner boxes are created in (e.g. `nbg1`, `fsn1`, `hel1`, `ash`). Default `nbg1`. Overridable per-create with `--location`. Hetzner-only; ignored by other providers.',
+  },
+  {
+    key: 'box.vzMacosClean',
+    type: 'bool',
+    globalOnly: true,
+    description:
+      "Make new vz-macos boxes look like a Mac nobody has set up, to test a first install: no Node on the PATH (`node`, `npm`, `npx` are missing; AgentBox's own supervisor keeps a private copy) and no AgentBox instructions for Claude Code (the agent is not told it runs in a sandbox). `sudo` stays passwordless. Default false. Read from your GLOBAL config only. Applies to boxes created after the change. vz-macos only.",
   },
   {
     key: 'box.vzMacosXcode',

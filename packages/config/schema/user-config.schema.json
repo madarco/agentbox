@@ -266,6 +266,9 @@
         "vzMacosXcode": {
           "type": "string"
         },
+        "vzMacosClean": {
+          "type": "boolean"
+        },
         "digitaloceanRegion": {
           "type": "string",
           "minLength": 1
