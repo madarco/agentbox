@@ -33,8 +33,16 @@ import type { HubName, HubTargetEntry } from './hub-targets.js';
 
 export { hostReachable };
 
-/** Bound on the control-box round-trip. `ls` is interactive — never stall it. */
+/** Bound on reaching a hub, and on this machine's hub answering. `ls` is interactive — never stall it. */
 const HUB_LIST_TIMEOUT_MS = 1500;
+
+/**
+ * Bound on a control box answering once its host accepted the connection. A
+ * busy Mac (a vz box booting) plus TLS over the internet went past 1.5 s, and
+ * `ls` called a working control box unreachable; a dead host still fails at the
+ * connect, within {@link HUB_LIST_TIMEOUT_MS}.
+ */
+const HUB_LIST_REMOTE_ANSWER_MS = 5000;
 
 /**
  * Bound on a `--live` listing. The hub probes each cloud box's SDK state, so the
@@ -335,9 +343,10 @@ async function fetchFrom(
   // connecting socket until its own 10s connectTimeout). A socket we open
   // ourselves, we can destroy — see reachability.ts.
   if (!(await hostReachable(target.url, remaining())) || remaining() <= 0) return null;
+  const answerMs = live || isLoopbackUrl(target.url) ? remaining() : HUB_LIST_REMOTE_ANSWER_MS;
   const client = new HubApiClient({
     ...target,
-    fetchImpl: deadlineFetch(AbortSignal.timeout(remaining())),
+    fetchImpl: deadlineFetch(AbortSignal.timeout(answerMs)),
   });
   const boxes = await client.listBoxes({ live });
   return { boxes, fetchedAt: new Date().toISOString() };

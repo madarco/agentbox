@@ -283,6 +283,13 @@ export interface CloudBackend {
   readonly name: string;
 
   /**
+   * The end of the box's boot console, for an error about a box that stopped
+   * answering (an in-box bootstrap past its time limit). Optional: backends
+   * with no console to read leave it out.
+   */
+  bootDiagnostics?(h: CloudHandle): Promise<string | undefined>;
+
+  /**
    * Port the in-box WebProxy binds and that the provider exposes + treats as the
    * box's "web" port (what `resolveUrl(kind:'web')` resolves and `agentbox url`
    * opens). Defaults to `CLOUD_WEB_PROXY_PORT` (80) when absent — docker/hetzner/
