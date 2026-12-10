@@ -218,13 +218,15 @@ header.top { position: relative; display: flex; align-items: center; justify-con
 .top .mark, .top .mark svg { width: 18px; height: 18px; display: block; }
 .top nav { display: flex; gap: 26px; color: var(--muted); white-space: nowrap; }
 .top nav a:hover { color: var(--ink); }
+.top nav .nav-ic { display: inline-flex; align-items: center; gap: 7px; }
+.top nav .nav-ic .px { --u: 2px; }
 .top .src { color: var(--accent); }
 .top .src:hover { text-decoration: underline; }
 .top-ext { display: flex; align-items: center; gap: 16px; }
 .top .ver { color: var(--accent); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 11.5px; line-height: 1; white-space: nowrap; }
 .menu-btn { display: none; }
 /* the collapse point follows the nav's width: widen it when the nav grows */
-@media (max-width: 900px) {
+@media (max-width: 820px) {
   .menu-btn { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); cursor: pointer; }
   .menu-btn svg { width: 17px; height: 17px; }
   .menu-btn .i-close, header.top.open .i-open { display: none; }
@@ -1171,7 +1173,7 @@ footer { border-top: none; }
       <a href="#box">box</a>
       <a href="#install">install</a>
       <a href="/docs">docs</a>
-      <a href="/bench">sandbox benchmarks</a>
+      <a href="/bench" class="nav-ic"><i data-px="chart"></i>benchmarks</a>
     </nav>
     <div class="top-ext">
       <a class="ver" id="agbVer" href="https://www.npmjs.com/package/@madarco/agentbox" target="_blank" rel="noopener" hidden></a>
@@ -2138,6 +2140,15 @@ footer { border-top: none; }
       'ggwgg',
       '..g..',
       '..g..'
+    ],
+    chart: [
+      '......gg',
+      '......gg',
+      '...gg.gg',
+      '...gg.gg',
+      'gg.gg.gg',
+      'gg.gg.gg',
+      'kkkkkkkk'
     ],
     plus: [
       '.a.',
