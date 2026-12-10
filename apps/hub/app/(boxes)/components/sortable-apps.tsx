@@ -61,9 +61,22 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
   // Just dropped, gliding in.
   const [settling, setSettling] = useState<string | null>(null);
   // Pointer and grab offset.
-  const drag = useRef<{ id: string; x: number; y: number; gx: number; gy: number } | null>(null);
+  const drag = useRef<{
+    id: string;
+    el: HTMLElement;
+    pointerId: number;
+    x: number;
+    y: number;
+    gx: number;
+    gy: number;
+  } | null>(null);
   const row = useRef<HTMLDivElement>(null);
-  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const press = useRef<{
+    timer: ReturnType<typeof setTimeout>;
+    off: AbortController;
+    x: number;
+    y: number;
+  } | null>(null);
   // Skip the long-press click.
   const swallowClick = useRef(false);
 
@@ -84,22 +97,47 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
   };
 
   const cancelPress = (): void => {
-    if (press.current) clearTimeout(press.current.timer);
+    if (press.current) {
+      clearTimeout(press.current.timer);
+      press.current.off.abort();
+    }
     press.current = null;
   };
   useEffect(() => cancelPress, []);
+
+  const endDrag = (): void => {
+    const d = drag.current;
+    drag.current = null;
+    setDragging(null);
+    if (!d) return;
+    if (d.el.hasPointerCapture(d.pointerId)) d.el.releasePointerCapture(d.pointerId);
+    // Glide into the outline.
+    const el = bodyOf(d.id);
+    if (el) {
+      el.body.style.transition = '';
+      el.body.style.transform = '';
+    }
+    setSettling(d.id);
+    setTimeout(() => setSettling((now) => (now === d.id ? null : now)), SETTLE_MS);
+  };
+
+  // Also drops a held app.
+  const stopEditing = (): void => {
+    endDrag();
+    setEditing(false);
+  };
 
   // Escape or outside ends it.
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: globalThis.KeyboardEvent): void => {
-      if (e.key === 'Escape') setEditing(false);
+      if (e.key === 'Escape') stopEditing();
     };
     const onDown = (e: globalThis.PointerEvent): void => {
       const t = e.target;
       if (!(t instanceof Element)) return;
       if (row.current?.contains(t) || t.closest('[role="menu"]')) return;
-      setEditing(false);
+      stopEditing();
     };
     window.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown);
@@ -147,7 +185,7 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
       return;
     }
     const r = el.getBoundingClientRect();
-    drag.current = { id, x, y, gx: x - r.left, gy: y - r.top };
+    drag.current = { id, el, pointerId, x, y, gx: x - r.left, gy: y - r.top };
     setSettling(null);
     setDragging(id);
   };
@@ -161,14 +199,29 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
       return;
     }
     cancelPress();
+    // Releases land anywhere.
+    const off = new AbortController();
+    const listen = { capture: true, signal: off.signal };
+    window.addEventListener('pointerup', cancelPress, listen);
+    window.addEventListener('pointercancel', cancelPress, listen);
     press.current = {
+      off,
       x: e.clientX,
       y: e.clientY,
       timer: setTimeout(() => {
-        swallowClick.current = true;
-        setEditing(true);
         const at = press.current ?? { x: e.clientX, y: e.clientY };
-        press.current = null;
+        cancelPress();
+        swallowClick.current = true;
+        // The click fires first.
+        const clear = (): void => {
+          setTimeout(() => {
+            swallowClick.current = false;
+          }, 0);
+        };
+        const once = { capture: true, once: true };
+        window.addEventListener('pointerup', clear, once);
+        window.addEventListener('pointercancel', clear, once);
+        setEditing(true);
         startDrag(el, pointerId, id, at.x, at.y);
       }, LONG_PRESS_MS),
     };
@@ -192,29 +245,9 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
     if (next.join('\n') !== ids.join('\n')) saveAppLayout({ ...layout, order: next });
   };
 
-  const onPointerEnd = (e: PointerEvent<HTMLDivElement>): void => {
+  const onPointerEnd = (): void => {
     cancelPress();
-    if (dragging === null) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    // Glide into the outline.
-    const dropped = drag.current?.id;
-    const el = dropped ? bodyOf(dropped) : null;
-    drag.current = null;
-    if (el) {
-      el.body.style.transition = '';
-      el.body.style.transform = '';
-    }
-    setDragging(null);
-    if (dropped) {
-      setSettling(dropped);
-      setTimeout(() => setSettling((now) => (now === dropped ? null : now)), SETTLE_MS);
-    }
-    // The click fires first.
-    setTimeout(() => {
-      swallowClick.current = false;
-    }, 0);
+    if (dragging !== null) endDrag();
   };
 
   const onClickCapture = (e: MouseEvent<HTMLDivElement>): void => {
@@ -273,6 +306,7 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
           onPointerMove={(e) => onPointerMove(e, item.id)}
           onPointerUp={onPointerEnd}
           onPointerCancel={onPointerEnd}
+          onPointerLeave={cancelPress}
           onClickCapture={onClickCapture}
           onKeyDown={(e) => onKeyDown(e, item.id)}
           onDragStart={(e) => e.preventDefault()}
@@ -314,7 +348,7 @@ export function SortableApps({ items }: { items: SortableApp[] }) {
         </div>
       ))}
       {editing ? (
-        <Button size="sm" onClick={() => setEditing(false)}>
+        <Button size="sm" onClick={stopEditing}>
           Done
         </Button>
       ) : null}
