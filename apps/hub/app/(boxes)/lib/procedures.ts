@@ -827,6 +827,27 @@ export const jobsRouter = hub.jobs.router({
     } as JobRow;
   }),
 
+  cancel: adminProcedure.jobs.cancel.handler(async ({ context, input }) => {
+    const { id } = input.params;
+    const backend = requireBackend();
+    const res = await backend.cancelJob(id, context.tenant);
+    if (!res) throw apiError('not_found', `job not found: ${id}`);
+    if (!res.ok) throw apiError(res.code, res.error);
+    // The create had registered its box before the cancel landed: that box is
+    // destroyed as any box is, so nothing of the cancelled create is left.
+    let boxDestroyed: boolean | undefined;
+    if (res.boxId && res.status === 'cancelled') {
+      const d = await backend.destroy(res.boxId).catch(() => null);
+      boxDestroyed = d?.ok === true;
+    }
+    return {
+      id,
+      status: res.status,
+      ...(res.boxId ? { boxId: res.boxId } : {}),
+      ...(boxDestroyed !== undefined ? { boxDestroyed } : {}),
+    };
+  }),
+
   loginCode: adminProcedure.jobs.loginCode.handler(async ({ context, input }) => {
     const { id } = input.params;
     const backend = requireBackend();

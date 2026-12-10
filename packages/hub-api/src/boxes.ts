@@ -1951,6 +1951,36 @@ export const jobsContract = {
       }),
     )
     .output(asReturned(jobSchema)),
+  cancel: hubContract
+    .route({
+      method: 'POST',
+      path: '/jobs/{id}/cancel',
+      inputStructure: 'detailed',
+      tags: ['Jobs'],
+      summary: 'Cancel a create job',
+      description:
+        "Stops a queued or running create. A queued job is dropped. A running one is stopped: the worker tears down the sandbox it had provisioned, and a box the create had already registered is destroyed. Waits for that (up to about two minutes) and returns the job's final status; a job already finished is returned unchanged. Backs `agentbox queue cancel` and `agentbox destroy` of a box that is still creating. A control-plane create job cannot be cancelled yet (`conflict`).",
+      successDescription: 'The job after the cancel',
+    })
+    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+    .input(
+      asReturned(z.object({ params: z.object({ id: z.string() }) }), {
+        check: z.object({ params: z.object({ id: z.string() }) }),
+      }),
+    )
+    .output(
+      asReturned(
+        z.object({
+          id: z.string(),
+          status: z.enum(['queued', 'running', 'done', 'failed', 'cancelled']),
+          boxId: z
+            .string()
+            .optional()
+            .describe('The box the create had registered; destroyed by the cancel when present.'),
+          boxDestroyed: z.boolean().optional(),
+        }),
+      ),
+    ),
   loginCode: hubContract
     .route({
       method: 'POST',

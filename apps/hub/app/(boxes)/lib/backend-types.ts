@@ -753,6 +753,16 @@ export interface BoxesBackend {
   // Deliver a pasted OAuth code to a create job that is awaiting a Claude
   // re-login (writes it onto the manifest for the worker to consume).
   submitLoginCode(id: string, code: string, filter?: TenantFilter): Promise<ActionResult>;
+  // Stop a queued or running create job (relay `cancelQueueJob`); resolves once
+  // the worker has finished tearing down. null when there is no such job.
+  cancelJob(
+    id: string,
+    filter?: TenantFilter,
+  ): Promise<
+    | { ok: true; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; boxId?: string }
+    | { ok: false; error: string; code: 'conflict' }
+    | null
+  >;
 
   // ── box git operations ──
   // `repo` (every git op) names one repo of a box with several

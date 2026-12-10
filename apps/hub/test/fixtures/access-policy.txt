@@ -208,6 +208,7 @@ POST   /api/v1/invitations/:id/revoke                             admin
 POST   /api/v1/invitations/accept                                 public
 POST   /api/v1/invitations/lookup                                 public
 POST   /api/v1/invitations/register                               public
+POST   /api/v1/jobs/:id/cancel                                    admin
 POST   /api/v1/jobs/:id/login-code                                admin
 POST   /api/v1/managers/:id/attach                                member
 POST   /api/v1/managers/:id/attach-box                            member

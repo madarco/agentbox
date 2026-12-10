@@ -402,6 +402,8 @@ export {
   deleteJob,
   enqueueQueueJob,
   enqueuePrepareJob,
+  cancelQueueJob,
+  CANCEL_GRACE_MS,
   loadQueue,
   loadQueueConfig,
   occupiesWorkingSlot,

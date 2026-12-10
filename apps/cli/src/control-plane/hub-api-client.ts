@@ -1789,6 +1789,18 @@ export class HubApiClient {
   }
 
   /**
+   * Stop a queued or running create (`POST /jobs/{id}/cancel`). The hub waits
+   * for the worker to tear down what it provisioned (about two minutes at most).
+   */
+  cancelJob(
+    id: string,
+  ): Promise<{ id: string; status: string; boxId?: string; boxDestroyed?: boolean }> {
+    return this.call((api) =>
+      api.jobs.cancel({ params: { id } }, callSignal({ timeoutMs: 180_000 })),
+    );
+  }
+
+  /**
    * The hub's sandbox providers. `freshness` additionally reports base staleness
    * (`baseStatus`/`baseStaleReason`), which the hub computes by hashing its own
    * build context — the expensive path, so it stays opt-in there too.
