@@ -176,7 +176,7 @@ const BAR_MAX = 70;
  * disk, each labelled inside when it has the room; a boot bar carries its p10-p90
  * whisker. Every number is printed, so nothing needs a hover.
  */
-function Lanes({ ranking }: { ranking: ChartRanking }) {
+function Lanes({ ranking, focus }: { ranking: ChartRanking; focus?: string }) {
   const metric = ranking.metric;
   const bars = ranking.bars;
   const max = Math.max(...bars.map((b) => Math.max(b.value, b.spread?.p90 ?? 0)));
@@ -185,6 +185,7 @@ function Lanes({ ranking }: { ranking: ChartRanking }) {
     <ol className="mt-4 flex flex-col gap-1">
       {bars.map((b, i) => {
         const first = i === 0;
+        const lit = focus ? b.provider === focus : first;
         const end = Math.max(at(b.value), b.spread ? at(b.spread.p90) : 0);
         const x = timesSlowest(ranking, b);
         const extras = extrasText(metric, b);
@@ -193,7 +194,7 @@ function Lanes({ ranking }: { ranking: ChartRanking }) {
             key={b.provider}
             title={extras || undefined}
             className={`grid grid-cols-[1.75rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-2.5 sm:grid-cols-[1.75rem_minmax(0,12rem)_minmax(0,1fr)] sm:gap-x-4 ${
-              first ? 'bg-bench-accent/[0.07]' : ''
+              lit ? 'bg-bench-accent/[0.07] ring-1 ring-inset ring-bench-accent/25' : ''
             }`}
           >
             <div className="flex justify-center font-mono text-[13px] tabular-nums text-bench-muted">
@@ -203,7 +204,7 @@ function Lanes({ ranking }: { ranking: ChartRanking }) {
               <BenchProviderLogo id={b.provider} name={providerName(b.provider)} size={30} />
               <div className="min-w-0">
                 <div
-                  className={`truncate text-[15px] leading-tight text-bench-fg ${first ? 'font-semibold' : 'font-medium'}`}
+                  className={`truncate text-[15px] leading-tight text-bench-fg ${lit ? 'font-semibold' : 'font-medium'}`}
                 >
                   {providerName(b.provider)}
                 </div>
@@ -264,7 +265,7 @@ function Lanes({ ranking }: { ranking: ChartRanking }) {
                 style={{ left: `${end}%` }}
               >
                 <span
-                  className={`text-[14px] ${first ? 'font-semibold text-bench-fg' : 'text-bench-fg'}`}
+                  className={`text-[14px] ${lit ? 'font-semibold text-bench-fg' : 'text-bench-fg'}`}
                 >
                   {fmt(metric, b.value)}
                 </span>
@@ -310,10 +311,37 @@ function PerfPart({
   );
 }
 
-/** "Daytona is the fastest box: 2,150 points, 4.4× the slowest." */
-function headline(ranking: ChartRanking): string | null {
-  const b = ranking.bars[0];
+const ordinal = (k: number): string => {
+  const t = k % 100;
+  const suf = t >= 11 && t <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][k % 10] ?? 'th');
+  return `${k}${suf}`;
+};
+
+const ON: Record<ChartMetric, string> = {
+  perf: 'performance',
+  boot: 'boot time',
+  cpu: 'CPU speed',
+  io: 'disk speed',
+  cost: 'price',
+};
+
+/**
+ * "Daytona is the fastest box: 2,150 points, 4.4× the slowest." With `focus` on
+ * another provider: "Hetzner ranks 4th of 5 on performance: 488 points, 1.7× the slowest."
+ */
+function headline(ranking: ChartRanking, focus?: string): string | null {
+  const at = focus ? ranking.bars.findIndex((x) => x.provider === focus) : 0;
+  if (focus && at < 0) {
+    return `${providerName(focus)} has no ${ON[ranking.metric]} numbers here yet.`;
+  }
+  const b = ranking.bars[at];
   if (!b) return null;
+  if (at > 0) {
+    const x = timesSlowest(ranking, b);
+    const unit = ranking.metric === 'perf' ? ' points' : '';
+    const v = ranking.metric === 'perf' ? n(Math.round(b.value)) : fmt(ranking.metric, b.value);
+    return `${providerName(b.provider)} ranks ${ordinal(at + 1)} of ${ranking.bars.length} on ${ON[ranking.metric]}: ${v}${unit}${x !== null && x >= 1.05 ? `, ${times(x)} the slowest` : ''}.`;
+  }
   const name = providerName(b.provider);
   const v = fmt(ranking.metric, b.value);
   const x = timesSlowest(ranking, b);
@@ -420,6 +448,8 @@ export interface BenchRankingProps {
   barRule?: string;
   /** Above the chart, the winners of Performance, Boot time and Cost; each opens its ranking. */
   winners?: boolean;
+  /** A provider to follow: its lane is marked and the headline gives its place. */
+  focus?: string;
 }
 
 const PODIUM: Array<{ metric: ChartMetric; label: string }> = [
@@ -441,6 +471,7 @@ export function BenchRanking({
   className = 'mt-8',
   barRule = "Each bar is one size: the provider's busiest size and location in the data.",
   winners = false,
+  focus,
 }: BenchRankingProps) {
   const [metric, setMetric] = useState<ChartMetric>(initial);
   const [table, setTable] = useState(false);
@@ -454,7 +485,8 @@ export function BenchRanking({
   const info = METRICS.find((m) => m.id === metric)!;
   const ranking: ChartRanking = metric === 'perf' ? perf : rankings[metric];
   const winner = ranking.bars[0];
-  const lead = headline(ranking);
+  const lead = headline(ranking, focus);
+  const leadId = focus ?? winner?.provider;
   const pick = (m: ChartMetric): void => {
     setMetric(m);
     window.history.replaceState(null, '', `#rank-${m}`);
@@ -537,13 +569,9 @@ export function BenchRanking({
           </button>
         </div>
 
-        {winner && lead ? (
+        {leadId && lead ? (
           <div className="mt-6 flex items-center gap-3">
-            <BenchProviderLogo
-              id={winner.provider}
-              name={providerName(winner.provider)}
-              size={40}
-            />
+            <BenchProviderLogo id={leadId} name={providerName(leadId)} size={40} />
             <p className="text-lg font-semibold leading-snug tracking-tight text-bench-fg sm:text-2xl">
               {lead}
             </p>
@@ -563,7 +591,7 @@ export function BenchRanking({
             <RankTable ranking={ranking} />
           ) : (
             <>
-              <Lanes ranking={ranking} />
+              <Lanes ranking={ranking} focus={focus} />
               {metric === 'perf' && (
                 <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 pl-2 text-[12.5px] text-bench-muted sm:pl-[3.25rem]">
                   <span>

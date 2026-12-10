@@ -347,6 +347,8 @@ export function StateBand({
 export interface RankedBar {
   key: string;
   label: string;
+  /** Drawn in place of the label (a logo and name); the label stays its tooltip. */
+  node?: ReactNode;
   /** Shown as the bar. */
   value: number | null;
   /** A thin tick past the bar. */
@@ -373,8 +375,8 @@ export function RankedBars({
           key={r.key}
           className="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-[12.5px] max-sm:grid-cols-[1fr_auto]"
         >
-          <div className="truncate font-medium" title={r.label}>
-            {r.label}
+          <div className="min-w-0 truncate font-medium" title={r.label}>
+            {r.node ?? r.label}
           </div>
           <div
             className="relative h-3 max-sm:col-span-2 max-sm:row-start-2"
