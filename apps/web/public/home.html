@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>AgentBox: from local sandboxes to software factory</title>
-<meta name="description" content="Run Claude Code, Codex and OpenCode in isolated boxes, on your laptop, your own servers or any cloud. Keep your own editor and terminal. Free, open source and self-hosted." />
+<meta name="description" content="Run Claude Code, Codex, OpenCode, Pi and OpenClaw in isolated boxes, on your laptop, your own servers or any cloud. Keep your own editor and terminal. Free, open source and self-hosted." />
 <link rel="canonical" href="https://agent-box.sh/" />
 
 <!-- Open Graph / social sharing -->
@@ -12,7 +12,7 @@
 <meta property="og:site_name" content="AgentBox" />
 <meta property="og:url" content="https://agent-box.sh/" />
 <meta property="og:title" content="AgentBox: from local sandboxes to software factory" />
-<meta property="og:description" content="Run Claude Code, Codex and OpenCode in isolated boxes, on your laptop, your own servers or any cloud. Keep your own editor and terminal. Free, open source and self-hosted." />
+<meta property="og:description" content="Run Claude Code, Codex, OpenCode, Pi and OpenClaw in isolated boxes, on your laptop, your own servers or any cloud. Keep your own editor and terminal. Free, open source and self-hosted." />
 <meta property="og:image" content="https://agent-box.sh/home-og" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
@@ -21,7 +21,7 @@
 <!-- Twitter card -->
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="AgentBox: from local sandboxes to software factory" />
-<meta name="twitter:description" content="Run Claude Code, Codex and OpenCode in isolated boxes, on your laptop, your own servers or any cloud. Keep your own editor and terminal. Free, open source and self-hosted." />
+<meta name="twitter:description" content="Run Claude Code, Codex, OpenCode, Pi and OpenClaw in isolated boxes, on your laptop, your own servers or any cloud. Keep your own editor and terminal. Free, open source and self-hosted." />
 <meta name="twitter:image" content="https://agent-box.sh/home-og" />
 <meta name="twitter:creator" content="@madarco" />
 
@@ -169,8 +169,9 @@
   .ax-win { max-width: 94%; }
 }
 
-/* AgentBox Home v7. The v6 page, redrawn on a pixel grid: the layout and demos come from v6,
-   the pixel layer (field, sprites, stepped corners) starts at "v7: pixel layer" below. */
+/* AgentBox Home v8. v7 with a shorter hero, the path (run tasks, software factory, team) as three
+   scrolling sections with product shots, and the box facts in a band of their own: see "v8" at the end.
+   The pixel layer (field, sprites, stepped corners) starts at "v7: pixel layer". */
 :root {
   --paper: #f6f6f3;
   --panel: #ffffff;
@@ -250,82 +251,11 @@ header.top { position: relative; display: flex; align-items: center; justify-con
 .runline button svg { width: 14px; height: 14px; }
 @media (max-width: 560px) { .runline { font-size: 12.5px; } }
 
-/* ── the figure: sources, you, boxes ── */
-.fig { position: relative; border: 1px solid var(--line); border-top: none; background: var(--panel); overflow: hidden; }
-.fig-in { position: relative; display: grid; grid-template-columns: 232px 250px 286px; justify-content: space-between; align-items: center; padding: 20px 30px; height: 412px; }
-.fig-col { position: relative; z-index: 2; display: flex; flex-direction: column; justify-content: center; gap: 12px; min-width: 0; }
-.fig-wires { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
-.fig-wires path { fill: none; stroke-width: 1.5; opacity: .42; }
-.fig.ready .fn { animation: fn-in .42s cubic-bezier(.2, .7, .2, 1) both; }
+/* avatars, and the entrance used by the run log */
 @keyframes fn-in { from { opacity: 0; transform: scale(.94); } }
-
-.fsrc { border: 1px solid var(--line); border-radius: 10px; background: var(--paper); padding: 11px 13px; }
-.fsrc-h { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
-.fsrc-h svg { width: 15px; height: 15px; flex: none; }
-.fsrc-h .ref { margin-left: auto; font-family: var(--mono); font-weight: 400; font-size: 11px; color: var(--muted); }
-.fsrc p { margin-top: 4px; font-size: 12.5px; line-height: 1.42; color: var(--ink-2); }
-.fsrc.chat { background: var(--ink); border-color: var(--ink); color: #f4f4f1; }
-.fsrc.chat p { color: #c8ccd3; }
-
-.fyou { border: 1.5px solid var(--c, var(--accent)); border-radius: 14px; background: var(--panel); padding: 16px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--c, var(--accent)) 9%, transparent); }
-.fyou-h { display: flex; align-items: center; gap: 11px; }
 .av { display: grid; place-items: center; flex: none; border-radius: 50%; background: var(--c, var(--accent)); color: #fff; font-family: var(--mono); font-weight: 600; width: 34px; height: 34px; font-size: 12.5px; }
 .av.s { width: 22px; height: 22px; font-size: 9px; }
 .av.l { width: 46px; height: 46px; font-size: 16px; }
-.fyou-h b { font-size: 15px; font-weight: 600; line-height: 1.25; display: block; }
-.fyou-h small { display: block; font-size: 12px; color: var(--muted); line-height: 1.35; }
-.fyou dl { margin-top: 13px; border-top: 1px solid var(--line-2); }
-.fyou dl div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line-2); font-size: 12.5px; }
-.fyou dl div:last-child { border-bottom: none; padding-bottom: 0; }
-.fyou dt { color: var(--muted); }
-.fyou dd { text-align: right; font-weight: 500; }
-.fyou.mini { padding: 12px 13px; box-shadow: none; }
-.fyou.mini p { margin-top: 8px; font-size: 12px; color: var(--muted); line-height: 1.4; }
-
-.fbox { display: flex; align-items: center; gap: 11px; border: 1px solid var(--line); border-left: 3px solid var(--c, var(--accent)); border-radius: 9px; background: var(--paper); padding: 10px 12px; }
-.fbox img { width: 18px; height: 18px; flex: none; }
-.fbox-t { min-width: 0; flex: 1; }
-.fbox-t b { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fbox-t span { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.st { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--accent-ink); white-space: nowrap; }
-.st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #28a745; }
-.st.wait { color: #7a570c; }
-.st.wait::before { background: #d19a1b; }
-.st.pr { color: #4b3cb3; }
-.st.pr::before { background: #6250d6; border-radius: 1px; transform: rotate(45deg); width: 6px; height: 6px; }
-
-/* the three steps, which drive the figure */
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 34px; border: 1px solid var(--line); border-radius: 14px 14px 0 0; overflow: hidden; background: var(--paper); }
-.step { position: relative; text-align: left; background: #efefeb; border: none; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 17px 24px; cursor: pointer; display: flex; align-items: center; }
-.step:last-child { border-right: none; }
-.step:focus-visible { outline-offset: -3px; }
-.step h2 { font-size: 17px; font-weight: 600; letter-spacing: -.012em; line-height: 1.3; color: var(--ink-2); }
-.step[aria-selected="true"] { background: var(--panel); border-bottom-color: transparent; }
-.step[aria-selected="true"] h2, .step:hover h2 { color: var(--accent-ink); }
-.step::before { content: ""; position: absolute; left: 0; top: 0; height: 3px; width: 0; background: var(--accent); }
-.step[aria-selected="true"]::before { width: 100%; }
-.steps.auto .step[aria-selected="true"]::before { animation: step-fill 6.5s linear both; }
-.step-d { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--line); border-top: none; border-radius: 0 0 14px 14px; background: var(--panel); overflow: hidden; }
-.step-d p { padding: 20px 24px 24px; border-right: 1px solid var(--line); background: var(--paper); font-size: 14px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
-.step-d p:last-child { border-right: none; }
-.step-d p.on { background: var(--panel); color: var(--ink); }
-@keyframes step-fill { from { width: 0; } to { width: 100%; } }
-
-@media (max-width: 1040px) { .fig-in { grid-template-columns: 196px 214px 236px; padding: 26px 20px; } }
-@media (max-width: 800px) {
-  .fig-in { grid-template-columns: 1fr; height: auto; gap: 40px; padding: 20px 18px 22px; }
-  .fig-col { justify-content: flex-start; }
-  .fig-col.in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-  .fig-col.in:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
-  .fsrc { padding: 10px 11px; }
-  .fig-col.mid { gap: 10px; }
-  .steps { grid-template-columns: 1fr; }
-  .step { border-right: none; padding: 13px 18px; }
-  .step[aria-selected="true"] { border-bottom-color: var(--line); }
-  .step-d { grid-template-columns: 1fr; }
-  .step-d p { display: none; padding: 18px; border: none; }
-  .step-d p.on { display: block; }
-}
 
 /* ── works with ── */
 .logostrip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 22px; padding-top: 20px; padding-bottom: 20px; font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); }
@@ -359,30 +289,17 @@ header.top { position: relative; display: flex; align-items: center; justify-con
 .abox-tab[aria-selected="true"] span { color: var(--ink-2); }
 .abox-pane { display: none; padding: 24px; min-height: 546px; }
 .abox-pane.on { display: flex; flex-direction: column; justify-content: center; }
-.abox-facts { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); }
-.abox-facts div { padding: 16px 20px 18px; border-right: 1px solid var(--line); font-size: 13.5px; line-height: 1.5; color: var(--ink-2); }
-.abox-facts div:last-child { border-right: none; }
-.abox-facts b { display: block; color: var(--ink); font-weight: 600; }
 @media (max-width: 900px) {
   .abox-in { grid-template-columns: minmax(0, 1fr); }
   .abox-tabs { border-right: none; border-bottom: 1px solid var(--line); }
   .abox-tab { padding: 14px 18px; }
-  .abox-facts { grid-template-columns: 1fr 1fr; }
-  .abox-facts div:nth-child(2) { border-right: none; }
-  .abox-facts div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
   .abox-pane { padding: 18px; min-height: 0; }
 }
-@media (max-width: 560px) { .abox-pane { padding: 14px; } .abox-facts { grid-template-columns: 1fr; } .abox-facts div { border-right: none; border-bottom: 1px solid var(--line); } .abox-facts div:last-child { border-bottom: none; } .abox-bar .where { display: none; } }
+@media (max-width: 560px) { .abox-pane { padding: 14px; } .abox-bar .where { display: none; } }
 
 /* ── your programs, with the menu bar app on top ── */
 #pane-app { padding: 0; justify-content: flex-start; }
-.dk-tabs { display: flex; border-bottom: 1px solid var(--line); background: var(--paper); }
-.dk-b { flex: 1; display: flex; align-items: center; justify-content: center; gap: 9px; border: none; border-right: 1px solid var(--line); background: none; padding: 12px 10px; font-size: 14px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
-.dk-b:last-child { border-right: none; }
-.dk-b img { width: 18px; height: 18px; }
-.dk-b:hover { color: var(--ink); }
-.dk-b:focus-visible { outline-offset: -3px; }
-.dk-b[aria-selected="true"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 0 #fff; }
+/* the app picker is a dock at the bottom of the desktop: see "the desktop" in the v8 block */
 .dk { position: relative; flex: 1; min-height: 496px; overflow: hidden; background: linear-gradient(155deg, #cfe3ee, #b9d0d6 45%, #d9d5c4); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; font-size: 12px; line-height: 1.4; color: #1d1d1f; }
 .dk-mb { position: absolute; inset: 0 0 auto; height: 26px; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: rgba(250, 251, 252, .72); font-size: 12px; white-space: nowrap; }
 .dk-mb i { margin-left: auto; padding: 2px 7px; border-radius: 5px; }
@@ -538,7 +455,6 @@ header.top { position: relative; display: flex; align-items: center; justify-con
 .po-e span:last-child { margin-left: auto; }
 .po-f { display: flex; align-items: center; gap: 13px; background: #fafafa; border-top: 1px solid #dedede; padding: 9px 13px; color: #5d5d62; }
 .po-f span { margin-right: auto; font-size: 11px; color: #8a8a8f; }
-@media (max-width: 1060px) and (min-width: 901px) { .wn { right: 60px; } .cl-s, .cx-s, .vs-s { display: none; } .cl-m, .cx-m { padding-right: 268px; } }
 @media (max-width: 700px) {
   .dk { min-height: 0; padding: 38px 10px 12px; display: flex; flex-direction: column; gap: 12px; }
   .dk-mb span { display: none; }
@@ -641,7 +557,7 @@ footer b { color: var(--ink); font-weight: 500; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .fig.ready .fn, .fac-log li, .steps.auto .step[aria-selected="true"]::before { animation: none; }
+  .fac-log li { animation: none; }
 }
 
 
@@ -685,7 +601,7 @@ header.top { border-bottom: none; background: linear-gradient(90deg, var(--dash)
     100% calc(100% - 2 * var(--s)), calc(100% - var(--s)) calc(100% - 2 * var(--s)), calc(100% - var(--s)) calc(100% - var(--s)), calc(100% - 2 * var(--s)) calc(100% - var(--s)), calc(100% - 2 * var(--s)) 100%,
     calc(2 * var(--s)) 100%, calc(2 * var(--s)) calc(100% - var(--s)), var(--s) calc(100% - var(--s)), var(--s) calc(100% - 2 * var(--s)), 0 calc(100% - 2 * var(--s)));
 }
-.dl, .av, .runline, .get-sw, .get-sw button, .who-b, .fsrc, .fbox, .top .ver, .ax-tab, .ax-chip, .crt-tube, .crt-screen, .crt-base, .crt-base-in {
+.dl, .av, .runline, .get-sw, .get-sw button, .who-b, .top .ver, .ax-tab, .ax-chip, .crt-tube, .crt-screen, .crt-base, .crt-base-in {
   border-radius: 0;
   clip-path: polygon(0 var(--s), var(--s) var(--s), var(--s) 0, calc(100% - var(--s)) 0, calc(100% - var(--s)) var(--s), 100% var(--s),
     100% calc(100% - var(--s)), calc(100% - var(--s)) calc(100% - var(--s)), calc(100% - var(--s)) 100%, var(--s) 100%, var(--s) calc(100% - var(--s)), 0 calc(100% - var(--s)));
@@ -711,15 +627,7 @@ header.top { border-bottom: none; background: linear-gradient(90deg, var(--dash)
 .hero h1 { font-size: clamp(35px, 4.5vw, 57px); line-height: 1.03; letter-spacing: -.043em; font-weight: 600; }
 .hero-copy > p { margin-top: 24px; font-size: 17.5px; line-height: 1.55; color: var(--ink-2); max-width: 52ch; text-wrap: pretty; }
 .hero-copy .get { margin-top: 30px; max-width: 420px; }
-.stage { margin-top: 60px; }
-.stage .steps { margin-top: 0; border: none; border-radius: 0; }
-.stage .fig { border: none; }
-.stage .step-d { border: none; border-top: 1px solid var(--line); border-radius: 0; }
-.step { gap: 13px; }
-.step .px { --u: 2px; }
 .heads { display: flex; align-items: flex-end; gap: 3px; flex: none; }
-.step:not([aria-selected="true"]) .px { opacity: .62; }
-.step:hover .px { opacity: 1; }
 
 /* the scene: coordinator on top, a box and its agent per task */
 .scene { --u: 8px; position: relative; width: calc(var(--u) * 44); height: calc(var(--u) * 57); flex: none; }
@@ -737,7 +645,6 @@ header.top { border-bottom: none; background: linear-gradient(90deg, var(--dash)
   .hero { padding-top: 44px; }
   .hero-top { grid-template-columns: minmax(0, 1fr); gap: 40px; }
   .scene { --u: 5px; justify-self: center; }
-  .stage { margin-top: 44px; }
 }
 
 /* pills become a plain pixel-set line */
@@ -756,14 +663,9 @@ header.top { border-bottom: none; background: linear-gradient(90deg, var(--dash)
 .runline .caret { display: inline-block; width: .55em; height: 1.05em; margin-left: 1px; vertical-align: -.18em; background: var(--accent); }
 .get-sw button { font-family: var(--pixel); font-size: 14.5px; }
 
-/* ── figure nodes ── */
-.fsrc, .fbox { --s: 3px; }
-.fyou { border-width: 2px; border-radius: 0; box-shadow: 5px 5px 0 color-mix(in srgb, var(--c, var(--accent)) 22%, transparent); }
-.fyou.mini { box-shadow: none; }
 .av { --s: 3px; font-family: var(--pixel); font-weight: 600; }
 .av.s { --s: 2px; }
 .av.l { --s: 4px; }
-.st::before, .st.pr::before { border-radius: 0; }
 .fac-log li::before { border-radius: 0; }
 
 /* ── sections ── */
@@ -772,7 +674,6 @@ header.top { border-bottom: none; background: linear-gradient(90deg, var(--dash)
 .pict.heads { display: flex; gap: 10px; --u: 3px; }
 .pict.heads .px { --u: 3px; }
 .sec-h p { padding-top: 0; align-self: end; }
-.abox-facts .px { display: flex; align-items: flex-end; height: 30px; margin-bottom: 12px; }
 .who-b { --s: 3px; padding-left: 7px; }
 .get-steps li::before { border-radius: 0; }
 
@@ -893,6 +794,205 @@ footer { border-top: none; }
   .scene .p-2, .scene .p-4 { display: none; }
 }
 
+
+/* ════════════════════════════════════════════════════════════════
+   v8: shorter hero · the path in three sections · box facts band
+   ════════════════════════════════════════════════════════════════ */
+:root { --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 7' shape-rendering='crispEdges'%3E%3Cpath fill='%2316181c' d='M0 3h8v1H0zM5 1h1v1H5zM6 2h1v1H6zM6 4h1v1H6zM5 5h1v1H5z'/%3E%3C/svg%3E"); }
+
+/* ── hero: a short title, then who it is for, set in the hub's serif ── */
+.hero h1 em { display: block; margin-top: .3em; font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400; font-size: .66em; line-height: 1.08; letter-spacing: -.012em; color: var(--accent-ink); }
+.hero { padding-bottom: 60px; }
+
+/* ── get: the skill is a prompt, not a command ── */
+.get-n a, .get-steps a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(18, 138, 79, .35); }
+.hero-copy .runline.ask { font-size: 13px; }
+/* a step can hold a link, so the number sits beside the text, not in a flex row with it */
+.get-steps li { display: block; position: relative; padding-left: 32px; }
+.get-steps li::before { position: absolute; left: 0; top: 1px; }
+.runline.ask .p { color: var(--muted); }
+
+/* ── the path: 1 → 2 → 3, each a link to its section ── */
+.evo { padding-top: 40px; padding-bottom: 44px; }
+.evo-t { font-family: var(--pixel); font-size: 17px; line-height: 1.3; color: var(--ink-2); margin-bottom: 16px; }
+.evo-nav { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 12px; }
+.evo-nav .pxf { display: flex; }
+.evo-nav a { display: flex; align-items: center; gap: 13px; flex: 1; min-width: 0; padding: 14px 16px 15px; }
+.evo-nav a:hover { background: var(--accent-soft); }
+.evo-nav a:focus-visible { outline-offset: -4px; }
+.evo-n, .evo-k b { display: grid; place-items: center; flex: none; background: var(--ink); color: #fff; font-family: var(--pixel); font-weight: 600; line-height: 1;
+  clip-path: polygon(0 var(--s), var(--s) var(--s), var(--s) 0, calc(100% - var(--s)) 0, calc(100% - var(--s)) var(--s), 100% var(--s), 100% calc(100% - var(--s)), calc(100% - var(--s)) calc(100% - var(--s)), calc(100% - var(--s)) 100%, var(--s) 100%, var(--s) calc(100% - var(--s)), 0 calc(100% - var(--s))); }
+/* the numerals are drawn on a 5 × 7 grid: the pixel font's 2 reads as an S */
+.evo-n svg, .evo-k b svg { display: block; fill: currentColor; shape-rendering: crispEdges; }
+.evo-n { --s: 2px; width: 28px; height: 28px; }
+.evo-n svg { width: 10px; height: 14px; }
+.evo-l { min-width: 0; flex: 1; }
+.evo-l b { display: block; font-size: 15.5px; font-weight: 600; letter-spacing: -.012em; line-height: 1.3; }
+.evo-l small { display: block; margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.evo-nav a:hover b { color: var(--accent-ink); }
+.evo-nav .px { --u: 2px; }
+.evo-a { width: 24px; background: var(--arrow) center / 24px 21px no-repeat; image-rendering: pixelated; }
+@media (max-width: 860px) {
+  .evo-nav { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .evo-a { width: auto; height: 22px; background-position: 14px 50%; transform-origin: 26px 50%; transform: rotate(90deg); }
+}
+
+/* ── one step, one section: its number, one description, the product ── */
+.evo-k { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 22px; }
+.evo-k b { --s: 3px; width: 44px; height: 44px; }
+.evo-k b svg { width: 15px; height: 21px; }
+.evo-k .px { --u: 4px; }
+.evo-k .heads { gap: 8px; }
+.evo-k .heads .px { --u: 3px; }
+
+/* tasks from → work as → run on: what the old figure drew, in one line */
+.flow { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); background: var(--paper); }
+.flow li { position: relative; min-width: 0; padding: 14px 20px 16px 30px; border-right: 1px solid var(--line); }
+.flow li:first-child { padding-left: 22px; }
+.flow li:last-child { border-right: none; }
+.flow li + li::before { content: ""; position: absolute; left: -13px; top: 50%; width: 25px; height: 25px; margin-top: -13px; background: var(--paper) var(--arrow) center / 16px 14px no-repeat; image-rendering: pixelated; }
+.flow small { display: block; font-family: var(--pixel); font-size: 14px; line-height: 1.2; color: var(--muted); }
+.flow b { display: flex; align-items: center; gap: 7px; min-height: 22px; margin-top: 6px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+.flow b svg { width: 17px; height: 17px; flex: none; color: var(--ink-2); }
+.flow li > span { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; }
+@media (max-width: 700px) {
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .flow li, .flow li:first-child { display: grid; grid-template-columns: 82px minmax(0, 1fr); column-gap: 10px; padding: 12px 16px 13px; border-right: none; border-bottom: 1px solid var(--line); }
+  .flow li:last-child { border-bottom: none; }
+  .flow small { grid-row: 1 / span 2; padding-top: 4px; }
+  .flow b { margin-top: 0; }
+  .flow li + li::before { left: 34px; top: 0; transform: rotate(90deg); }
+}
+
+/* ── the desktop: app windows under the menu bar, a dock to pick one ──
+   Used twice: step 1 (cycling, under the real menu bar app) and the box's "Don't change how you work". */
+.dk { min-height: 576px; }
+.wn { bottom: 66px; right: 200px; }
+.dk-dock { position: absolute; left: 50%; bottom: 11px; z-index: 3; transform: translateX(-50%); display: flex; gap: 3px; padding: 5px; border-radius: 15px; background: rgba(250, 251, 252, .62); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 0 0 .5px rgba(0, 0, 0, .2), 0 10px 22px -10px rgba(10, 20, 30, .45); }
+.dk-b { position: relative; display: flex; align-items: center; gap: 8px; border: none; border-radius: 10px; background: none; padding: 5px 12px 5px 6px; font-size: 12.5px; font-weight: 500; color: #2a2c30; white-space: nowrap; cursor: pointer; }
+.dk-b img, .dk-ti { width: 24px; height: 24px; flex: none; }
+.dk-b img { padding: 2px; }
+.dk-ti { display: grid; place-items: center; border-radius: 6px; background: #1d1f24; color: #e6e8ec; }
+.dk-ti svg { width: 15px; height: 15px; }
+.dk-b:hover { background: rgba(255, 255, 255, .5); }
+.dk-b[aria-selected="true"] { background: rgba(255, 255, 255, .92); color: #111; font-weight: 600; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .16), 0 1px 2px rgba(10, 20, 30, .12); }
+.dk-b:focus-visible { outline-offset: 1px; }
+/* in step 1 the picked app fills up while it waits for the next one */
+.dk-run.auto .dk-b[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 1px; height: 2px; border-radius: 2px; background: var(--accent); transform-origin: 0 50%; animation: dk-fill 4.2s linear both; }
+@keyframes dk-fill { from { transform: scaleX(0); } }
+
+/* a terminal window: iTerm with a Claude Code session in a box, and the agentbox footer under it.
+   The footer follows the CLI's status line: a blue brand block with the box and its state,
+   the session title, then the Control+a hints on the right. */
+.wn.tm { flex-direction: column; background: #15171b; color: #d9dce2; }
+.tm-bar { position: relative; display: flex; align-items: center; justify-content: center; min-height: 32px; padding: 0 70px; background: #2a2c31; font-size: 12px; line-height: 1; color: #a3a8b0; white-space: nowrap; }
+.tm-bar .tl3 { position: absolute; left: 13px; top: 50%; margin-top: -5.5px; }
+.tm-bar > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+/* iTerm's tab bar: one tab per box, the open one takes the terminal's own background */
+.tm-tabs { display: flex; background: #1f2126; border-bottom: 1px solid #0d0e11; font-size: 11.5px; line-height: 26px; color: #8b9099; }
+.tm-tabs span { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; white-space: nowrap; }
+.tm-tabs span + span { border-left: 1px solid #0d0e11; }
+.tm-tabs span.on { background: #15171b; color: #e6e8ec; box-shadow: 0 1px 0 #15171b; }
+.tm-tabs b { font-weight: 500; }
+.tm-tabs i { font-style: normal; font-size: 10.5px; color: #5c616a; }
+
+/* Full PC: with the pane at full width the monitor stretched to a letterbox; keep it monitor-shaped */
+#pane-pc .ax { width: 100%; max-width: 680px; margin-inline: auto; }
+.tm pre { flex: 1; min-height: 0; margin: 0; padding: 16px 20px 0; overflow: hidden; font-family: var(--mono); font-size: 13.5px; line-height: 1.65; white-space: pre; }
+.tm pre b, .tm-in b { font-weight: 400; color: #7d8590; }
+.tm pre i { font-style: normal; color: #4cc38a; }
+.tm pre u { text-decoration: none; color: #7d8590; }
+.tm pre s { text-decoration: none; color: #d97757; }
+.tm pre strong { font-weight: 600; color: #fff; }
+.tm-in { display: flex; align-items: center; gap: 9px; margin: 10px 14px 9px; padding: 7px 11px; border: 1px solid #454850; border-radius: 6px; font-family: var(--mono); font-size: 13.5px; line-height: 1.4; }
+.tm q { quotes: none; display: inline-block; width: .55em; height: 1.05em; background: #c9ccd3; animation: px-tw 1.1s steps(1) infinite; }
+.tm-foot { display: flex; align-items: center; gap: 10px; background: #303030; font-family: var(--mono); font-size: 12px; line-height: 24px; color: #bcbcbc; white-space: nowrap; overflow: hidden; }
+.tm-brand { flex: none; padding: 0 9px; background: #00afff; color: #000; }
+.tm-brand b { font-weight: 700; }
+.tm-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tm-keys { flex: none; margin-left: auto; padding-right: 9px; color: #8a8a8a; }
+.tm-keys b { font-weight: 400; color: #eee; }
+.tm-keys i { font-style: normal; margin: 0 11px; }
+
+/* step 1: the windows sit left, the real menu bar app drops from the menu bar */
+.dk-run { min-height: 590px; }
+.dk-run .wn { left: 28px; top: 60px; right: 336px; }
+.desk-tray { position: absolute; z-index: 2; right: 22px; top: 34px; width: 300px; height: auto; border-radius: 11px; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .22), 0 14px 44px rgba(0, 0, 0, .3), 0 3px 10px rgba(0, 0, 0, .1); }
+@media (max-width: 1000px) and (min-width: 701px) {
+  .wn { right: 60px; }
+  .cl-s, .cx-s, .vs-s { display: none; }
+  .cl-m, .cx-m { padding-right: 268px; }
+  .dk-run .wn { left: 18px; right: 196px; }
+  .dk-run .cl-m, .dk-run .cx-m { padding-right: 76px; }
+  .desk-tray { right: 14px; width: 244px; }
+}
+@media (max-width: 700px) {
+  .dk, .dk-run { min-height: 0; }
+  .dk-dock { position: static; order: 3; align-self: center; transform: none; }
+  .dk-b { padding: 5px; }
+  .dk-b span:not(.dk-ti) { display: none; }
+  .tm pre { padding: 13px 14px 0; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; }
+  .tm-in { margin: 8px 10px; font-size: 11.5px; }
+  .tm-foot { font-size: 10.5px; line-height: 22px; }
+  .tm-tabs { font-size: 10.5px; line-height: 24px; }
+  .tm-tabs i { display: none; }
+  /* a narrow bar drops the session title and the Actions hint, and keeps detach, as the CLI does */
+  .tm-title, .tm-keys > span { display: none; }
+  .dk-run { gap: 0; }
+  .dk-run .wn { order: 1; height: 430px; }
+  #pane-app .wn { height: 468px; }
+  .desk-tray { position: relative; inset: auto; order: 2; align-self: flex-end; width: min(250px, 78%); margin: 12px 0; }
+}
+@media (max-width: 380px) { .tm pre { font-size: 10.5px; } }
+
+/* ── the box: its three views are titles on top, the view, then one description ── */
+.abox-in { display: block; }
+.abox-tabs { flex-direction: row; border-right: none; border-bottom: 1px solid var(--line); }
+.abox-tab { flex: 1 1 0; min-width: 0; padding: 16px 18px 17px; border-bottom: none; border-right: 1px solid var(--line); text-align: center; font-size: 16px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; color: var(--ink-2); }
+.abox-tab:last-child { border-right: none; }
+.abox-tab:hover { color: var(--accent-ink); }
+.abox-tab[aria-selected="true"] { background: var(--panel); color: var(--accent-ink); box-shadow: inset 0 3px 0 var(--accent), 0 1px 0 var(--panel); }
+.abox-pane { min-height: 576px; }
+.abox-descs { border-top: 1px solid var(--line); background: var(--paper); }
+.abox-descs p { display: none; max-width: 68ch; margin: 0 auto; padding: 19px 24px 21px; text-align: center; font-size: 15.5px; line-height: 1.55; color: var(--ink-2); text-wrap: balance; }
+.abox-descs p.on { display: block; }
+@media (max-width: 900px) { .abox-pane { min-height: 0; } }
+@media (max-width: 640px) {
+  .abox-tab { padding: 12px 8px 13px; font-size: 13.5px; }
+  .abox-descs p { padding: 15px 18px 17px; font-size: 14.5px; text-align: left; text-wrap: pretty; }
+}
+
+/* step 2: the live hub under its strip */
+.shot.hubx .hubx-view { height: 660px; }
+@media (max-width: 640px) { .shot.hubx .hubx-view { height: 600px; } }
+
+/* step 3: the team hub's Members page, a phone-width capture on phones */
+.shot-img { position: relative; display: block; background: #fafaf8; }
+.shot-img img { width: 100%; height: auto; }
+.shot-img > span { --s: 3px; position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 8px 15px 9px; font-family: var(--pixel); font-size: 15px; line-height: 1.2; white-space: nowrap;
+  clip-path: polygon(0 var(--s), var(--s) var(--s), var(--s) 0, calc(100% - var(--s)) 0, calc(100% - var(--s)) var(--s), 100% var(--s), 100% calc(100% - var(--s)), calc(100% - var(--s)) calc(100% - var(--s)), calc(100% - var(--s)) 100%, var(--s) 100%, var(--s) calc(100% - var(--s)), 0 calc(100% - var(--s))); }
+.shot-img:hover > span { background: var(--accent); }
+.shot-img:focus-visible { outline-offset: -4px; }
+
+/* ── box facts: a band of their own, after the box ── */
+.facts { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 48px; align-items: start; padding-top: 68px; padding-bottom: 72px; }
+.facts h2 { font-size: clamp(23px, 2.5vw, 30px); line-height: 1.12; letter-spacing: -.032em; font-weight: 600; text-wrap: balance; }
+.facts ul { list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 44px; }
+.facts li { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 16px; align-items: start; }
+.facts .px { --u: 4px; grid-row: 1 / span 2; justify-self: center; padding-top: 2px; }
+.facts h3 { font-size: 16.5px; font-weight: 600; letter-spacing: -.012em; line-height: 1.3; }
+.facts p { margin-top: 4px; font-size: 14.5px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+@media (max-width: 900px) { .facts { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-top: 52px; padding-bottom: 56px; } }
+@media (max-width: 560px) { .facts ul { grid-template-columns: minmax(0, 1fr); gap: 24px; } }
+
+.logostrip svg.lg { color: var(--ink); fill: currentColor; opacity: .8; }
+/* two rows: the agents, then where boxes run */
+.logostrip { justify-content: center; gap: 12px 30px; }
+.logostrip .lbr { flex-basis: 100%; height: 0; }
+@media (max-width: 640px) { .logostrip { justify-content: flex-start; gap: 10px 18px; } }
+
+@media (prefers-reduced-motion: reduce) { .tm q, .dk-run.auto .dk-b[aria-selected="true"]::after { animation: none; } }
+
 /* Box Hop: the mini game behind the hero robot (game-v7.js) */
 
 /* the way in: an invisible button over the robot, with a small pixel label */
@@ -1007,6 +1107,7 @@ footer { border-top: none; }
     <symbol id="i-code" viewBox="0 0 16 16"><path d="m5 4.5-3.5 3.5L5 11.5M11 4.5l3.5 3.5L11 11.5M9.3 2.8 6.7 13.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
     <symbol id="i-doc-copy" viewBox="0 0 16 16"><path d="M5.5 4.5V3c0-.7.6-1.3 1.3-1.3h3.9L13.5 4.5v6c0 .7-.6 1.3-1.3 1.3h-1.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"></path><rect x="2.5" y="4.5" width="8" height="9.8" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.2"></rect></symbol>
 <symbol id="i-chat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></g></symbol><symbol id="i-linear" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 13.6 10.4 19.8"/><path d="M3.6 10.4l10 10"/><path d="M4.6 7.1 16.9 19.4"/><path d="M12 3a9 9 0 0 1 9 9 9 9 0 0 1-2.4 6.1L5.9 5.4A9 9 0 0 1 12 3Z"/></g></symbol><symbol id="i-slack" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5a1.5 1.5 0 0 0 0 3H11V5a1.5 1.5 0 0 0-1.5-1.5Z"/><path d="M3.5 9.5a1.5 1.5 0 0 0 1.5 1.5h6V8H5a1.5 1.5 0 0 0-1.5 1.5Z"/><path d="M20.5 9.5A1.5 1.5 0 0 0 19 8h-1.5v1.5A1.5 1.5 0 1 0 20.5 9.5Z"/><path d="M14.5 3.5A1.5 1.5 0 0 0 13 5v6h3V5a1.5 1.5 0 0 0-1.5-1.5Z"/><path d="M14.5 20.5a1.5 1.5 0 0 0 0-3H13V19a1.5 1.5 0 0 0 1.5 1.5Z"/><path d="M20.5 14.5A1.5 1.5 0 0 0 19 13h-6v3h6a1.5 1.5 0 0 0 1.5-1.5Z"/><path d="M3.5 14.5A1.5 1.5 0 0 0 5 16h1.5v-1.5a1.5 1.5 0 1 0-3 0Z"/><path d="M9.5 20.5A1.5 1.5 0 0 0 11 19v-6H8v6a1.5 1.5 0 0 0 1.5 1.5Z"/></g></symbol><symbol id="i-plug" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6"/><path d="M6 8h12v3a6 6 0 0 1-12 0Z"/><path d="M12 17v5"/></g></symbol><symbol id="i-grid" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h7v7H4zM13 4h7v7h-7zM13 13h7v7h-7zM4 13h7v7H4z"/></g></symbol><symbol id="i-shield" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></g></symbol><symbol id="i-zap" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9Z"/></g></symbol><symbol id="i-laptop" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v10H5z"/><path d="M2 19h20"/></g></symbol><symbol id="i-gitb" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v12"/><path d="M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M18 9a9 9 0 0 1-9 9"/></g></symbol><symbol id="i-termsq" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/><path d="M4 4h16v16H4z"/></g></symbol>
+<symbol id="n-1" viewBox="0 0 5 7"><path d="M2 0h1v1h-1zM1 1h2v1h-2zM2 2h1v4h-1zM1 6h3v1h-3z"></path></symbol><symbol id="n-2" viewBox="0 0 5 7"><path d="M1 0h3v1h-3zM0 1h1v1h-1zM4 1h1v2h-1zM3 3h1v1h-1zM2 4h1v1h-1zM1 5h1v1h-1zM0 6h5v1h-5z"></path></symbol><symbol id="n-3" viewBox="0 0 5 7"><path d="M1 0h3v1h-3zM0 1h1v1h-1zM4 1h1v2h-1zM2 3h2v1h-2zM4 4h1v2h-1zM0 5h1v1h-1zM1 6h3v1h-3z"></path></symbol><symbol id="l-pi" viewBox="0 0 560 560"><path d="M420 280H280V140H0V0H420V280ZM560 560H420V280H560V560ZM140 560H0V140H140V280H280V420H140V560Z"></path></symbol><symbol id="l-openclaw" viewBox="0 0 120 120"><path fill-rule="evenodd" d="M60 10C30 10 15 35 15 55C15 75 30 95 45 100L45 110L55 110L55 100C55 100 60 102 65 100L65 110L75 110L75 100C90 95 105 75 105 55C105 35 90 10 60 10ZM39 35a6 6 0 1 0 12 0a6 6 0 1 0-12 0ZM69 35a6 6 0 1 0 12 0a6 6 0 1 0-12 0ZM20 45C5 40 0 50 5 60C10 70 20 65 25 55C28 48 25 45 20 45ZM100 45C115 40 120 50 115 60C110 70 100 65 95 55C92 48 95 45 100 45Z"></path><path d="M45 15Q35 5 30 8M75 15Q85 5 90 8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"></path></symbol><symbol id="l-daytona" viewBox="0 0 275 287"><path d="M14.5584 193.736H114.275V227.925H14.5584V193.736ZM148.464 74.076H262.426V108.265H148.464V74.076ZM88.6338 84.6127L173.246 0L197.422 24.175L112.809 108.788L88.6338 84.6127ZM89.157 170.084L24.175 105.102L0 129.277L64.9819 194.259L89.157 170.084ZM174.629 217.911L106.133 286.407L81.9577 262.232L150.454 193.736L174.629 217.911ZM174.106 132.44L250.66 208.994L274.835 184.819L198.281 108.265L174.106 132.44ZM88.6338 48.434V131.057H54.4451L54.4451 48.434H88.6338ZM208.294 168.094V270.66H174.106V168.094H208.294Z"></path></symbol><symbol id="l-e2b" viewBox="117 132 277 248"><path fill-rule="evenodd" d="M386 140H170a45 45 0 0 0-45 45v142a45 45 0 0 0 45 45h216ZM386 207H201a6.5 6.5 0 0 0 0 13h185ZM386 290H201a6.5 6.5 0 0 0 0 13h185Z"></path></symbol>
 </defs></svg>
 
 <div class="frame">
@@ -1014,9 +1115,9 @@ footer { border-top: none; }
   <header class="top pad" id="topbar">
     <a href="#top" class="brand"><i class="mark" data-px="mark"></i><span>agentbox</span></a>
     <nav id="topnav" aria-label="Main">
+      <a href="#factory">hub</a>
+      <a href="#together">team</a>
       <a href="#box">box</a>
-      <a href="#hub">hub</a>
-      <a href="#team">team</a>
       <a href="#install">install</a>
       <a href="/docs">docs</a>
     </nav>
@@ -1035,10 +1136,10 @@ footer { border-top: none; }
   <section class="hero pad" id="top">
     <div class="hero-top">
       <div class="hero-copy">
-        <h1>From local sandboxes to software factory, centered around you, the developer</h1>
-        <p>AgentBox runs Claude Code, Codex or any agent in isolated boxes that work as you, with your skills, memories and subscriptions. Keep the IDE, terminal and apps you already use. AgentBox stays in the tray.</p>
+        <h1>From local sandboxes to software factory <em>centered around you, the developer</em></h1>
+        <p>AgentBox runs Claude Code, Codex or any agent in isolated boxes that work as you, with your skills, memories and subscriptions. Keep the IDE, terminal and apps you already use. AgentBox stays in the menu bar.</p>
       <div class="get" data-get>
-        <div class="get-sw" role="tablist" aria-label="How to install"><button type="button" role="tab" aria-selected="true" data-get-mode="app">Mac app</button><button type="button" role="tab" aria-selected="false" data-get-mode="cli">CLI</button></div>
+        <div class="get-sw" role="tablist" aria-label="How to install"><button type="button" role="tab" aria-selected="true" data-get-mode="app">Mac app</button><button type="button" role="tab" aria-selected="false" data-get-mode="cli">CLI</button><button type="button" role="tab" aria-selected="false" data-get-mode="skill">Prompt</button></div>
         <div class="get-p" data-get-pane="app">
           <a class="dl" href="https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg"><i data-px="down"></i><b>Download for Mac</b><span>.dmg</span></a>
           <p class="get-n">Free and open source. AgentBox lives in your menu bar.</p>
@@ -1046,6 +1147,10 @@ footer { border-top: none; }
         <div class="get-p" data-get-pane="cli" hidden>
           <div class="runline"><div class="body"><span class="p">$</span><span class="k"><span class="pkg">npx </span>@madarco/agentbox <span class="accent">claude</span></span></div><button type="button" data-copy="npx @madarco/agentbox claude" aria-label="Copy command"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1"/></svg></button></div>
           <p class="get-n">Runs on macOS and Linux.</p>
+        </div>
+        <div class="get-p" data-get-pane="skill" hidden>
+          <div class="runline ask"><div class="body"><span class="p">&gt;</span><span class="k">Read <span class="accent">agent-box.sh/SKILL.md</span> and install AgentBox</span></div><button type="button" data-copy="Read https://agent-box.sh/SKILL.md and install AgentBox" aria-label="Copy prompt"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1"/></svg></button></div>
+          <p class="get-n">Paste this into Claude Code, Codex or any agent. The agent reads <a href="https://agent-box.sh/SKILL.md">SKILL.md</a> and installs AgentBox.</p>
         </div>
       </div>
         <ul class="pills">
@@ -1056,39 +1161,160 @@ footer { border-top: none; }
       </div>
       <div class="scene" id="scene" aria-hidden="true"></div>
     </div>
-
-    <div class="pxf stage"><div class="pxf-in">
-    <div class="steps" role="tablist" aria-label="Local sandboxes, software factory, team">
-      <button class="step" type="button" role="tab" aria-controls="fig" aria-selected="true">
-        <i data-px="boxes"></i><h2>Run tasks in parallel</h2>
-      </button>
-      <button class="step" type="button" role="tab" aria-controls="fig" aria-selected="false">
-        <i data-px="factory"></i><h2>Run your own software factory</h2>
-      </button>
-      <button class="step" type="button" role="tab" aria-controls="fig" aria-selected="false">
-        <span class="heads"><i data-px="head" style="--c:var(--u-marco)"></i><i data-px="head" style="--c:var(--u-sara)"></i><i data-px="head" style="--c:var(--u-dev)"></i></span><h2>Work with a team</h2>
-      </button>
-    </div>
-    <div class="fig" id="fig" role="tabpanel" aria-label="How tasks reach your boxes">
-      <div class="fig-in">
-        <svg class="fig-wires" aria-hidden="true"></svg>
-        <div class="fig-col in"></div>
-        <div class="fig-col mid"></div>
-        <div class="fig-col out"></div>
-      </div>
-    </div>
-    <div class="step-d">
-      <p class="on">Talk to one coordinator and it runs the work across local sandboxes and cloud boxes. There is nothing to set up. Your skills, subscriptions and memories teleport into every box.</p>
-      <p>Launch tasks from your coordinator, Linear, Slack or any MCP. Your skills, memories and subscriptions stay synced on all your PCs and cloud boxes.</p>
-      <p>Every developer has an agent double. Assign a task to someone and their double does it, with their own skills, libraries, memories and subscriptions.</p>
-    </div>
-    </div></div>
   </section>
 
   <div class="logostrip pad rule" aria-label="Works with">
-    <span><img src="/assets/agent-claude.png" alt="" width="15" height="15">Claude Code</span><span><img src="/assets/agent-codex.png" alt="" width="15" height="15">Codex</span><span><img src="/assets/agent-opencode.png" alt="" width="15" height="15">OpenCode</span>
-    <span><img src="/assets/brands/docker.svg" alt="" width="15" height="15">Docker</span><span><svg aria-hidden="true"><use href="#i-laptop"></use></svg>Your hardware</span><span><img src="/assets/brands/hetzner.svg" alt="" width="15" height="15">Hetzner</span><span><img src="/assets/brands/vercel.svg" alt="" width="15" height="15">Vercel</span><span><img src="/assets/brands/digitalocean.svg" alt="" width="15" height="15">DigitalOcean</span><span><svg aria-hidden="true"><use href="#i-cube"></use></svg>Daytona</span><span><svg aria-hidden="true"><use href="#i-cube"></use></svg>E2B</span>
+    <span><img src="/assets/agent-claude.png" alt="" width="15" height="15">Claude Code</span><span><img src="/assets/agent-codex.png" alt="" width="15" height="15">Codex</span><span><img src="/assets/agent-opencode.png" alt="" width="15" height="15">OpenCode</span><span><svg class="lg" aria-hidden="true"><use href="#l-pi"></use></svg>Pi</span><span><svg class="lg" aria-hidden="true"><use href="#l-openclaw"></use></svg>OpenClaw</span><i class="lbr" aria-hidden="true"></i>
+    <span><img src="/assets/brands/docker.svg" alt="" width="15" height="15">Docker</span><span><svg aria-hidden="true"><use href="#i-laptop"></use></svg>Your hardware</span><span><img src="/assets/brands/hetzner.svg" alt="" width="15" height="15">Hetzner</span><span><img src="/assets/brands/vercel.svg" alt="" width="15" height="15">Vercel</span><span><img src="/assets/brands/digitalocean.svg" alt="" width="15" height="15">DigitalOcean</span><span><svg class="lg" aria-hidden="true"><use href="#l-daytona"></use></svg>Daytona</span><span><svg class="lg" aria-hidden="true"><use href="#l-e2b"></use></svg>E2B</span>
   </div>
+
+  <!-- THE PATH: three steps, then one section for each -->
+  <nav class="evo pad rule" aria-label="From one box to a team">
+    <p class="evo-t">Start with one box. Add the hub and your team later.</p>
+    <ol class="evo-nav">
+      <li class="pxf"><a class="pxf-in" href="#run"><span class="evo-n"><svg role="img" aria-label="1"><use href="#n-1"></use></svg></span><span class="evo-l"><b>Run tasks in parallel</b><small>CLI and menu bar app</small></span><i data-px="boxes"></i></a></li>
+      <li class="evo-a" aria-hidden="true"></li>
+      <li class="pxf"><a class="pxf-in" href="#factory"><span class="evo-n"><svg role="img" aria-label="2"><use href="#n-2"></use></svg></span><span class="evo-l"><b>Run your own software factory</b><small>The hub</small></span><i data-px="factory"></i></a></li>
+      <li class="evo-a" aria-hidden="true"></li>
+      <li class="pxf"><a class="pxf-in" href="#together"><span class="evo-n"><svg role="img" aria-label="3"><use href="#n-3"></use></svg></span><span class="evo-l"><b>Work with a team</b><small>The team hub</small></span><span class="heads"><i data-px="head" style="--c:var(--u-marco)"></i><i data-px="head" style="--c:var(--u-sara)"></i><i data-px="head" style="--c:var(--u-dev)"></i></span></a></li>
+    </ol>
+  </nav>
+
+  <!-- 1: RUN TASKS IN PARALLEL -->
+  <section class="sec pad rule evo-s" id="run">
+    <div class="sec-h">
+      <div><span class="evo-k"><b><svg role="img" aria-label="1"><use href="#n-1"></use></svg></b><i data-px="boxes"></i></span><h2>Run tasks in parallel</h2></div>
+      <p>Talk to one coordinator and it runs the work across boxes on your Mac and in the cloud. Your skills, memories and subscriptions teleport into every box, so there’s nothing to set up.</p>
+    </div>
+    <div class="pxf ink"><div class="pxf-in shot">
+      <ol class="flow" aria-label="How a task reaches a box">
+        <li><small>Tasks from</small><b><svg aria-hidden="true"><use href="#i-chat"></use></svg>Your coordinator</b><span>“Do all three at once.”</span></li>
+        <li><small>Work as</small><b><span class="av s" style="--c:var(--u-marco)" aria-hidden="true">MD</span>You</b><span>14 skills, 212 memories, Claude Max</span></li>
+        <li><small>Run on</small><b><svg aria-hidden="true"><use href="#i-abx"></use></svg>3 boxes</b><span>This Mac, Hetzner and Vercel</span></li>
+      </ol>
+      <div class="dk dk-run" data-dk data-dk-cycle data-dk-from="#pane-app">
+        <div class="dk-mb" aria-hidden="true"><b data-dk-app>Terminal</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><i class="on"><svg aria-hidden="true"><use href="#i-abx"></use></svg></i><em>Thu Jul 9&nbsp; 10:41 AM</em></div>
+        <div class="wn tm on" id="run-wn-term" data-wn="term" role="tabpanel" aria-label="iTerm with a Claude Code session running inside the box feature1. Claude edits a file and runs the tests. The AgentBox footer at the bottom shows the box name, that it is working, and the Control+a shortcuts.">
+          <div class="tm-bar"><span class="tl3"><i></i><i></i><i></i></span><span>agentbox attach feature1 — iTerm2</span></div>
+          <div class="tm-tabs" aria-hidden="true"><span class="on"><b>Box 1</b><i>⌘1</i></span><span><b>Box 2</b><i>⌘2</i></span><span><b>Box 3</b><i>⌘3</i></span></div>
+<pre><s>✻</s> <strong>Claude Code</strong>
+<u>  /workspace · feat/feature1</u>
+
+<b>&gt;</b> Build feature1
+
+<i>●</i> I’ll add the route first, then its tests.
+
+<i>●</i> <strong>Update</strong>(src/feature1/route.ts)
+<u>  └  Updated with 24 additions and 6 removals</u>
+
+<i>●</i> <strong>Bash</strong>(pnpm test feature1)
+<u>  └  18 passed</u>
+
+<s>✻</s> Adding the webhook… <u>(2m 14s · esc to interrupt)</u></pre>
+          <div class="tm-in"><b>&gt;</b><q></q></div>
+          <div class="tm-foot"><span class="tm-brand">agentbox ▸ <b>feature1 (working)</b></span><span class="tm-title">— Build feature1</span><span class="tm-keys"><span><b>Control+a</b>: Actions<i>│</i></span><b>Control+a d</b>: detach</span></div>
+        </div>
+        <div class="wn cl" id="run-wn-claude" data-wn="claude" role="tabpanel" aria-label="Claude">
+          <div class="cl-s">
+            <span class="tl3"><i></i><i></i><i></i></span>
+            <div class="cl-seg"><span>Chat</span><span>Cowork</span><span class="on">Code</span></div>
+            <div class="cl-i"><svg aria-hidden="true"><use href="#i-plus"></use></svg>New session</div>
+            <div class="cl-i"><svg aria-hidden="true"><use href="#i-grid"></use></svg>Customize</div>
+            <small>Recents</small>
+            <div class="cl-i on"><i class="run"></i>feature1 + feature2</div>
+            <div class="cl-i"><i class="run"></i>Rate limiting</div>
+            <div class="cl-i"><i class="run"></i>OAuth redirect</div>
+          </div>
+          <div class="cl-m">
+            <div class="cl-h"><b>feature1 and feature2</b><span>my-app</span></div>
+            <div class="cl-b">
+              <div class="cl-u">Build feature1 and feature2 in parallel using agentboxes on daytona</div>
+              <p>I’ll start one box per feature on Daytona, each on its own branch.</p>
+              <div class="cl-k">Ran <code>agentbox daytona claude -i "Build feature1"</code></div>
+              <div class="cl-k">Ran <code>agentbox daytona claude -i "Build feature2"</code></div>
+              <p>Both boxes are working. I’ll tell you when their PRs are open.</p>
+              <div class="cl-w"><img src="/assets/brands/claude.svg" alt="">Working…</div>
+            </div>
+            <div class="cl-c"><span>Reply to Claude</span><div><em><svg aria-hidden="true"><use href="#i-folder"></use></svg>my-app</em><em><svg aria-hidden="true"><use href="#i-branch"></use></svg>main</em><b><svg aria-hidden="true"><use href="#i-up"></use></svg></b></div></div>
+          </div>
+        </div>
+        <div class="wn cx" id="run-wn-codex" data-wn="codex" role="tabpanel" aria-label="Codex">
+          <div class="cx-s">
+            <span class="tl3"><i></i><i></i><i></i></span>
+            <div class="cx-i"><svg aria-hidden="true"><use href="#i-edit"></use></svg>New thread</div>
+            <div class="cx-i"><svg aria-hidden="true"><use href="#i-clock"></use></svg>Automations</div>
+            <div class="cx-i"><svg aria-hidden="true"><use href="#i-spark"></use></svg>Skills</div>
+            <small>Threads</small>
+            <div class="cx-i"><svg aria-hidden="true"><use href="#i-folder"></use></svg>my-app</div>
+            <div class="cx-i sub on">feature1 + feature2</div>
+            <div class="cx-i sub">Bump Astro to v6</div>
+            <div class="cx-i"><svg aria-hidden="true"><use href="#i-folder"></use></svg>docs-site</div>
+          </div>
+          <div class="cx-m">
+            <div class="cx-h"><b>feature1 and feature2</b><span>my-app</span></div>
+            <div class="cx-b">
+              <div class="cx-u">Build feature1 and feature2 in parallel using agentboxes on daytona</div>
+              <div class="cx-k">Worked for 38s</div>
+              <p>I started two boxes on Daytona, one per feature. Each runs Codex on its own branch, and both are working now.</p>
+              <div class="cx-d"><div><b>2 boxes started</b><span class="pl">daytona</span></div><div>feature1 · feat/feature1<span class="pl">working</span></div><div>feature2 · feat/feature2<span class="pl">working</span></div></div>
+            </div>
+            <div class="cx-c"><span>Ask for follow-up changes</span><div><em>+</em><em>Full access</em><b><svg aria-hidden="true"><use href="#i-up"></use></svg></b></div></div>
+            <div class="cx-f"><svg aria-hidden="true"><use href="#i-folder"></use></svg>my-app<svg aria-hidden="true"><use href="#i-branch"></use></svg>main</div>
+          </div>
+        </div>
+        <!-- the VS Code window is cloned here from #pane-app by home-v8.js -->
+        <img class="desk-tray" src="/assets/shot-tray.webp" width="380" height="629" loading="lazy" alt="The AgentBox menu bar app. One approval is pending at the top. Below it are the boxes of each project with their status, then your subscriptions and your environment.">
+        <div class="dk-dock" role="tablist" aria-label="Work with your boxes from">
+        <button class="dk-b" type="button" role="tab" aria-selected="true" data-wn="term" data-app="Terminal"><span class="dk-ti" aria-hidden="true"><svg><use href="#i-term"></use></svg></span><span>Terminal</span></button>
+        <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="claude" data-app="Claude"><img src="/assets/brands/claude.svg" alt=""><span>Claude</span></button>
+        <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="codex" data-app="Codex"><img src="/assets/agent-codex.png" alt=""><span>Codex</span></button>
+        <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="vscode" data-app="Code"><img src="/assets/brands/vscode.svg" alt=""><span>VS Code</span></button>
+      </div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- 2: RUN YOUR OWN SOFTWARE FACTORY -->
+  <section class="sec pad rule evo-s" id="factory">
+    <div class="sec-h">
+      <div><span class="evo-k"><b><svg role="img" aria-label="2"><use href="#n-2"></use></svg></b><i data-px="factory"></i></span><h2>Run your own software factory</h2></div>
+      <p>Launch tasks from your coordinator, Linear, Slack or any MCP. Your skills, memories and subscriptions stay synced on all your PCs and cloud boxes.</p>
+    </div>
+    <div class="pxf ink"><div class="pxf-in shot hubx" id="hubx">
+      <ol class="flow" aria-label="How a task reaches a box">
+        <li><small>Tasks from</small><b><svg aria-hidden="true"><use href="#i-chat"></use></svg><svg aria-hidden="true"><use href="#i-linear"></use></svg><svg aria-hidden="true"><use href="#i-slack"></use></svg><svg aria-hidden="true"><use href="#i-plug"></use></svg></b><span>Coordinator, Linear, Slack, any MCP</span></li>
+        <li><small>Work as</small><b><span class="av s" style="--c:var(--u-marco)" aria-hidden="true">MD</span>You</b><span>Synced to 2 PCs and 5 boxes</span></li>
+        <li><small>Run on</small><b><svg aria-hidden="true"><use href="#i-abx"></use></svg>5 boxes</b><span>Your Mac, a Mac mini, Hetzner and Vercel</span></li>
+      </ol>
+      <div class="hubx-view">
+        <p class="hubx-load">Loading the hub…</p>
+        <iframe title="AgentBox hub, a working demo with sample data" data-src="/hub-demo/index.html" tabindex="-1"></iframe>
+        <button class="hubx-cover" type="button"><span>Use the hub</span></button>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- 3: WORK WITH A TEAM -->
+  <section class="sec pad rule evo-s" id="together">
+    <div class="sec-h">
+      <div><span class="evo-k"><b><svg role="img" aria-label="3"><use href="#n-3"></use></svg></b><span class="heads"><i data-px="head" style="--c:var(--u-marco)"></i><i data-px="head" style="--c:var(--u-sara)"></i><i data-px="head" style="--c:var(--u-dev)"></i></span></span><h2>Work with a team</h2></div>
+      <p>Every developer has an agent double. Assign a task to someone and their double does it, with their own skills, libraries, memories and subscriptions.</p>
+    </div>
+    <div class="pxf ink"><div class="pxf-in shot">
+      <ol class="flow" aria-label="How a task reaches a box">
+        <li><small>Tasks from</small><b role="img" aria-label="Linear, Slack or your coordinator"><svg aria-hidden="true"><use href="#i-linear"></use></svg><svg aria-hidden="true"><use href="#i-slack"></use></svg><svg aria-hidden="true"><use href="#i-chat"></use></svg></b><span>Assigned to a person</span></li>
+        <li><small>Work as</small><b><span class="av s" style="--c:var(--u-marco)" aria-hidden="true">MD</span><span class="av s" style="--c:var(--u-sara)" aria-hidden="true">SL</span><span class="av s" style="--c:var(--u-dev)" aria-hidden="true">DP</span></b><span>That person’s double</span></li>
+        <li><small>Run on</small><b><svg aria-hidden="true"><use href="#i-abx"></use></svg>Their boxes</b><span>Each one signed in as its owner</span></li>
+      </ol>
+      <a class="shot-img" href="#team">
+        <picture>
+          <source media="(max-width: 640px)" srcset="assets/shot-team-m.webp" width="480" height="720">
+          <img src="/assets/shot-team.webp" width="1280" height="800" loading="lazy" alt="The Members page of the AgentBox team hub. Five people, each with a role, the agents they use, the skills, memories and past sessions in their profile, and their running boxes.">
+        </picture>
+        <span>See how a double works</span>
+      </a>
+    </div></div>
+  </section>
 
   <!-- THE BOX -->
   <section class="sec pad rule" id="box">
@@ -1100,9 +1326,9 @@ footer { border-top: none; }
       <div class="abox-bar"><svg aria-hidden="true"><use href="#i-abx"></use></svg><span>box-1</span><span class="where">docker, your hardware or any cloud</span></div>
       <div class="abox-in">
         <div class="abox-tabs" role="tablist" aria-label="What a box gives you">
-          <button class="abox-tab" type="button" role="tab" aria-selected="true" aria-controls="pane-tp"><b>Teleport</b><span>One command moves your project in, with your logins and skills. If the agent needs more from your PC, it asks you.</span></button>
-          <button class="abox-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-pc"><b>Full PC</b><span>Each box has a live browser, local previews, VS Code or Cursor, and shells that stay open.</span></button>
-          <button class="abox-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-app"><b>Don’t change how you work</b><span>Open a box in Claude, Codex, VS Code or any program you use. AgentBox stays in the menu bar.</span></button>
+          <button class="abox-tab" type="button" role="tab" aria-selected="true" aria-controls="pane-tp">Teleport</button>
+          <button class="abox-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-pc">Full PC</button>
+          <button class="abox-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-app">Don’t change how you work</button>
         </div>
         <div>
           <div class="abox-pane on" id="pane-tp" role="tabpanel" aria-label="Teleport"><div class="fl" id="fl" data-phase="ask">
@@ -1252,14 +1478,9 @@ footer { border-top: none; }
       </div>
     </div></div>
           <div class="abox-pane" id="pane-app" role="tabpanel" aria-label="Don’t change how you work">
-            <div class="dk-tabs" role="tablist" aria-label="Open the box in">
-              <button class="dk-b" type="button" role="tab" aria-selected="true" aria-controls="wn-claude"><img src="/assets/brands/claude.svg" alt="">Claude</button>
-              <button class="dk-b" type="button" role="tab" aria-selected="false" aria-controls="wn-codex"><img src="/assets/agent-codex.png" alt="">Codex</button>
-              <button class="dk-b" type="button" role="tab" aria-selected="false" aria-controls="wn-vscode"><img src="/assets/brands/vscode.svg" alt="">VS Code</button>
-            </div>
-            <div class="dk">
-              <div class="dk-mb" aria-hidden="true"><b id="dkApp">Claude</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><i class="on"><svg aria-hidden="true"><use href="#i-abx"></use></svg></i><em>Mon Nov 30  9:41 AM</em></div>
-              <div class="wn cl on" id="wn-claude" role="tabpanel" aria-label="Claude">
+            <div class="dk" data-dk>
+              <div class="dk-mb" aria-hidden="true"><b data-dk-app>Claude</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><i class="on"><svg aria-hidden="true"><use href="#i-abx"></use></svg></i><em>Mon Nov 30  9:41 AM</em></div>
+              <div class="wn cl on" id="wn-claude" data-wn="claude" role="tabpanel" aria-label="Claude">
                 <div class="cl-s">
                   <span class="tl3"><i></i><i></i><i></i></span>
                   <div class="cl-seg"><span>Chat</span><span>Cowork</span><span class="on">Code</span></div>
@@ -1282,7 +1503,7 @@ footer { border-top: none; }
                   </div>
                   <div class="cl-c"><span>Reply to Claude</span><div><em><svg aria-hidden="true"><use href="#i-abx"></use></svg>box-1</em><em><svg aria-hidden="true"><use href="#i-branch"></use></svg>feat/stripe</em><b><svg aria-hidden="true"><use href="#i-up"></use></svg></b></div></div>
                 </div>
-              </div><div class="wn cx" id="wn-codex" role="tabpanel" aria-label="Codex">
+              </div><div class="wn cx" id="wn-codex" data-wn="codex" role="tabpanel" aria-label="Codex">
                 <div class="cx-s">
                   <span class="tl3"><i></i><i></i><i></i></span>
                   <div class="cx-i"><svg aria-hidden="true"><use href="#i-edit"></use></svg>New thread</div>
@@ -1305,7 +1526,7 @@ footer { border-top: none; }
                   <div class="cx-c"><span>Ask for follow-up changes</span><div><em>+</em><em>Full access</em><b><svg aria-hidden="true"><use href="#i-up"></use></svg></b></div></div>
                   <div class="cx-f"><svg aria-hidden="true"><use href="#i-abx"></use></svg>box-1 over SSH<svg aria-hidden="true"><use href="#i-branch"></use></svg>feat/stripe</div>
                 </div>
-              </div><div class="wn vs" id="wn-vscode" role="tabpanel" aria-label="VS Code">
+              </div><div class="wn vs" id="wn-vscode" data-wn="vscode" role="tabpanel" aria-label="VS Code">
                 <div class="vs-tb"><span class="tl3"><i></i><i></i><i></i></span><span>my-app [SSH: box-1]</span></div>
                 <div class="vs-x">
                   <div class="vs-a"><i class="on"><svg aria-hidden="true"><use href="#i-file"></use></svg></i><i><svg aria-hidden="true"><use href="#i-search"></use></svg></i><i><svg aria-hidden="true"><use href="#i-gitb"></use></svg><b>3</b></i><i><svg aria-hidden="true"><use href="#i-grid"></use></svg></i></div>
@@ -1320,6 +1541,25 @@ footer { border-top: none; }
                   </div>
                 </div>
                 <div class="vs-f"><b>&gt;&lt; SSH: box-1</b><span><svg aria-hidden="true"><use href="#i-branch"></use></svg>feat/stripe*</span><span>0 errors</span></div>
+              </div><div class="wn tm" id="wn-term" data-wn="term" role="tabpanel" aria-label="iTerm with a Claude Code session running inside box-1, and the AgentBox footer at the bottom.">
+                <div class="tm-bar"><span class="tl3"><i></i><i></i><i></i></span><span>agentbox attach box-1 — iTerm2</span></div>
+          <div class="tm-tabs" aria-hidden="true"><span class="on"><b>Box 1</b><i>⌘1</i></span><span><b>Box 2</b><i>⌘2</i></span><span><b>Box 3</b><i>⌘3</i></span></div>
+<pre><s>✻</s> <strong>Claude Code</strong>
+<u>  /workspace · feat/stripe</u>
+
+<b>&gt;</b> Finish the Stripe checkout and run the tests.
+
+<i>●</i> The cart total is computed on the client. I’ll move the session to the server first.
+
+<i>●</i> <strong>Update</strong>(app/checkout/route.ts)
+<u>  └  Updated with 24 additions and 6 removals</u>
+
+<i>●</i> <strong>Bash</strong>(pnpm test checkout)
+<u>  └  18 passed</u>
+
+<s>✻</s> Adding the webhook… <u>(4m 12s · esc to interrupt)</u></pre>
+                <div class="tm-in"><b>&gt;</b><q></q></div>
+                <div class="tm-foot"><span class="tm-brand">agentbox ▸ <b>box-1 (working)</b></span><span class="tm-title">— Stripe checkout</span><span class="tm-keys"><span><b>Control+a</b>: Actions<i>│</i></span><b>Control+a d</b>: detach</span></div>
               </div><div class="po" aria-hidden="true">
                 <div class="po-a">
                   <div class="po-h"><b>AgentBox</b><span class="po-s"><i></i>23 h saved <svg aria-hidden="true"><use href="#i-ne"></use></svg></span><svg aria-hidden="true"><use href="#i-refresh"></use></svg><span class="po-n"><i>+</i>New Box</span></div>
@@ -1335,33 +1575,33 @@ footer { border-top: none; }
                 </div>
                 <div class="po-f"><span>Refreshed just now</span><svg aria-hidden="true"><use href="#i-layers"></use></svg><svg aria-hidden="true"><use href="#i-globe"></use></svg><svg aria-hidden="true"><use href="#i-dl"></use></svg><svg aria-hidden="true"><use href="#i-gear"></use></svg><svg aria-hidden="true"><use href="#i-power"></use></svg></div>
               </div>
+              <div class="dk-dock" role="tablist" aria-label="Open the box in">
+                <button class="dk-b" type="button" role="tab" aria-selected="true" data-wn="claude" data-app="Claude"><img src="/assets/brands/claude.svg" alt=""><span>Claude</span></button>
+                <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="codex" data-app="Codex"><img src="/assets/agent-codex.png" alt=""><span>Codex</span></button>
+                <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="vscode" data-app="Code"><img src="/assets/brands/vscode.svg" alt=""><span>VS Code</span></button>
+                <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="term" data-app="Terminal"><span class="dk-ti" aria-hidden="true"><svg><use href="#i-term"></use></svg></span><span>Terminal</span></button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-      <div class="abox-facts">
-        <div><i data-px="server"></i><b>Your own private cloud</b>Connect any server and your boxes run on it.</div>
-        <div><i data-px="pause"></i><b>Pauses when idle</b>You stop paying for a cloud box that has nothing to do.</div>
-        <div><i data-px="db"></i><b>Runs your services</b>agentbox.yaml brings up the database, Redis and dev server.</div>
-        <div><i data-px="key"></i><b>Never holds your git keys</b>Pushes go through your machine, and you approve them.</div>
+        <div class="abox-descs">
+          <p class="on">Launch your project in a box with a single command, with your logins and skills. If the agent needs more, it can request extra files from your PC.</p>
+          <p>Each box has a live browser, local previews, VS Code or Cursor, and shells that stay open.</p>
+          <p>Open a box in Claude, Codex, VS Code or any program you use. AgentBox stays in the menu bar.</p>
+        </div>
       </div>
     </div></div>
   </section>
 
-  <!-- HUB -->
-  <section class="sec pad rule" id="hub">
-    <div class="sec-h">
-      <div><i class="pict" data-px="monitor"></i><h2>See every box from the hub</h2></div>
-      <p>The hub is where you follow the work. See what each agent did today, answer what it asks, and choose what starts a box. Open it in the app or in your browser. You host it, on your laptop or on a server.</p>
-    </div>
-    <div class="pxf ink"><div class="hubx pxf-in" id="hubx">
-      <div class="abox-bar"><svg aria-hidden="true"><use href="#i-abx"></use></svg><span>hub</span><span class="where">a working demo with sample data</span></div>
-      <div class="hubx-view">
-        <p class="hubx-load">Loading the hub…</p>
-        <iframe title="AgentBox hub, a working demo with sample data" data-src="/hub-demo/index.html" tabindex="-1"></iframe>
-        <button class="hubx-cover" type="button"><span>Click to use the hub</span></button>
-      </div>
-    </div></div>
+  <!-- BOX FACTS: their own band, out of the box frame -->
+  <section class="facts pad rule" aria-labelledby="facts-h">
+    <h2 id="facts-h">You decide where boxes run and when they push</h2>
+    <ul>
+      <li><i data-px="server"></i><h3>Your own private cloud</h3><p>Connect any server and your boxes run on it.</p></li>
+      <li><i data-px="pause"></i><h3>Pauses when idle</h3><p>You stop paying for a cloud box that has nothing to do.</p></li>
+      <li><i data-px="db"></i><h3>Runs your services</h3><p>agentbox.yaml brings up the database, Redis and dev server.</p></li>
+      <li><i data-px="key"></i><h3>Never holds your git keys</h3><p>Pushes go through your machine, and you approve them.</p></li>
+    </ul>
   </section>
 
   <!-- TEAM -->
@@ -1393,7 +1633,7 @@ footer { border-top: none; }
       </div>
       <div>
         <div class="get" data-get>
-          <div class="get-sw" role="tablist" aria-label="How to install"><button type="button" role="tab" aria-selected="true" data-get-mode="app">Mac app</button><button type="button" role="tab" aria-selected="false" data-get-mode="cli">CLI</button></div>
+          <div class="get-sw" role="tablist" aria-label="How to install"><button type="button" role="tab" aria-selected="true" data-get-mode="app">Mac app</button><button type="button" role="tab" aria-selected="false" data-get-mode="cli">CLI</button><button type="button" role="tab" aria-selected="false" data-get-mode="skill">Prompt</button></div>
           <div class="get-p" data-get-pane="app">
             <a class="dl" href="https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg"><i data-px="down"></i><b>Download for Mac</b><span>.dmg</span></a>
             <ol class="get-steps">
@@ -1406,6 +1646,15 @@ footer { border-top: none; }
           <div class="get-p" data-get-pane="cli" hidden>
             <div class="runline"><div class="body"><span class="p">$</span><span class="k"><span class="pkg">npm -g i </span>@madarco/agentbox<span class="pkg"> &amp;&amp; </span>agentbox install</span></div><button type="button" data-copy="npm -g i @madarco/agentbox &amp;&amp; agentbox install" aria-label="Copy command"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1"/></svg></button></div>
             <div class="runline" data-cycle><div class="body"><span class="p">$</span><span class="k">agentbox <span class="accent">claude</span></span></div><button type="button" data-copy="agentbox claude" aria-label="Copy command"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1"/></svg></button></div>
+            <div class="req">Needs macOS or Linux, Docker Desktop or OrbStack, and Node 22.12 or newer.</div>
+          </div>
+          <div class="get-p" data-get-pane="skill" hidden>
+            <div class="runline ask"><div class="body"><span class="p">&gt;</span><span class="k">Read <span class="accent">agent-box.sh/SKILL.md</span> and install AgentBox</span></div><button type="button" data-copy="Read https://agent-box.sh/SKILL.md and install AgentBox" aria-label="Copy prompt"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-1a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v1"/></svg></button></div>
+            <ol class="get-steps">
+              <li>Paste the prompt into Claude Code, Codex or any agent.</li>
+              <li>The agent reads <a href="https://agent-box.sh/SKILL.md">SKILL.md</a>, checks Docker and Node, and installs the CLI.</li>
+              <li>Ask it to start your first box.</li>
+            </ol>
             <div class="req">Needs macOS or Linux, Docker Desktop or OrbStack, and Node 22.12 or newer.</div>
           </div>
         </div>
@@ -1428,7 +1677,7 @@ footer { border-top: none; }
     <i data-px="bot" class="hop" style="--c:var(--u-kenji);--i:6"></i>
   </div>
   <footer class="pad">
-    <div>Built by <b>Marco D'Alia</b>, MIT licensed</div>
+    <div>Built by <b>Marco D’Alia</b>, MIT licensed</div>
     <div class="links">
       <a href="https://github.com/madarco/agentbox" target="_blank" rel="noopener">github</a>
       <a href="https://www.npmjs.com/package/@madarco/agentbox" target="_blank" rel="noopener">npm</a>
@@ -2780,15 +3029,11 @@ footer { border-top: none; }
 })();
 </script>
 <script>
-/* AgentBox Home v7: hero figure, box tabs, hub, team doubles */
+/* AgentBox Home v8: box tabs, hub, team doubles, install methods */
 (function () {
   var RM = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return [].slice.call((r || document).querySelectorAll(s)); };
-  var ico = function (id) { return '<svg aria-hidden="true"><use href="#' + id + '"></use></svg>'; };
-  var AG = function (a) { return '<img src="/assets/agent-' + a + '.png" alt="' + a + '">'; };
-  var ST = { run: ['', 'working'], wait: [' wait', 'needs you'], pr: [' pr', 'PR open'] };
-  var st = function (k) { return '<span class="st' + ST[k][0] + '">' + ST[k][1] + '</span>'; };
   var P = {
     marco: { n: 'Marco', i: 'MD', c: 'var(--u-marco)' },
     sara: { n: 'Sara', i: 'SL', c: 'var(--u-sara)' },
@@ -2817,125 +3062,50 @@ footer { border-top: none; }
     return pick;
   }
 
-  /* ── hero figure ─────────────────────────────────────────────── */
+  /* ── the box: three titles, one frame, one description under it ── */
   (function () {
-    var fig = $('#fig'); if (!fig) return;
-    var wires = $('.fig-wires', fig), cols = { src: $('.fig-col.in', fig), you: $('.fig-col.mid', fig), box: $('.fig-col.out', fig) };
-    var src = function (icon, name, ref, text, chat) {
-      return '<div class="fsrc' + (chat ? ' chat' : '') + '"><div class="fsrc-h">' + ico(icon) + name + (ref ? '<span class="ref">' + ref + '</span>' : '') + '</div><p>' + text + '</p></div>';
-    };
-    var you = function (rows) {
-      return '<div class="fyou"><div class="fyou-h">' + av('marco') + '<div><b>You</b><small>every box works as you</small></div></div><dl>'
-        + rows.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl></div>';
-    };
-    var mini = function (p, sub, text) {
-      return '<div class="fyou mini" style="--c:' + P[p].c + '"><div class="fyou-h">' + av(p) + '<div><b>' + P[p].n + '’s double</b><small>' + sub + '</small></div></div><p>' + text + '</p></div>';
-    };
-    var box = function (p, a, t, host, s) {
-      return '<div class="fbox" style="--c:' + P[p].c + '">' + AG(a) + '<div class="fbox-t"><b>' + t + '</b><span>' + host + '</span></div>' + st(s) + '</div>';
-    };
-    var S = [
-      { src: [['coord', src('i-chat', 'Coordinator', '', 'Finish the Stripe checkout, rate limit the webhooks and bump Astro. Do all three at once.', 1)]],
-        you: [['marco', you([['Skills', '14'], ['Memories', '212'], ['Claude', 'Max 20×'], ['Codex', 'Pro']])]],
-        box: [['b1', box('marco', 'claude', 'Stripe checkout', 'this Mac, docker', 'run')], ['b2', box('marco', 'claude', 'Rate limit webhooks', 'hetzner', 'run')], ['b3', box('marco', 'codex', 'Bump Astro to v6', 'vercel', 'wait')]],
-        w: [['coord', 'marco', 'marco'], ['marco', 'b1', 'marco'], ['marco', 'b2', 'marco'], ['marco', 'b3', 'marco']] },
-      { src: [['coord', src('i-chat', 'Coordinator', '', 'Finish the Stripe checkout.', 1)], ['linear', src('i-linear', 'Linear', 'ACM-142', 'Rate limit webhook endpoints')], ['slack', src('i-slack', 'Slack', '#eng', 'The checkout test is flaky again, find out why')], ['mcp', src('i-plug', 'Any MCP', 'sentry', 'TypeError in /cart, 38 users')]],
-        you: [['marco', you([['Skills', '14'], ['Memories', '212'], ['Claude', 'Max 20×'], ['Codex', 'Pro'], ['Synced to', '2 PCs, 5 boxes']])]],
-        box: [['b1', box('marco', 'claude', 'Stripe checkout', 'this Mac, docker', 'run')], ['b2', box('marco', 'claude', 'Rate limit webhooks', 'hetzner', 'pr')], ['b4', box('marco', 'codex', 'Flaky checkout test', 'mac-mini, docker', 'run')], ['b5', box('marco', 'claude', 'TypeError in /cart', 'hetzner', 'run')], ['b3', box('marco', 'codex', 'Bump Astro to v6', 'vercel', 'wait')]],
-        w: [['coord', 'marco', 'marco'], ['linear', 'marco', 'marco'], ['slack', 'marco', 'marco'], ['mcp', 'marco', 'marco'], ['marco', 'b1', 'marco'], ['marco', 'b2', 'marco'], ['marco', 'b4', 'marco'], ['marco', 'b5', 'marco'], ['marco', 'b3', 'marco']] },
-      { src: [['coord', src('i-chat', 'Coordinator', '', 'Marco: finish the Stripe checkout.', 1)], ['linear', src('i-linear', 'Linear', 'ACM-151', 'Move billing emails to Resend. Assigned to Sara')], ['slack', src('i-slack', 'Slack', '#eng', 'Dev: the checkout test is flaky again')]],
-        you: [['marco', mini('marco', 'Claude Max, Codex Pro', '14 skills and 212 memories')], ['sara', mini('sara', 'Claude Team', '9 skills and 148 memories')], ['dev', mini('dev', 'Claude Team, Codex Plus', '6 skills and 77 memories')]],
-        box: [['b1', box('marco', 'claude', 'Stripe checkout', 'this Mac, docker', 'run')], ['b2', box('marco', 'claude', 'Rate limit webhooks', 'hetzner', 'pr')], ['b6', box('sara', 'claude', 'Billing emails to Resend', 'hetzner', 'run')], ['b4', box('dev', 'codex', 'Flaky checkout test', 'daytona', 'run')], ['b7', box('dev', 'claude', 'Rebuild the hero', 'vercel', 'wait')]],
-        w: [['coord', 'marco', 'marco'], ['linear', 'sara', 'sara'], ['slack', 'dev', 'dev'], ['marco', 'b1', 'marco'], ['marco', 'b2', 'marco'], ['sara', 'b6', 'sara'], ['dev', 'b4', 'dev'], ['dev', 'b7', 'dev']] }
-    ];
-    var cur = 0, nodes = {};
-    function fill(col, list) {
-      var host = cols[col], keep = {};
-      list.forEach(function (it, i) {
-        var key = col + it[0], el = nodes[key];
-        keep[key] = 1;
-        if (!el) { el = nodes[key] = document.createElement('div'); el.className = 'fn'; el.style.animationDelay = (i * 70) + 'ms'; }
-        if (el._h !== it[1]) { el.innerHTML = it[1]; el._h = it[1]; }
-        if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
-      });
-      $$(':scope > .fn', host).forEach(function (el) {
-        Object.keys(nodes).forEach(function (k) { if (nodes[k] === el && !keep[k]) { el.remove(); delete nodes[k]; } });
-      });
-    }
-    function draw() {
-      var o = wires.getBoundingClientRect(), vert = window.innerWidth <= 800, out = '';
-      // layout position only: the entrance animation scales nodes, so measure the offset box instead
-      var r = function (el) {
-        var x = 0, y = 0, n = el;
-        while (n && n !== wires.parentNode) { x += n.offsetLeft; y += n.offsetTop; n = n.offsetParent; }
-        return { l: x, t: y, w: el.offsetWidth, h: el.offsetHeight };
-      };
-      S[cur].w.forEach(function (w, i) {
-        var a = nodes['src' + w[0]] || nodes['you' + w[0]], toBox = !!nodes['box' + w[1]];
-        if (nodes['you' + w[0]] && toBox) a = nodes['you' + w[0]];
-        var b = toBox ? nodes['box' + w[1]] : nodes['you' + w[1]];
-        if (!a || !b) return;
-        var A = r(a), B = r(b), d;
-        if (vert) {
-          var x1 = A.l + A.w / 2, y1 = A.t + A.h, x2 = B.l + B.w / 2, y2 = B.t;
-          if (toBox) { x1 = x2 = 9; y1 = cols.you.offsetTop + cols.you.offsetHeight; y2 = B.t + B.h / 2; d = 'M' + (A.l + 20) + ' ' + (A.t + A.h) + ' C' + (A.l + 20) + ' ' + (y1 + 18) + ' 9 ' + (y1 + 6) + ' 9 ' + (y1 + 30) + ' V' + (y2 - 8) + ' Q9 ' + y2 + ' ' + (B.l) + ' ' + y2; }
-          else d = 'M' + x1 + ' ' + y1 + ' C' + x1 + ' ' + (y1 + 22) + ' ' + x2 + ' ' + (y2 - 22) + ' ' + x2 + ' ' + y2;
-        } else {
-          var sx = A.l + A.w, sy = A.t + A.h / 2, ex = B.l, ey = B.t + B.h / 2, mx = (ex - sx) * .52;
-          d = 'M' + sx + ' ' + sy + ' C' + (sx + mx) + ' ' + sy + ' ' + (ex - mx) + ' ' + ey + ' ' + ex + ' ' + ey;
-        }
-        out += '<path d="' + d + '" style="stroke:' + P[w[2]].c + '"/>';
-        if (!RM) out += '<rect x="-4" y="-4" width="8" height="8" style="fill:' + P[w[2]].c + '"><animateMotion dur="2.6s" begin="' + (toBox ? .9 : 0) + 's" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.55;1" calcMode="spline" keySplines=".5 0 .3 1;0 0 1 1" path="' + d + '"/><animate attributeName="opacity" dur="2.6s" begin="' + (toBox ? .9 : 0) + 's" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;.08;.5;.56;1"/></rect>';
-      });
-      wires.setAttribute('viewBox', '0 0 ' + o.width + ' ' + o.height);
-      wires.innerHTML = out;
-    }
-    function show(i) { cur = i; $$('.step-d p').forEach(function (p, k) { p.classList.toggle('on', k === i); }); fill('src', S[i].src); fill('you', S[i].you); fill('box', S[i].box); draw(); }
-    var steps = $('.steps'), timer = null, auto = !RM;
-    function stop() { auto = false; clearTimeout(timer); steps.classList.remove('auto'); }
-    var pick = tabs($$('.step', steps), function (i, user) { if (user) stop(); fig.classList.add('ready'); show(i); });
-    show(0);
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
-    window.addEventListener('resize', draw);
-    // play the three steps once, while the figure is on screen
-    if (auto && 'IntersectionObserver' in window) {
-      var io = new IntersectionObserver(function (es) {
-        if (!es[0].isIntersecting) return;
-        io.disconnect();
-        if (!auto) return;
-        steps.classList.add('auto');
-        (function next() {
-          timer = setTimeout(function () {
-            if (!auto) return;
-            pick(cur + 1, false);
-            if (cur === S.length - 1) stop(); else next();
-          }, 6500);
-        })();
-      }, { threshold: .4 });
-      io.observe(fig);
-    }
-  })();
-
-  /* ── the box: three tabs, one frame ──────────────────────────── */
-  (function () {
-    var list = $$('.abox-tab'), panes = $$('.abox-pane');
+    var list = $$('.abox-tab'), panes = $$('.abox-pane'), descs = $$('.abox-descs p');
     if (!list.length) return;
     tabs(list, function (i) {
       panes.forEach(function (p, k) { p.classList.toggle('on', k === i); });
+      descs.forEach(function (p, k) { p.classList.toggle('on', k === i); });
       window.dispatchEvent(new Event('resize'));
     });
     if (window.__axStopAuto) window.__axStopAuto();
   })();
 
-  /* ── your programs: switch the window under the menu bar app ──── */
-  (function () {
-    var bs = $$('.dk-b'), ws = $$('.wn'), name = $('#dkApp');
-    if (!bs.length) return;
-    tabs(bs, function (i) {
-      ws.forEach(function (w, k) { w.classList.toggle('on', k === i); });
-      name.textContent = ['Claude', 'Codex', 'Code'][i];
+  /* ── desktops: the dock picks the window under the menu bar ──────
+     A desktop with data-dk-from borrows the windows it lacks from another one, and one with
+     data-dk-cycle steps through its apps while it is on screen, until someone picks one. */
+  $$('[data-dk]').forEach(function (dk) {
+    var bs = $$('.dk-b', dk), name = $('[data-dk-app]', dk), from = dk.dataset.dkFrom && $(dk.dataset.dkFrom);
+    var win = function (b, root) { return $('.wn[data-wn="' + b.dataset.wn + '"]', root); };
+    if (from) bs.forEach(function (b) {
+      var src = !win(b, dk) && win(b, from); if (!src) return;
+      var c = src.cloneNode(true);
+      c.id = 'run-' + src.id; c.classList.remove('on');
+      dk.insertBefore(c, $('.desk-tray', dk));
     });
-  })();
+    var wins = bs.map(function (b) { return win(b, dk); });
+    bs.forEach(function (b, i) { if (wins[i]) b.setAttribute('aria-controls', wins[i].id); });
+    var cur = 0, timer = null, seen = false, held = false;
+    var auto = dk.hasAttribute('data-dk-cycle') && !RM && 'IntersectionObserver' in window;
+    var pick = tabs(bs, function (i, user) {
+      cur = i;
+      if (user && auto) { auto = false; clearTimeout(timer); dk.classList.remove('auto'); }
+      wins.forEach(function (w, k) { if (w) w.classList.toggle('on', k === i); });
+      if (name) name.textContent = bs[i].dataset.app;
+    });
+    if (!auto) return;
+    function wait() {
+      clearTimeout(timer);
+      dk.classList.toggle('auto', auto && seen && !held);
+      if (auto && seen && !held) timer = setTimeout(function () { pick((cur + 1) % bs.length, false); wait(); }, 4200);
+    }
+    new IntersectionObserver(function (es) { seen = es[0].isIntersecting; wait(); }, { threshold: .35 }).observe(dk);
+    dk.addEventListener('mouseenter', function () { held = true; wait(); });
+    dk.addEventListener('mouseleave', function () { held = false; wait(); });
+  });
 
   /* ── hub: the real hub prototype, live in a frame ──────────────
      It loads when the section is near, is drawn at desktop width and scaled
@@ -3008,10 +3178,12 @@ footer { border-top: none; }
     whenSeen(team, function () { var on = $('.who-b[aria-pressed="true"]', team); show(on.dataset.p); });
   })();
 
-  /* ── get: Mac app or CLI, kept in step across the page ───────── */
+  /* ── get: Mac app, CLI or skill, kept in step across the page ── */
   (function () {
     var gets = $$('[data-get]'); if (!gets.length) return;
+    var modes = $$('.get-sw [data-get-mode]', gets[0]).map(function (b) { return b.dataset.getMode; }), cur = modes[0];
     function set(mode, from) {
+      cur = mode;
       gets.forEach(function (g) {
         $$('.get-sw [data-get-mode]', g).forEach(function (b) {
           var on = b.dataset.getMode === mode;
@@ -3026,9 +3198,10 @@ footer { border-top: none; }
     });
     gets.forEach(function (g) {
       $('.get-sw', g).addEventListener('keydown', function (e) {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        var d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!d) return;
         e.preventDefault();
-        set(e.key === 'ArrowRight' ? 'cli' : 'app', g);
+        set(modes[(modes.indexOf(cur) + d + modes.length) % modes.length], g);
       });
     });
     /* the .dmg is Mac only, so everyone else starts on the CLI */

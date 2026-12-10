@@ -8,17 +8,19 @@ documentation. Deployed on Vercel as a single Next.js app.
 - A **Next.js 16 App Router** app (`@agentbox/web`), pnpm workspace member.
 - **Docs** are authored as `.md` files under `content/docs/` and rendered by
   **Fumadocs** (`fumadocs-ui` / `fumadocs-core` / `fumadocs-mdx`) at `/docs`.
-- The **marketing home** is a static page ported from the "Home v7" design,
+- The **marketing home** is a static page ported from the "Home v8" design,
   served at `public/home.html` at `/` (see rewrites below). It keeps its inline
   `<style>` and inline `<script>` (the hero figure, the box tabs, the pixel
   sprites) — that's why it stays a static document instead of being ported to
   React. **Don't edit `home.html` by hand**: the design source is the sibling
-  `../agentbox-design` folder (`AgentBox Home v7.html` + `home-v7.css`/`.js`,
+  `../agentbox-design` folder (`AgentBox Home v8.html` + `home-v8.css`/`.js`,
   `pixels-v7.js`, `game-v7.*` (the hero mini game), `feature-widgets.*`), and `node scripts/port-home.mjs` writes
-  `home.html`, `public/hub-demo/` and `public/assets/brands/` from it. The
+  `home.html`, `public/hub-demo/`, `public/assets/` and `public/SKILL.md` from it. The
   canonical/social `<head>` tags live in that script.
+- `public/SKILL.md` (served at `agent-box.sh/SKILL.md`) is the install skill the
+  home's Prompt tab hands to an agent; edit it in the design folder, not here.
 - The home's hub section frames **`public/hub-demo/`**, the hub prototype
-  (`hub-embed-v7.html`) compiled to static files by the same script. Sample data
+  (`hub-embed-v8.html`) compiled to static files by the same script. Sample data
   only; its GitHub links all point at this repo.
 - Theme matches the AgentBox Docs design mockup (`AgentBox Docs.html`, kept in
   this folder as a non-served reference): light, green accent `#128a4f`, with a
