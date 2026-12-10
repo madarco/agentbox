@@ -137,7 +137,9 @@ ${css}
   for (const [url, path] of icons) html = swap(html, `src="${url}"`, `src="${path}"`);
   html = swap(html, 'src="assets/', 'src="/assets/');
   for (const file of new Set(
-    [...(html + read('home-v8.js')).matchAll(/"\/?assets\/([\w.-]+)"/g)].map((m) => m[1]),
+    [...(html + read('home-v8.js')).matchAll(/"\/?assets\/([\w.-]+)(?:\?[^"]*)?"/g)].map(
+      (m) => m[1],
+    ),
   )) {
     copyFileSync(join(design, 'assets', file), pub(`assets/${file}`));
   }
