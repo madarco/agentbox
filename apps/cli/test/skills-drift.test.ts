@@ -18,6 +18,7 @@ import {
   checkSkillsDrift,
   describeDrift,
   driftFromRows,
+  takeNewDriftState,
   takeNewUnuploadable,
 } from '../src/lib/skills/drift.js';
 
@@ -104,6 +105,21 @@ describe('describeDrift', () => {
     expect(takeNewUnuploadable(d.unuploadable)).toEqual([]);
     const onlyBlocked = driftFromRows([{ name: 'leaky', status: 'local-only', local: blocked }]);
     expect(describeDrift(onlyBlocked, takeNewUnuploadable(onlyBlocked.unuploadable))).toBeNull();
+  });
+
+  it('announces a drift once, and again only when it changes', () => {
+    const at = (sha: string): ReturnType<typeof driftFromRows> =>
+      driftFromRows([
+        { name: 'a', status: 'differs', local: { problems: [], findings: [], treeSha: sha } },
+      ]);
+    expect(takeNewDriftState(at('1'))).toBe(true);
+    expect(takeNewDriftState(at('1'))).toBe(false);
+    // The same skill edited again is a new state.
+    expect(takeNewDriftState(at('2'))).toBe(true);
+    expect(takeNewDriftState(at('2'))).toBe(false);
+    // Back in sync, then the same drift again: announced again.
+    expect(takeNewDriftState(driftFromRows([]))).toBe(false);
+    expect(takeNewDriftState(at('2'))).toBe(true);
   });
 
   it('caps the names at five and adds +N more', () => {

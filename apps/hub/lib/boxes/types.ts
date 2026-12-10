@@ -125,6 +125,8 @@ export interface BoxAccess {
 export interface BoxMemory {
   usedMiB: number;
   sizeMiB: number;
+  /** What the guest itself has in use, from its latest resource sample. */
+  guestUsedMiB?: number;
 }
 
 export interface Box {

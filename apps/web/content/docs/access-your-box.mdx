@@ -29,9 +29,10 @@ agentbox shell mybox -n logs
 
 # run a one-shot command (no tmux, machine-readable output)
 agentbox shell mybox -- npm run build
+agentbox shell exec mybox npm run build   # the same; flags after the box are the command's
 ```
 
-A one-shot `-- <cmd>` is never tmux-wrapped, so stdout stays clean for scripts. See [CLI commands](/docs/cli) for all flags.
+A one-shot `-- <cmd>` (or `agentbox shell exec`) is never tmux-wrapped, so stdout stays clean for scripts, and the command's exit code is `agentbox`'s. See [CLI commands](/docs/cli) for all flags.
 
 <Callout title="TIP">
   Same detach chord as the agent: `Ctrl+a d`. See [Background and

@@ -202,13 +202,17 @@ const gib = (mib: number): string => {
 };
 
 /**
- * What a running vz box holds on the hub's Mac against its size. A box at its
- * size is normal (after a build, or a macOS guest from boot), so the bar keeps
- * one tone: nothing is given back until the box stops.
+ * A running vz box's memory: what the guest uses against its size, over what the
+ * hub's Mac holds for it (lighter). A box holding its whole size is normal (after
+ * a build, or a macOS guest from boot): nothing is given back until it stops.
  */
 function MemoryRow({ memory }: { memory: NonNullable<Box['memory']> }) {
-  const value = `${gib(memory.usedMiB)} / ${gib(memory.sizeMiB)} GB`;
-  const pct = Math.min(100, Math.max(0, (memory.usedMiB / memory.sizeMiB) * 100));
+  const held = `${gib(memory.usedMiB)} / ${gib(memory.sizeMiB)} GB`;
+  const guest = memory.guestUsedMiB;
+  const pctOf = (mib: number): number => Math.min(100, Math.max(0, (mib / memory.sizeMiB) * 100));
+  const value = guest === undefined ? held : `${gib(guest)} / ${gib(memory.sizeMiB)} GB in use`;
+  const label =
+    guest === undefined ? `Memory: ${held}` : `Memory: ${value}, ${gib(memory.usedMiB)} GB held`;
   return (
     <DRow
       k="Memory"
@@ -216,12 +220,27 @@ function MemoryRow({ memory }: { memory: NonNullable<Box['memory']> }) {
         <div className="ml-auto w-full max-w-[200px] max-sm:ml-0">
           <div className="whitespace-nowrap font-mono text-xs">{value}</div>
           <div
-            className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary"
+            className="relative mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary"
             role="img"
-            aria-label={`Memory: ${value}`}
+            aria-label={label}
           >
-            <div className="h-full rounded-full bg-primary" style={{ width: `${String(pct)}%` }} />
+            {/* What the Mac holds, lighter: VZ does not take it back until the box stops. */}
+            {guest !== undefined ? (
+              <div
+                className="absolute inset-y-0 left-0 rounded-full bg-primary/25"
+                style={{ width: `${String(pctOf(memory.usedMiB))}%` }}
+              />
+            ) : null}
+            <div
+              className="relative h-full rounded-full bg-primary"
+              style={{ width: `${String(pctOf(guest ?? memory.usedMiB))}%` }}
+            />
           </div>
+          {guest !== undefined ? (
+            <div className="mt-1 whitespace-nowrap text-xs text-muted-foreground">
+              {gib(memory.usedMiB)} GB held on the Mac
+            </div>
+          ) : null}
         </div>
       }
     />

@@ -71,6 +71,7 @@ import {
   recordBoxReady,
   STATE_DIR,
 } from '@agentbox/sandbox-core';
+import { reportLoginRefused } from '../app/(boxes)/lib/login-refused.js';
 import {
   applyProjectSeedForRepo,
   startDetachedCloudAgent,
@@ -1089,6 +1090,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`agent start failed (box was created): ${msg}`);
+          await reportLoginRefused(err, created.record);
           return { id: created.record.id, agentStartError: msg, ...warned };
         }
       }

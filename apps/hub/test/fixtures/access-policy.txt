@@ -187,6 +187,7 @@ POST   /api/v1/boxes/:id/display                                  member
 POST   /api/v1/boxes/:id/exec                                     member
 POST   /api/v1/boxes/:id/git/:op                                  member
 POST   /api/v1/boxes/:id/instructions/apply                       member
+POST   /api/v1/boxes/:id/login-refused                            member
 POST   /api/v1/boxes/:id/mcp/sync                                 member
 POST   /api/v1/boxes/:id/open                                     member
 POST   /api/v1/boxes/:id/rename                                   member
