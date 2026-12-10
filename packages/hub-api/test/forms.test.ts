@@ -34,7 +34,11 @@ const RULES: Record<
   },
   deviceLabelInput: { schema: forms.deviceLabelInput, bad: [1, '', '  '], names: /^label / },
   deviceUserCodeInput: { schema: forms.deviceUserCodeInput, bad: [1, ''], names: /userCode/ },
-  shareNameInput: { schema: forms.shareNameInput, bad: [1, '', 'A', long(40)], names: /^name / },
+  shareNameInput: {
+    schema: forms.shareNameInput,
+    bad: [1, '', '-a', 'a  b', long(40)],
+    names: /^name /,
+  },
   boxDisplayNameInput: {
     schema: forms.boxDisplayNameInput,
     bad: [1, long(61)],

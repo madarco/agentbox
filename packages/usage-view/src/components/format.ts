@@ -103,6 +103,8 @@ export const duration = (minutes: number): string => {
 /** The window, as the hero's eyebrow says it. */
 export function rangeLabel(id: RangeId, since: string, until: string, today: string): string {
   const last = today < until ? today : until;
+  if (id === '1d')
+    return `${since === today ? 'Today' : DOW[dow(since)]} · ${dayNum(since)} ${MONTHS[monthIdx(since)]}`;
   const n = daysInclusive(since, last);
   if (id === 'month') {
     const month = MONTHS_LONG[monthIdx(since)];
@@ -114,6 +116,7 @@ export function rangeLabel(id: RangeId, since: string, until: string, today: str
 /** What the KPI deltas compare against. */
 export function previousLabel(id: RangeId, since: string): string {
   if (id === 'month') return MONTHS_LONG[(monthIdx(since) + 11) % 12]!;
+  if (id === '1d') return 'the day before';
   if (id === '7d') return 'the week before';
   if (id === '30d') return 'the 30 days before';
   if (id === '90d') return 'the 90 days before';
@@ -126,11 +129,13 @@ export function rangeNoun(id: RangeId): string {
     ? 'this month'
     : id === '7d'
       ? 'this week'
-      : id === '30d'
-        ? 'in the last 30 days'
-        : id === '90d'
-          ? 'in the last 90 days'
-          : 'this year';
+      : id === '1d'
+        ? 'today'
+        : id === '30d'
+          ? 'in the last 30 days'
+          : id === '90d'
+            ? 'in the last 90 days'
+            : 'this year';
 }
 
 export const AGENT_LABEL: Record<AgentId, string> = {
@@ -155,8 +160,8 @@ export const PROVIDER_LABEL: Record<ProviderId, string> = {
 };
 
 export const AGENT_COLOR: Record<AgentId, string> = {
-  claude: 'var(--s1)',
-  codex: 'var(--s2)',
+  claude: 'var(--s2)',
+  codex: 'var(--s1)',
   pi: 'var(--s3)',
   opencode: 'var(--s4)',
   openclaw: 'var(--s5)',

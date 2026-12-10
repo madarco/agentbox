@@ -1053,6 +1053,12 @@ export function buildUsageStats(input: BuildInput): UsageStats {
     .filter((d) => startsByDay.has(d))
     .sort()
     .slice(0, LIMITS.ganttDays);
+  const runsByBox = new Map<string, Span[]>();
+  for (const r of input.boxRuns ?? []) {
+    const list = runsByBox.get(r.boxId);
+    if (list) list.push({ start: r.start, end: r.end });
+    else runsByBox.set(r.boxId, [{ start: r.start, end: r.end }]);
+  }
   const gantt: GanttDayStats[] = ganttDates.map((date) => {
     const d0 = dayStart(date, tz);
     // Day ends from the zone, not d0 + 24 h: a DST day is 23 or 25 hours long.
@@ -1071,14 +1077,21 @@ export function buildUsageStats(input: BuildInput): UsageStats {
       const pr = (l.boxId ? (mergesByBox.get(l.boxId) ?? []) : [])
         .filter((e) => e.at >= d0 && e.at <= lastEnd + HOUR)
         .sort((a, b) => b.at - a.at)[0];
+      const toHours = (s: Span): [number, number] => {
+        const a = Math.min(Math.max(round(clockHour(s.start), 3), 0), 48);
+        const b = Math.min(Math.max(round(clockHour(s.end), 3), a), 48);
+        return [a, b];
+      };
+      // The box's running time that day; unioned with the work so it never shows a box
+      // working while off (a run that began before the ledger read is not known).
+      const on = l.boxId
+        ? unionSpans([...clipSpans(runsByBox.get(l.boxId) ?? [], d0, d2), ...spans])
+        : [];
       laneRows.push({
         agent: l.agent,
         provider: l.provider,
-        intervals: spans.slice(0, LIMITS.intervalsPerLane).map((s) => {
-          const a = Math.min(Math.max(round(clockHour(s.start), 3), 0), 48);
-          const b = Math.min(Math.max(round(clockHour(s.end), 3), a), 48);
-          return [a, b] as [number, number];
-        }),
+        intervals: spans.slice(0, LIMITS.intervalsPerLane).map(toHours),
+        ...(on.length > 0 ? { on: on.slice(0, LIMITS.intervalsPerLane).map(toHours) } : {}),
         box: clip(info?.name ?? l.key),
         pr: pr ? clip(pr.repo && pr.number ? `${pr.repo}#${pr.number}` : 'a pull request') : null,
         // Only a box this hub holds has a page to link; another PC's box does not.

@@ -9369,7 +9369,7 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "message": "range must be one of 7d, 30d, month, 90d, year"
+        "message": "range must be one of 1d, 7d, 30d, month, 90d, year"
       }
     }
   },
@@ -13673,6 +13673,12 @@
               "agent": "claude",
               "provider": "docker",
               "intervals": [
+                [
+                  9,
+                  10
+                ]
+              ],
+              "on": [
                 [
                   9,
                   10

@@ -13,6 +13,8 @@ import { queryParam } from '@/app/(history)/lib/procedures';
 import { USAGE_DIMENSIONS, type UsageDimension } from '@/app/(history)/lib/history';
 import { intParam } from '@/lib/int-param';
 import { hub } from '@/lib/orpc';
+import { UsageShare } from '@agentbox/usage-view';
+import { renderShareCard } from './share-image';
 import { shareStore } from './share-store';
 import {
   ShareError,
@@ -244,6 +246,19 @@ export const usageRouter = hub.usage.router({
       return { status: 201 as const, body: await postUsageShare(deps, b.name, b.share) };
     } catch (e) {
       throw shareError(e);
+    }
+  }),
+
+  shareImage: u.shareImage.handler(async ({ input }) => {
+    const parsed = UsageShare.safeParse(input.share);
+    if (!parsed.success) {
+      throw apiError('invalid_request', `invalid share: ${parsed.error.issues[0]?.message ?? ''}`);
+    }
+    try {
+      const card = await renderShareCard(parsed.data, input.format ?? 'wide');
+      return { ...card, png: card.png.toString('base64') };
+    } catch (e) {
+      throw apiError('backend_unavailable', `image not made: ${message(e)}`);
     }
   }),
 

@@ -71,12 +71,125 @@ export function Spark({
 }
 
 // ---------------------------------------------------------------------------
+// One day's boxes at once as a step line: the Gantt's strip, card-sized
+
+export function AtOnceLine({
+  lanes,
+  color,
+}: {
+  lanes: readonly GanttLane[];
+  color: string;
+}): ReactElement {
+  const [ref, W] = useWidth<SVGSVGElement>(260);
+  const H = 38;
+  const prof = overlapProfile(laneSpans(lanes));
+  if (prof.length === 0) return <svg ref={ref} className="spark" />;
+  const t0 = prof[0]!.start;
+  const t1 = prof[prof.length - 1]!.end;
+  const peak = max0(prof.map((p) => p.n)) || 1;
+  const sx = (h: number): number => 4 + ((h - t0) / Math.max(t1 - t0, 1e-6)) * (W - 8);
+  const sy = (n: number): number => H - 3 - (n / peak) * (H - 8);
+  let d = `M${sx(t0)},${sy(0)}`;
+  let t = t0;
+  for (const p of prof) {
+    if (p.start > t) d += `L${sx(t)},${sy(0)}L${sx(p.start)},${sy(0)}`;
+    d += `L${sx(p.start)},${sy(p.n)}L${sx(p.end)},${sy(p.n)}`;
+    t = p.end;
+  }
+  d += `L${sx(t)},${sy(0)}`;
+  return (
+    <svg ref={ref} className="spark" viewBox={`0 0 ${W} ${H}`} aria-hidden>
+      <path d={d + 'Z'} style={{ fill: color }} fillOpacity={0.12} />
+      <path d={d} fill="none" style={{ stroke: color }} strokeWidth={1.6} strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// One day's boxes at once, full width: the Gantt's strip with its peak and hours
+
+export function AtOnceStrip({ lanes }: { lanes: readonly GanttLane[] }): ReactElement {
+  const [ref, W] = useWidth<HTMLDivElement>(900);
+  const H = 120;
+  const T = 24;
+  const AX = 20;
+  const L = 22;
+  const R = 8;
+  const prof = overlapProfile(laneSpans(lanes));
+  const peak = max0(prof.map((p) => p.n));
+  if (prof.length === 0 || peak === 0) return <div ref={ref} />;
+  const T0 = Math.floor(prof[0]!.start);
+  const T1 = Math.max(T0 + 1, Math.ceil(prof[prof.length - 1]!.end));
+  const x = (h: number): number => L + ((h - T0) / (T1 - T0)) * (W - L - R);
+  const base = H - AX;
+  const y = (n: number): number => base - (n / peak) * (base - T);
+  let d = `M${x(T0)},${y(0)}`;
+  let t = T0;
+  for (const p of prof) {
+    if (p.start > t) d += `L${x(t)},${y(0)}L${x(p.start)},${y(0)}`;
+    d += `L${x(p.start)},${y(p.n)}L${x(p.end)},${y(p.n)}`;
+    t = p.end;
+  }
+  d += `L${x(t)},${y(0)}L${x(T1)},${y(0)}`;
+  const atPeak = prof.filter((p) => p.n === peak);
+  const pa = atPeak[0]!.start;
+  const pb = atPeak[atPeak.length - 1]!.end;
+  const step = T1 - T0 > 12 ? 4 : 2;
+  const ticks: number[] = [];
+  for (let h = Math.ceil(T0 / step) * step; h <= T1; h += step) ticks.push(h);
+  return (
+    <div ref={ref} className="chart-wrap">
+      <svg
+        width="100%"
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`${peak} boxes at once at ${hm(pa)}`}
+      >
+        <rect
+          x={x(pa)}
+          y={T - 4}
+          width={Math.max(2, x(pb) - x(pa))}
+          height={base - T + 4}
+          style={{ fill: 'var(--green-soft)' }}
+        />
+        <path d={d + 'Z'} style={{ fill: 'var(--w3)' }} fillOpacity={0.14} />
+        <path
+          d={d}
+          fill="none"
+          style={{ stroke: 'var(--w4)' }}
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+        <line x1={L} x2={W - R} y1={base} y2={base} className="axis-line" />
+        <text x={L - 8} y={y(peak) + 4} textAnchor="end">
+          {peak}
+        </text>
+        <text x={L - 8} y={base + 4} textAnchor="end">
+          0
+        </text>
+        <text x={(x(pa) + x(pb)) / 2} y={T - 8} textAnchor="middle" className="peak-label">
+          {peak} at once · {hm(pa)}
+        </text>
+        {ticks.map((h) => (
+          <text key={h} x={x(h)} y={H - 4} textAnchor="middle">
+            {String(h % 24).padStart(2, '0')}:00
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Gantt: one day's boxes as lanes, with the boxes-at-once strip on top
 
 export interface GanttLane {
   agent: AgentId;
   provider: ProviderId;
   intervals: readonly (readonly [number, number])[];
+  /** When the box was running, covering `intervals`; null when unknown (a share, a host session). */
+  on: readonly (readonly [number, number])[] | null;
   /** The box name; null on a public share, where the lane is "agent on provider". */
   label: string | null;
   /** `repo#n` of the merged PR; null on a share even when `merged`. */
@@ -207,14 +320,6 @@ export function Gantt({
   const ticks: number[] = [];
   for (let h = T0; h <= T1; h += tickStep) ticks.push(h);
 
-  // Each visible row's parent group row, for the connectors.
-  const parentOf: (number | null)[] = rows.map(() => null);
-  const open: number[] = [];
-  rows.forEach((r, i) => {
-    while (open.length && (rows[open[open.length - 1]!]!.depth ?? 0) >= r.depth) open.pop();
-    parentOf[i] = open.length ? open[open.length - 1]! : null;
-    if (r.type === 'group' && !r.collapsed) open.push(i);
-  });
   const centre = (i: number): number => rowY[i]! + (rows[i]!.type === 'group' ? GROUP : LANE) / 2;
 
   const groupTip = (g: LaneGroup<GanttLane>, ev: React.MouseEvent): void => {
@@ -299,6 +404,44 @@ export function Gantt({
     );
   };
 
+  const onTip = (l: GanttLane, a: number, b: number, ev: React.MouseEvent): void => {
+    const where = [l.project?.label, l.manager?.label].filter(Boolean).join(' · ');
+    const working = l.intervals.reduce(
+      (s, [p, q]) => s + Math.max(0, Math.min(q, b) - Math.max(p, a)),
+      0,
+    );
+    tip.show(
+      <>
+        <div className="t tip-head">
+          <span>{laneName(l)}</span>
+          {boxHref && l.boxId ? <span className="tip-act">Open box ↗</span> : null}
+        </div>
+        <div className="r muted">
+          {AGENT_LABEL_SHORT[l.agent] ?? l.agent} on {l.provider}
+          {where ? ` · ${where}` : ''}
+        </div>
+        <div className="r muted">
+          On {hm(a)} – {hm(b)}
+        </div>
+        <div className="hr" />
+        <div className="tip-stats">
+          <span>
+            <b>{dur(b - a)}</b> on
+          </span>
+          <span>
+            <b>{dur(working)}</b> working
+          </span>
+          {l.tokens !== null && (
+            <span>
+              <b>{fmt(l.tokens)}</b> tokens
+            </span>
+          )}
+        </div>
+      </>,
+      ev,
+    );
+  };
+
   return (
     <div ref={ref} className="chart-wrap">
       <svg
@@ -318,6 +461,16 @@ export function Gantt({
           >
             <rect width={6} height={6} style={{ fill: 'var(--line-2)' }} />
             <rect width={2} height={6} style={{ fill: 'var(--faint)' }} fillOpacity={0.55} />
+          </pattern>
+          <pattern
+            id={`${hatchId}p`}
+            width={6}
+            height={6}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width={6} height={6} style={{ fill: 'var(--w1)' }} />
+            <rect width={2.5} height={6} style={{ fill: 'var(--w3)' }} />
           </pattern>
         </defs>
         {peak > 0 && (
@@ -389,28 +542,6 @@ export function Gantt({
           }}
           onMouseLeave={tip.hide}
         />
-        {/* Connectors first, under the bars: a parent's bar to where each child starts and ends. */}
-        {rows.map((r, i) => {
-          const p = parentOf[i];
-          if (p === null || p === undefined) return null;
-          const parent = rows[p]!;
-          if (parent.type !== 'group') return null;
-          const kids = r.type === 'lane' ? [r.lane] : r.group.lanes;
-          const a = minOf(kids.map(laneStart));
-          const b = maxOf(kids.map(laneEnd));
-          const y0 = centre(p) + 6;
-          const y1 = centre(i);
-          return (
-            <g key={`c${i}`} className="gantt-link">
-              {[a, b].map((h, k) => (
-                <g key={k}>
-                  <line x1={x(h)} x2={x(h)} y1={y0} y2={y1 - (k ? 0 : 7)} strokeDasharray="2 3" />
-                  <circle cx={x(h)} cy={y0} r={2.4} />
-                </g>
-              ))}
-            </g>
-          );
-        })}
         {rows.map((r, i) => {
           const cy = centre(i);
           const pad = r.depth * indent;
@@ -456,8 +587,8 @@ export function Gantt({
                   width={bw}
                   height={18}
                   rx={5}
-                  fill={`url(#${hatchId})`}
-                  className="group-bar"
+                  fill={`url(#${g.kind === 'project' ? `${hatchId}p` : hatchId})`}
+                  className={`group-bar ${g.kind}`}
                   onMouseMove={(ev) => groupTip(g, ev)}
                   onMouseLeave={tip.hide}
                 />
@@ -478,34 +609,58 @@ export function Gantt({
           const segs = l.intervals;
           const end = laneEnd(l);
           const href = boxHref && l.boxId ? boxHref(l.boxId) : null;
+          // The box's running time as a lighter pill (cut to the chart's hours, which follow
+          // the work), and the agent's turns over it with smaller corners, clipped to it.
+          const on = (l.on ?? [])
+            .map(([a, b]) => [Math.max(a, T0), Math.min(b, T1)] as const)
+            .filter(([a, b]) => b > a);
+          const clipId = `${hatchId}c${i}`;
+          const onRect = (a: number, b: number) => ({
+            x: x(a),
+            y: cy - 7,
+            width: Math.max(3, x(b) - x(a)),
+            height: 14,
+            rx: 7,
+          });
           const body = (
-            <>
-              {segs.length > 1 && (
-                <line
-                  x1={x(segs[0]![0])}
-                  x2={x(end)}
-                  y1={cy}
-                  y2={cy}
-                  style={{ stroke: 'var(--line)' }}
-                  strokeWidth={2}
-                  strokeDasharray="2 3"
-                />
+            <g className="u-grow-x" style={{ animationDelay: `${i * 30}ms` }}>
+              {on.length > 0 && (
+                <clipPath id={clipId}>
+                  {on.map(([a, b], oi) => (
+                    <rect key={oi} {...onRect(a, b)} />
+                  ))}
+                </clipPath>
               )}
-              {segs.map(([a, b], si) => (
+              {on.map(([a, b], oi) => (
                 <rect
-                  key={si}
-                  x={x(a)}
-                  y={cy - 7}
-                  width={Math.max(3, x(b) - x(a))}
-                  height={14}
-                  rx={7}
-                  className="u-grow-x seg"
-                  style={{ fill: color, animationDelay: `${i * 30}ms` }}
-                  onMouseMove={(ev) => segTip(l, a, b, si === segs.length - 1, ev)}
+                  key={`on${oi}`}
+                  {...onRect(a, b)}
+                  className="seg seg-on"
+                  style={{ fill: color }}
+                  onMouseMove={(ev) => onTip(l, a, b, ev)}
                   onMouseLeave={tip.hide}
                 />
               ))}
-            </>
+              <g clipPath={on.length > 0 ? `url(#${clipId})` : undefined}>
+                {segs.map(([a, b], si) => {
+                  const w = Math.max(3, x(b) - x(a));
+                  return (
+                    <rect
+                      key={si}
+                      x={x(a)}
+                      y={cy - 7}
+                      width={w}
+                      height={14}
+                      rx={on.length > 0 ? Math.min(3.5, w / 2) : 7}
+                      className="seg"
+                      style={{ fill: color }}
+                      onMouseMove={(ev) => segTip(l, a, b, si === segs.length - 1, ev)}
+                      onMouseLeave={tip.hide}
+                    />
+                  );
+                })}
+              </g>
+            </g>
           );
           return (
             <g key={`l${i}`}>
@@ -693,158 +848,6 @@ export function ConcChart({ rows }: { rows: readonly ConcRow[] }): ReactElement 
   );
 }
 
-// ---------------------------------------------------------------------------
-// Hero: boxes at once over the window, stacked by agent, with each day's peak
-
-export interface HeroRow {
-  date: string;
-  /** Average boxes at once while any ran, by series key: agent-hours over wall hours. */
-  parts: Record<string, number>;
-  peak: number;
-  agentHours: number;
-  wallHours: number;
-}
-
-export function HeroChart({
-  rows,
-  series,
-}: {
-  rows: readonly HeroRow[];
-  series: readonly StackSeries[];
-}): ReactElement {
-  const [ref, W] = useWidth<HTMLDivElement>(680);
-  const tip = useTip();
-  const H = W < 520 ? 170 : 210;
-  const L = 26;
-  const R = 4;
-  const T = 14;
-  const B = 22;
-  const top = max0(rows.map((r) => r.peak));
-  // Whole boxes on the axis: steps of 1 up to 6, then 2, then a quarter of the top.
-  const step = top <= 6 ? 1 : top <= 12 ? 2 : Math.ceil(top / 4);
-  const max = top <= 6 ? Math.max(2, top) : Math.ceil(top / step) * step;
-  const ticks = Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step);
-  const y = (v: number): number => T + (H - T - B) * (1 - v / max);
-  const n = Math.max(rows.length, 1);
-  const slot = Math.max(0, (W - L - R) / n);
-  const gap = slot > 8 ? 2 : slot > 3 ? 1 : 0;
-  const bw = Math.max(1, Math.min(28, slot - gap));
-  // A narrow chart drops a label that would run into the one before (30 then 1).
-  let lastLabelX = -Infinity;
-  const labels = rows.map((r, i) => {
-    const text = dayTick(r.date, i, rows.length);
-    const cx = L + slot * i + slot / 2;
-    if (!text || cx - lastLabelX < text.length * 7 + 8) return null;
-    lastLabelX = cx;
-    return text;
-  });
-  return (
-    <div ref={ref} className="chart-wrap hero-chart">
-      <svg
-        width="100%"
-        height={H}
-        viewBox={`0 0 ${W} ${H}`}
-        role="img"
-        aria-label={`Boxes at once per day, by agent; most at once ${top}`}
-      >
-        {ticks.map((v) => (
-          <g key={v}>
-            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className={v ? 'grid-line' : 'axis-line'} />
-            <text x={L - 8} y={y(v) + 4} textAnchor="end">
-              {nf(v)}
-            </text>
-          </g>
-        ))}
-        {rows.map((r, i) => {
-          const x = L + slot * i + (slot - bw) / 2;
-          const label = labels[i];
-          const present = series.filter((s) => (r.parts[s.key] ?? 0) > 0);
-          let acc = 0;
-          return (
-            <g key={r.date}>
-              <g className="u-grow" style={{ animationDelay: `${i * 12}ms` }}>
-                {present.map((s, si) => {
-                  const v = r.parts[s.key] ?? 0;
-                  const y1 = y(acc + v);
-                  const y0 = y(acc);
-                  acc += v;
-                  const h = Math.max(0, y0 - y1 - (si ? gap : 0));
-                  if (h <= 0.4) return null;
-                  return (
-                    <path
-                      key={s.key}
-                      d={
-                        si === present.length - 1
-                          ? barPath(x, y1, bw, h, Math.min(4, bw / 2))
-                          : `M${x},${y1}h${bw}v${h}h${-bw}z`
-                      }
-                      style={{ fill: s.color }}
-                    />
-                  );
-                })}
-              </g>
-              {r.peak > 0 && (
-                <line
-                  x1={x - (bw > 6 ? 1 : 0)}
-                  x2={x + bw + (bw > 6 ? 1 : 0)}
-                  y1={y(r.peak)}
-                  y2={y(r.peak)}
-                  className="peak-tick"
-                />
-              )}
-              {label && (
-                <text x={x + bw / 2} y={H - 6} textAnchor="middle">
-                  {label}
-                </text>
-              )}
-              <rect
-                x={L + slot * i}
-                y={T}
-                width={slot}
-                height={H - T - B}
-                fill="transparent"
-                onMouseMove={(ev) =>
-                  tip.show(
-                    <>
-                      <div className="t">{dayMonth(r.date)}</div>
-                      {r.peak > 0 ? (
-                        <>
-                          {[...present]
-                            .sort((a, b) => (r.parts[b.key] ?? 0) - (r.parts[a.key] ?? 0))
-                            .map((s) => (
-                              <TipRow
-                                key={s.key}
-                                color={s.color}
-                                label={s.label}
-                                value={(r.parts[s.key] ?? 0).toFixed(1)}
-                              />
-                            ))}
-                          <div className="hr" />
-                          <div className="r">
-                            Most at once<b>{r.peak}</b>
-                          </div>
-                          <div className="r muted">
-                            {nf(r.agentHours)} agent-hours in {nf(r.wallHours)} h
-                          </div>
-                        </>
-                      ) : (
-                        <div className="r muted">No boxes ran</div>
-                      )}
-                    </>,
-                    ev,
-                  )
-                }
-                onMouseLeave={tip.hide}
-              />
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
-}
-
-/** Which x labels to print: day 1 and every 5th in a month, sparser for longer windows. */
 export function dayTick(date: string, i: number, n: number): string | null {
   const d = dayNum(date);
   if (n <= 8) return `${DOW[dow(date)]} ${d}`;

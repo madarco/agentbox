@@ -12,7 +12,7 @@ import { apiErrors } from './errors.js';
 import { shareNameInput } from './forms.js';
 
 const optionalQuery = asReturned(z.string().optional());
-const RANGE_IDS = ['7d', '30d', 'month', '90d', 'year'] as const;
+const RANGE_IDS = ['1d', '7d', '30d', 'month', '90d', 'year'] as const;
 
 const usageTotalsShape = {
   inputTokens: z.int(),
@@ -294,6 +294,34 @@ export const usageContract = {
             .describe('Posted: `{ url, id, createdAt }`'),
         }),
       ]),
+    ),
+
+  shareImage: hubContract
+    .route({
+      method: 'POST',
+      path: '/usage/share/image',
+      tags: ['History'],
+      summary: "A usage share's card as a PNG",
+      description:
+        "Renders a `UsageShare` (a `/usage/share` preview's `share`, its `name` set) as the card the Share dialog copies: `format: wide` is the link-preview card (1200x630), `square` a 1080x1080 one for posts. Made on this hub; nothing is posted. The PNG comes back base64-encoded.",
+      successDescription: '`{ format, width, height, png }`',
+    })
+    .errors(apiErrors('invalid_request', 'backend_unavailable'))
+    .input(
+      z.object({
+        share: z
+          .record(z.string(), z.unknown())
+          .describe('A `UsageShare` from a preview, its `name` set.'),
+        format: z.enum(['wide', 'square']).optional(),
+      }),
+    )
+    .output(
+      z.object({
+        format: z.enum(['wide', 'square']),
+        width: z.number().int(),
+        height: z.number().int(),
+        png: z.string().describe('The PNG, base64'),
+      }),
     ),
 
   deleteShare: hubContract

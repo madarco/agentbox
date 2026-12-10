@@ -263,6 +263,7 @@ POST   /api/v1/teams/:id/members                                  admin
 POST   /api/v1/usage/contributions                                admin
 POST   /api/v1/usage/contributions/sync                           admin
 POST   /api/v1/usage/share                                        admin
+POST   /api/v1/usage/share/image                                  admin
 POST   /api/v1/workspaces                                         admin
 POST   /api/v1/workspaces/:id/managers/register                   member
 POST   /api/v1/workspaces/:id/managers/start                      member

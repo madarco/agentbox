@@ -241,6 +241,7 @@ export function UsageDashboard() {
 
 /** The view's controls row, for the loading, empty and error states. */
 const RANGE_LABELS: Record<RangeId, string> = {
+  '1d': 'Today',
   '7d': '7 days',
   '30d': '30 days',
   month: 'This month',

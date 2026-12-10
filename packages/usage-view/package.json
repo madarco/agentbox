@@ -16,6 +16,10 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js"
     },
+    "./og": {
+      "types": "./dist/og.d.ts",
+      "import": "./dist/og.js"
+    },
     "./usage.css": "./dist/usage.css"
   },
   "sideEffects": [

@@ -83,6 +83,8 @@ const ADDED_SINCE: readonly string[] = [
   // A box's library MCP servers and their sync (mcp-servers plan Phase 5).
   'get /boxes/{id}/mcp',
   'post /boxes/{id}/mcp/sync',
+  // A usage share's card as a PNG, for the Share dialog's Copy image.
+  'post /usage/share/image',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */

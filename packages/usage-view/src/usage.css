@@ -97,6 +97,13 @@
   color: var(--green-ink);
   letter-spacing: 0;
 }
+.usage .head h1.share-name {
+  font-size: 38px;
+  letter-spacing: -0.025em;
+}
+.usage .head h1.share-name em {
+  font-size: 42px;
+}
 .usage .head p {
   margin: 6px 0 0;
   color: var(--muted);
@@ -287,6 +294,9 @@
   padding: 16px 18px 12px;
   position: relative;
   overflow: hidden;
+  /* The chart sits at the bottom, so a row of cards lines its charts up. */
+  display: flex;
+  flex-direction: column;
 }
 .usage .kpi .top {
   display: flex;
@@ -321,16 +331,20 @@
 }
 .usage .kpi .meta {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-size: 12.5px;
+  line-height: 1.4;
   color: var(--muted);
   margin-top: 4px;
+  margin-bottom: 10px;
 }
 .usage .delta {
   font: 500 11.5px var(--mono);
   padding: 1px 6px;
   border-radius: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .usage .delta.up {
   color: var(--green-ink);
@@ -344,7 +358,11 @@
   display: block;
   width: 100%;
   height: 38px;
-  margin-top: 10px;
+}
+.usage .kpi > svg.spark,
+.usage .kpi > .kpi-chart {
+  margin-top: auto;
+  flex-shrink: 0;
 }
 
 /* charts */
@@ -931,6 +949,97 @@
 .usage .hero-big.quiet .n {
   font-size: 48px;
 }
+.usage .hero-big.three {
+  column-gap: 36px;
+}
+.usage .hero-big.three .n {
+  font-size: 52px;
+}
+.usage .hero-streak {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.usage .hero-streak .lt {
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--green-ink);
+  margin-right: 6px;
+}
+.usage .faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 32px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--green-line);
+}
+.usage .face-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  /* Two groups share a row only when each keeps ~260px; otherwise they stack. */
+  flex: 1 1 260px;
+}
+.usage .face-stack {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.usage .face {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 6px rgba(20, 24, 30, 0.08);
+  position: relative;
+}
+.usage .face + .face {
+  margin-left: -9px;
+}
+.usage .face img,
+.usage .face .plogo {
+  display: block;
+}
+.usage .face.more {
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  background: var(--line-2);
+  font: 600 11px var(--mono);
+  color: var(--ink-2);
+}
+.usage .face-text {
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.4;
+  min-width: 0;
+}
+.usage .face-text .eyebrow {
+  margin-bottom: 2px;
+}
+.usage .face-text b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.usage .face-text b span {
+  font-weight: 500;
+  color: var(--muted);
+}
+.usage .face-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.usage .face-list b {
+  white-space: nowrap;
+}
 .usage .hero-line {
   margin: 18px 0 0;
   font-size: 14px;
@@ -950,16 +1059,6 @@
   text-transform: uppercase;
   color: var(--green-ink);
   margin-right: 4px;
-}
-.usage .hero-plot .legend i.tick {
-  height: 2px;
-  border-radius: 1px;
-  background: var(--ink-2);
-}
-.usage .peak-tick {
-  stroke: var(--ink-2);
-  stroke-width: 2;
-  stroke-linecap: round;
 }
 
 /* Running in parallel: step through every day with work */
@@ -1305,6 +1404,9 @@
   stroke: var(--line);
   stroke-width: 1;
 }
+.usage .group-bar.project {
+  stroke: var(--w3);
+}
 .usage svg text.group-tag {
   font: 500 10.5px var(--mono);
   fill: var(--ink);
@@ -1313,15 +1415,8 @@
 .usage svg text.group-tag.out {
   fill: var(--muted);
 }
-.usage .gantt-link line {
-  stroke: var(--faint);
-  stroke-width: 1;
-  opacity: 0.7;
-}
-.usage .gantt-link circle {
-  fill: var(--card);
-  stroke: var(--faint);
-  stroke-width: 1.2;
+.usage .seg-on {
+  fill-opacity: 0.62;
 }
 .usage .chart-wrap a .seg {
   cursor: pointer;

@@ -27,17 +27,18 @@ import type {
   UsageStats,
 } from '../schema.js';
 import {
+  AtOnceLine,
+  AtOnceStrip,
   ConcChart,
   DailyChart,
   DiffChart,
   Gantt,
-  HeroChart,
   Punchcard,
   Spark,
   Wall,
   ganttSummary,
 } from './charts.js';
-import type { GanttLane, HeroRow, StackRow, StackSeries, WallCell } from './charts.js';
+import type { GanttLane, StackRow, StackSeries, WallCell } from './charts.js';
 import {
   AGENT_COLOR,
   AGENT_LABEL,
@@ -53,13 +54,11 @@ import {
   fmt,
   usd,
   fmtLines,
-  hoursLabel,
   hrs,
   nf,
   previousLabel,
   rangeLabel,
   rangeNoun,
-  shortDay,
 } from './format.js';
 import { CountUp, Seg, TipProvider, TipRow } from './hooks.js';
 import { AgentIcon, Icons, ProviderLogo } from './marks.js';
@@ -132,6 +131,7 @@ function shareLane(l: UsageShare['gantt'][number]['lanes'][number]): GanttLane {
     agent: l.agent,
     provider: l.provider,
     intervals: l.intervals,
+    on: null,
     label: null,
     pr: null,
     merged: l.merged,
@@ -189,6 +189,7 @@ function toView(raw: UsageStats | UsageShare): View {
           agent: l.agent,
           provider: l.provider,
           intervals: l.intervals,
+          on: l.on ?? null,
           label: l.box,
           pr: l.pr,
           merged: l.pr !== null,
@@ -292,12 +293,18 @@ function Header({
     <div className="head">
       {title && (
         <div>
-          <h1>
-            Usage <em>and output</em>
-          </h1>
+          {v.share && v.name ? (
+            <h1 className="share-name">
+              {v.name}&rsquo;s <em>coding agents</em>
+            </h1>
+          ) : (
+            <h1>
+              Usage <em>and output</em>
+            </h1>
+          )}
           <p>
             {v.share
-              ? `What ${v.name ? `${v.name}'s` : 'these'} agents did side by side, what they shipped, and the hours it took.`
+              ? `What ${v.name ? 'they' : 'these agents'} did side by side, what they shipped, and the hours it took.`
               : 'What your agents did side by side, what they shipped, and the hours and tokens it used.'}
           </p>
         </div>
@@ -322,45 +329,127 @@ function Header({
 const AGENT_HOURS_HINT =
   'Time agents spent busy in a turn, summed over agents. Waiting for the next prompt never counts, nor a wakeup the agent did nothing with.';
 
+const COST_HINT =
+  "What these tokens would cost at the vendors' API list prices. On a subscription you pay the plan, not this.";
+
 /** What the multiplier counts, said wherever it is shown. */
 const SPEEDUP_HINT =
   'Agent-hours over hours on the clock, counting only the time when two or more boxes ran at once.';
 
-function heroRows(v: View): { rows: HeroRow[]; series: StackSeries[] } {
-  // From the first day with work to the last: idle days at either end would leave part
-  // of the chart blank. The idle days between stay, so the bars still read as days.
-  const all = v.daily.filter((d) => d.date <= v.range.today);
-  const worked = (d: (typeof all)[number]): boolean => d.peak > 0 || d.agentHours > 0;
-  const first = all.findIndex(worked);
-  let last = all.length - 1;
-  while (last > first && !worked(all[last]!)) last--;
-  const days = first < 0 ? all : all.slice(first, last + 1);
-  const agents = AGENT_IDS.filter((a) => days.some((d) => (d.byAgent[a]?.agentHours ?? 0) > 0));
+/** The day with the most boxes at once among the loaded Gantt days. */
+function busiestGantt(v: View): View['gantt'][number] | null {
+  return v.gantt.reduce<View['gantt'][number] | null>(
+    (a, g) => (!a || ganttSummary(g.lanes).peak > ganttSummary(a.lanes).peak ? g : a),
+    null,
+  );
+}
+
+/** What a streak line says: the run so far, and how it stands against the best one. */
+function streakLine(s: View['streaks']): string {
+  if (s.current <= 0)
+    return `${s.activeDays} active ${s.activeDays === 1 ? 'day' : 'days'} so far. Run an agent today to start a streak.`;
+  const run = `${s.current} ${s.current === 1 ? 'day' : 'days'} in a row`;
+  if (s.best > s.current)
+    return `${run}, ${s.best - s.current} more to beat your best of ${s.best}.`;
+  return s.current > 1 ? `${run}, your best yet.` : `${run}. Keep it going tomorrow.`;
+}
+
+/** The three biggest shares of a total, plus how many more there are. */
+function topShares<K extends string>(
+  totals: Partial<Record<K, number>>,
+): { top: { id: K; share: number }[]; rest: number; total: number } {
+  const all = (Object.entries(totals) as [K, number][]).filter(([, n]) => n > 0);
+  const total = all.reduce((a, [, n]) => a + n, 0);
+  // Under 1% would read "0%": those count in the "+N" instead.
+  const shown = all
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .filter(([, n]) => n / total >= 0.01);
   return {
-    series: agents.map((a) => ({ key: a, label: AGENT_LABEL[a], color: AGENT_COLOR[a] })),
-    rows: days.map((d) => ({
-      date: d.date,
-      parts: Object.fromEntries(
-        agents.map((a) => [a, d.wallHours > 0 ? (d.byAgent[a]?.agentHours ?? 0) / d.wallHours : 0]),
-      ),
-      peak: d.peak,
-      agentHours: d.agentHours,
-      wallHours: d.wallHours,
-    })),
+    top: shown.map(([id, n]) => ({ id, share: n / total })),
+    rest: all.length - shown.length,
+    total,
   };
+}
+
+/** "Claude 64%  Codex 24%": each entry kept whole, so a narrow column wraps between them. */
+function shareList(items: { label: string; share: number }[]): ReactElement {
+  return (
+    <div className="face-list">
+      {items.map((it, i) => (
+        <b key={i}>
+          {it.label} <span>{Math.round(it.share * 100)}%</span>
+        </b>
+      ))}
+    </div>
+  );
+}
+
+/** The most used agents and sandboxes, as stacked icons with their share. */
+function HeroFaces({ v }: { v: View }): ReactElement | null {
+  const byAgent: Partial<Record<AgentId, number>> = {};
+  for (const d of v.daily)
+    for (const [a, s] of Object.entries(d.byAgent) as [AgentId, SplitValues | undefined][])
+      byAgent[a] = (byAgent[a] ?? 0) + (s?.agentHours ?? 0);
+  const byProv: Partial<Record<ProviderId, number>> = {};
+  for (const p of v.providers) byProv[p.id] = p.hours;
+  const agents = topShares(byAgent);
+  const provs = topShares(byProv);
+  if (agents.top.length === 0 && provs.top.length === 0) return null;
+  return (
+    <div className="faces">
+      {agents.top.length > 0 && (
+        <div className="face-group" title={`${nf(Math.round(agents.total))} agent-hours in all`}>
+          <div className="face-stack">
+            {agents.top.map((a, i) => (
+              <span key={a.id} className="face" style={{ zIndex: 3 - i }} title={AGENT_LABEL[a.id]}>
+                <AgentIcon agent={a.id} size={24} />
+              </span>
+            ))}
+            {agents.rest > 0 && <span className="face more">+{agents.rest}</span>}
+          </div>
+          <div className="face-text">
+            <div className="eyebrow">Top agents</div>
+            {shareList(agents.top.map((a) => ({ label: AGENT_LABEL[a.id], share: a.share })))}
+          </div>
+        </div>
+      )}
+      {provs.top.length > 0 && (
+        <div className="face-group" title={`${nf(Math.round(provs.total))} box-hours in all`}>
+          <div className="face-stack">
+            {provs.top.map((p, i) => (
+              <span
+                key={p.id}
+                className="face"
+                style={{ zIndex: 3 - i }}
+                title={PROVIDER_LABEL[p.id]}
+              >
+                <ProviderLogo id={p.id} size={30} />
+              </span>
+            ))}
+            {provs.rest > 0 && <span className="face more">+{provs.rest}</span>}
+          </div>
+          <div className="face-text">
+            <div className="eyebrow">Top sandboxes</div>
+            {shareList(provs.top.map((p) => ({ label: PROVIDER_LABEL[p.id], share: p.share })))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function Hero({ v }: { v: View }): ReactElement {
   const h = v.hero;
+  const busiest = busiestGantt(v);
   const saved = hoursSaved(h);
   const claims = claimsHoursSaved(h);
-  const { rows, series } = useMemo(() => heroRows(v), [v]);
   const line =
     h.agentHours <= 0
       ? 'No agent work in this window yet.'
       : h.parallelHours <= 0
         ? 'One box at a time so far: run two or more side by side to see the multiplier.'
-        : `Up to ${h.peakAtOnce} boxes at once${h.peakDate ? ` on ${shortDay(h.peakDate)}` : ''}, ${hoursLabel(h.parallelHours)} with 2 or more running.`;
+        : `Up to ${h.peakAtOnce} boxes at once.`;
   return (
     <section className="hero">
       <div className="hero-main">
@@ -368,21 +457,27 @@ function Hero({ v }: { v: View }): ReactElement {
           {rangeLabel(v.range.id, v.range.since, v.range.until, v.range.today)}
         </div>
         {claims ? (
-          <div className="hero-big">
+          <div className={`hero-big${v.cost && v.cost.total > 0 ? ' three' : ''}`}>
             <div title={SPEEDUP_HINT}>
               <div className="n">
                 {h.speedup.toFixed(1)}
                 <small>×</small>
               </div>
-              <div className="l">the work of one agent, while 2+ boxes ran</div>
+              <div className="l">productivity gain</div>
             </div>
             <div title={`${nf(h.agentHours)} agent-hours in ${nf(h.wallHours)} hours on the clock`}>
               <div className="n">
                 <CountUp value={saved} format={hrs} />
                 <small>h</small>
               </div>
-              <div className="l">saved vs. one agent at a time</div>
+              <div className="l">hours saved</div>
             </div>
+            {v.cost && v.cost.total > 0 && (
+              <div title={COST_HINT}>
+                <div className="n">{usd(v.cost.total)}</div>
+                <div className="l">of tokens at API prices</div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="hero-big quiet">
@@ -402,6 +497,11 @@ function Hero({ v }: { v: View }): ReactElement {
           </div>
         )}
         <p className="hero-line">{line}</p>
+        <p className="hero-streak">
+          <span className="lt">Your streak</span>
+          {streakLine(v.streaks)}
+        </p>
+        <HeroFaces v={v} />
       </div>
       <div className="hero-right">
         <div className="eyebrow">Shipped</div>
@@ -437,24 +537,15 @@ function Hero({ v }: { v: View }): ReactElement {
           </div>
         </div>
       </div>
-      <div className="hero-plot">
-        <div className="legend">
-          <span className="lt">Boxes at once, by agent</span>
-          {series.map((s) => (
-            <span key={s.key}>
-              <i style={{ background: s.color }} />
-              {s.label}
-            </span>
-          ))}
-          {series.length > 0 && (
-            <span>
-              <i className="tick" />
-              Most at once
-            </span>
-          )}
+      {busiest && (
+        <div className="hero-plot">
+          <div className="legend">
+            <span className="lt">Boxes at once</span>
+            <span>busiest day, {dayMonth(busiest.date)}</span>
+          </div>
+          <AtOnceStrip lanes={busiest.lanes} />
         </div>
-        <HeroChart rows={rows} series={series} />
-      </div>
+      )}
     </section>
   );
 }
@@ -465,6 +556,8 @@ function Kpis({ v }: { v: View }): ReactElement {
   const saved = k.hoursSaved ?? { value: hoursSaved(v.hero), delta: null };
   const days = v.daily;
   const prev = previousLabel(v.range.id, v.range.since);
+  // The day with the most boxes at once, drawn as the parallel chart's strip.
+  const busiest = busiestGantt(v);
   return (
     <div className="kpis">
       <div className="card kpi">
@@ -485,7 +578,13 @@ function Kpis({ v }: { v: View }): ReactElement {
             ? `${k.peak.delta !== null ? ' · ' : ''}${k.peak.runningNow} running now`
             : null}
         </div>
-        <Spark values={days.map((d) => d.peak)} color="var(--green)" />
+        {busiest ? (
+          <div className="kpi-chart" title={`Boxes at once on ${dayMonth(busiest.date)}`}>
+            <AtOnceLine lanes={busiest.lanes} color="var(--green)" />
+          </div>
+        ) : (
+          <Spark values={days.map((d) => d.peak)} color="var(--green)" />
+        )}
       </div>
       <div className="card kpi">
         <div className="top">
@@ -651,6 +750,18 @@ function Parallel({
                     {AGENT_LABEL[a]}
                   </span>
                 ))}
+                {current.lanes.some((l) => l.on) && (
+                  <>
+                    <span>
+                      <i style={{ background: 'var(--faint)', opacity: 0.62 }} />
+                      Box on
+                    </span>
+                    <span>
+                      <i style={{ background: 'var(--faint)' }} />
+                      Agent working
+                    </span>
+                  </>
+                )}
                 <span>
                   <i style={{ background: 'var(--violet)', borderRadius: '50%' }} />
                   PR merged

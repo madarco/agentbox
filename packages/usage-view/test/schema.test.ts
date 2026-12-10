@@ -175,7 +175,10 @@ describe('toShare', () => {
   it('rejects a bad display name, and leaves it out when there is none', () => {
     expect('name' in toShare(usageFixture())).toBe(false);
     expect(() => toShare(usageFixture(), '')).toThrow();
-    expect(() => toShare(usageFixture(), 'Marco D')).toThrow();
+    expect(() => toShare(usageFixture(), '-marco')).toThrow();
+    expect(() => toShare(usageFixture(), 'Marco  D')).toThrow();
+    expect(() => toShare(usageFixture(), 'Marco ')).toThrow();
+    expect(toShare(usageFixture(), "Marco D'Alia").name).toBe("Marco D'Alia");
     expect(() => toShare(usageFixture(), 'a'.repeat(40))).toThrow();
   });
 });

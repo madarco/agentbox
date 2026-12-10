@@ -10,6 +10,15 @@ export default defineConfig([
     sourcemap: true,
   },
   {
+    // The share images: satori elements, no browser code, so no 'use client'.
+    entry: { og: 'src/og/index.ts' },
+    format: ['esm'],
+    target: 'es2022',
+    dts: true,
+    sourcemap: true,
+    external: ['react', 'react/jsx-runtime'],
+  },
+  {
     entry: { react: 'src/react.tsx' },
     format: ['esm'],
     target: 'es2022',

@@ -144,7 +144,7 @@ const shareCommand = new Command('share')
   )
   .option(
     '--name <text>',
-    'a name to show on the page ("shared by ..."): lowercase letters, digits and dashes. Plain text, not an account',
+    "a name to show on the page and its images: letters, digits, spaces and . _ ' -, up to 39. Plain text, not an account",
   )
   .option(
     '--since <when>',
@@ -174,7 +174,9 @@ const shareCommand = new Command('share')
       const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
       const name = opts.name?.trim() || undefined;
       if (name !== undefined && !SHARE_NAME_RE.test(name)) {
-        throw new Error(`invalid --name "${name}": lowercase letters, digits and dashes, up to 39`);
+        throw new Error(
+          `invalid --name "${name}": letters, digits, single spaces and . _ ' -, up to 39`,
+        );
       }
       await withHubClient(opts.local ? { preferLocal: true } : {}, async (client) => {
         const window = {
