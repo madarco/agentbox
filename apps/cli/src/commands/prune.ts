@@ -106,7 +106,7 @@ export const pruneCommand = new Command('prune')
   .option('-y, --yes', 'skip the confirmation prompt')
   .option(
     '--provider <name>',
-    "restrict prune to a specific provider (docker | daytona | hetzner | vercel | e2b | digitalocean). For cloud providers, lists sandboxes that are not in this CLI's state.json and offers to delete them.",
+    'restrict prune to a specific provider (docker, a cloud provider, remote-docker, or vz | vz-macos | vz-omarchy). For any provider but docker, lists the sandboxes (for vz, the box folders on this Mac) that no box record owns and offers to delete them.',
   )
   .action(async (opts: PruneOptions) => {
     try {
