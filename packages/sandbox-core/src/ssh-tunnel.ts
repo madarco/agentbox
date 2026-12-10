@@ -356,7 +356,8 @@ export class SshTunnelManager {
         // Stale socket from a dead master — best-effort cleanup, then reopen.
         try {
           await rm(forwardsPath(existing.controlPath), { force: true });
-          await controlSsh(['-O', 'exit', '-S', existing.controlPath, 'dummy']);
+          const ex = await controlSsh(['-O', 'exit', '-S', existing.controlPath, 'dummy']);
+          if (ex.timedOut) await killMasterAt(existing.controlPath);
         } catch {
           // ignore — `-O exit` on a dead master can fail
         }
@@ -405,7 +406,8 @@ export class SshTunnelManager {
     const tunnel = this.boxes.get(boxId);
     if (!tunnel) return;
     if (existsSync(tunnel.controlPath)) {
-      await controlSsh(['-O', 'exit', '-S', tunnel.controlPath, 'dummy']);
+      const ex = await controlSsh(['-O', 'exit', '-S', tunnel.controlPath, 'dummy']);
+      if (ex.timedOut) await killMasterAt(tunnel.controlPath);
       await rm(forwardsPath(tunnel.controlPath), { force: true });
       await rm(tunnel.controlPath, { force: true });
     }

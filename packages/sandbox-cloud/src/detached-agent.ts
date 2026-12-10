@@ -168,6 +168,9 @@ export async function startDetachedSession(
 const AGENT_AUTH_FAILURE =
   /Please run \/login|Invalid authentication credentials|API Error: 401|Invalid API key|\bUnauthorized\b/i;
 
+/** The agent's own "log in again" lines: specific enough to outrank ctl's first-turn error. */
+const AGENT_LOGIN_EXPIRED = /Please run \/login|Login expired|Invalid authentication credentials/i;
+
 class AgentAuthError extends Error {}
 
 function authFailure(binary: string): AgentAuthError {
@@ -308,7 +311,7 @@ export async function verifyAgentSessionStaysUp(
       }
       // An expired or rejected login also reports a first-turn error; name it,
       // since the generic message sends the user looking at the model.
-      if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) throw authFailure(binary);
+      if (scanAuth && AGENT_LOGIN_EXPIRED.test(pane)) throw authFailure(binary);
       if (
         errorsSince !== null &&
         reportedError(status.slice(nl + 1), [binary, sessionName], errorsSince)
@@ -324,6 +327,7 @@ export async function verifyAgentSessionStaysUp(
       if (err instanceof Error && err.message.startsWith(`agent '${binary}'`)) throw err;
       if (err instanceof AgentAuthError) throw err;
     }
+    if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) throw authFailure(binary);
     if (Date.now() >= deadline) break;
     await sleep(pollMs);
   }
