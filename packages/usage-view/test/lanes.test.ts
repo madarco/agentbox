@@ -29,7 +29,8 @@ describe('groupLanes', () => {
   it('nests boxes under their project, then their manager session, in start order', () => {
     expect(shape(groupLanes(lanes, opts))).toEqual([
       { web: ['b', { 'session m1': ['c', 'a'] }, { 'session m3': ['f'] }] },
-      { api: [{ 'session m2': ['d'] }] },
+      // A project's only session and nothing else: no row of its own.
+      { api: ['d'] },
       // No project: under Other, last whatever its start.
       { Other: ['e'] },
     ]);
@@ -66,8 +67,7 @@ describe('groupLanes', () => {
       '1:[session m3]',
       '2:f',
       '0:[api]',
-      '1:[session m2]',
-      '2:d',
+      '1:d',
       '0:[Other]',
       '1:e',
     ]);

@@ -508,6 +508,15 @@ describe('buildUsageStats', () => {
     expect(fix.intervals[0]![0]).toBe(9);
   });
 
+  it('sends when each box ran, covering its work, and nothing for a box with no runs', () => {
+    const lanes = stats.gantt[0]!.lanes;
+    const fix = lanes.find((l) => l.box === 'fix-it')!;
+    expect(fix.on).toEqual([[8, 13]]);
+    // b2 has no lifecycle rows: its "on" is its own work, so it never shows working while off.
+    const help = lanes.find((l) => l.box === 'help')!;
+    expect(help.on).toEqual(help.intervals);
+  });
+
   it('feeds the punchcard by local hour', () => {
     // Thursday 19 Nov: hours 9, 10 and 11 hold the work
     expect(stats.punchcard[4]![9]).toBeCloseTo(1, 2);

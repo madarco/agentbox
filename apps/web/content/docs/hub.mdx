@@ -341,14 +341,21 @@ from them. The id is random (24 letters and digits), so a share is reached only
 by its link. [`/s/example`](https://agent-box.sh/s/example) shows one made from
 sample data.
 
-To share, click **Share** in the Usage page's header. The dialog shows the link
-the page will get (the site picks its random id when it is published, so the id
-appears after **Share**), a preview of exactly what will be sent (the window and
-subscription the page shows) as **Page**, drawn by the same layout, or as
-**JSON**, the payload itself, and an optional **Name to show**. **Share** posts
-that same object, unchanged, and shows the public URL with a **Copy link**
-button. Below, the dialog lists the
-shares this hub made, each with **Delete**. From a terminal,
+To share, click **Share** in the Usage page's header. On top, an optional
+**Name to show** and the **Period**: Today, 7 days, 30 days, 90 days or Year.
+Then pick how to share:
+
+- **Public page** (the default): the dialog shows the link the page will get
+  (the site picks its random id when it is published), and a preview of exactly
+  what will be sent as **Page**, drawn by the same layout, or as **JSON**, the
+  payload itself. **Publish page** posts that same object, unchanged, and shows
+  the public URL with **Copy link** and **Copy image**.
+- **Image**: the page's card as a PNG, **Wide** (1200 x 630, the link preview)
+  or **Square** (1080 x 1080, for posts). **Copy image** puts it on the
+  clipboard and **Download PNG** saves it. The hub draws it and nothing is
+  published.
+
+Below, the dialog lists the shares this hub made, each with **Delete**. From a terminal,
 [`agentbox usage share`](/docs/cli#usage-share) does the same. The hub itself
 posts to agent-box.sh: your browser and the CLI only talk to the hub. To test
 against another deployment, set [`share.endpoint`](/docs/configuration#share)
@@ -358,8 +365,8 @@ on the hub's machine.
   `hetzner`, …): agents at once, agent-hours and wall hours (the card's hours saved is one minus the other), the multiplier while two or more agents ran, PRs merged, commits,
   lines and files changed, the daily chart, the activity grid, the three busiest Gantt
   days (lanes grouped by numbered projects and sessions, never their names), the biggest sessions, each labeled only "claude on hetzner", and the cost estimate at API prices (total, by token kind, by model id from the price table, per day). The only
-  text is the name to show, if you type one (lowercase letters, digits and `-`,
-  up to 39 characters), and the IANA time zone the days are counted in
+  text is the name to show, if you type one (letters, digits, single spaces and
+  `. _ ' -`, up to 39 characters), and the IANA time zone the days are counted in
   (`Europe/Rome`).
 - **What is not sent**: project, repo, box, branch, pull request and session
   names, prompts, transcripts, the subscription view, your plans and their prices,

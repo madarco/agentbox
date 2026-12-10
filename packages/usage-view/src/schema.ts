@@ -13,7 +13,7 @@ export const PROVIDER_IDS = [
   'host',
   'other',
 ] as const;
-export const RANGE_IDS = ['7d', '30d', 'month', '90d', 'year'] as const;
+export const RANGE_IDS = ['1d', '7d', '30d', 'month', '90d', 'year'] as const;
 
 export const AgentId = z.enum(AGENT_IDS);
 export const ProviderId = z.enum(PROVIDER_IDS);
@@ -26,7 +26,12 @@ export type RangeId = z.infer<typeof RangeId>;
  * A share's optional display name: plain text shown as "Shared by …", never in a URL,
  * never unique and never claimed, so it says nothing about who posted the share.
  */
-export const SHARE_NAME_RE = /^[a-z0-9-]{1,39}$/;
+/**
+ * Up to 39 characters: Latin letters (capitals and accents too, which the share fonts
+ * draw), digits, single spaces and `. _ ' -`, starting with a letter or digit.
+ */
+export const SHARE_NAME_RE =
+  /^(?!.* {2})[\p{Script=Latin}0-9](?:[\p{Script=Latin}0-9 ._'-]{0,37}[\p{Script=Latin}0-9.])?$/u;
 
 /** Upper bounds. Generous for one person, tight enough that a share stays small. */
 export const LIMITS = {
@@ -310,6 +315,11 @@ export const LaneStats = z.strictObject({
   agent: AgentId,
   provider: ProviderId,
   intervals: z.array(Interval).min(1).max(LIMITS.intervalsPerLane),
+  /**
+   * When the box was running that day, as local clock hours; always covers `intervals`
+   * (a box works only while it runs). Absent on payloads from before it was sent.
+   */
+  on: z.array(Interval).max(LIMITS.intervalsPerLane).optional(),
   box: name,
   /** `repo#123` of the PR merged at the end of the lane. */
   pr: name.nullable(),

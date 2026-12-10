@@ -33,7 +33,8 @@ export interface GroupLanesOptions<T> {
 
 /**
  * Lanes as a tree: project groups, manager groups inside them, boxes under those (a box
- * with no manager sits directly under its project). Every level is in start order. With
+ * with no manager sits directly under its project, and so do the boxes of a project's
+ * only session when it has nothing else). Every level is in start order. With
  * no project and no manager on any lane (an old share), the lanes come back flat.
  */
 export function groupLanes<T>(lanes: readonly T[], opts: GroupLanesOptions<T>): LaneNode<T>[] {
@@ -86,13 +87,17 @@ export function groupLanes<T>(lanes: readonly T[], opts: GroupLanesOptions<T>): 
       });
     }
     children.sort((a, b) => a.at - b.at);
+    // One session and nothing else: its row would repeat the project's, so its boxes
+    // sit directly under the project.
+    const only = children.length === 1 ? children[0]!.node : null;
+    const nodes = only?.type === 'group' ? only.group.children : children.map((c) => c.node);
     out.push({
       type: 'group',
       group: {
         kind: 'project',
         key: projectKey,
         label: p.label,
-        children: children.map((c) => c.node),
+        children: nodes,
         lanes: p.lanes,
       },
     });
