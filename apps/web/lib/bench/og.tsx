@@ -308,8 +308,7 @@ export function renderBenchOg(
       <Frame path={`agent-box.sh${benchHref(source)}`} compact>
         {title(50)}
         <div style={{ fontSize: 24, color: OG.muted, marginTop: 6 }}>
-          Every provider ranked on CPU and disk speed,{' '}
-          {source === 'lab' ? 'from our scheduled lab runs.' : 'from real use.'}
+          {`Every provider ranked on CPU and disk speed, ${source === 'lab' ? 'from our scheduled lab runs.' : 'from real use.'}`}
         </div>
         <div style={{ display: 'flex', gap: 36, marginTop: 30 }}>
           <PerfChart bars={perf.bars} />
