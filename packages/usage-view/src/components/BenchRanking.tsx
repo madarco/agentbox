@@ -2,19 +2,35 @@
 // hero of agent-box.sh/bench and of the hub's Benchmarks page. Styled with
 // Tailwind utilities over `bench-*` colors that each app maps onto its own theme
 // in an `@theme inline` block, and each app `@source`s this file.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { hasNoSize, sizeLabel } from '../bench-catalog.js';
 import { benchProviderName } from '../bench-providers.js';
-import { sourcesLabel, type RankBar, type RankMetric, type Ranking } from '../bench-rank.js';
+import {
+  performanceRanking,
+  sourcesLabel,
+  type ChartMetric,
+  type ChartRanking,
+  type RankBar,
+  type RankMetric,
+  type Ranking,
+} from '../bench-rank.js';
 
 const METRICS: Array<{
-  id: RankMetric;
+  id: ChartMetric;
   label: string;
   /** What the bar is, under the chart. */
   caption: string;
   unit: string;
   best: string;
 }> = [
+  {
+    id: 'perf',
+    label: 'Performance',
+    caption:
+      'CPU and disk together: the median work score and the median fsync write speed of the same size, each scaled so 500 points is one modern server core or 1 GB/s, then added. Hover a bar for both. Higher is better.',
+    unit: 'points',
+    best: 'Fastest box',
+  },
   {
     id: 'boot',
     label: 'Boot time',
@@ -51,8 +67,10 @@ const METRICS: Array<{
 
 const providerName = benchProviderName;
 
-function fmt(metric: RankMetric, v: number): string {
+function fmt(metric: ChartMetric, v: number): string {
   switch (metric) {
+    case 'perf':
+      return String(Math.round(v));
     case 'boot':
       return v < 60_000
         ? `${(v / 1000).toFixed(v < 10_000 ? 1 : 0)} s`
@@ -82,7 +100,7 @@ function ticks(max: number): number[] {
  * An axis label, as precise as the tick step needs and no more: whole seconds
  * and cents unless the steps are finer, so two ticks never read the same.
  */
-function axisLabel(metric: RankMetric, t: number, step: number): string {
+function axisLabel(metric: ChartMetric, t: number, step: number): string {
   if (metric === 'boot') return `${(t / 1000).toFixed(step > 0 && step < 1000 ? 1 : 0)}s`;
   if (metric === 'cost') {
     const digits = step > 0 && step < 0.01 ? Math.ceil(-Math.log10(step)) : t < 1 ? 2 : 1;
@@ -103,7 +121,7 @@ const n = (v: number): string => v.toLocaleString('en-US');
  * The bar's sample count, with its sources when it has them: `lab + user data ·
  * 12 creates (lab 8, user data 4 · 3 hubs)`; one hub's own data shows just the count.
  */
-function samplesText(metric: RankMetric, b: RankBar): string {
+function samplesText(metric: ChartMetric, b: RankBar): string {
   const unit = metric === 'boot' ? 'creates' : 'boxes';
   const s = b.sources;
   if (!s)
@@ -116,7 +134,18 @@ function samplesText(metric: RankMetric, b: RankBar): string {
 }
 
 /** The hovered (or focused) bar's numbers, in a fixed line above the chart: never clipped by its scroll. */
-function Readout({ metric, bar }: { metric: RankMetric; bar: RankBar }) {
+/** A color key square, for the two parts of a performance bar. */
+function Swatch({ className }: { className: string }) {
+  return (
+    <span className={`mr-1.5 inline-block size-2.5 rounded-[3px] align-[-1px] ${className}`} />
+  );
+}
+
+/** The two parts of a performance bar: CPU at the bottom, disk on top. */
+const PERF_CPU = 'bg-bench-accent';
+const PERF_IO = 'bg-bench-io';
+
+function Readout({ metric, bar }: { metric: ChartMetric; bar: RankBar }) {
   return (
     <div className="flex min-h-[44px] flex-wrap items-baseline gap-x-4 gap-y-0.5 font-mono text-[12px] tabular-nums text-bench-muted">
       <span className="font-sans text-[13px] font-semibold text-bench-fg">
@@ -125,8 +154,22 @@ function Readout({ metric, bar }: { metric: RankMetric; bar: RankBar }) {
       <span>{placeOf(bar)}</span>
       <span>
         <span className="font-semibold text-bench-fg">{fmt(metric, bar.value)}</span>{' '}
-        {metric === 'cost' ? 'list price, busy' : 'median'}
+        {metric === 'cost' ? 'list price, busy' : metric === 'perf' ? 'points' : 'median'}
       </span>
+      {bar.parts && (
+        <>
+          <span>
+            <Swatch className={PERF_CPU} />
+            CPU <span className="text-bench-fg">{Math.round(bar.parts.cpu)}</span> (
+            {Math.round(bar.parts.cpuPoints)} pts)
+          </span>
+          <span>
+            <Swatch className={PERF_IO} />
+            disk <span className="text-bench-fg">{Math.round(bar.parts.io)} MB/s</span> (
+            {Math.round(bar.parts.ioPoints)} pts)
+          </span>
+        </>
+      )}
       {bar.spread && (
         <span>
           p10 {fmt(metric, bar.spread.p10)} · p90 {fmt(metric, bar.spread.p90)}
@@ -154,7 +197,7 @@ function Bars({
   hover,
   setHover,
 }: {
-  ranking: Ranking;
+  ranking: ChartRanking;
   hover: number | null;
   setHover: (i: number | null) => void;
 }) {
@@ -216,10 +259,23 @@ function Bars({
                       <div className="absolute -left-[4px] bottom-0 h-px w-[9px] bg-bench-fg/60" />
                     </div>
                   )}
-                  <div
-                    className={`relative w-9 rounded-t-[4px] bg-bench-accent ${i === 0 ? '' : 'opacity-55'} ${hover === i ? 'opacity-100' : ''}`}
-                    style={{ height: Math.max(2, y(b.value)) }}
-                  />
+                  {b.parts ? (
+                    <div
+                      className={`relative flex w-9 flex-col-reverse ${i === 0 ? '' : 'opacity-55'} ${hover === i ? 'opacity-100' : ''}`}
+                      style={{ height: Math.max(2, y(b.value)) }}
+                    >
+                      <div className={PERF_CPU} style={{ height: y(b.parts.cpuPoints) }} />
+                      <div
+                        className={`rounded-t-[4px] border-b-2 border-bench-card ${PERF_IO}`}
+                        style={{ height: y(b.parts.ioPoints) }}
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className={`relative w-9 rounded-t-[4px] bg-bench-accent ${i === 0 ? '' : 'opacity-55'} ${hover === i ? 'opacity-100' : ''}`}
+                      style={{ height: Math.max(2, y(b.value)) }}
+                    />
+                  )}
                   <div
                     className={`absolute left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[12px] tabular-nums ${i === 0 ? 'font-semibold text-bench-fg' : 'text-bench-muted'}`}
                     style={{ bottom: Math.max(y(b.value), b.spread ? y(b.spread.p90) : 0) + 6 }}
@@ -255,7 +311,7 @@ function Bars({
   );
 }
 
-function RankTable({ ranking }: { ranking: Ranking }) {
+function RankTable({ ranking }: { ranking: ChartRanking }) {
   const m = ranking.metric;
   return (
     <div className="overflow-x-auto">
@@ -265,9 +321,17 @@ function RankTable({ ranking }: { ranking: Ranking }) {
             <th className="px-3 py-2 font-medium">#</th>
             <th className="px-3 py-2 font-medium">Provider</th>
             <th className="px-3 py-2 font-medium">Size · location</th>
-            <th className="px-3 py-2 font-medium">{m === 'cost' ? 'List price' : 'Median'}</th>
             <th className="px-3 py-2 font-medium">
-              {m === 'io' ? 'Read' : m === 'cost' ? 'Idle' : 'p10 - p90'}
+              {m === 'cost' ? 'List price' : m === 'perf' ? 'Points' : 'Median'}
+            </th>
+            <th className="px-3 py-2 font-medium">
+              {m === 'io'
+                ? 'Read'
+                : m === 'cost'
+                  ? 'Idle'
+                  : m === 'perf'
+                    ? 'CPU · disk'
+                    : 'p10 - p90'}
             </th>
             <th className="px-3 py-2 font-medium">
               {ranking.bars.some((b) => b.sources) ? 'Source · samples' : 'Samples'}
@@ -282,17 +346,19 @@ function RankTable({ ranking }: { ranking: Ranking }) {
               <td className="px-3 py-2 font-mono text-[13px]">{placeOf(b)}</td>
               <td className="px-3 py-2 font-mono text-[13px] tabular-nums">{fmt(m, b.value)}</td>
               <td className="px-3 py-2 font-mono text-[13px] tabular-nums">
-                {m === 'io'
-                  ? b.extra?.readMBs !== undefined
-                    ? `${Math.round(b.extra.readMBs)} MB/s`
-                    : '-'
-                  : m === 'cost'
-                    ? b.extra?.idleUsdPerHour !== undefined
-                      ? fmt('cost', b.extra.idleUsdPerHour)
-                      : 'same'
-                    : b.spread
-                      ? `${fmt(m, b.spread.p10)} - ${fmt(m, b.spread.p90)}`
-                      : '-'}
+                {m === 'perf' && b.parts
+                  ? `${Math.round(b.parts.cpu)} · ${Math.round(b.parts.io)} MB/s`
+                  : m === 'io'
+                    ? b.extra?.readMBs !== undefined
+                      ? `${Math.round(b.extra.readMBs)} MB/s`
+                      : '-'
+                    : m === 'cost'
+                      ? b.extra?.idleUsdPerHour !== undefined
+                        ? fmt('cost', b.extra.idleUsdPerHour)
+                        : 'same'
+                      : b.spread
+                        ? `${fmt(m, b.spread.p10)} - ${fmt(m, b.spread.p90)}`
+                        : '-'}
               </td>
               <td className="px-3 py-2 font-mono text-[12px] text-bench-muted">
                 {samplesText(m, b)}
@@ -309,13 +375,13 @@ export interface BenchRankingProps {
   rankings: Record<RankMetric, Ranking>;
   /** The public page's threshold of hubs, named in its empty and hidden notes. */
   minSubmitters?: number;
-  initial?: RankMetric;
+  initial?: ChartMetric;
   /** What an empty metric says (default: the public page's threshold note). */
-  emptyMessage?: (metric: RankMetric) => string;
+  emptyMessage?: (metric: ChartMetric) => string;
   /** The note on providers left out of a metric (default: the threshold note). */
-  hiddenMessage?: (hidden: number, metric: RankMetric) => string;
+  hiddenMessage?: (hidden: number, metric: ChartMetric) => string;
   /** Replaces a metric's caption under the chart. */
-  captions?: Partial<Record<RankMetric, string>>;
+  captions?: Partial<Record<ChartMetric, string>>;
   /** The section's own classes (default `mt-8`). */
   className?: string;
   /**
@@ -323,7 +389,7 @@ export interface BenchRankingProps {
    * rendering this client component: the note per metric, used when set.
    */
   emptyNote?: string;
-  hiddenNotes?: Partial<Record<RankMetric, string>>;
+  hiddenNotes?: Partial<Record<ChartMetric, string>>;
   /** Which cell each bar is, after the caption (default: the busiest size and location). */
   barRule?: string;
 }
@@ -332,7 +398,7 @@ export interface BenchRankingProps {
 export function BenchRanking({
   rankings,
   minSubmitters = 3,
-  initial = 'boot',
+  initial = 'perf',
   emptyMessage,
   hiddenMessage,
   captions,
@@ -341,17 +407,18 @@ export function BenchRanking({
   className = 'mt-8',
   barRule = "Each bar is one size: the provider's busiest size and location in the data.",
 }: BenchRankingProps) {
-  const [metric, setMetric] = useState<RankMetric>(initial);
+  const [metric, setMetric] = useState<ChartMetric>(initial);
   const [table, setTable] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
-  // `#rank-cpu`, `#rank-io`, `#rank-cost` link straight to a metric (read after
+  // `#rank-perf`, `#rank-boot`, `#rank-cpu`, `#rank-io`, `#rank-cost` link straight to a metric (read after
   // hydration: the page is static). Prefixed: `#boot` is the boot table's anchor.
   useEffect(() => {
     const h = window.location.hash.replace(/^#rank-/, '');
-    if (METRICS.some((m) => m.id === h)) setMetric(h as RankMetric);
+    if (METRICS.some((m) => m.id === h)) setMetric(h as ChartMetric);
   }, []);
+  const perf = useMemo(() => performanceRanking(rankings.cpu, rankings.io), [rankings]);
   const info = METRICS.find((m) => m.id === metric)!;
-  const ranking = rankings[metric];
+  const ranking: ChartRanking = metric === 'perf' ? perf : rankings[metric];
   const winner = ranking.bars[0];
   return (
     <section
@@ -420,6 +487,18 @@ export function BenchRanking({
             {/* A refresh can return fewer bars than the one still hovered. */}
             <Readout metric={metric} bar={ranking.bars[hover ?? 0] ?? ranking.bars[0]!} />
             <Bars ranking={ranking} hover={hover} setHover={setHover} />
+            {metric === 'perf' && (
+              <div className="mt-3 flex gap-4 pl-14 font-mono text-[12px] text-bench-muted">
+                <span>
+                  <Swatch className={PERF_CPU} />
+                  CPU
+                </span>
+                <span>
+                  <Swatch className={PERF_IO} />
+                  Disk writes
+                </span>
+              </div>
+            )}
           </>
         )}
       </div>

@@ -19,6 +19,8 @@
   --color-bench-card: hsl(var(--card));
   --color-bench-bg: hsl(var(--background));
   --color-bench-ring: hsl(var(--ring));
+  /* The disk half of a performance bar. */
+  --color-bench-io: var(--series-1);
 }
 
 /*

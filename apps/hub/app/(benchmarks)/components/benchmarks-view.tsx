@@ -8,7 +8,7 @@
 // client. `?box=<id>` picks the timeline's box, so a box page
 // can link here.
 
-import type { RankMetric, Rankings } from '@agentbox/usage-view';
+import type { ChartMetric, RankMetric, Rankings } from '@agentbox/usage-view';
 import { BenchRanking } from '@agentbox/usage-view/react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ORPCError } from '@orpc/client';
@@ -315,7 +315,8 @@ interface RankingReport {
   rankings: Rankings;
 }
 
-const RANK_EMPTY: Record<RankMetric, string> = {
+const RANK_EMPTY: Record<ChartMetric, string> = {
+  perf: 'No size on this hub has both a work score and a disk probe in this window. A box measures both once it is idle.',
   boot: 'No box came up on this hub in this window. Create one and its boot time shows here.',
   cpu: 'No box on this hub reported a work score in this window. A box measures it once it is idle.',
   io: 'No box on this hub reported a disk probe in this window. A box runs one per boot, once it is idle.',
