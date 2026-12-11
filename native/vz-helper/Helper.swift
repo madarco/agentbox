@@ -417,7 +417,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
             reply(.success(["kind": config.kind, "holdsMacOSSlot": config.kind == "macos", "macOSSlotLimit": macOSSlotLimit]))
         case "console": console(args["data"] as? String, reply)
         case "memory": reply(.success(memoryJSON()))
-        case "show": show(title: args["title"] as? String, reply)
+        case "show": show(title: args["title"] as? String, webUrl: args["webUrl"] as? String, reply)
         case "hide": reply(.success(window.hide()))
         case "screenshot":
             guard let path = args["path"] as? String else {
@@ -495,7 +495,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         attempt()
     }
 
-    private func show(title: String?, _ reply: @escaping ControlServer.Reply) {
+    private func show(title: String?, webUrl: String?, _ reply: @escaping ControlServer.Reply) {
         guard !vzConfig.graphicsDevices.isEmpty else {
             reply(.failure(HelperError("no_display", "this VM has no display; a Linux box needs \"display\" in vm.json")))
             return
@@ -504,7 +504,7 @@ final class Helper: NSObject, VZVirtualMachineDelegate {
         let px = CGSize(width: d?.widthPixels ?? macDefaultDisplayWidth, height: d?.heightPixels ?? macDefaultDisplayHeight)
         let given = title.flatMap { $0.isEmpty ? nil : $0 }
         reply(.success(window.show(vm: vm, title: given, defaultTitle: config.hostname ?? box.url.lastPathComponent,
-                                   displayPixels: px)))
+                                   webUrl: webUrl, displayPixels: px)))
     }
 
     // MARK: memory

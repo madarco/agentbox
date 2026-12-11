@@ -97,7 +97,7 @@ const server = createServer((c) => {
         else {
           const opened = windowId === 0;
           if (opened) windowId = nextWindow++;
-          reply({ ok: true, result: { windowId, opened, title: req.title ?? null } });
+          reply({ ok: true, result: { windowId, opened, title: req.title ?? null, webUrl: req.webUrl ?? null } });
         }
       } else if (req.op === 'hide') {
         const closed = windowId !== 0;

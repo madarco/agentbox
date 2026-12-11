@@ -72,6 +72,11 @@ export interface ShowOptions {
    * open window it renames it, and leaving it out keeps the current title.
    */
   title?: string;
+  /**
+   * The box's web URL, behind the window's Open Web button (http/https only). The button is hidden
+   * while there is none; leaving it out keeps the open window's, and an empty string clears it.
+   */
+  webUrl?: string;
 }
 
 export interface ShowResult {
@@ -395,7 +400,10 @@ export class HelperClient {
    * `no_display` for a VM with no graphics device (a Linux box without `display` in vm.json).
    */
   show(opts: ShowOptions = {}): Promise<ShowResult> {
-    return this.request<ShowResult>('show', opts.title ? { title: opts.title } : {});
+    return this.request<ShowResult>('show', {
+      ...(opts.title ? { title: opts.title } : {}),
+      ...(opts.webUrl !== undefined ? { webUrl: opts.webUrl } : {}),
+    });
   }
 
   /** Close the VM's window if one is open. The VM keeps running. */

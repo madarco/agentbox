@@ -30,6 +30,15 @@ What shipped: the helper is built once and wrapped in one app bundle per guest k
 - **macOS 26+ frames the icon.** The monitor is not a full squircle, so the Dock and uBar draw it on the system's gray rounded plate. A full-bleed squircle background would avoid that; left as the owner's concept B.
 - AppKit logs one `sandbox_extension_issue_file_to_process failed for <bundle>` line at every helper start; harmless (the helper is not sandboxed and the VM boots).
 
+## Screen window chrome (2026-12-11)
+
+The window now follows the product home's "Screen" mockup: a unified toolbar (title, LIVE badge, Control / View only, Fit / 100%, copy and save a screenshot, the system-keys toggle, full screen, Open Web) and a status bar (display size, scale, input hint). `show` takes an optional `webUrl`, which the hub resolves through `provider.resolveUrl` (bounded, best-effort). Left open:
+
+- **The network-health item** of the mockup ("Good · 38 ms") is left out by the owner's choice.
+- **LIVE is static.** It does not turn into PAUSED while the VM is paused (`pause` from the hub); the helper knows the state, the window does not watch it.
+- **100% scrolls only with the scroll bars in Control mode**: the scroll wheel goes to the guest. In View only it scrolls the window.
+- **A running box keeps its old helper**, so it gets the new window only after a stop and start.
+
 ## Driving a vz-macos box from an agent (2026-12-10)
 
 Found while a host Claude session tested the install SKILL.md in fresh vz-macos boxes (#722). The VM itself was quick: ready in about 25 s, destroyed cleanly. The friction was around it, and some of it applies to every provider.

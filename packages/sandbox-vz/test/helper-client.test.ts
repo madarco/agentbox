@@ -254,6 +254,18 @@ describe('show, hide and screenshot (fake binary, no VM)', () => {
     expect((await c.state()).windowOpen).toBe(true);
   });
 
+  it("passes the box's web URL to show only when given", async () => {
+    const bin = await writeFakeBinary(box, 'ok');
+    const c = await spawnHelper({ binary: bin, boxDir: box, readyTimeoutMs: 5_000 });
+    spawned.push(c.pid);
+    type Echo = ShowResult & { webUrl?: string | null };
+    const url = 'https://vzo-abc.localhost';
+    expect(((await c.show({ webUrl: url })) as Echo).webUrl).toBe(url);
+    expect(((await c.show({ title: 't' })) as Echo).webUrl).toBeNull();
+    // An empty string is sent: it clears the open window's button.
+    expect(((await c.show({ webUrl: '' })) as Echo).webUrl).toBe('');
+  });
+
   it('screenshots the open window to the given path', async () => {
     const bin = await writeFakeBinary(box, 'ok');
     const c = await spawnHelper({ binary: bin, boxDir: box, readyTimeoutMs: 5_000 });
