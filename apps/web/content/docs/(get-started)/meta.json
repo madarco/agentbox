@@ -1,0 +1,5 @@
+{
+  "title": "Get started",
+  "defaultOpen": true,
+  "pages": ["index", "use-from-your-agent", "install", "core-concepts"]
+}

@@ -14,6 +14,9 @@ const config = {
         // The marketing markup references assets with a literal `/public/` prefix
         // (legacy of the old static-site layout). Map them to Next's public root.
         { source: '/public/:path*', destination: '/:path*' },
+        // A docs page as Markdown: `/docs/<slug>.md` (and `/docs.md` for the index).
+        { source: '/docs.md', destination: '/docs-md' },
+        { source: '/docs/:path*.md', destination: '/docs-md/:path*' },
       ],
     };
   },

@@ -1,0 +1,14 @@
+{
+  "title": "Reference",
+  "pages": [
+    "cli",
+    "hub",
+    "api",
+    "agentbox-yaml",
+    "configuration",
+    "environment",
+    "nightly",
+    "benchmark",
+    "build-a-provider"
+  ]
+}

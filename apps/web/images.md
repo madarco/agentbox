@@ -13,27 +13,27 @@ Use the /screenshot skill to capture screenshots of terminal windows and GUI win
 
 ## Status
 
-| Image | Used by (doc figures) | Status | Phase |
-|-------|------------------------|--------|-------|
-| `web-app.png` | web-apps-and-tunnels | done (2026-06-02, wrapped in a browser chrome showing the web.localhost address bar) | A |
-| `novnc-desktop.png` | access-your-box, browser-and-screen | **stale** — predates the JWM window manager + bottom dock; recapture so the dock is visible (it now paints the wallpaper's own #f5f3f0, so it reads as free-floating icons, not a dark strip) (last done 2026-06-02, in-box browser shows the app; wrapped in a fake browser chrome → browser-in-browser) | A |
-| `agentbox-ls.png` | background-and-parallel | done (2026-06-02, recaptured) | B |
-| `hub-dashboard.png` | hub (hero) | recaptured 2026-12-01 for the pixel layer, on the catalog's demo data (Acme, `full` scenario): the live strip, figures, Your day lanes, Live now, Recent activity | A |
-| `dashboard.png` | access-your-box, background-and-parallel, cli | done (2026-06-02, recaptured) | C |
-| `claude-tui.png` | run-an-agent, cli | done (2026-06-02) | C |
-| `cursor.png` | access-your-box (Cursor / Dev Containers) | done (2026-06-02) | C |
-| `push-approval.png` | sync-and-git (push approval) | done (2026-06-02, gh pr create approval band, agent-driven) | C |
-| `herdr-permission-prompt.png` | integrations-herdr (hero) | done (2026-06-18, Claude-in-box in Herdr blocked on a `gh pr create` approval band + agents sidebar; agentbox-test-repo-gh, agent-driven like push-approval, isolated `herdr --session agbdocs`) | C |
-| `herdr-overlay.png` | integrations-herdr (plugin section) | done (2026-06-18, boxes overlay + Herdr agents sidebar, captured live in a Herdr window) | C |
-| `cmux-sidebar-state.png` | integrations-cmux (box status in the sidebar) | done | C |
-| `cmux-sidebar-dock.png` | integrations-cmux (sidebar + Dock) | done | C |
-| `cmux-dock.png` | integrations-cmux (Dock panel) | done | C |
-| diagram — core-concepts | core-concepts (box/relay model) | done (2026-06-02, `/diagrams/core-concepts.png`, nano-banana-pro) | D |
-| diagram — configuration | configuration (resolution order) | done (2026-06-02, `/diagrams/configuration.png`, nano-banana-pro) | D |
-| diagram — services DAG | services-and-tasks (`needs` DAG) | done (2026-06-02, `/diagrams/services-and-tasks.png`, nano-banana-pro) | D |
-| diagram — sync/git | sync-and-git (commits land / relay) | done (2026-06-02, `/diagrams/sync-and-git.png`, nano-banana-pro) | D |
-| diagram — teleport | teleport-a-project (repo → branch) | done (2026-06-02, `/diagrams/teleport-a-project.png`, nano-banana-pro) | D |
-| `hetzner_api.jpg` | hetzner (API token console) | done (2026-06-02, captured manually from the Hetzner console) | E |
+| Image                         | Used by (doc figures)                         | Status                                                                                                                                                                                                                                                                                                    | Phase |
+| ----------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| `web-app.png`                 | web-apps-and-tunnels                          | done (2026-06-02, wrapped in a browser chrome showing the web.localhost address bar)                                                                                                                                                                                                                      | A     |
+| `novnc-desktop.png`           | access-your-box, browser-and-screen           | **stale** — predates the JWM window manager + bottom dock; recapture so the dock is visible (it now paints the wallpaper's own #f5f3f0, so it reads as free-floating icons, not a dark strip) (last done 2026-06-02, in-box browser shows the app; wrapped in a fake browser chrome → browser-in-browser) | A     |
+| `agentbox-ls.png`             | background-and-parallel                       | done (2026-06-02, recaptured)                                                                                                                                                                                                                                                                             | B     |
+| `hub-dashboard.png`           | hub (hero)                                    | recaptured 2026-12-01 for the pixel layer, on the catalog's demo data (Acme, `full` scenario): the live strip, figures, Your day lanes, Live now, Recent activity                                                                                                                                         | A     |
+| `dashboard.png`               | access-your-box, background-and-parallel, cli | done (2026-06-02, recaptured)                                                                                                                                                                                                                                                                             | C     |
+| `claude-tui.png`              | run-an-agent, cli                             | done (2026-06-02)                                                                                                                                                                                                                                                                                         | C     |
+| `cursor.png`                  | access-your-box (Cursor / Dev Containers)     | done (2026-06-02)                                                                                                                                                                                                                                                                                         | C     |
+| `push-approval.png`           | sync-and-git (push approval)                  | done (2026-06-02, gh pr create approval band, agent-driven)                                                                                                                                                                                                                                               | C     |
+| `herdr-permission-prompt.png` | integrations-herdr (hero)                     | done (2026-06-18, Claude-in-box in Herdr blocked on a `gh pr create` approval band + agents sidebar; agentbox-test-repo-gh, agent-driven like push-approval, isolated `herdr --session agbdocs`)                                                                                                          | C     |
+| `herdr-overlay.png`           | integrations-herdr (plugin section)           | done (2026-06-18, boxes overlay + Herdr agents sidebar, captured live in a Herdr window)                                                                                                                                                                                                                  | C     |
+| `cmux-sidebar-state.png`      | integrations-cmux (box status in the sidebar) | done                                                                                                                                                                                                                                                                                                      | C     |
+| `cmux-sidebar-dock.png`       | integrations-cmux (sidebar + Dock)            | done                                                                                                                                                                                                                                                                                                      | C     |
+| `cmux-dock.png`               | integrations-cmux (Dock panel)                | done                                                                                                                                                                                                                                                                                                      | C     |
+| diagram — core-concepts       | core-concepts (box/relay model)               | done (2026-06-02, `/diagrams/core-concepts.png`, nano-banana-pro)                                                                                                                                                                                                                                         | D     |
+| diagram — configuration       | configuration (resolution order)              | done (2026-06-02, `/diagrams/configuration.png`, nano-banana-pro)                                                                                                                                                                                                                                         | D     |
+| diagram — services DAG        | services-and-tasks (`needs` DAG)              | done (2026-06-02, `/diagrams/services-and-tasks.png`, nano-banana-pro)                                                                                                                                                                                                                                    | D     |
+| diagram — sync/git            | sync-and-git (commits land / relay)           | done (2026-06-02, `/diagrams/sync-and-git.png`, nano-banana-pro)                                                                                                                                                                                                                                          | D     |
+| diagram — teleport            | teleport-a-project (repo → branch)            | done (2026-06-02, `/diagrams/teleport-a-project.png`, nano-banana-pro)                                                                                                                                                                                                                                    | D     |
+| `hetzner_api.jpg`             | hetzner (API token console)                   | done (2026-06-02, captured manually from the Hetzner console)                                                                                                                                                                                                                                             | E     |
 
 ---
 
@@ -67,8 +67,9 @@ osascript \
 ```
 
 > **Two gotchas, both load-bearing for a clean capture (learned the hard way):**
+>
 > 1. **`--attach-in same`** is mandatory. Without it the default is
->    `attach.openIn=split`, so `agentbox claude` *splits the launching window* —
+>    `attach.openIn=split`, so `agentbox claude` _splits the launching window_ —
 >    the launching shell stays on the left, the Claude TUI on the right. That
 >    split is what looks like "opened in a tab." `same` makes the agent take
 >    over the whole window (one clean full-window TUI). `create window` already
@@ -112,7 +113,7 @@ agentbox ls --global         # web (docker, improving the home page) + api (hetz
 
 > Let the **`web`** agent finish "improve the home page" (and the service restart)
 > before the Phase A captures below — the web-app and noVNC shots should show the
-> *new* home.
+> _new_ home.
 
 **Cleanup (after all captures):**
 
@@ -138,8 +139,11 @@ Write this helper to `/tmp/gen-term.js`:
 const fs = require('fs');
 const [, , outFile, cmd, htmlFile, titleArg] = process.argv;
 const title = titleArg || 'agentbox — zsh';
-const raw = fs.readFileSync(outFile, 'utf8')
-  .split('\n').map((l) => l.replace(/\s+$/, '')).join('\n') // trim per-line padding (TUI captures)
+const raw = fs
+  .readFileSync(outFile, 'utf8')
+  .split('\n')
+  .map((l) => l.replace(/\s+$/, ''))
+  .join('\n') // trim per-line padding (TUI captures)
   .replace(/\n{3,}/g, '\n\n') // collapse big blank runs
   .replace(/^\n+|\n+$/g, '');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -197,7 +201,7 @@ python3 "$SK/take_screenshot.py" --mode temp --window-id <ID>   # capture that w
 > does not exist on this host. `--mode temp` prints the saved PNG path to stdout.
 
 > **Caveat — capture by `--window-id`, never `--active-window` / "front window".**
-> Focus-based capture can grab (and resizing osascript can *resize*) your own
+> Focus-based capture can grab (and resizing osascript can _resize_) your own
 > Claude session window. Always `--list-windows` first and target the id of the
 > `AgentBox: …` window.
 
@@ -268,7 +272,7 @@ playwright-cli --session=v screenshot   # raw 1044x800 desktop canvas -> /tmp/no
 > `novnc-desktop.png` nests the desktop capture inside an on-brand browser frame
 > (traffic lights + a `web — Desktop (noVNC)` tab + an address bar showing
 > `https://vnc-web.localhost/vnc.html?autoconnect=1&password=••••••`). The result
-> shows the box's own Chromium *inside* the host browser tab. Build it the same
+> shows the box's own Chromium _inside_ the host browser tab. Build it the same
 > way as the §2a terminal card — an HTML wrapper served over http, screenshotted
 > with playwright:
 >
@@ -293,7 +297,7 @@ pnpm shoot hub/hub-dashboard.png / --size 1360x980 --scale 2          # 2720x196
 mv shots/hub/hub-dashboard.png ../apps/web/public/screenshots/
 ```
 
-To take it on a real hub instead, two things make or break the shot, and both are about *what the registry holds*,
+To take it on a real hub instead, two things make or break the shot, and both are about _what the registry holds_,
 not about the capture:
 
 1. **Boxes must live on a real git repo.** `examples/express-ready` is not a git
@@ -302,7 +306,7 @@ not about the capture:
    `../agentbox-test-repo` — so each row shows `agentbox/<name>`. Two docker
    boxes there plus an existing cloud box in a second project gives two populated
    groups (grouping is the point of the figure).
-2. **Prune empty projects first.** The dashboard lists *every* registered project,
+2. **Prune empty projects first.** The dashboard lists _every_ registered project,
    including 0-box leftovers from past tests, and they fill the sidebar. Unregister
    them (only works at zero boxes):
 
@@ -428,7 +432,7 @@ python3 "$SK/take_screenshot.py" --mode temp --window-id "$WID"
 # session: `y` to approve (completes the PR) or `n` to deny.
 ```
 
-> **Gotchas:** the band renders *fine* over the full Claude TUI (it sits above
+> **Gotchas:** the band renders _fine_ over the full Claude TUI (it sits above
 > the status line — earlier doubt was just because no prompt was live). The
 > agent's first push to a literal non-agentbox branch (`git push origin <b> -u`)
 > errored on `refs/remotes/origin/HEAD`; it then fell back to a plain
@@ -455,8 +459,8 @@ style (outlined pills, dashed sub-cards, line-icon set, green palette, stacked
 right-panel shadow). The reference is committed at
 **`apps/web/diagram-refs/home-diagram.png`** (a capture of the interactive
 diagram in `public/home.html`). The trick that stops it over-copying the source
-labels: tell it explicitly *"use the image ONLY as a visual STYLE template, do
-NOT keep any of its text/labels, remove its top action chips"*, then list the
+labels: tell it explicitly _"use the image ONLY as a visual STYLE template, do
+NOT keep any of its text/labels, remove its top action chips"_, then list the
 new content.
 
 Then **read the PNG back to QA the text** (the skill says don't, but label QA
@@ -498,11 +502,12 @@ before committing (2K output is several MB; resize to ~1600px wide +
   PROMPT
   )"
   ```
-The four below are all **DONE**. Each was generated with the **same command** as
-core-concepts — `--input-image diagram-refs/home-diagram.png --resolution 2K`,
-run from `apps/web/` — only the `--prompt` and `--filename` differ. Then
-resized to 1600px wide + `Image.quantize(256, dither=NONE)` before committing.
-Verbatim prompts:
+
+  The four below are all **DONE**. Each was generated with the **same command** as
+  core-concepts — `--input-image diagram-refs/home-diagram.png --resolution 2K`,
+  run from `apps/web/` — only the `--prompt` and `--filename` differ. Then
+  resized to 1600px wide + `Image.quantize(256, dither=NONE)` before committing.
+  Verbatim prompts:
 
 - **configuration** — DONE (`/diagrams/configuration.png`). A vertical precedence
   ladder, highest layer on top.
@@ -535,7 +540,7 @@ Verbatim prompts:
   ```
 
 - **sync-and-git** — DONE (`/diagrams/sync-and-git.png`). **Single cloud-scenario**
-  diagram with two arrows (an earlier "commits land in the *host* shared `.git`"
+  diagram with two arrows (an earlier "commits land in the _host_ shared `.git`"
   version was wrong — that's Docker-only; and a two-panel Docker-vs-cloud version
   was dropped as too busy). A `Box` panel (cloud pill `daytona / hetzner / vercel`)
   holds `/workspace` (worktree) and `box .git` (seeded from a git bundle) with a
@@ -574,6 +579,29 @@ Verbatim prompts:
   Landscape 16:9, generous whitespace. All text crisp, sharp and correctly spelled.
   ```
 
+### Phase D2 — App mockups on a macOS desktop
+
+Not captures of the running app: the design prototypes drawn over a real macOS
+desktop screenshot, for pages that show the menu-bar app before the reader has
+it. Used by the Quickstart and "Use it from your agent".
+
+| File                       | Shows                                        |
+| -------------------------- | -------------------------------------------- |
+| `mock-setup-welcome.webp`  | Setup wizard, Welcome step (system check)    |
+| `mock-setup-provider.webp` | Setup wizard, Provider step, Docker selected |
+| `mock-setup-project.webp`  | Setup wizard, Project step (Start Manager)   |
+| `mock-tray-menu.webp`      | Tray menu open, one approval pending         |
+
+Regenerate all four from the sibling design folder:
+
+```bash
+cd ../agentbox-design && python3 -m http.server 4719 --bind 127.0.0.1 &
+python3 capture-docs-shots.py
+```
+
+When the wizard or the tray menu changes, update the prototypes
+(`AgentBox Install Wizard.html`, `AgentBox Tray App 3.html`) first, then re-run.
+
 ### Phase E — External / manual (you)
 
 - **`hetzner_api.jpg`** → hetzner. Log into the Hetzner Cloud console →
@@ -593,3 +621,18 @@ caption):
 
 `agentbox build` (or `pnpm --filter @agentbox/web build`) should stay green and the
 image serves at `/screenshots/<name>.png`.
+
+## Phase D3 — First run on a clean Mac (real captures)
+
+`public/screenshots/firstrun/` holds real captures of the menu-bar app's setup
+wizard (`app-*.webp`) and of the CLI in iTerm (`cli-*.webp`), taken in a
+`vz-macos` box created with `box.vzMacosClean`. The Full install guide and Use
+it from your agent show them behind the App / CLI switch (`components/via.tsx`).
+How to take them again, step by step, is the `clean-mac-vm` setup in the
+screenshots app (`catalog/screens/setups.mjs`), and each picture is listed
+there under "From the docs" (`firstrun/*`).
+
+- A macOS guest has no Docker, so the flow uses a cloud provider. The token and
+  the agent login are copied into the box and go away with it.
+- `app-tray-menu.webp` shows the usage of the login that was copied in.
+- Destroy the boxes the VM created, and its base snapshot, before the VM.
