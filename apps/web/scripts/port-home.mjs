@@ -136,6 +136,7 @@ ${css}
 
   for (const [url, path] of icons) html = swap(html, `src="${url}"`, `src="${path}"`);
   html = swap(html, 'src="assets/', 'src="/assets/');
+  if (html.includes('srcset="assets/')) html = swap(html, 'srcset="assets/', 'srcset="/assets/');
   for (const file of new Set(
     [...(html + read('home-v8.js')).matchAll(/"\/?assets\/([\w.-]+)(?:\?[^"]*)?"/g)].map(
       (m) => m[1],
@@ -155,9 +156,11 @@ ${css}
     'game-v7.js': read('game-v7.js'),
   };
   for (const [src, js] of Object.entries(scripts)) {
-    html = swap(html, `<script src="${src}"></script>`, inline(js));
+    // The design may load a script with a ?v= cache-buster.
+    const tag = new RegExp(`<script src="${src.replaceAll('.', '\\.')}(?:\\?[^"]*)?"></script>`);
+    html = swap(html, tag.exec(html)?.[0] ?? `<script src="${src}"></script>`, inline(js));
   }
-  const left = /(?:src|href)="(?!https?:|\/|#|data:|mailto:)[^"]+"/.exec(
+  const left = /(?:src|srcset|href)="(?!https?:|\/|#|data:|mailto:)[^"]+"/.exec(
     html.replace(/<script>[\s\S]*?<\/script>/g, ''),
   );
   if (left) throw new Error(`port-home: unported local reference ${left[0]}`);

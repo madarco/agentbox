@@ -111,11 +111,6 @@
 .ax-term .pr { color: #4ec98a; } .ax-term .dim { color: #7c828c; } .ax-term .ok { color: #5fc88f; } .ax-term .shellp { color: #62a9f0; }
 .cur2 { display: inline-block; width: 6px; height: 12px; background: #7fe0a8; vertical-align: -1px; animation: term-blink 1.05s steps(1) infinite; }
 
-.ax-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
-.ax-chips-lbl { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-right: 2px; }
-.ax-chip { font-family: var(--mono); font-size: 12px; color: var(--ink-2); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; }
-.ax-more { color: var(--muted); border-style: dashed; }
-
 /* ══ 03 · orchestration loop ═════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
@@ -919,7 +914,7 @@ footer { border-top: none; }
 .tm-keys i { font-style: normal; margin: 0 11px; }
 
 /* step 1: the windows sit left, the real menu bar app drops from the menu bar */
-.dk-run { min-height: 640px; }
+.dk-run { min-height: 620px; }
 /* the dock sits under the windows, clear of the menu bar app */
 @media (min-width: 701px) { .dk-run .dk-dock { left: calc((100% - 308px) / 2); } }
 .dk-run .wn { left: 28px; top: 60px; right: 336px; }
@@ -1009,6 +1004,7 @@ footer { border-top: none; }
 .vm-l svg { flex: none; width: 12px; height: 12px; fill: #dfe3e8; }
 .vm-l b { font-weight: 500; color: #e6e9ee; }
 .vm-l span { margin-left: auto; }
+.vm-l .cloud { color: #61c554; }
 
 .vm-mac { background: linear-gradient(140deg, #6fa8e8, #b79be6 55%, #f2b28f); }
 .vm-mac .bar { inset: 0 0 auto 0; height: 9px; background: rgba(255, 255, 255, .5); }
@@ -1044,7 +1040,80 @@ footer { border-top: none; }
 .vm-ub .win { left: 27%; top: 23%; width: 60%; height: 50%; border-radius: 5px; overflow: hidden; background: #fafafa; box-shadow: 0 8px 18px -8px rgba(0, 0, 0, .6); }
 .vm-ub .win::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 9px; background: #2b2b2b; }
 .vm-ub .win b { left: 8px; right: 8px; top: 17px; height: 4px; border-radius: 2px; background: #dcdcdc; box-shadow: 0 9px 0 #ececec, 0 18px 0 #ececec; }
-@media (max-width: 560px) { .ax-vms { gap: 8px; padding: 12px 10px 9px; } .vm-l span { display: none; } }
+@media (max-width: 560px) { .ax-vms { gap: 8px; padding: 12px 10px 9px; } .vm-l { gap: 4px; font-size: 9.5px; } .vm-l svg { width: 10px; height: 10px; } }
+
+/* step 1 tour: two pulsing spots on the menu bar app open the real windows behind them */
+.desk-tray > img { display: block; width: 100%; height: auto; border-radius: inherit; }
+.spot { position: absolute; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.spot:hover, .spot:focus-visible { background: rgba(255, 90, 43, .1); }
+.spot:focus-visible { outline: 2px solid #ff5a2b; outline-offset: 1px; }
+.spot i { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #ff5a2b; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(0, 0, 0, .35); pointer-events: none; }
+.spot i::before, .spot i::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #ff5a2b; opacity: 0; animation: spot-pulse 2s ease-out infinite; }
+.spot i::after { animation-delay: 1s; }
+@keyframes spot-pulse { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(3.6); opacity: 0; } }
+
+.tour { position: absolute; inset: 26px 0 0; z-index: 6; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(20, 24, 30, .3); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: tour-in .18s ease-out; }
+.tour[hidden], .tour [hidden] { display: none; }
+.tour picture { display: contents; }
+.tour img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; min-height: 0; filter: drop-shadow(0 22px 40px rgba(0, 0, 0, .45)); animation: tour-pop .2s ease-out; }
+.tour-x { position: absolute; right: 12px; top: 12px; z-index: 1; padding: 5px 12px; border: 0; border-radius: 99px; background: #16181c; color: #fff; font-family: var(--mono); font-size: 12px; line-height: 1.4; cursor: pointer; }
+.tour-x:hover { background: #000; }
+.tour-x:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@keyframes tour-in { from { opacity: 0; } }
+@keyframes tour-pop { from { transform: scale(.96); opacity: 0; } }
+/* on a phone the desk is a tall stack, so the window opens over the whole page instead */
+.tour.over { position: fixed; inset: 0; z-index: 90; padding: 56px 14px 24px; background: rgba(20, 24, 30, .72); }
+@media (prefers-reduced-motion: reduce) {
+  .spot i::before { animation: none; opacity: .3; transform: scale(2.2); }
+  .spot i::after, .tour, .tour img, .nb { animation: none; }
+}
+
+/* the New Box dialog, live: the Project and Provider pop-up menus open and the agent switch works */
+.nb { position: relative; flex: none; width: min(430px, 100%); border: 1px solid rgba(0, 0, 0, .07); border-radius: 13px; background: #fafaf8; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .05), 0 22px 60px rgba(0, 0, 0, .4), 0 4px 12px rgba(0, 0, 0, .12); font: 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; letter-spacing: 0; color: #1d1d1f; text-align: left; -webkit-font-smoothing: antialiased; animation: tour-pop .2s ease-out; }
+.nb button { font: inherit; letter-spacing: 0; }
+.nb-head { display: flex; align-items: center; gap: 10px; padding: 15px 18px 13px; border-bottom: 1px solid rgba(0, 0, 0, .06); }
+.nb-logo { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: #128a4f; color: #fff; }
+.nb-logo svg { width: 17px; height: 17px; }
+.nb-head b { display: block; font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+.nb-head small { display: block; margin-top: 1px; font-size: 11.5px; color: #6f7076; }
+.nb-form { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 11px 12px; align-items: center; padding: 14px 18px 4px; }
+.nb-l { text-align: right; font-size: 12.5px; color: #3d434c; }
+.nb-l small { display: block; font-size: 10.5px; color: #8b8c91; }
+.nb-l.top { align-self: start; padding-top: 6px; }
+.nb-dd { position: relative; }
+.nb-pop { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 3px 3px 3px 9px; border: 1px solid rgba(0, 0, 0, .13); border-radius: 6px; background: #fff; box-shadow: 0 .5px 1.5px rgba(0, 0, 0, .06); color: inherit; text-align: left; cursor: pointer; }
+.nb-pop:focus-visible, .nb-seg button:focus-visible, .nb-btn:focus-visible { outline: 2px solid #0a64d6; outline-offset: 1px; }
+.nb-v { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nb-v i { font-style: normal; font-size: 11.5px; color: #6f7076; }
+.nb-caret { flex: none; display: grid; place-items: center; width: 16px; height: 18px; border-radius: 4px; background: #128a4f; color: #fff; }
+.nb-caret svg { width: 9px; height: 9px; transform: rotate(90deg); }
+/* a macOS pop-up menu: it opens over its control, with a check beside the current choice */
+.nb-menu { position: absolute; z-index: 3; left: -6px; right: -6px; top: 50%; transform: translateY(-50%); margin: 0; padding: 5px; list-style: none; border-radius: 11px; background: rgba(250, 250, 249, .97); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 0 0 .5px rgba(0, 0, 0, .16), 0 12px 36px rgba(0, 0, 0, .28), 0 2px 8px rgba(0, 0, 0, .1); }
+.nb-menu li { margin: 0; }
+.nb-menu [role="option"] { position: relative; padding: 3px 10px 3px 26px; border-radius: 6px; white-space: nowrap; cursor: default; outline: none; }
+.nb-menu [role="option"]:focus { background: #0a64d6; color: #fff; }
+.nb-menu [aria-selected="true"]::before { content: "✓"; position: absolute; left: 9px; font-weight: 600; }
+.nb-menu .nb-sep { height: 1px; margin: 5px 9px; background: rgba(0, 0, 0, .1); }
+.nb-menu .nb-g { padding: 3px 10px 2px 26px; font-size: 11.5px; font-weight: 600; color: #6f7076; }
+.nb-seg { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: rgba(0, 0, 0, .055); }
+.nb-seg button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 6px; border: 0; border-radius: 5px; background: none; font-size: 12px; color: #3d434c; white-space: nowrap; cursor: pointer; }
+.nb-seg img { width: 14px; height: 14px; border-radius: 3px; }
+.nb-seg button[aria-pressed="true"] { background: #fff; box-shadow: 0 .5px 2px rgba(0, 0, 0, .14), 0 0 0 .5px rgba(0, 0, 0, .04); font-weight: 600; }
+.nb-f { display: flex; align-items: center; min-height: 26px; padding: 4px 9px; overflow: hidden; border: 1px solid rgba(0, 0, 0, .13); border-radius: 6px; background: #fff; box-shadow: inset 0 .5px 1.5px rgba(0, 0, 0, .05); color: #8b8c91; white-space: nowrap; }
+.nb-f.area { align-items: flex-start; min-height: 62px; padding-top: 6px; white-space: normal; }
+.nb-note { margin-top: 5px; font-size: 11px; color: #7b7c82; }
+.nb-foot { display: flex; align-items: center; gap: 8px; padding: 13px 18px 15px; }
+.nb-est { display: flex; align-items: center; gap: 5px; margin-right: auto; font-size: 11.5px; color: #6f7076; }
+.nb-est svg { width: 12px; height: 12px; }
+.nb-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border: 1px solid rgba(0, 0, 0, .1); border-radius: 7px; background: #fff; color: #1d1d1f; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.nb .nb-btn { font-size: 12px; font-weight: 600; }
+.nb-btn i { font-style: normal; font-size: 10px; font-weight: 400; opacity: .75; }
+.nb-btn.primary { border-color: #128a4f; background: #128a4f; color: #fff; }
+@media (max-width: 420px) {
+  .nb-form { grid-template-columns: 62px minmax(0, 1fr); gap: 10px 9px; padding-inline: 13px; }
+  .nb-head, .nb-foot { padding-inline: 13px; }
+  .nb-seg button { gap: 4px; padding-inline: 2px; font-size: 11.5px; }
+}
 
 /* Box Hop: the mini game behind the hero robot (game-v7.js) */
 
@@ -1317,7 +1386,47 @@ footer { border-top: none; }
           </div>
         </div>
         <!-- the VS Code window is cloned here from #pane-app by home-v8.js -->
-        <img class="desk-tray" src="/assets/shot-tray.webp?v=2" width="380" height="739" loading="lazy" alt="The AgentBox menu bar app. One approval is pending at the top. Below it are the boxes of each project with their status, two local VMs on this Mac (macOS and Omarchy), then your subscriptions and your environment.">
+        <div class="desk-tray">
+          <img src="/assets/shot-tray.webp?v=3" width="380" height="620" loading="lazy" alt="The AgentBox menu bar app. At the top are two local VMs on this Mac, one macOS and one Omarchy. Below them are the boxes of each project with their status, then your subscriptions and your environment.">
+          <button class="spot" type="button" data-tour="screen" aria-haspopup="dialog" aria-label="Show the screen of the macOS box “Fix the Safari print layout”" style="left:1.84%;top:12.9%;width:96.32%;height:6.77%"><i style="left:78.96%;top:24%;margin-left:3px"></i></button>
+          <button class="spot" type="button" data-tour="newbox" aria-haspopup="dialog" aria-label="Show the New Box dialog" style="left:74.42%;top:2.18%;width:22.69%;height:3.71%"><i style="left:100%;top:0"></i></button>
+        </div>
+        <div class="tour" role="dialog" aria-label="A closer look at the app" hidden>
+          <button class="tour-x" type="button">Close</button>
+          <picture data-tour-view="screen" hidden>
+            <source media="(max-width: 700px)" srcset="/assets/shot-screen-m.webp?v=3" width="520" height="418">
+            <img src="/assets/shot-screen.webp?v=3" width="960" height="648" loading="lazy" alt="The Screen window of the box “Fix the Safari print layout”. It shows the macOS desktop of the box live, with its menu bar, widgets and Dock. You can take control with your own keyboard and mouse.">
+          </picture>
+          <div class="nb" data-tour-view="newbox" hidden>
+          <div class="nb-head"><span class="nb-logo" aria-hidden="true"><svg><use href="#i-cube"></use></svg></span><div><b>New Box</b><small>Isolated agent environment</small></div></div>
+          <div class="nb-form">
+            <span class="nb-l" id="nb-l-project">Project</span>
+            <div class="nb-dd" data-dd="project">
+              <button class="nb-pop" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="nb-l-project nb-v-project"><span class="nb-v" id="nb-v-project">checkout-api <i>· 2 boxes running</i></span><span class="nb-caret" aria-hidden="true"><svg><use href="#i-chev-r"></use></svg></span></button>
+              <ul class="nb-menu" role="listbox" aria-labelledby="nb-l-project" hidden><li role="option" tabindex="-1" aria-selected="true" data-hint="· 2 boxes running">checkout-api</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· 1 box running">docs-site</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· no boxes yet">my-app</li></ul>
+            </div>
+            <span class="nb-l" id="nb-l-provider">Provider</span>
+            <div class="nb-dd" data-dd="provider">
+              <button class="nb-pop" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="nb-l-provider nb-v-provider"><span class="nb-v" id="nb-v-provider">Docker (local) <i>· connected</i></span><span class="nb-caret" aria-hidden="true"><svg><use href="#i-chev-r"></use></svg></span></button>
+              <ul class="nb-menu" role="listbox" aria-labelledby="nb-l-provider" hidden><li role="option" tabindex="-1" aria-selected="false" data-hint="· on your hub">Docker (hub)</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· cloud">Daytona</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· cloud">Hetzner</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· cloud">Vercel</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· cloud">E2B</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· cloud">DigitalOcean</li><li class="nb-sep" role="separator"></li><li class="nb-g" role="presentation">Local</li><li role="option" tabindex="-1" aria-selected="true" data-hint="· connected">Docker (local)</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· local VM">Ubuntu</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· local VM">macOS</li><li role="option" tabindex="-1" aria-selected="false" data-hint="· local VM">Omarchy</li></ul>
+            </div>
+            <span class="nb-l" id="nb-l-agent">Agent</span>
+            <div class="nb-seg" role="group" aria-labelledby="nb-l-agent"><button type="button" aria-pressed="true"><img src="/assets/agent-claude.png" alt="">Claude</button><button type="button" aria-pressed="false"><img src="/assets/agent-codex.png" alt="">Codex</button><button type="button" aria-pressed="false"><img src="/assets/agent-opencode.png" alt="">OpenCode</button></div>
+            <span class="nb-l">Name<small>optional</small></span>
+            <div class="nb-f"><span>auto — <span class="nb-auto">checkout-api</span>-3f9a2c1b</span></div>
+            <span class="nb-l top">Prompt<small>optional</small></span>
+            <div>
+              <div class="nb-f area">What should the agent start working on?</div>
+              <div class="nb-note">Sent to <span class="nb-to">Claude</span> when the box is ready.</div>
+            </div>
+          </div>
+          <div class="nb-foot">
+            <span class="nb-est"><svg aria-hidden="true"><use href="#i-branch"></use></svg>from main</span>
+            <button class="nb-btn" type="button" data-tour-close>Cancel <i aria-hidden="true">⎋</i></button>
+            <button class="nb-btn primary" type="button" data-tour-close>Create Box <i aria-hidden="true">↩</i></button>
+          </div>
+        </div>
+        </div>
         <div class="dk-dock" role="tablist" aria-label="Work with your boxes from">
         <button class="dk-b" type="button" role="tab" aria-selected="true" data-wn="term" data-app="Terminal"><span class="dk-ti" aria-hidden="true"><svg><use href="#i-term"></use></svg></span><span>Terminal</span></button>
         <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="claude" data-app="Claude"><img src="/assets/brands/claude.svg" alt=""><span>Claude</span></button>
@@ -1362,7 +1471,7 @@ footer { border-top: none; }
       </ol>
       <a class="shot-img" href="#team">
         <picture>
-          <source media="(max-width: 640px)" srcset="assets/shot-team-m.webp" width="480" height="720">
+          <source media="(max-width: 640px)" srcset="/assets/shot-team-m.webp" width="480" height="720">
           <img src="/assets/shot-team.webp" width="1280" height="800" loading="lazy" alt="The Members page of the AgentBox team hub. Five people, each with a role, the agents they use, the skills, memories and past sessions in their profile, and their running boxes.">
         </picture>
         <span>See how a double works</span>
@@ -1409,7 +1518,7 @@ footer { border-top: none; }
           </div></div>
           <div class="abox-pane" id="pane-pc" role="tabpanel" aria-label="Full PC"><div class="ax" id="ax">
       <div class="ax-tabs" role="tablist">
-        <button class="ax-tab is-on" data-view="vms" type="button">Local VMs</button>
+        <button class="ax-tab is-on" data-view="vms" type="button">Any OS</button>
         <button class="ax-tab" data-view="screen" type="button">Screen share</button>
         <button class="ax-tab" data-view="preview" type="button">Local preview</button>
         <button class="ax-tab" data-view="editor" type="button">VS Code / Cursor</button>
@@ -1422,13 +1531,12 @@ footer { border-top: none; }
       <div class="ax-stage">
 
         <!-- local VMs -->
-        <div class="ax-view is-on" data-view="vms" role="tabpanel" aria-label="Three local VMs on this Mac: macOS, Omarchy and Ubuntu">
+        <div class="ax-view is-on" data-view="vms" role="tabpanel" aria-label="Any OS: macOS and Omarchy as local VMs, Ubuntu in the cloud">
           <div class="axw">
-            <div class="axw-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span><span class="axw-t mono">This Mac · local VMs</span><span class="ax-live mono">● 3 running</span></div>
             <div class="ax-vms" aria-hidden="true">
-              <div class="vm"><div class="vm-scr vm-mac"><i class="bar"></i><i class="win"><b></b></i><i class="dock"><b></b><b></b><b></b><b></b><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-apple"></use></svg><b>macOS</b><span>vz</span></div></div>
-              <div class="vm"><div class="vm-scr vm-om"><i class="bar"></i><i class="t t1"><b></b></i><i class="t t2"><b></b></i><i class="t t3"><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-omarchy"></use></svg><b>Omarchy</b><span>vz</span></div></div>
-              <div class="vm"><div class="vm-scr vm-ub"><i class="bar"></i><i class="dock"><b></b><b></b><b></b><b></b></i><i class="win"><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-ubuntu"></use></svg><b>Ubuntu</b><span>vz</span></div></div>
+              <div class="vm"><div class="vm-scr vm-mac"><i class="bar"></i><i class="win"><b></b></i><i class="dock"><b></b><b></b><b></b><b></b><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-apple"></use></svg><b>macOS</b><span>vm</span></div></div>
+              <div class="vm"><div class="vm-scr vm-om"><i class="bar"></i><i class="t t1"><b></b></i><i class="t t2"><b></b></i><i class="t t3"><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-omarchy"></use></svg><b>Omarchy</b><span>vm</span></div></div>
+              <div class="vm"><div class="vm-scr vm-ub"><i class="bar"></i><i class="dock"><b></b><b></b><b></b><b></b></i><i class="win"><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-ubuntu"></use></svg><b>Ubuntu</b><span class="cloud">cloud</span></div></div>
             </div>
           </div>
         </div>
@@ -1532,16 +1640,6 @@ footer { border-top: none; }
         <div class="crt-neck" aria-hidden="true"></div>
         <div class="crt-base" aria-hidden="true"><div class="crt-base-in"><i class="crt-slot"></i><i class="crt-vent"></i><i class="crt-led"></i></div></div>
         <div class="crt-ground" aria-hidden="true"></div>
-      </div>
-
-      <div class="ax-chips">
-        <span class="ax-chips-lbl">native hooks</span>
-        <span class="ax-chip">iTerm</span>
-        <span class="ax-chip">Herdr</span>
-        <span class="ax-chip">cmux</span>
-        <span class="ax-chip">VS Code</span>
-        <span class="ax-chip">Cursor</span>
-        <span class="ax-chip ax-more">+ more</span>
       </div>
     </div></div>
           <div class="abox-pane" id="pane-app" role="tabpanel" aria-label="Don’t change how you work">
@@ -3181,6 +3279,90 @@ footer { border-top: none; }
     new IntersectionObserver(function (es) { seen = es[0].isIntersecting; wait(); }, { threshold: .35 }).observe(dk);
     dk.addEventListener('mouseenter', function () { held = true; wait(); });
     dk.addEventListener('mouseleave', function () { held = false; wait(); });
+  });
+
+  /* ── step 1 tour: the spots on the menu bar app open the window behind them ──
+     In the desk the window opens over the desktop. A phone shows the desk as a tall
+     stack, so there the layer moves to the body and covers the page. */
+  $$('.tour').forEach(function (tour) {
+    var dk = tour.parentNode, x = $('.tour-x', tour), views = $$('[data-tour-view]', tour), from = null;
+    var hold = function (on) { dk.dispatchEvent(new Event(on ? 'mouseenter' : 'mouseleave')); };
+    function open(spot) {
+      var over = window.matchMedia('(max-width: 700px)').matches;
+      from = spot;
+      views.forEach(function (v) { v.hidden = v.dataset.tourView !== spot.dataset.tour; });
+      tour.classList.toggle('over', over);
+      (over ? document.body : dk).appendChild(tour);
+      tour.hidden = false; hold(true); x.focus();
+    }
+    function close() {
+      if (tour.hidden) return;
+      tour.hidden = true;
+      if (!dk.matches(':hover')) hold(false);
+      if (from) from.focus();
+    }
+    $$('.spot', dk).forEach(function (s) { s.addEventListener('click', function () { open(s); }); });
+    $$('[data-tour-close]', tour).concat(x).forEach(function (b) { b.addEventListener('click', close); });
+    tour.addEventListener('click', function (e) { if (e.target === tour) close(); });
+    // fetch and decode the window's image as the desk comes near, so it is there on the first click
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (es, io) {
+      if (!es[0].isIntersecting) return;
+      io.disconnect();
+      $$('img', tour).forEach(function (i) { i.loading = 'eager'; if (i.decode) i.decode().catch(function () {}); });
+    }, { rootMargin: '300px' }).observe(dk);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  });
+
+  /* ── New Box dialog: its two pop-up menus and the agent switch work ──
+     A menu opens over its control. Arrows move, Enter or a click picks, and Escape
+     or a click elsewhere closes the menu without closing the dialog. */
+  $$('.nb').forEach(function (nb) {
+    var dds = $$('[data-dd]', nb);
+    function shut(dd, focus) {
+      var m = $('.nb-menu', dd), b = $('.nb-pop', dd);
+      if (m.hidden) return false;
+      m.hidden = true; b.setAttribute('aria-expanded', 'false');
+      if (focus) b.focus();
+      return true;
+    }
+    dds.forEach(function (dd) {
+      var b = $('.nb-pop', dd), m = $('.nb-menu', dd), v = $('.nb-v', dd), os = $$('[role="option"]', m);
+      function choose(o) {
+        var hint = document.createElement('i');
+        os.forEach(function (x) { x.setAttribute('aria-selected', x === o ? 'true' : 'false'); });
+        hint.textContent = o.dataset.hint || '';
+        v.textContent = o.textContent + ' '; v.appendChild(hint);
+        if (dd.dataset.dd === 'project') $('.nb-auto', nb).textContent = o.textContent;
+        shut(dd, true);
+      }
+      b.addEventListener('click', function () {
+        if (shut(dd)) return;
+        dds.forEach(function (d) { shut(d); });
+        m.hidden = false; b.setAttribute('aria-expanded', 'true');
+        ($('[aria-selected="true"]', m) || os[0]).focus();
+      });
+      os.forEach(function (o, i) {
+        o.addEventListener('click', function () { choose(o); });
+        o.addEventListener('mouseenter', function () { o.focus(); });
+        o.addEventListener('keydown', function (e) {
+          var k = e.key, n = k === 'ArrowDown' ? i + 1 : k === 'ArrowUp' ? i - 1 : k === 'Home' ? 0 : k === 'End' ? os.length - 1 : -1;
+          if (n >= 0 && n < os.length) { e.preventDefault(); os[n].focus(); }
+          else if (k === 'Enter' || k === ' ') { e.preventDefault(); choose(o); }
+          else if (k === 'Escape') { e.stopPropagation(); shut(dd, true); }
+          else if (k === 'Tab') shut(dd);
+        });
+      });
+    });
+    document.addEventListener('click', function (e) {
+      dds.forEach(function (dd) { if (!dd.contains(e.target) && shut(dd)) e.stopPropagation(); });
+    }, true);
+    var segs = $$('.nb-seg button', nb), to = $('.nb-to', nb);
+    segs.forEach(function (s) {
+      s.addEventListener('click', function () {
+        segs.forEach(function (x) { x.setAttribute('aria-pressed', x === s ? 'true' : 'false'); });
+        to.textContent = s.textContent.trim();
+      });
+    });
   });
 
   /* ── hub: the real hub prototype, live in a frame ──────────────
