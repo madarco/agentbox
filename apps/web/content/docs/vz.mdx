@@ -282,6 +282,17 @@ agentbox screen <box> --screenshot shot.png   # a PNG of the VM's window
 
 **The native window.** `--native` opens the window of the box's `agentbox-vz` helper on the Mac that runs the hub, or brings it to the front; the tray's **Show Screen** does the same. It shows in the Dock and the app switcher as **AgentBox Screen**, with the box's name as the window title. Its icon is a screen in the guest's color: orange for `vz`, dark navy for `vz-omarchy`, light gray for `vz-macos`. Your keyboard is captured while the window has focus. Closing the window never stops the box.
 
+The window's toolbar:
+
+- **Control / View only.** Control sends your keyboard and mouse to the box. View only lets you watch: nothing you type or click reaches the box, and the clipboard is not shared.
+- **Fit / 100%.** Fit scales the screen to the window. 100% shows one box pixel per point, and scrolls when the screen is larger than the window. The status bar shows the box's display size and the current scale.
+- **Copy** puts a screenshot of the box's screen on the clipboard. **Camera** saves one to your Desktop, named after the box.
+- **Command key** sends system shortcuts (Command-Tab, Command-Space) to the box while the window has focus. It is on by default; turn it off to keep them on your Mac.
+- **Full screen** toggles full screen.
+- **Open Web** opens the box's web URL in your browser. It shows only when the hub resolved one.
+
+With the box holding your keyboard, press Control-Command together to take the keyboard back; click the screen to give it to the box again.
+
 **Clipboard.** On a `vz-omarchy` box, text you copy on the Mac pastes in the box's window, and text copied in the box pastes on the Mac, in Wayland and X11 apps alike. The clipboard is shared only while the box's window has focus: with the window closed or in the background, the box can neither read nor replace your Mac's clipboard. Text only; files and images do not cross. A `vz-macos` box shares nothing: Apple's Virtualization framework has no clipboard channel for a macOS guest. A box created before clipboard sharing has no clipboard device, and a base baked before it has no guest agent: run `agentbox prepare --provider vz-omarchy` and create the box again. A `vz` box is headless (it has no screen device), so `--native` and `--screenshot` refuse it and point at `agentbox screen`. The hub routes are `POST /api/v1/boxes/{id}/display` and `GET /api/v1/boxes/{id}/screenshot` (see the [API](/docs/api)).
 
-`--screenshot` captures the VM's window, opening it for a moment when it is closed. macOS refuses the capture while the Mac's screen is locked; the command says so.
+`--screenshot` captures the box's screen as the window shows it, without the toolbar (at 100%, the part in view), opening the window for a moment when it is closed. macOS refuses the capture while the Mac's screen is locked; the command says so.

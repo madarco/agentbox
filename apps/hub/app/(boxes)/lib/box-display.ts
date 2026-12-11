@@ -1,6 +1,7 @@
 // The box's native window on the Mac running this hub: the vz helper's VM window,
 // opened, closed and captured. Only providers with `nativeScreen` (vz-macos,
 // vz-omarchy); the CLI and the tray reach it only through these routes.
+import { setTimeout as delay } from 'node:timers/promises';
 import { hasNativeScreen } from '@agentbox/config';
 import type { BoxRecord } from '@agentbox/core';
 import type {
@@ -8,7 +9,7 @@ import type {
   BoxScreenshotResult,
   HubBackend,
 } from '../../../lib/boxes/backend-types';
-import { errMsg, findOrHydrateBox, type BoxBackendDeps } from './box-access';
+import { errMsg, findOrHydrateBox, providerForBox, type BoxBackendDeps } from './box-access';
 
 /** Why `box` has no native window here, or null when it has one. */
 export function nativeScreenRefusal(box: BoxRecord): string | null {
@@ -20,6 +21,26 @@ export function nativeScreenRefusal(box: BoxRecord): string | null {
   }
   if (!box.cloud?.sandboxId) return `box ${box.name} has no VM recorded`;
   return null;
+}
+
+const WEB_URL_TIMEOUT_MS = 3000;
+
+/**
+ * The box's web URL for the window's Open Web button, resolved the way `GET /boxes/:id/web`
+ * does (live Portless alias, else the loopback forward). Best-effort and bounded: a box whose
+ * URL cannot be resolved gets a window without the button, never a slower or failed show.
+ */
+async function webUrlFor(box: BoxRecord): Promise<{ webUrl?: string }> {
+  try {
+    const provider = await providerForBox(box);
+    const url = await Promise.race([
+      provider.resolveUrl(box, { kind: 'web' }),
+      delay(WEB_URL_TIMEOUT_MS).then(() => undefined),
+    ]);
+    return url ? { webUrl: url } : {};
+  } catch {
+    return {};
+  }
 }
 
 export function createBoxDisplayBackend({
@@ -41,7 +62,10 @@ export function createBoxDisplayBackend({
         const vz = await import('@agentbox/sandbox-vz');
         const r =
           action === 'show'
-            ? await vz.showBoxWindow(t.sandboxId, { title: t.box.name })
+            ? await vz.showBoxWindow(t.sandboxId, {
+                title: t.box.name,
+                ...(await webUrlFor(t.box)),
+              })
             : await vz.hideBoxWindow(t.sandboxId);
         return {
           ok: true,

@@ -9,7 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { UserFacingError } from '@agentbox/core';
-import { connectHelper, HelperError, type HelperClient } from './helper-client.js';
+import {
+  connectHelper,
+  HelperError,
+  type HelperClient,
+  type ShowOptions,
+} from './helper-client.js';
 import { vzBoxDir } from './paths.js';
 
 export interface BoxDisplayOptions {
@@ -74,11 +79,14 @@ function displayError(err: unknown): never {
 /** Open the box's window on this Mac, or bring the open one to the front. */
 export async function showBoxWindow(
   sandboxId: string,
-  opts: BoxDisplayOptions & { title?: string } = {},
+  opts: BoxDisplayOptions & ShowOptions = {},
 ): Promise<BoxDisplayResult> {
   const client = await helperFor(sandboxId, opts);
   try {
-    const r = await client.show(opts.title ? { title: opts.title } : {});
+    const r = await client.show({
+      ...(opts.title ? { title: opts.title } : {}),
+      ...(opts.webUrl !== undefined ? { webUrl: opts.webUrl } : {}),
+    });
     return { windowOpen: true, opened: r.opened };
   } catch (err) {
     return displayError(err);
