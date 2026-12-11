@@ -1,0 +1,4 @@
+{
+  "title": "Integrations",
+  "pages": ["integrations-iterm2", "integrations-tmux", "integrations-cmux", "integrations-herdr"]
+}

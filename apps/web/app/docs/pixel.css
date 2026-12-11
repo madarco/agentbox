@@ -638,3 +638,102 @@
     animation: none;
   }
 }
+
+/* ── page head: the "Copy page" split button and its menu ─────────────────── */
+#nd-page .agb-actions {
+  position: relative;
+  display: inline-flex;
+  margin-top: 18px;
+  font-size: 13px;
+}
+#nd-page .agb-actions > button {
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-card);
+  color: var(--color-fd-foreground);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+#nd-page .agb-actions > button:hover {
+  color: var(--color-fd-primary);
+}
+#nd-page .agb-actions-copy {
+  min-width: 96px;
+  font-weight: 500;
+}
+#nd-page .agb-actions-more {
+  margin-left: -1px;
+  display: inline-flex;
+  align-items: center;
+}
+#nd-page .agb-actions-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  width: 270px;
+  padding: 6px;
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-popover);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+#nd-page .agb-actions-menu > * {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  background: none;
+  text-align: left;
+  text-decoration: none;
+  color: var(--color-fd-foreground);
+  cursor: pointer;
+}
+#nd-page .agb-actions-menu > *:hover {
+  background: var(--color-fd-accent);
+}
+#nd-page .agb-actions-menu b {
+  font-weight: 500;
+}
+#nd-page .agb-actions-menu span {
+  font-size: 12px;
+  color: var(--color-fd-muted-foreground);
+}
+
+/* ── App / CLI switch of a guide (components/via.tsx) ─────────────────────── */
+.agb-via-cli {
+  display: none;
+}
+html[data-via='cli'] .agb-via-cli {
+  display: block;
+}
+html[data-via='cli'] .agb-via-app {
+  display: none;
+}
+#nd-page .agb-via-switch {
+  position: sticky;
+  top: calc(var(--fd-nav-height, 56px) + 44px);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin: 8px 0 20px;
+  padding: 4px;
+  font-size: 13px;
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-card);
+}
+#nd-page .agb-via-switch span {
+  padding: 0 10px 0 8px;
+  color: var(--color-fd-muted-foreground);
+}
+#nd-page .agb-via-switch button {
+  padding: 5px 12px;
+  border: 0;
+  background: none;
+  color: var(--color-fd-muted-foreground);
+  cursor: pointer;
+}
+#nd-page .agb-via-switch button[aria-pressed='true'] {
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+}

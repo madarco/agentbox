@@ -1,8 +1,10 @@
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import { Callout as FdCallout } from 'fumadocs-ui/components/callout';
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import type { ComponentProps } from 'react';
 import { Figure } from '@/components/figure';
 import { Px } from '@/components/pixel/px';
+import { ViaApp, ViaCli, ViaSwitch } from '@/components/via';
 import type { MDXComponents } from 'mdx/types';
 
 /**
@@ -32,6 +34,11 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     ...defaultMdxComponents,
     Callout,
     Figure,
+    Tab,
+    Tabs,
+    ViaApp,
+    ViaCli,
+    ViaSwitch,
     ...components,
   };
 }

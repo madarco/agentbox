@@ -1,0 +1,12 @@
+{
+  "title": "Extend",
+  "pages": [
+    "skills",
+    "mcp-servers",
+    "mcp-clients",
+    "host-tools",
+    "browser-and-screen",
+    "docker-in-docker",
+    "openclaw"
+  ]
+}

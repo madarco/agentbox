@@ -1,5 +1,5 @@
 ---
-title: Quickstart
+title: Full install guide
 description: Spin up your first isolated agent box and launch Claude Code inside it — from a single terminal command. This guide takes about three minutes end to end.
 ---
 
@@ -33,6 +33,55 @@ NB: Agentbox will open a link for OAuth and acquire the tokens for your AI subsc
 
 ## Install the CLI
 
+<ViaSwitch />
+
+<ViaApp>
+
+Download [AgentBox.dmg](https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg),
+drag AgentBox to Applications and open it. The setup wizard starts with a system check.
+
+<Figure
+  src="/screenshots/firstrun/app-welcome-clean.webp"
+  caption="The setup wizard on a new Mac. Node.js is the one thing it cannot install for you."
+/>
+
+If Node.js is missing, install it from [nodejs.org](https://nodejs.org) and come back.
+The wizard checks again on its own, then offers to install the CLI.
+
+<Figure
+  src="/screenshots/firstrun/app-cli-install.webp"
+  caption="With Node.js in place, Install puts the AgentBox CLI on your PATH."
+/>
+
+Click **Install**. With Node.js from the nodejs.org installer, the global npm folder
+belongs to root, so the wizard shows **needs admin rights**. Click **Open Terminal**
+and enter your password there to finish.
+
+<Figure
+  src="/screenshots/firstrun/app-cli-admin.webp"
+  caption="The CLI install needs your password, so the wizard hands it to Terminal."
+/>
+
+The rest of the check is optional. Docker is only needed for local boxes, and
+Portless gives each box a `https://<box>.localhost` URL. Click **Get started**.
+
+<Figure
+  src="/screenshots/firstrun/app-system-check.webp"
+  caption="The full system check. A warning is something you can add later."
+/>
+
+Pick where boxes run. A cloud provider asks for its API token once and keeps it on
+this Mac. The base image builds in the background while you finish setup.
+
+<Figure
+  src="/screenshots/firstrun/app-provider.webp"
+  caption="The Provider step with Hetzner selected."
+/>
+
+</ViaApp>
+
+<ViaCli>
+
 Install AgentBox globally and run the one-time setup. The setup step wires up
 `portless` so box web apps share the same URL inside the box and on your host.
 
@@ -63,6 +112,23 @@ each selected provider (e.g. the local Ubuntu Docker image, the Vercel base
 sandbox, the E2B template, etc.) so the first box starts fast, and finally whether
 to make that provider the **default for new boxes** — say yes and a plain
 `agentbox claude` goes there, with no `--provider` flag or provider prefix.
+
+<Figure
+  src="/screenshots/firstrun/cli-first-run.webp"
+  caption="The setup in a terminal. It starts with the system check and the box URLs."
+/>
+
+<Figure
+  src="/screenshots/firstrun/cli-provider.webp"
+  caption="Pick the provider to set up. Docker needs no login."
+/>
+
+<Figure
+  src="/screenshots/firstrun/cli-setup-complete.webp"
+  caption="Setup complete, with the commands to run next."
+/>
+
+</ViaCli>
 
 ### Node version managers (nvm, fnm, volta, asdf)
 
@@ -99,6 +165,28 @@ Node.
 </Callout>
 
 ## Launch your first box
+
+<ViaApp>
+
+The last step of the wizard starts your first box. Try the demo project, or choose one of
+your own folders, then click **Start Manager**. It opens your agent with a first prompt
+that asks for parallel boxes.
+
+<Figure
+  src="/screenshots/firstrun/app-project.webp"
+  caption="The Project step. The base image is ready, so the first box starts in about a minute."
+/>
+
+Every box then shows in the menu bar, with its status and the usage of the subscription it runs on.
+
+<Figure
+  src="/screenshots/firstrun/app-tray-menu.webp"
+  caption="The menu-bar app with the first box running on Hetzner."
+/>
+
+</ViaApp>
+
+<ViaCli>
 
 One command teleports your current project into a fresh box and attaches an agent
 session. Run it from inside your project directory:
@@ -150,6 +238,13 @@ agentbox vercel codex
 The prefix is only needed when the provider isn't your default. If you said yes to
 "make it the default for new boxes" during `agentbox install`, plain `agentbox claude`
 already goes there — see [`box.provider`](/docs/configuration#provider).
+
+<Figure
+  src="/screenshots/firstrun/cli-box-ready.webp"
+  caption="The first box on a cloud provider. The agent opens in a split next to your shell."
+/>
+
+</ViaCli>
 
 ### Watch it work
 

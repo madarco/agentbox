@@ -1,0 +1,14 @@
+{
+  "title": "Providers",
+  "pages": [
+    "local-docker",
+    "remote-docker",
+    "hetzner",
+    "digitalocean",
+    "daytona",
+    "vercel",
+    "e2b",
+    "vz",
+    "(community)"
+  ]
+}
