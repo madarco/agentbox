@@ -495,6 +495,8 @@ final class VMWindow: NSObject, NSWindowDelegate, NSToolbarDelegate {
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
+        // On macOS 26 a toolbar item's view sits in a glass capsule: inset it off the capsule's edge.
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 4)
         return stack
     }
 
