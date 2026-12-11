@@ -22,12 +22,15 @@ export function Popover({
   children,
   align = 'end',
   side = 'bottom',
+  fit = false,
   className,
 }: {
   trigger: (open: boolean, toggle: (e?: MouseEvent) => void) => ReactNode;
   children: (close: () => void) => ReactNode;
   align?: 'start' | 'end';
   side?: 'top' | 'bottom';
+  /** Fit window and scroll. */
+  fit?: boolean;
   className?: string;
 }) {
   const [pos, setPos] = useState<CSSProperties | null>(null);
@@ -41,8 +44,10 @@ export function Popover({
   const place = (): CSSProperties | null => {
     const r = anchor.current?.getBoundingClientRect();
     if (!r) return null;
+    const room = side === 'top' ? r.top : window.innerHeight - r.bottom;
     return {
       position: 'fixed',
+      ...(fit ? { maxHeight: Math.max(room - 14, 120) } : {}),
       ...(side === 'top' ? { bottom: window.innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
       ...(align === 'end' ? { right: window.innerWidth - r.right } : { left: r.left }),
     };
@@ -91,6 +96,7 @@ export function Popover({
               onClick={(e) => e.stopPropagation()}
               className={cn(
                 'anim-drop z-[70] min-w-[12rem] rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md',
+                fit && 'overflow-y-auto',
                 className,
               )}
             >

@@ -376,9 +376,22 @@ button {
 .anim-drop {
   animation: shad-drop 0.12s ease-out;
 }
+/* Apps rock when arranged. */
+@keyframes app-jiggle {
+  from {
+    transform: rotate(-1.2deg);
+  }
+  to {
+    transform: rotate(1.2deg);
+  }
+}
+.anim-jiggle {
+  animation: app-jiggle 0.14s ease-in-out infinite alternate;
+}
 @media (prefers-reduced-motion: reduce) {
   .anim-fade,
   .anim-pop,
+  .anim-jiggle,
   .anim-drop {
     animation: none;
   }
