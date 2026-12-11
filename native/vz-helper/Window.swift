@@ -731,7 +731,7 @@ final class LiveBadge: NSView {
         layer?.cornerRadius = 10
         let dot = NSView()
         dot.wantsLayer = true
-        dot.layer?.backgroundColor = NSColor.systemRed.cgColor
+        dot.layer?.backgroundColor = NSColor.systemGreen.cgColor
         dot.layer?.cornerRadius = 3.5
         let text = NSTextField(labelWithAttributedString: NSAttributedString(string: "LIVE", attributes: [
             .font: NSFont.systemFont(ofSize: 11, weight: .bold),
