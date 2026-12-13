@@ -636,3 +636,25 @@ there under "From the docs" (`firstrun/*`).
   the agent login are copied into the box and go away with it.
 - `app-tray-menu.webp` shows the usage of the login that was copied in.
 - Destroy the boxes the VM created, and its base snapshot, before the VM.
+
+## Phase D4 — Menu-bar app and hub web UI in the key actions
+
+`public/screenshots/app/` holds the pictures inside the App and Web UI blocks
+of the key actions (Quickstart, Run an agent, Access your box, Checkpoints &
+pausing, Sync & git push, Services & tasks). They come from the screen catalog
+on its `simple` demo data, never real boxes, and are then cropped and saved as
+WebP. Start `pnpm fixture-hub` in `catalog/` first (after
+`pnpm --filter @agentbox/hub build`), and `make e2e-app` in `../agentbox-tray`.
+
+| File | Taken with (in `catalog/`) | Crop |
+| --- | --- | --- |
+| `tray-new-box.webp` | `pnpm shoot:tray tray/new-box.simple.png --restart --press agentbox.header.newBox --window --scenario simple` | none |
+| `tray-box-open-in.webp` | `pnpm shoot:tray tray/docs-box-menu.simple.png --restart --scenario simple --press agentbox.box.checkout-copy` | none |
+| `tray-box-git.webp`, `tray-box-menu.webp` | `pnpm shoot:tray tray/docs-box-git.simple.png --restart --scenario simple --press agentbox.box.checkout-copy --press agentbox.box.checkout-copy.git` | the box submenu only, for `tray-box-menu` |
+| `tray-approval.webp` | `pnpm shoot:tray tray/menu.simple-approval.png --restart --scenario simple-approval` | the approval card |
+| `hub-create-box.webp` | `pnpm shoot hub/docs-new-box.simple.png / --scenario simple --click "text=New box" --wait 800` | the dialog |
+| `hub-box-header.webp`, `hub-box-access.webp`, `hub-box-git.webp`, `hub-box-services.webp` | `pnpm shoot hub/box-detail.simple.png /boxes/c41e07a95b2f --full --scenario simple` | the header and the Access, Git and Services cards |
+| `hub-approvals.webp` | `pnpm shoot hub/approvals.simple-approval.png /approvals --scenario simple-approval` | the page head and table |
+
+The tray's `Git` and `Open In…` submenus are pressed by their accessibility
+ids, `agentbox.box.<name>.git` and `agentbox.box.<name>.openIn`.

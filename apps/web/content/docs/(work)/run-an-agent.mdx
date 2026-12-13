@@ -19,7 +19,9 @@ The agent verbs (`claude`, `codex`, `opencode`, `pi`) each create the box if it 
 
 <ViaApp>
 
-On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, add a **Prompt** if you want one, and click **Create**. The box shows as building, then running, and the panel signs the agent in if it needs to.
+On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, open **Advanced** to add a **Prompt** if you want one, and click **Create Box**. The box shows as building, then running, and the panel signs the agent in if it needs to.
+
+<Figure src="/screenshots/app/tray-new-box.webp" alt="The New Box panel of the menu-bar app" caption="The New Box panel in the menu-bar app" />
 
 </ViaApp>
 
@@ -35,6 +37,8 @@ agentbox claude -- --model sonnet     # pass extra args through to claude
 <ViaWeb>
 
 Open the [hub](/docs/hub) with `agentbox hub` and click **New box** on the dashboard. Pick the project, **Provider** and **Agent**, add a task if you want one, and click **Create box**. The build log streams while the box goes from creating to running.
+
+<Figure src="/screenshots/app/hub-create-box.webp" alt="The Create box dialog in the hub" caption="The Create box dialog in the hub" />
 
 </ViaWeb>
 
@@ -66,6 +70,8 @@ Reattach with `agentbox attach` — it picks the running agent session in the bo
 
 In the box's submenu, open **Open In…** and pick iTerm2, cmux or Herdr. The same submenu also opens the box in VS Code, Cursor, the Claude or Codex app, or Finder, for whichever of them you have installed.
 
+<Figure src="/screenshots/app/tray-box-open-in.webp" alt="A box submenu with Open In open" caption="Open In, in a box's submenu" />
+
 </ViaApp>
 
 <ViaCli>
@@ -81,6 +87,8 @@ agentbox claude start mybox           # start a session (resyncs host ~/.claude)
 <ViaWeb>
 
 Click the box to open its page. On a Mac, the **Apps** row of the **Access** card opens the box in iTerm2, cmux or Herdr, as well as Claude, Codex, VS Code, Cursor or Finder.
+
+<Figure src="/screenshots/app/hub-box-access.webp" alt="The Access card of a box page" caption="The Access card on a box's page" />
 
 </ViaWeb>
 
