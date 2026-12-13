@@ -135,9 +135,11 @@ Each topic has a dedicated file under [`docs/`](./docs). Read the relevant one b
 > published at https://agent-box.sh/docs). Whenever you add or change a CLI
 > command, flag, config key, default, or provider/lifecycle behavior, update the
 > matching `.mdx` page (and `meta.json`/CLI reference) in the **same** change —
-> stale public docs are a bug. Then run `pnpm gen:skill-docs`: every page is also a
-> file in the `agentbox-info` skill (`apps/cli/share/host-skills/agentbox-info/docs/`,
-> TOC at the end of its `SKILL.md`), and CI fails while that copy is stale. When the UI a figure shows changes, recapture it
+> stale public docs are a bug. Update the matching page of the `agentbox-info` skill
+> too (`apps/cli/share/host-skills/agentbox-info/docs/`, TOC at the end of its
+> `SKILL.md`): the public docs show what's possible in short, the skill pages are the
+> full reference agents read, so they are written apart, not generated. Then run
+> `node scripts/check-plugin-skill-sync.mjs --fix` for the Codex plugin copy. When the UI a figure shows changes, recapture it
 > per [`apps/web/images.md`](./apps/web/images.md). See [`apps/web/CLAUDE.md`](./apps/web/CLAUDE.md)
 > for the site's structure, theming, and build.
 - [`docs/architecture.md`](./docs/architecture.md) — **the single architecture reference**: the box/worktree/checkpoint model and *why* it is shaped that way (plus what was rejected), the repo tree, where every piece of state lives, the two long-lived processes (`@agentbox/ctl` in the box, `@agentbox/relay` on the host), and what the product does today.

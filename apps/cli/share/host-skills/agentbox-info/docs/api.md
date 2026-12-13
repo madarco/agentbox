@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/api.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # REST API
 
 A versioned HTTP API for launching and managing boxes — for IDEs, scripts, and remote hubs

@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/agentbox-yaml.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # agentbox.yaml
 
 Reference for the in-box services and tasks configuration file

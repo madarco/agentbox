@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/vz.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Apple VZ (preview)
 
 Run your agents in Linux, macOS or Omarchy VMs on your own Mac, through Apple's Virtualization framework

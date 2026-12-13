@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/(community)/sprites.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Sprites
 
 Run AgentBox agents in persistent, hardware-isolated Sprites environments through a community provider plugin

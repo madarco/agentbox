@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/vercel.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Vercel
 
 Run your agents in a fast Vercel cloud sandbox with public preview URLs and persistent pause/resume

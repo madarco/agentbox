@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/hub.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Hub (Web UI)
 
 A local dashboard for your boxes — served by the host relay at https://agentbox.localhost

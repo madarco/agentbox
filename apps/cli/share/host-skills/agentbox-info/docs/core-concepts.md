@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(get-started)/core-concepts.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Core concepts
 
 How AgentBox works. An isolated machine per agent run, parallel runs and fast switching, with credentials kept on your machine

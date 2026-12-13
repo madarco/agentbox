@@ -21,7 +21,7 @@ const BUNDLE_DIR = 'plugins/agentbox/skills/agentbox-info';
 const listDocs = (dir) =>
   existsSync(join(repoRoot, dir, 'docs')) ? readdirSync(join(repoRoot, dir, 'docs')) : [];
 
-// canonical source -> bundle copy: SKILL.md plus its docs pages (scripts/gen-skill-docs.mjs).
+// canonical source -> bundle copy: SKILL.md plus its docs pages.
 const canonicalDocs = listDocs(CANONICAL_DIR);
 const PAIRS = ['SKILL.md', ...canonicalDocs.map((f) => `docs/${f}`)].map((rel) => ({
   canonical: `${CANONICAL_DIR}/${rel}`,

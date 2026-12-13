@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/local-docker.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Local Docker
 
 The default provider — one local container per box, isolated by a per-box git branch

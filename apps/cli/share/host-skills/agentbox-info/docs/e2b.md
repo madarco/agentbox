@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/e2b.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # E2B
 
 Run your agents in a fast E2B cloud sandbox with public preview URLs and free pause/resume

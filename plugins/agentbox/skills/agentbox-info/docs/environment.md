@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/environment.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Environment variables
 
 In-box AGENTBOX_* variables and host-side tokens and control knobs

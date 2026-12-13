@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(extend)/mcp-clients.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Connect agents to the hub (MCP)
 
 Let Claude Code, Codex, OpenClaw or claude.ai use your hub's MCP server by signing in as you, and revoke them from Settings

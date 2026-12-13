@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(get-started)/index.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Quickstart
 
 Install AgentBox, pick where your boxes run, and sign in your agent. It takes about five minutes.

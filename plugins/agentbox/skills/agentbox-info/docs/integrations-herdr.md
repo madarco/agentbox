@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(integrations)/integrations-herdr.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Herdr
 
 AgentBox in Herdr — boxes appear as normal agents, Herdr handles needs-input natively, AgentBox approval prompts get their own highlight, and boxes open as Herdr splits/tabs/workspaces

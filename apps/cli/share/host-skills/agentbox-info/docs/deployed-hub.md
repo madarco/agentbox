@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(scale)/deployed-hub.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Run boxes from a deployed hub
 
 Deploy the hub to an always-on VPS so cloud boxes keep working — and you can spawn and manage them from a browser — with your laptop off

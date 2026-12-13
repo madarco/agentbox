@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/(community)/tenki.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Tenki
 
 Run your agents in Tenki Firecracker microVMs — a community AgentBox provider plugin with in-box Docker, public preview URLs, and free pause/resume

@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/benchmark.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Benchmark
 
 The opt-in, anonymous sandbox benchmark at agent-box.sh/bench, what it measures and exactly what a hub sends

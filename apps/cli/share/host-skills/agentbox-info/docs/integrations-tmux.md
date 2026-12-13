@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(integrations)/integrations-tmux.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # tmux
 
 How AgentBox uses tmux for detachable box sessions and where attached agents open — splits, windows, and the Ctrl+a chords

@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(get-started)/use-from-your-agent.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Use it from your agent
 
 Ask the coding agent you already use to split work across parallel boxes. It works from Claude Code, Codex, and any agent that can run shell commands.

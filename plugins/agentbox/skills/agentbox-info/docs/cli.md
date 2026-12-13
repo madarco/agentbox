@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/cli.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # CLI commands
 
 Every agentbox command grouped by task, with the flags you reach for most

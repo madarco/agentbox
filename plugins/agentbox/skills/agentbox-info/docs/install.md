@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(get-started)/install.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Full install guide
 
 Spin up your first isolated agent box and launch Claude Code inside it — from a single terminal command. This guide takes about three minutes end to end.

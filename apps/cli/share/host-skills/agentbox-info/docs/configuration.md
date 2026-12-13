@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/configuration.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Configuration keys
 
 User config keys and how the layers resolve

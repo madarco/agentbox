@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(work)/access-your-box.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Access your box
 
 Reach into a running box with a shell, your IDE, the web URL, the live screen, files, and the dashboard

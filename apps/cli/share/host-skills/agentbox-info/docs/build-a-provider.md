@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/build-a-provider.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Build a provider
 
 Build a custom AgentBox provider as a plugin on @madarco/agentbox-provider-sdk and register it with agentbox plugin add — no changes to AgentBox itself
