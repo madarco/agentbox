@@ -157,7 +157,12 @@ Latest AgentBox version, shown on both home and docs. Source of truth is
   are at the top of `app/docs/pixel.css`); reuse the existing tokens, don't
   invent new colors.
 - New docs pages: add an `.mdx` to its group folder under `content/docs/` and
-  list it in that folder's `meta.json`. Don't number `##` headings: the theme
+  list it in that folder's `meta.json`, then run `pnpm gen:skill-docs` (from the
+  repo root): it copies every page as Markdown into the `agentbox-info` skill
+  (`apps/cli/share/host-skills/agentbox-info/docs/` + the TOC in its `SKILL.md`,
+  and the Codex plugin copy), and CI's `pnpm check:skill-docs` fails while that copy
+  is stale. A new MDX component needs a rule in `scripts/gen-skill-docs.mjs`.
+  Don't number `##` headings: the theme
   numbers them. Write new pages with the `agentbox-copywriting` skill; the
   existing guides were refined by hand, so move them, don't rewrite them.
 - Docs figures: use `<Figure caption="…" />` (placeholder) and fill `src` from
