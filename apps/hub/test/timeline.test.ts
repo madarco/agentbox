@@ -1640,7 +1640,9 @@ describe('branch graph', () => {
       projectRoot: root,
       projectId: 'p1',
     });
-    const at = (s: number) => new Date(Date.UTC(2026, 8, 13, 10, 0, s)).toISOString();
+    // Relative to now: the timeline store prunes events older than 90 days.
+    const base = Date.now() - 3_600_000;
+    const at = (s: number) => new Date(base + s * 1000).toISOString();
     await recordTimelineEvent(wsId, {
       type: 'box.created',
       actor: 'human',
