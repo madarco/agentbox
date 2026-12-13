@@ -17,12 +17,15 @@ import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { BackendDeps } from '../lib/backend-deps';
 import type { Box } from '../lib/boxes/types';
 
+const FIXTURE_BASE_MS = Date.now() - 3_600_000;
+
 let seq = 0;
 function ev(over: Partial<TimelineEvent> & Pick<TimelineEvent, 'type'>): TimelineEvent {
   seq += 1;
   return {
     id: `id${String(seq).padStart(4, '0')}`,
-    at: new Date(Date.UTC(2026, 8, 13, 10, 0, seq)).toISOString(),
+    // Relative to now: the timeline store prunes events older than 90 days.
+    at: new Date(FIXTURE_BASE_MS + seq * 1000).toISOString(),
     actor: 'github',
     ...over,
   };
