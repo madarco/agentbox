@@ -73,7 +73,7 @@ several accounts.
 
 **In the menu-bar app:**
 
-On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, add a **Prompt** if you want one, and click **Create**. The box shows as building, then running, and the panel signs the agent in if it needs to.
+On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, open **Advanced** to add a **Prompt** if you want one, and click **Create Box**. The box shows as building, then running, and the panel signs the agent in if it needs to.
 
 **With the CLI:**
 
