@@ -5,29 +5,37 @@ import { useEffect, useState, type ReactNode } from 'react';
 /**
  * The App / CLI switch of a guide that covers both. `<ViaSwitch />` is the
  * control; `<ViaApp>` and `<ViaCli>` wrap the text and pictures of each path.
+ * `<ViaSwitch web />` adds a Web UI choice, for `<ViaWeb>` blocks.
  * The choice is kept in localStorage and set on <html data-via>, so every
  * block on the page (and the next page) follows it; CSS does the hiding
- * (app/docs/pixel.css), with the app shown until a choice is read.
+ * (app/docs/pixel.css), with the app shown until a choice is read. A page
+ * whose switch has no Web UI shows the app for a saved Web UI choice.
  */
 const KEY = 'agb-via';
-type Via = 'app' | 'cli';
+type Via = 'app' | 'cli' | 'web';
+
+function read(raw: string | null | undefined, web: boolean): Via {
+  if (raw === 'cli') return 'cli';
+  if (raw === 'web' && web) return 'web';
+  return 'app';
+}
 
 function apply(via: Via) {
   document.documentElement.dataset.via = via;
 }
 
-export function ViaSwitch() {
+export function ViaSwitch({ web = false }: { web?: boolean }) {
   const [via, setVia] = useState<Via>('app');
 
   useEffect(() => {
-    const saved = localStorage.getItem(KEY) === 'cli' ? 'cli' : 'app';
+    const saved = read(localStorage.getItem(KEY), web);
     setVia(saved);
     apply(saved);
     // Another switch on the page, or another tab, changed it.
-    const sync = () => setVia(document.documentElement.dataset.via === 'cli' ? 'cli' : 'app');
+    const sync = () => setVia(read(document.documentElement.dataset.via, web));
     window.addEventListener('agb-via', sync);
     return () => window.removeEventListener('agb-via', sync);
-  }, []);
+  }, [web]);
 
   function pick(next: Via) {
     localStorage.setItem(KEY, next);
@@ -45,6 +53,11 @@ export function ViaSwitch() {
       <button type="button" aria-pressed={via === 'cli'} onClick={() => pick('cli')}>
         CLI
       </button>
+      {web ? (
+        <button type="button" aria-pressed={via === 'web'} onClick={() => pick('web')}>
+          Web UI
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -55,4 +68,8 @@ export function ViaApp({ children }: { children: ReactNode }) {
 
 export function ViaCli({ children }: { children: ReactNode }) {
   return <div className="agb-via agb-via-cli">{children}</div>;
+}
+
+export function ViaWeb({ children }: { children: ReactNode }) {
+  return <div className="agb-via agb-via-web">{children}</div>;
 }

@@ -84,22 +84,29 @@ several accounts.
 
 ## Start your first box
 
-<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
-  <Tab value="CLI">
-    Run this inside a project folder:
+<ViaSwitch web />
 
-    ```bash
-    agentbox claude
-    ```
+<ViaApp>
 
-  </Tab>
-  <Tab value="Menu-bar app">
-    On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, add a **Prompt** if you want one, and click **Create**. The box shows as building, then running, and the panel signs the agent in if it needs to.
-  </Tab>
-  <Tab value="Web UI">
-    Open the [hub](/docs/hub) with `agentbox hub` and click **New box** on the dashboard. Pick the project, **Provider** and **Agent**, add a task if you want one, and click **Create box**. The build log streams while the box goes from creating to running.
-  </Tab>
-</Tabs>
+On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, add a **Prompt** if you want one, and click **Create**. The box shows as building, then running, and the panel signs the agent in if it needs to.
+
+</ViaApp>
+
+<ViaCli>
+
+Run this inside a project folder:
+
+```bash
+agentbox claude
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+Open the [hub](/docs/hub) with `agentbox hub` and click **New box** on the dashboard. Pick the project, **Provider** and **Agent**, add a task if you want one, and click **Create box**. The build log streams while the box goes from creating to running.
+
+</ViaWeb>
 
 The first box in a project asks how to install and run the project. It saves the answers in
 `agentbox.yaml` and takes a checkpoint with the dependencies installed, so the next box starts

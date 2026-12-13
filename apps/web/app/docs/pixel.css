@@ -700,13 +700,16 @@
 }
 
 /* ── App / CLI switch of a guide (components/via.tsx) ─────────────────────── */
-.agb-via-cli {
+.agb-via-cli,
+.agb-via-web {
   display: none;
 }
-html[data-via='cli'] .agb-via-cli {
+html[data-via='cli'] .agb-via-cli,
+html[data-via='web'] .agb-via-web {
   display: block;
 }
-html[data-via='cli'] .agb-via-app {
+html[data-via='cli'] .agb-via-app,
+html[data-via='web'] .agb-via-app {
   display: none;
 }
 #nd-page .agb-via-switch {
@@ -727,6 +730,7 @@ html[data-via='cli'] .agb-via-app {
   color: var(--color-fd-muted-foreground);
 }
 #nd-page .agb-via-switch button {
+  white-space: nowrap;
   padding: 5px 12px;
   border: 0;
   background: none;
@@ -736,4 +740,9 @@ html[data-via='cli'] .agb-via-app {
 #nd-page .agb-via-switch button[aria-pressed='true'] {
   background: var(--color-fd-primary);
   color: var(--color-fd-primary-foreground);
+}
+@media (max-width: 480px) {
+  #nd-page .agb-via-switch span {
+    display: none;
+  }
 }

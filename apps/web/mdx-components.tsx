@@ -4,7 +4,7 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import type { ComponentProps } from 'react';
 import { Figure } from '@/components/figure';
 import { Px } from '@/components/pixel/px';
-import { ViaApp, ViaCli, ViaSwitch } from '@/components/via';
+import { ViaApp, ViaCli, ViaSwitch, ViaWeb } from '@/components/via';
 import type { MDXComponents } from 'mdx/types';
 
 /**
@@ -39,6 +39,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     ViaApp,
     ViaCli,
     ViaSwitch,
+    ViaWeb,
     ...components,
   };
 }

@@ -13,21 +13,28 @@ Two mechanisms are at play, and they're orthogonal. **Pause** and **stop** freez
 
 This is the core trick for working across many boxes. Pause the one you're leaving, unpause the one you're entering — each switch is sub-second.
 
-<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
-  <Tab value="CLI">
-    ```bash
-    agentbox pause alpha     # docker pause — 0 CPU, RAM stays mapped
-    agentbox unpause alpha   # docker unpause — resumes mid-instruction
-    ```
+<ViaSwitch web />
 
-  </Tab>
-  <Tab value="Menu-bar app">
-    The menu-bar app can't pause a box, so pause it from the CLI or the hub. To resume a paused box, choose **Resume** in its submenu.
-  </Tab>
-  <Tab value="Web UI">
-    On the box's page, click **Pause** in the header, and **Resume** to bring the box back. Each row of the dashboard's box table has the same actions in its menu.
-  </Tab>
-</Tabs>
+<ViaApp>
+
+The menu-bar app can't pause a box, so pause it from the CLI or the hub. To resume a paused box, choose **Resume** in its submenu.
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox pause alpha     # docker pause — 0 CPU, RAM stays mapped
+agentbox unpause alpha   # docker unpause — resumes mid-instruction
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, click **Pause** in the header, and **Resume** to bring the box back. Each row of the dashboard's box table has the same actions in its menu.
+
+</ViaWeb>
 
 The `<box>` argument is optional — it defaults to the only box in the current project, otherwise resolves by name, id, or project index (see [CLI commands](/docs/cli) for all flags).
 
@@ -49,21 +56,26 @@ The `<box>` argument is optional — it defaults to the only box in the current 
 
 The difference from pause: stop fully shuts the box down, freeing RAM and killing running processes, but everything on disk is intact. Pause keeps processes frozen in place.
 
-<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
-  <Tab value="CLI">
-    ```bash
-    agentbox stop alpha    # docker stop — writable layer (node_modules included) preserved
-    agentbox start alpha   # docker start — relaunches ctl/dockerd/vnc daemons
-    ```
+<ViaApp>
 
-  </Tab>
-  <Tab value="Menu-bar app">
-    Choose **Stop** in the box's submenu. When the box is stopped, the same submenu shows **Start**.
-  </Tab>
-  <Tab value="Web UI">
-    On the box's page, click **Stop** in the header, or use the menu on the box's row in the dashboard. The hub can't start a stopped box yet: start it from the CLI or the menu-bar app.
-  </Tab>
-</Tabs>
+Choose **Stop** in the box's submenu. When the box is stopped, the same submenu shows **Start**.
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox stop alpha    # docker stop — writable layer (node_modules included) preserved
+agentbox start alpha   # docker start — relaunches ctl/dockerd/vnc daemons
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, click **Stop** in the header, or use the menu on the box's row in the dashboard. The hub can't start a stopped box yet: start it from the CLI or the menu-bar app.
+
+</ViaWeb>
 
 On cloud providers, `stop` leaves the sandbox in your account with disk preserved; `start` re-resolves preview URLs and re-registers with the host relay.
 
@@ -218,21 +230,26 @@ The writable layer is the agent's diff against the base image: it persists acros
 
 `agentbox destroy <box>` purges the container and all per-box state, but checkpoint images stay — they're cross-box project assets. To reclaim them, `agentbox prune --all` reaps unreferenced checkpoint images, or `agentbox checkpoint rm <ref>` deletes one explicitly.
 
-<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
-  <Tab value="CLI">
-    ```bash
-    agentbox destroy alpha          # purge container + per-box volumes (checkpoints kept)
-    agentbox prune --all            # also reap unreferenced checkpoint images
-    ```
+<ViaApp>
 
-  </Tab>
-  <Tab value="Menu-bar app">
-    Choose **Destroy…** in the box's submenu and confirm.
-  </Tab>
-  <Tab value="Web UI">
-    On the box's page, open the menu in the header, choose **Destroy** and confirm. Each row of the dashboard's box table has the same menu.
-  </Tab>
-</Tabs>
+Choose **Destroy…** in the box's submenu and confirm.
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox destroy alpha          # purge container + per-box volumes (checkpoints kept)
+agentbox prune --all            # also reap unreferenced checkpoint images
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, open the menu in the header, choose **Destroy** and confirm. Each row of the dashboard's box table has the same menu.
+
+</ViaWeb>
 
 <Callout type="warn" title="HEADS UP">
   `agentbox destroy` is irreversible for box-side state. Anything in the writable layer that wasn't

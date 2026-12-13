@@ -328,31 +328,38 @@ The box has no git credentials — no SSH keys, no tokens. Anything that hits a 
 
 From the **host** you run `agentbox git <sub> <box>`. **Inside the box, plain `git` already does the right thing:** a small `git` shim on the box's `PATH` transparently routes the four network ops — `push`, `pull`, `fetch`, `clone` — through the relay (the explicit equivalent is `agentbox-ctl git <sub>`). Local ops — `commit`, `status`, `add`, `log`, `diff`, … — fall through to real `git` and run normally against the box's checkout. Since commits are already local, `push` is the op that truly needs the relay; `pull` is a relay fetch plus a local merge in `/workspace`.
 
-<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
-  <Tab value="CLI">
-    ```bash
-    # Push the box's branch to its remote
-    agentbox git push 2
+<ViaSwitch web />
 
-    # Fetch + merge inside the box's /workspace
-    agentbox git pull 2
+<ViaApp>
 
-    # Switch the box onto main and pull latest (reuse the box for a new task)
-    agentbox git pull 2 main
+In the box's submenu, open **Git** and choose **Pull**, **Push** or **Push to Host**. **Change Branch…** and **New Branch…** are in the same menu, which shows on a running box with a git repo.
 
-    # Land the box's branch in your LOCAL repo without publishing it
-    agentbox git push 2 --host-only
-    agentbox git push 2 --host-only --as feat/login   # ...under a chosen name
-    ```
+</ViaApp>
 
-  </Tab>
-  <Tab value="Menu-bar app">
-    In the box's submenu, open **Git** and choose **Pull**, **Push** or **Push to Host**. **Change Branch…** and **New Branch…** are in the same menu, which shows on a running box with a git repo.
-  </Tab>
-  <Tab value="Web UI">
-    On the box's page, use the **Git** card: **Pull**, **Push**, **Push to host**, **Change branch** or **New branch**.
-  </Tab>
-</Tabs>
+<ViaCli>
+
+```bash
+# Push the box's branch to its remote
+agentbox git push 2
+
+# Fetch + merge inside the box's /workspace
+agentbox git pull 2
+
+# Switch the box onto main and pull latest (reuse the box for a new task)
+agentbox git pull 2 main
+
+# Land the box's branch in your LOCAL repo without publishing it
+agentbox git push 2 --host-only
+agentbox git push 2 --host-only --as feat/login   # ...under a chosen name
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, use the **Git** card: **Pull**, **Push**, **Push to host**, **Change branch** or **New branch**.
+
+</ViaWeb>
 
 Passing a branch to `pull` checks it out, then pulls latest — the clean way to rebase a box onto a fresh base and [reuse it for a new task](/docs/background-and-parallel). For all flags and the local `checkout`/`status` ops, see [CLI commands](/docs/cli).
 
@@ -519,25 +526,30 @@ Outside git, `gh pr checkout` (it moves your working tree) and any file transfer
 
 ### Answer an approval
 
-<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
-  <Tab value="CLI">
-    If you're attached to the box, the terminal asks you to answer Y or N. Otherwise, list the box's pending requests and approve one by its id:
+<ViaApp>
 
-    ```bash
-    agentbox agent approvals <box>
-    agentbox agent approve <id>
-    ```
+Pending approvals list at the top of the menu, each with **Approve** and **Deny**. You also get a macOS notification for each new request.
 
-    Add `--deny` to the second command to refuse the request instead.
+</ViaApp>
 
-  </Tab>
-  <Tab value="Menu-bar app">
-    Pending approvals list at the top of the menu, each with **Approve** and **Deny**. You also get a macOS notification for each new request.
-  </Tab>
-  <Tab value="Web UI">
-    Open **Approvals** in the sidebar, which shows how many are pending, and click **Approve** or **Deny** on each request. Pending approvals also show as a banner.
-  </Tab>
-</Tabs>
+<ViaCli>
+
+If you're attached to the box, the terminal asks you to answer Y or N. Otherwise, list the box's pending requests and approve one by its id:
+
+```bash
+agentbox agent approvals <box>
+agentbox agent approve <id>
+```
+
+Add `--deny` to the second command to refuse the request instead.
+
+</ViaCli>
+
+<ViaWeb>
+
+Open **Approvals** in the sidebar, which shows how many are pending, and click **Approve** or **Deny** on each request. Pending approvals also show as a banner.
+
+</ViaWeb>
 
 <Callout title="TIP">
   Running a remote-write command yourself from the host auto-approves via a one-time token — no
