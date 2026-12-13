@@ -2,7 +2,6 @@
   "title": "Reference",
   "pages": [
     "cli",
-    "hub",
     "api",
     "agentbox-yaml",
     "configuration",

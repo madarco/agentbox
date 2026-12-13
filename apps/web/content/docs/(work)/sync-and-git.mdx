@@ -328,20 +328,31 @@ The box has no git credentials — no SSH keys, no tokens. Anything that hits a 
 
 From the **host** you run `agentbox git <sub> <box>`. **Inside the box, plain `git` already does the right thing:** a small `git` shim on the box's `PATH` transparently routes the four network ops — `push`, `pull`, `fetch`, `clone` — through the relay (the explicit equivalent is `agentbox-ctl git <sub>`). Local ops — `commit`, `status`, `add`, `log`, `diff`, … — fall through to real `git` and run normally against the box's checkout. Since commits are already local, `push` is the op that truly needs the relay; `pull` is a relay fetch plus a local merge in `/workspace`.
 
-```bash
-# Push the box's branch to its remote
-agentbox git push 2
+<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
+  <Tab value="CLI">
+    ```bash
+    # Push the box's branch to its remote
+    agentbox git push 2
 
-# Fetch + merge inside the box's /workspace
-agentbox git pull 2
+    # Fetch + merge inside the box's /workspace
+    agentbox git pull 2
 
-# Switch the box onto main and pull latest (reuse the box for a new task)
-agentbox git pull 2 main
+    # Switch the box onto main and pull latest (reuse the box for a new task)
+    agentbox git pull 2 main
 
-# Land the box's branch in your LOCAL repo without publishing it
-agentbox git push 2 --host-only
-agentbox git push 2 --host-only --as feat/login   # ...under a chosen name
-```
+    # Land the box's branch in your LOCAL repo without publishing it
+    agentbox git push 2 --host-only
+    agentbox git push 2 --host-only --as feat/login   # ...under a chosen name
+    ```
+
+  </Tab>
+  <Tab value="Menu-bar app">
+    In the box's submenu, open **Git** and choose **Pull**, **Push** or **Push to Host**. **Change Branch…** and **New Branch…** are in the same menu, which shows on a running box with a git repo.
+  </Tab>
+  <Tab value="Web UI">
+    On the box's page, use the **Git** card: **Pull**, **Push**, **Push to host**, **Change branch** or **New branch**.
+  </Tab>
+</Tabs>
 
 Passing a branch to `pull` checks it out, then pulls latest — the clean way to rebase a box onto a fresh base and [reuse it for a new task](/docs/background-and-parallel). For all flags and the local `checkout`/`status` ops, see [CLI commands](/docs/cli).
 
@@ -505,6 +516,28 @@ Only **destructive and irreversible** actions are blocked; ordinary agent work r
 `git push` follows the same rule. Publishing commits — to the box's own scratch branch, the branch you put it on with `agentbox git checkout`/`branch`/`pull`, or any other branch the agent names — is ordinary, revertable work and runs silently. A push asks only when it does something you cannot undo: deleting a remote branch or tag (`--delete`, `:branch`), force-pushing a branch that is not the box's own `agentbox/*` scratch branch (`--force`, a `+` refspec), `--mirror`/`--prune`, overwriting a tag, redirecting the push elsewhere (`--repo`, `--receive-pack`) — or using any flag the gate does not recognise, which it treats as "ask". `--force-with-lease` and `--force-if-includes` are the safe force spellings and stay silent, since they refuse to clobber work they have not seen. The one push-shaped exception is `agentbox-ctl git lease-token` (hosted control plane): it hands the box a credential it can push _anything_ with, so it asks for any branch but the box's own.
 
 Outside git, `gh pr checkout` (it moves your working tree) and any file transfer that escapes the project folder or touches a secret (`.env`, keys, credentials) still raise a host-side approval prompt and proceed only on a `y`. Read-only ops (`status`, `pr view`/`list`/`diff`) never prompt. This is the safe-by-default promise: the agent inside the box can act freely within its own sandbox, a human approves anything that reaches beyond it, and the credentials never leave the host. Set `box.autoApproveSafeHostActions=false` to prompt for _every_ `gh`, file-transfer and host-tool write op (`git push` is judged by what it does, so that key does not change it), or `box.autoApproveHostActions=true` to auto-approve _everything_, destructive pushes included. See [core concepts](/docs/core-concepts) for the security model and [configuration](/docs/configuration) for the keys. On every provider an approval waits in the hub's approvals list when no terminal is attached (up to 10 minutes on a cloud or remote-docker box); the env knobs that change that (`AGENTBOX_GH_NO_SUB`, `AGENTBOX_GIT_PUSH_NO_SUB`) are in [environment variables](/docs/environment).
+
+### Answer an approval
+
+<Tabs groupId="interface" persist items={['CLI', 'Menu-bar app', 'Web UI']}>
+  <Tab value="CLI">
+    If you're attached to the box, the terminal asks you to answer Y or N. Otherwise, list the box's pending requests and approve one by its id:
+
+    ```bash
+    agentbox agent approvals <box>
+    agentbox agent approve <id>
+    ```
+
+    Add `--deny` to the second command to refuse the request instead.
+
+  </Tab>
+  <Tab value="Menu-bar app">
+    Pending approvals list at the top of the menu, each with **Approve** and **Deny**. You also get a macOS notification for each new request.
+  </Tab>
+  <Tab value="Web UI">
+    Open **Approvals** in the sidebar, which shows how many are pending, and click **Approve** or **Deny** on each request. Pending approvals also show as a banner.
+  </Tab>
+</Tabs>
 
 <Callout title="TIP">
   Running a remote-write command yourself from the host auto-approves via a one-time token — no
