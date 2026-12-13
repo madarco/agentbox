@@ -3,16 +3,7 @@ title: Core concepts
 description: How AgentBox works. An isolated machine per agent run, parallel runs and fast switching, with credentials kept on your machine
 ---
 
-When you launch an agent, AgentBox copies your project into an isolated Linux
-machine called a **box**. The agent runs with passwordless `sudo` inside the
-box, so it can install packages, run servers, run Docker, and commit. It has no
-access to your laptop's files, keys, or network. You can run several boxes at
-once, switch between them in under a second, and every `git push` or pull
-request runs on your machine **only after you explicitly approve it** — the box
-never touches your remotes on its own.
-
-Six ideas cover how it works. Each section below explains one, with links to the
-details.
+When you launch an agent, AgentBox copies your project into an isolated Linux machine called a **box**. The agent has passwordless `sudo` there, so it can install packages, run servers and Docker, and commit. It can't reach your laptop's files, keys or network. You can run several boxes at once and switch between them in under a second. Pushes and pull requests run on your machine, as you.
 
 {/* DIAGRAM /diagrams/core-concepts.png — generated with the nano-banana-pro skill (Gemini 3 Pro Image), home-page diagram as a style reference. Recipe in apps/web/images.md → Phase D. */}
 
@@ -23,33 +14,25 @@ details.
 
 ## A full computer per agent — and it can't break your machine
 
-A box is a Linux machine, one per agent run. The agent runs as a normal user
-with passwordless `sudo` and a full toolchain, so it can `apt install` packages,
-run a database, or run Docker inside the box. When you're done, run `destroy` and the box is gone. None of it touched
-your host.
+A box is a Linux machine, one per agent run, with a full toolchain. The agent can `apt install` packages, run a database, or run Docker inside it. None of it touches your host.
 
 ```bash
-agentbox create     # spin up a fresh box
+agentbox create     # start a fresh box
 agentbox destroy 1  # throw it away
 ```
 
-Because the box has no access to your host, you don't need to approve each
-command the agent runs. The worst an agent can do is break its own box, which
-you delete and recreate.
+Because the box can't reach your host, you don't need to approve each command. The worst an agent can do is break its own box, which you delete and recreate.
 
 <Callout title="WHY">
   Auto-approve is safe here. The agent can't reach your files, keys, or network, so it runs without
   stopping to ask for permission.
 </Callout>
 
-The box keeps everything it built until you `destroy` it; `stop` and `pause`
-preserve it. See [Local Docker](/docs/local-docker) for the lifecycle and
-[Docker-in-Docker](/docs/docker-in-docker) for running Docker inside a box.
+`stop` and `pause` keep everything the box built. Only `destroy` deletes it. See [Local Docker](/docs/local-docker) for the lifecycle and [Docker-in-Docker](/docs/docker-in-docker) for Docker inside a box.
 
 ## Run agents in parallel, switch in under a second
 
-One command creates a box, starts the agent, and attaches you to it. You can run
-Claude Code, Codex, and OpenCode at the same time, each in its own box.
+One command creates a box, starts the agent, and attaches you to it. Run Claude Code, Codex and OpenCode at the same time, each in its own box.
 
 ```bash
 agentbox claude              # Claude Code on one box
@@ -57,111 +40,70 @@ agentbox codex               # Codex on another, in parallel
 agentbox attach 1            # jump back to the first
 ```
 
-Each agent runs in a detachable tmux session. Press `Ctrl+a d` to detach and the
-agent keeps running. Idle boxes are paused rather than stopped, so they use no
-CPU while their memory stays in place. `unpause` resumes in under a second, and
-editors and language servers continue where they left off.
+Each agent runs in a detachable tmux session. Press `Ctrl+a d` to detach and the agent keeps running. Idle boxes pause, so they use no CPU, and they resume in under a second where they left off.
 
 <Callout title="TIP">
   Detach with `Ctrl+a d` and start more boxes. Reattach to any of them; switching pauses the box you
   leave and resumes the one you open.
 </Callout>
 
-Per-agent detail and auth: [Run an agent](/docs/run-an-agent). Many boxes and
-queued background runs: [Background &amp; parallel](/docs/background-and-parallel).
+See [Run an agent](/docs/run-an-agent) and [Background &amp; parallel](/docs/background-and-parallel).
 
 ## Start warm with checkpoints
 
-The first box in a project installs dependencies and builds its caches. A
-**checkpoint** saves that state: a snapshot of `/workspace` including
-`node_modules`, build caches, and in-box `.env` files. New boxes boot from the
-checkpoint in about a second instead of installing from scratch.
+A **checkpoint** saves a box after it installed dependencies and built its caches. New boxes start from it in about a second instead of installing from scratch.
 
 ```bash
 agentbox checkpoint create 1 --set-default   # save the warm state as the project default
 agentbox create                              # new box, already warmed up
 ```
 
-A common pattern is to checkpoint after the setup wizard finishes or a PR merges,
-so later boxes start ready. Full mechanics:
-[Checkpoints &amp; pausing](/docs/checkpoints-and-pausing).
+Take one after the setup wizard finishes or a PR merges. See [Checkpoints &amp; pausing](/docs/checkpoints-and-pausing).
 
 ## Local or in the cloud — same command
 
-The default box is a local Docker container, which runs on your machine at no
-cost. To run elsewhere, add one flag and the same commands target a cloud
-provider. This helps when a build is too heavy for your laptop, a teammate needs
-to attach, or you want a URL you can share. The cloud providers give each box a
-public HTTPS URL for its dev server.
+The default box is a local Docker container, free and on your machine. Add one flag and the same commands run on a cloud provider. That helps when a build is too heavy for your laptop, a teammate needs to attach, or you want a public HTTPS URL for the dev server.
 
-| Provider           | Where the box lives               | Reach for it when                                                            |
-| ------------------ | --------------------------------- | ---------------------------------------------------------------------------- |
-| `docker` (default) | Local Docker container            | Fast, free, and fully local. The best default.                               |
-| `hetzner`          | A Hetzner VPS, one per box        | You want a real VM you control: root, full kernel, your region.              |
-| `daytona`          | A managed Daytona sandbox         | The work outgrows the laptop or a teammate needs to attach.                  |
-| `vercel`           | A Firecracker microVM             | Fast snapshots, public URLs, free pause/resume. No in-box Docker.            |
-| `vz`               | A Linux VM on your Mac            | A VM's own kernel and Docker, with no cloud and no Docker Desktop (preview). |
-| `vz-macos`         | A macOS VM on your Mac            | The agent needs macOS: Xcode, Swift, Apple tools (preview).                  |
-| `vz-omarchy`       | An Omarchy desktop VM on your Mac | A Linux desktop the agent can use and you can watch (preview).               |
+| Provider           | Where the box lives               | Use it when                                                     |
+| ------------------ | --------------------------------- | --------------------------------------------------------------- |
+| `docker` (default) | Local Docker container            | You want fast, free and local                                   |
+| `hetzner`          | A Hetzner VPS, one per box        | You want a real VM you control                                  |
+| `daytona`          | A managed Daytona sandbox         | The work outgrows the laptop or a teammate needs to attach      |
+| `vercel`           | A Firecracker microVM             | You want fast snapshots, public URLs, free pause/resume         |
+| `vz`               | A Linux VM on your Mac            | You want a VM with its own kernel, no cloud (preview)           |
+| `vz-macos`         | A macOS VM on your Mac            | The agent needs Xcode, Swift or other Apple tools (preview)     |
+| `vz-omarchy`       | An Omarchy desktop VM on your Mac | You want a Linux desktop the agent uses and you watch (preview) |
 
 ```bash
-agentbox claude --provider hetzner     # run this agent on a Hetzner VPS
+agentbox claude --provider hetzner         # run this agent on a Hetzner VPS
 agentbox config set box.provider daytona   # or pin a default for the project
 ```
 
 <Callout title="NOTE">
-Each cloud needs a one-time `agentbox prepare --provider <name>` and a login
-(`agentbox hetzner login`, etc.). Docker needs neither. One page each:
-[Local Docker](/docs/local-docker), [Hetzner](/docs/hetzner),
-[Daytona](/docs/daytona), [Vercel](/docs/vercel). The [Apple VZ](/docs/vz) providers need
-no login, only the `prepare`.
+Each cloud needs a one-time `agentbox prepare --provider <name>` and a login (`agentbox hetzner login`, etc.). Docker needs neither, and the [Apple VZ](/docs/vz) providers need only the `prepare`. See [Local Docker](/docs/local-docker), [Hetzner](/docs/hetzner), [Daytona](/docs/daytona) and [Vercel](/docs/vercel).
 </Callout>
 
 ## Your real project, isolated git
 
-A box doesn't start from `HEAD`. It starts from your current working state:
-AgentBox copies your uncommitted work (a git stash plus untracked files) into the
-box, so the agent picks up where you left off.
+A box starts from your current working state, not `HEAD`. AgentBox copies your uncommitted work into it, so the agent picks up where you left off.
 
-Inside the box, `/workspace` is a git worktree on a per-box branch
-`agentbox/<box-name>`, created against your real `.git`. The agent's commits land
-in your repository right away, but only on that branch. Your checked-out branch
-and working tree are never touched. Build artifacts like `node_modules`, `.next`,
-and `target` stay in the box and are rebuilt inside Linux, so host binaries don't
-mix in.
+The agent works on its own branch, `agentbox/<box-name>`. Its commits reach your repository right away, but your checked-out branch and working tree stay untouched. Build output like `node_modules` stays in the box.
 
 ```bash
 agentbox open mybox     # pull /workspace to a host folder and open it
 ```
 
-A project is usually one repo. A folder of clones (`shop/api`, `shop/web`) can be
-one **multi-repo project** instead: link it with `agentbox project link` and the hub
-keeps it as one project, with its repos and its own `agentbox.yaml`. A repo can
-belong to several projects. See [Multi-repo projects](/docs/cli#multi-repo-projects).
-
-How projects get in: [Teleport a project](/docs/teleport-a-project). Moving work
-back and pushing: [Sync &amp; git](/docs/sync-and-git).
+A folder of several repos can be one **multi-repo project**: link it with `agentbox project link`. See [Multi-repo projects](/docs/cli#multi-repo-projects), [Teleport a project](/docs/teleport-a-project) and [Sync &amp; git](/docs/sync-and-git).
 
 ## Credentials never leave your machine
 
-Boxes hold no SSH keys and no git credentials. `git push` works through the
-**host relay**, a small process that starts on your first run and is shared by
-every box. The agent asks the host to push, open a pull request, or open a URL,
-and the host runs it with your identity (SSH agent, `~/.gitconfig`, `gh` auth)
-and returns the output.
+Boxes hold no SSH keys and no git credentials. The **host relay**, a small process on your machine, runs `git push`, pull requests and URL opens for the box, with your identity.
 
-Everything written to your remotes is written by the host, as you — and only
-what is **destructive or irreversible** pauses for your explicit approval.
-Publishing commits is ordinary, revertable work and goes straight through;
-deleting a remote branch, force-pushing a branch the box did not create, or
-copying a file out of the project folder raises a prompt in your attached
-session that defaults to _no_.
+Ordinary pushes go straight through. Anything destructive or irreversible, like deleting a remote branch or force-pushing a branch the box didn't create, waits for your approval. The prompt defaults to _no_.
 
 ```console
-$ git push   # the box's git shim routes this through the relay (or: agentbox-ctl git push)
-# runs `git push` as you on the host — no credentials ever enter the box.
-# A destructive push (a deletion, a force-push outside the box's own branch)
-# pauses for your approval first.
+$ git push   # the relay runs this as you on the host
+# A destructive push waits for your approval first.
 ```
 
 <Callout title="WHY">
@@ -170,7 +112,7 @@ $ git push   # the box's git shim routes this through the relay (or: agentbox-ct
   box.
 </Callout>
 
-Push, pull, PRs, and approvals: [Sync &amp; git](/docs/sync-and-git).
+See [Sync &amp; git](/docs/sync-and-git) for push, pull, PRs and approvals.
 
 ## Next
 
