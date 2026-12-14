@@ -11,6 +11,8 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-14
+
 ### Breaking
 
 - **Daytona moves to Daytona v2** (app.daytona.com). Every Daytona box is now a VM whose pause keeps memory, so dev servers and the agent session survive an idle pause (25 minutes, `box.daytonaTimeoutMs`). Boxes run in `earth`, Daytona's cheapest region, and `--size` now applies to each box at create (default `2-4-20`). Boxes, base snapshots and checkpoints made before are on Daytona v0, which AgentBox no longer drives: delete those boxes at app.daytona.io, drop their records with `agentbox destroy <name>`, and run `agentbox prepare --provider daytona` once. `box.daytonaClass` and `agentbox daytona resync` are gone (credentials are uploaded to each box and kept fresh by the hub). A JWT login now pairs with `DAYTONA_PROJECT_ID`. Checkpoints capture the running box without stopping it.
@@ -18,6 +20,7 @@ CLI, not the raw commits.
 
 ### Changed
 
+- **Provider SDK 4.13.0:** a backend can say whether its pause keeps processes (`pauseKeepsProcesses`), set its own idle-stop delay (`idleStopMs`) and report the session timeout it applied (`sessionTimeoutMs`); the Daytona-only `daytonaClass` config fields are gone.
 - **Vercel boxes** stay up for `box.vercelTimeoutMs` after their agent goes idle, instead of 5 minutes.
 
 ### Fixed
