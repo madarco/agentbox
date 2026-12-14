@@ -467,8 +467,8 @@ async function loadCloudBackend(
 /**
  * Re-mint the preview URL for a cloud box's `port` after a transport-level
  * failure (the host CloudBoxPoller saw ECONNREFUSED on the local port).
- * Hetzner reopens its SSH ControlMaster + `-L` forward; Daytona's permanent
- * CloudFront alias doesn't need refresh and this returns null.
+ * Hetzner reopens its SSH ControlMaster + `-L` forward; Daytona keeps its URL
+ * and re-mints the preview token, which expires an hour after minting.
  *
  * Takes the agentbox `boxId` (the one the relay knows), resolves it to the
  * backend's sandboxId via `~/.agentbox/state.json` the same way
@@ -483,14 +483,15 @@ export async function refreshCloudPreviewUrl(
   backendName: string,
   boxId: string,
   port: number,
-): Promise<string | null> {
+): Promise<{ url: string; token?: string } | null> {
   try {
     const backend = await resolveCloudBackend(backendName);
     if (!backend.refreshPreviewUrl) return null;
     const lookup = await lookupCloudBox(boxId);
     const handle: CloudHandle = cloudHandleOf(lookup);
-    const url = await backend.refreshPreviewUrl(handle, port);
-    return url.url;
+    const fresh = await backend.refreshPreviewUrl(handle, port);
+    // The token too: Daytona's preview token expires and changes on resume.
+    return fresh.token ? { url: fresh.url, token: fresh.token } : { url: fresh.url };
   } catch {
     return null;
   }

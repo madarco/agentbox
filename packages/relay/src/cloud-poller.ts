@@ -49,19 +49,21 @@ export interface CloudBoxPollerDeps {
   ) => Promise<void> | void;
   /**
    * Optional: called when the poller observes a connection-level failure
-   * (ECONNREFUSED, ENOTFOUND, etc.) on `previewUrl`. Should re-establish
-   * whatever underlying transport powers the URL (e.g. reopen an SSH
-   * ControlMaster + re-mint its `-L` forward) and return the (possibly new)
-   * URL the poller should use from here on. Return `null`/`undefined` to
-   * keep the current URL.
+   * (ECONNREFUSED, ENOTFOUND, etc.) on `previewUrl`, or a 401/403 from the
+   * preview proxy. Should re-establish whatever underlying transport powers
+   * the URL (e.g. reopen an SSH ControlMaster + re-mint its `-L` forward) or
+   * re-mint its credential, and return the (possibly new) URL — with a new
+   * preview token when it has one — the poller should use from here on.
+   * Return `null`/`undefined` to keep the current URL.
    *
-   * Use case: Hetzner's preview URLs are SSH `-L` forwards. If the
+   * Use cases: Hetzner's preview URLs are SSH `-L` forwards. If the
    * ControlMaster dies (host sleep/wake, network blip), the local port
    * stops listening — without this callback the poller would back off
-   * forever against a dead `127.0.0.1:<localPort>`. Daytona's preview is a
-   * permanent CloudFront alias and doesn't need this.
+   * forever against a dead `127.0.0.1:<localPort>`. Daytona's URL is stable,
+   * but its preview token expires an hour after minting and changes on
+   * resume, so a refused poll re-mints it here.
    */
-  recoverPreviewUrl?: () => Promise<string | null | undefined>;
+  recoverPreviewUrl?: () => Promise<string | { url: string; token?: string } | null | undefined>;
   logger?: (line: string) => void;
 }
 
@@ -104,6 +106,11 @@ function isConnectionLevelError(err: unknown): boolean {
   // some failure paths — match the well-known signatures too.
   return /\b(ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ECONNRESET|EPIPE)\b/.test(msg);
 }
+/** True for the preview proxy refusing our credential (an expired Daytona preview token). */
+function isAuthRefusal(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /→ (401|403)\b/.test(msg);
+}
 const CONNECTION_LEVEL_CODES = new Set([
   'ECONNREFUSED',
   'ENOTFOUND',
@@ -132,6 +139,8 @@ export class CloudBoxPoller {
    * forward gets a new ephemeral local port).
    */
   private currentPreviewUrl: string;
+  /** Mutable copy of `deps.previewToken`, which `recoverPreviewUrl` may re-mint. */
+  private currentPreviewToken: string | undefined;
   /** Guards against recovery storms — at most one recovery attempt in flight. */
   private recovering: Promise<void> | null = null;
   /**
@@ -146,6 +155,7 @@ export class CloudBoxPoller {
 
   constructor(private deps: CloudBoxPollerDeps) {
     this.currentPreviewUrl = deps.previewUrl;
+    this.currentPreviewToken = deps.previewToken;
   }
 
   start(): void {
@@ -164,7 +174,8 @@ export class CloudBoxPoller {
     const sameBridge =
       (deps.previewUrl === this.deps.previewUrl || deps.previewUrl === this.currentPreviewUrl) &&
       deps.bridgeToken === this.deps.bridgeToken &&
-      deps.previewToken === this.deps.previewToken;
+      (deps.previewToken === this.deps.previewToken ||
+        deps.previewToken === this.currentPreviewToken);
     if (this.stopped || !sameBridge) return false;
     this.deps = deps;
     // As for a new poller: from the first event (the box's relay may have restarted
@@ -217,8 +228,8 @@ export class CloudBoxPoller {
         'Content-Length': Buffer.byteLength(payload).toString(),
         Authorization: `Bearer ${this.deps.bridgeToken}`,
       };
-      if (this.deps.previewToken) {
-        headers['x-daytona-preview-token'] = this.deps.previewToken;
+      if (this.currentPreviewToken) {
+        headers['x-daytona-preview-token'] = this.currentPreviewToken;
       }
       const req = transport(
         {
@@ -356,6 +367,11 @@ export class CloudBoxPoller {
         // recovery hook reopens it and hands us a fresh URL.
         if (this.deps.recoverPreviewUrl && isConnectionLevelError(err)) {
           await this.tryRecoverPreviewUrl();
+        } else if (this.deps.recoverPreviewUrl && isAuthRefusal(err)) {
+          // A refused credential: re-mint the preview token. Only a token that
+          // actually changed skips the backoff — a 401 for a wrong BRIDGE token
+          // (which no re-mint fixes) must keep backing off, not re-mint every 1.5 s.
+          await this.tryRecoverPreviewUrl({ onlyIfTokenChanged: true });
         }
         await this.backoff();
       }
@@ -383,7 +399,7 @@ export class CloudBoxPoller {
     this.backoffWake = null;
   }
 
-  private async tryRecoverPreviewUrl(): Promise<void> {
+  private async tryRecoverPreviewUrl(opts: { onlyIfTokenChanged?: boolean } = {}): Promise<void> {
     if (!this.deps.recoverPreviewUrl) return;
     // De-dupe: a poll storm shouldn't spawn N parallel recoveries.
     if (this.recovering) {
@@ -392,7 +408,20 @@ export class CloudBoxPoller {
     }
     this.recovering = (async () => {
       try {
-        const next = await this.deps.recoverPreviewUrl!();
+        const recovered = await this.deps.recoverPreviewUrl!();
+        const next =
+          typeof recovered === 'object' && recovered !== null ? recovered.url : recovered;
+        let tokenChanged = false;
+        if (typeof recovered === 'object' && recovered?.token) {
+          tokenChanged = recovered.token !== this.currentPreviewToken;
+          if (tokenChanged) this.log('preview token re-minted');
+          this.currentPreviewToken = recovered.token;
+        }
+        if (opts.onlyIfTokenChanged) {
+          if (tokenChanged) this.currentBackoffMs = 0;
+          if (typeof next === 'string' && next.length > 0) this.currentPreviewUrl = next;
+          return;
+        }
         if (typeof next === 'string' && next.length > 0 && next !== this.currentPreviewUrl) {
           this.log(`preview URL recovered: ${this.currentPreviewUrl} → ${next}`);
           this.currentPreviewUrl = next;
@@ -425,8 +454,8 @@ export class CloudBoxPoller {
         Authorization: `Bearer ${this.deps.bridgeToken}`,
         Accept: 'application/json',
       };
-      if (this.deps.previewToken) {
-        headers['x-daytona-preview-token'] = this.deps.previewToken;
+      if (this.currentPreviewToken) {
+        headers['x-daytona-preview-token'] = this.currentPreviewToken;
       }
       const req = transport(
         {

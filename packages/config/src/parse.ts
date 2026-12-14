@@ -29,6 +29,17 @@ const RENAMED_KEYS: ReadonlyMap<string, string> = new Map([
   ['box.claudeTui', 'claude.tui'],
 ]);
 
+/**
+ * Keys removed outright, with why. Loading one only warns (an old config must
+ * keep working), but says what happened instead of suggesting a typo.
+ */
+const REMOVED_KEYS: ReadonlyMap<string, string> = new Map([
+  [
+    'box.daytonaClass',
+    'Daytona v2 has a single sandbox class (a VM with a memory-keeping pause); delete the key',
+  ],
+]);
+
 export interface ParseOptions {
   /**
    * Called once per unknown key/section. Unknown keys are IGNORED, not fatal:
@@ -313,8 +324,11 @@ function parseBranchObject(
         `${where}.${branchName}.${qualified} was renamed to ${renamedTo} — update your config`,
       );
     }
+    const removedWhy = REMOVED_KEYS.get(`${branchName}.${qualified}`);
     opts.onWarning?.(
-      `${where}.${branchName}: unknown key "${qualified}" — ignored (typo, or set by a newer agentbox)`,
+      removedWhy
+        ? `${where}.${branchName}.${qualified} was removed — ignored: ${removedWhy}`
+        : `${where}.${branchName}: unknown key "${qualified}" — ignored (typo, or set by a newer agentbox)`,
     );
   }
   return out;
@@ -383,10 +397,13 @@ export function coerceFromString(key: string, raw: string): unknown {
  */
 export function unknownKeyError(key: string): UserConfigError {
   const renamedTo = RENAMED_KEYS.get(key);
+  const removedWhy = REMOVED_KEYS.get(key);
   return new UserConfigError(
     renamedTo
       ? `${key} was renamed to ${renamedTo} — use ${renamedTo} instead`
-      : `unknown key "${key}"`,
+      : removedWhy
+        ? `${key} was removed: ${removedWhy}`
+        : `unknown key "${key}"`,
   );
 }
 
@@ -395,6 +412,7 @@ function lookupKeyOrThrow(key: string): KeyDescriptor {
   if (renamedTo) {
     throw new UserConfigError(`${key} was renamed to ${renamedTo} — use ${renamedTo} instead`);
   }
+  if (REMOVED_KEYS.has(key)) throw unknownKeyError(key);
   const idx = key.indexOf('.');
   if (idx < 0) {
     throw new UserConfigError(`unknown key "${key}" (must be in branch.leaf form)`);

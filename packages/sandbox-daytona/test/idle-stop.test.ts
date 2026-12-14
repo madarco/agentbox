@@ -50,7 +50,13 @@ describe('daytonaLifecyclePolicy', () => {
 });
 
 describe('daytonaBackend.pauseKeepsProcesses', () => {
-  it('is always true on v2', () => {
+  it('is false for a v0 record, so the keepalive never idle-pauses one', () => {
+    expect(
+      daytonaBackend.pauseKeepsProcesses?.({ sandboxId: 's', sandboxClass: 'container' }),
+    ).toBe(false);
+  });
+
+  it('is true on v2', () => {
     expect(daytonaBackend.pauseKeepsProcesses?.({ sandboxId: 's', sandboxClass: 'linux-v2' })).toBe(
       true,
     );

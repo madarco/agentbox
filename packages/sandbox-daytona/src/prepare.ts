@@ -15,6 +15,7 @@
  * whole `Dockerfile.box` 135 s.
  */
 
+import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -244,13 +245,20 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
   const rawFingerprint = await computeDaytonaContextFingerprint();
   // Fold the variant into the sha — the image name and the prepared-state
   // match both derive from it.
+  // An overridden FROM image (`box.daytonaVmBaseImage`) is part of what is
+  // baked; the default one is named by the docker context the sha already covers.
+  const fromSalt = opts.vmBaseImage ? `\0from=${opts.vmBaseImage}` : '';
   const fingerprint = rawFingerprint
     ? {
         ...rawFingerprint,
-        contextSha256: variantFingerprint(rawFingerprint.contextSha256, {
-          agentSettings,
-          agents,
-        }),
+        contextSha256: variantFingerprint(
+          fromSalt
+            ? createHash('sha256')
+                .update(`${rawFingerprint.contextSha256}${fromSalt}`)
+                .digest('hex')
+            : rawFingerprint.contextSha256,
+          { agentSettings, agents },
+        ),
       }
     : rawFingerprint;
   // The skills this bake stages, recorded on the entry (NOT folded into the

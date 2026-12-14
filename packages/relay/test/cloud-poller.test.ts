@@ -151,6 +151,87 @@ describe('CloudBoxPoller recoverPreviewUrl', () => {
   });
 });
 
+describe('CloudBoxPoller preview token re-mint', () => {
+  // Daytona's preview token expires an hour after minting: the proxy then
+  // answers 401, and the poller must re-mint it rather than back off forever.
+  it('re-mints the token on a 401 and polls with the new one', async () => {
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      const tok = String(req.headers['x-daytona-preview-token'] ?? '');
+      if (req.url?.startsWith('/bridge/poll')) seen.push(tok);
+      if (tok !== 'fresh') {
+        res.statusCode = 401;
+        res.end('unauthorized');
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ actions: [], events: [], status: null, cursor: 0 }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    let recoveries = 0;
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      previewToken: 'expired',
+      logger: () => {},
+      recoverPreviewUrl: async () => {
+        recoveries += 1;
+        return { url, token: 'fresh' };
+      },
+    });
+    poller.start();
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !seen.includes('fresh')) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await poller.stop();
+    expect(seen[0]).toBe('expired');
+    expect(seen).toContain('fresh');
+    expect(recoveries).toBe(1);
+  });
+});
+
+describe('CloudBoxPoller refused bridge token', () => {
+  // A 401 that a fresh preview token does not fix (the in-box relay refusing
+  // the BRIDGE token) must keep backing off, not re-mint every 1.5 s.
+  it('backs off when the re-minted token is unchanged', async () => {
+    const server = createServer((_req, res) => {
+      res.statusCode = 401;
+      res.end('invalid bridge token');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    let recoveries = 0;
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'wrong',
+      previewToken: 'same',
+      logger: () => {},
+      recoverPreviewUrl: async () => {
+        recoveries += 1;
+        return { url, token: 'same' };
+      },
+    });
+    poller.start();
+    // Backoff 1.5 s then 3 s: at most two recoveries in 4 s (a storm would be ~3+
+    // per 1.5 s window with no growth).
+    await new Promise((r) => setTimeout(r, 4000));
+    await poller.stop();
+    expect(recoveries).toBeGreaterThanOrEqual(1);
+    expect(recoveries).toBeLessThanOrEqual(2);
+  });
+});
+
 describe('CloudBoxPoller stop', () => {
   /** A bridge that accepts `/bridge/poll` and never answers — a real long-poll. */
   function hangingBridge(): Promise<{ url: string; close: () => Promise<void> }> {

@@ -31,7 +31,6 @@ describe('rewriteProviderPrefix', () => {
     expect(rewriteProviderPrefix(argv('daytona', 'login', '--status'))).toEqual(
       argv('daytona', 'login', '--status'),
     );
-    expect(rewriteProviderPrefix(argv('daytona', 'resync'))).toEqual(argv('daytona', 'resync'));
     // hetzner firewall surface
     expect(rewriteProviderPrefix(argv('hetzner', 'login'))).toEqual(argv('hetzner', 'login'));
     expect(rewriteProviderPrefix(argv('hetzner', 'firewall', 'sync', 'box1'))).toEqual(

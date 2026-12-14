@@ -207,8 +207,6 @@ export interface UserConfig {
     pidsLimit?: number;
     disk?: string;
     bundleDepth?: number;
-    /** Ignored: Daytona v2 has one sandbox class. Kept so old configs still load. */
-    daytonaClass?: string;
     daytonaRegion?: string;
     daytonaTimeoutMs?: number;
     daytonaVmBaseImage?: string;

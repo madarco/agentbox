@@ -467,9 +467,13 @@ export const daytonaBackend: CloudBackend = {
    */
   timeoutModel: 'inactivity',
 
-  /** A v2 pause keeps memory: running processes survive it. */
-  pauseKeepsProcesses(): boolean {
-    return true;
+  /**
+   * A v2 pause keeps memory: running processes survive it. False for a v0
+   * record, so the keepalive never tries to idle-pause one (every op on it is
+   * refused).
+   */
+  pauseKeepsProcesses(h: CloudHandle): boolean {
+    return isDaytonaV2Handle(h);
   },
 
   /**
@@ -479,7 +483,8 @@ export const daytonaBackend: CloudBackend = {
    * are unused — the call itself is the signal.
    */
   async renewTimeout(h: CloudHandle): Promise<void> {
-    assertV2(h);
+    // Nothing to hold open on a v0 box, and the keepalive would log it every tick.
+    if (!isDaytonaV2Handle(h)) return;
     await retry(
       'renewTimeout',
       async () => {
@@ -537,7 +542,10 @@ export const daytonaBackend: CloudBackend = {
           // The sandbox user is the box user; only a different one (the bake's
           // `root` steps) is passed through.
           ...(opts?.user && opts.user !== BOX_USER ? { user: opts.user } : {}),
-          timeoutSeconds: Math.max(1, Math.ceil(attemptTimeoutMs / 1000)),
+          // Below the client's per-attempt race, so a command that runs out of
+          // time ends as `timed_out` (exit 124) rather than as an ambiguous
+          // attempt timeout that would run a non-idempotent command again.
+          timeoutSeconds: Math.max(1, Math.floor(attemptTimeoutMs / 1000) - 10),
         });
         const exitCode =
           typeof r.exitCode === 'number' ? r.exitCode : r.reason === 'timed_out' ? 124 : 1;
