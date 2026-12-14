@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(integrations)/integrations-cmux.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # cmux
 
 AgentBox in cmux — box state in the left sidebar, boxes as tabs in your project workspace, a shell in the box with Ctrl+a t, and the AgentBox Dock

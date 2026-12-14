@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(extend)/browser-and-screen.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Browser & screen
 
 Give the agent a browser and watch the box's desktop over noVNC

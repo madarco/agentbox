@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(work)/run-an-agent.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Run an agent
 
 Launch Claude Code, Codex, OpenCode, or Pi in a box and attach or detach sessions

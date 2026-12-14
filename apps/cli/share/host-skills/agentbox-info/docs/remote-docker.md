@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/remote-docker.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Remote Docker
 
 Run your agents on a machine you already own, using Docker over SSH

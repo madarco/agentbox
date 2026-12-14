@@ -33,12 +33,11 @@ plugins/agentbox/
   .codex-plugin/plugin.json   # manifest (skills + composerIcon resolve from this dir's parent)
   assets/icon.svg
   skills/agentbox-info/SKILL.md
-  skills/agentbox-info/docs/*.md   # the docs pages its TOC links (scripts/gen-skill-docs.mjs)
+  skills/agentbox-info/docs/*.md   # the reference pages its TOC links
 ```
 
 `skills/agentbox-info/` is a **real copy** of the canonical skill at
 `apps/cli/share/host-skills/agentbox-info/` (SKILL.md and `docs/`) — Codex copies the bundle on install and
 does not follow a symlink that points outside it, so the content must live here directly.
 A CI guard (`pnpm check:plugin-skill`) fails if the copy drifts; run
-`node scripts/check-plugin-skill-sync.mjs --fix` to resync after editing the canonical skill
-(`pnpm gen:skill-docs` regenerates the docs pages and resyncs in one step).
+`node scripts/check-plugin-skill-sync.mjs --fix` to resync after editing the canonical skill.

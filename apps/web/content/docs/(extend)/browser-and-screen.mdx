@@ -3,15 +3,13 @@ title: Browser & screen
 description: Give the agent a browser and watch the box's desktop over noVNC
 ---
 
-Every box ships a real headed browser and a live VNC desktop. A coding agent can navigate sites, test its own web app, and you can watch it happen — the app it opens is exposed per [web-apps-and-tunnels](/docs/web-apps-and-tunnels), and the desktop runs alongside the agent from [run-an-agent](/docs/run-an-agent).
+Every box has a real browser and a live VNC desktop. The agent can browse sites and test its own web app, and you can watch it happen. See also [Web apps & tunnels](/docs/web-apps-and-tunnels) and [Run an agent](/docs/run-an-agent).
 
 ## Give the agent a browser
 
-Vercel's [`agent-browser`](https://github.com/vercel-labs/agent-browser) is baked into the box image, so every box (docker, daytona, hetzner, vercel) has a working browser with no setup. On x86_64 boxes (every cloud provider, and docker on an Intel/AMD host) that browser is **full Google Chrome**, baked into the image. arm64 boxes (docker on Apple Silicon) have no Chrome build, so there agent-browser drives Playwright's Chromium — fetched on first browser use and reused from the project's own pinned Playwright build when present, so agent-browser and the project's Playwright share a single, current Chromium rather than a stale baked-in one.
+Vercel's [`agent-browser`](https://github.com/vercel-labs/agent-browser) is in every box, with no setup. On x86_64 boxes it drives Google Chrome. On arm64 boxes (docker on Apple Silicon) it uses Playwright's Chromium, downloaded on first use.
 
-The agent calls `agent-browser` directly from inside the box, and any GUI process renders to the box's VNC display — which is what you see through `agentbox screen` below.
-
-`agent-browser` is the default, but it isn't the only stack: the standalone **`playwright-cli`** is also available for agents that prefer driving Playwright directly. Add it with `--with-playwright` (or pin it via the `browser.default` config key) — see [Playwright](#playwright) below.
+The agent runs `agent-browser` itself, and the browser shows on the box's desktop, which you see with `agentbox screen`. If you prefer Playwright, see [Playwright](#playwright) below.
 
 ```console
 # inside the box (the agent runs these directly)
@@ -20,25 +18,22 @@ No active sessions
 $ agent-browser open --headed https://example.com
 ```
 
-`--headed` matters: `agent-browser` defaults to headless, which renders nothing on the VNC display.
+Use `--headed`. By default `agent-browser` runs headless and shows nothing on the desktop.
 
 <Callout title="TIP">
-  The agent calls `agent-browser` itself — you don't have to. Sessions, auth, and cookies persist
-  under `~/.agent-browser/`, surviving `pause`/`unpause` and `stop`/`start`, and are only wiped on
-  `agentbox destroy`.
+  Sessions, sign-ins and cookies live in `~/.agent-browser/`. They survive `pause` and `stop`, and
+  only `agentbox destroy` wipes them.
 </Callout>
 
 ## Links the box opens
 
-When something inside the box opens a URL — `agentbox-ctl open`, or anything that goes through `xdg-open` / `$BROWSER` (an agent's OAuth sign-in, `gh`, `git web--browse`) — it opens where you are: in your own browser by default, or in the box's own desktop browser.
+When something in the box opens a URL (an agent's OAuth sign-in, `gh`, `agentbox-ctl open`), it opens in your own browser by default.
 
-Opening a link needs no approval: it is part of the safe host-action subset (`box.autoApproveSafeHostActions`, on by default), so the tab just appears. It is rate-limited instead of gated — 2 links per 30s and 10 per 10 minutes per box, and an identical link repeated within 30s is dropped — so a looping agent can't bury you in tabs. Past that budget the link arrives as an **Open link** card in the attach footer, `agentbox dashboard`, the hub UI, or the menu-bar app, and opens when you take it.
-
-The link opens on **your** machine, not on whatever machine the relay runs on. With a [remote hub](/docs/deployed-hub) the two are different computers, so the link is offered to whichever surface you're actually at; exactly one of them opens it, however many are watching. With nothing attached and the hub running locally, it just opens.
+Links open without approval, but each box is limited to 2 links per 30 seconds and 10 per 10 minutes. Past that, a link waits as an **Open link** card in the attach footer, the dashboard, the hub or the menu-bar app. The link opens on the machine you're at, even with a [remote hub](/docs/deployed-hub).
 
 ### Here or in the box
 
-A box with a desktop (VNC on, the default for Linux boxes, or a vz-macos / vz-omarchy screen) can open the link in its own browser instead, the one you see with `agentbox screen`. `box.openLinksIn` picks where a link goes when nobody chooses:
+A box with a desktop can open links in its own browser instead. `box.openLinksIn` picks where:
 
 | Value            | What happens                                                    |
 | ---------------- | --------------------------------------------------------------- |
@@ -50,49 +45,47 @@ A box with a desktop (VNC on, the default for Linux boxes, or a vz-macos / vz-om
 agentbox config set box.openLinksIn ask
 ```
 
-The setting is read when the link arrives, so it applies to running boxes at once. A box without a desktop always opens links on your machine. A card offers both choices whatever the setting: in the attach footer and the dashboard press `y` to open it here, `b` to open it in the box, `n` to dismiss it; `agentbox agent approve <id> --in-box` does the same from a script.
+It applies to running boxes at once. On a card, press `y` to open the link here, `b` to open it in the box, or `n` to dismiss it.
 
 ### Signing in from the box
 
-A CLI that logs in from inside the box (`claude`, `gcloud`, `gh` in web mode) waits for the provider's redirect on the box's own `localhost:<port>`. When that link opens on your machine, the hub listens on your `localhost:<port>` for the length of the sign-in and carries the callback into the box, so the login completes from your browser. The listener closes a few seconds after the callback, when the card is dismissed or sent to the box, or after 10 minutes.
+A CLI that signs in from the box (`claude`, `gcloud`, `gh`) waits for a redirect to the box's `localhost:<port>`. When the link opens on your machine, the hub passes that redirect back into the box, so the sign-in completes from your browser.
 
-This works for docker, hetzner, digitalocean and vz boxes with the hub on your machine. When it cannot (the port is already used on your machine, a remote hub, or a provider that cannot forward a port yet: daytona, e2b, vercel, remote-docker), the card says so: open the link in the box instead, which reaches the box's `localhost` directly.
+This works for docker, hetzner, digitalocean and vz boxes with the hub on your machine. Otherwise the card says so: open the link in the box instead.
 
 Set `box.autoApproveSafeHostActions=false` to be asked about every link (and every other host action).
 
 ## Playwright
 
-The Playwright runtime ships in the image; a project's own Playwright tests use the Chromium that project pins, which the project installs itself (`npx playwright install chromium`; on arm64 boxes `agent-browser`'s first launch does it and shares that same binary, so nothing version-mismatched is baked in). Add `--with-playwright` to also install the standalone Playwright CLI in the box:
+The Playwright runtime is in the box, and a project's own tests use the Chromium the project installs. Add `--with-playwright` to also install the standalone Playwright CLI:
 
 ```bash
 agentbox claude --with-playwright
 ```
 
-To make it the default, set the `browser.default` config key. See [configuration](/docs/configuration) for the browser-stack keys and precedence, and [CLI commands](/docs/cli) for all flags.
+To make it the default, set `browser.default`. See [configuration](/docs/configuration).
 
 ## Live screen
 
-Every box runs a noVNC desktop. `agentbox screen <box>` opens that viewer in your host browser, auto-unpausing paused boxes and starting stopped ones first. The per-box VNC password is embedded in the URL, so you land straight on the desktop.
+Every box runs a noVNC desktop. `agentbox screen <box>` opens it in your browser, waking the box first if needed. The password is in the URL, so you land on the desktop.
 
 ```bash
 agentbox screen mybox
 ```
 
-The desktop has a window manager, the AgentBox wallpaper (paper to every edge with the logo centred, whatever size the desktop is), and a small **icon dock** centred on the bottom edge. Everything on it is in the wallpaper's palette: the dock, the window titlebars, and the terminal, which opens light (ink on paper) with an ANSI palette to match. The dock carries: a Terminal button, a Browser button, and one icon per open window. Click an icon to raise that window, drag titlebars to move them, `Alt+Tab` to cycle; the browser runs undecorated (it is always maximized, and its tab strip already carries the title), so right-click its dock icon for the window menu. Nothing to enable — it's part of the desktop whenever VNC is on. The Browser button opens a browser of your own, separate from the agent's, so clicking it never navigates the page the agent is working on.
+The desktop has a dock at the bottom with a Terminal button, a Browser button and one icon per open window. The Browser button opens your own browser, separate from the agent's, so it never changes the page the agent is working on.
 
-A launch puts a small **progress window** on the desktop (on an arm64 box the first one also has to download its Chromium, so it is not instant) (and an entry in the dock) that counts the seconds and closes itself once the browser is up. A launch that fails leaves that window open with the error in it. The same window appears when `agentbox screen` or the hub opens a box's browser for you, so an empty desktop always tells you whether something is on its way.
+`agentbox url` opens the box's web app. `agentbox screen` opens the desktop.
 
-`screen` is distinct from [`agentbox url`](/docs/web-apps-and-tunnels): `url` opens the box's web _app_; `screen` opens the _desktop_ viewer. See [CLI commands](/docs/cli) for all flags (`--print`, `--loopback`, `--ttl`).
-
-Opt out at create time with `--no-vnc`:
+Turn the desktop off at create time with `--no-vnc`:
 
 ```bash
 agentbox create --no-vnc
 ```
 
 <Callout type="warn" title="HEADS UP">
-  `--no-vnc` disables the desktop for the box's whole lifetime — `agentbox screen` then refuses with
-  a "VNC is disabled" message. Recreate the box to re-enable it.
+  `--no-vnc` turns off the desktop for the box's whole lifetime. Recreate the box to turn it back
+  on.
 </Callout>
 
 {/* SCREENSHOT /screenshots/novnc-desktop.png — REPRO: agentbox screen <box> --print to get the noVNC URL (https://<box>.localhost/vnc.html?autoconnect=1&password=...), open it in a headless browser, wait for the canvas to connect, screenshot the ~1044x800 canvas, then wrap that capture in a fake browser chrome (browser-in-browser). Full recipe in apps/web/images.md → Phase A. */}
@@ -102,35 +95,25 @@ agentbox create --no-vnc
   caption="agentbox screen opens the box's desktop in your browser over noVNC, with the box's headed browser shown above the dock."
 />
 
-This works end-to-end on the cloud providers too ([daytona](/docs/daytona), [vercel](/docs/vercel), [hetzner](/docs/hetzner)): the same noVNC desktop, reached via the provider's preview URL. The desktop is reachable from every surface — the `(VNC)` link in `agentbox ls`, the tray's **Open VNC**, and the hub UI — not just `agentbox screen`.
-
-<Callout type="info">
-  On daytona, vercel and e2b the viewer URL is **minted per click** rather than stored: those
-  providers' signed preview URLs expire (an hour by default), so a URL printed into a box listing
-  would be dead by the time you clicked it. The hub mints a fresh one on demand (`GET /api/v1/boxes/
-  {id}/vnc`), which is why the box payload's `vncUrl` is `null` for them while `vncEnabled` is
-  `true`. Docker and hetzner boxes have a stable Portless URL and carry it directly.
-</Callout>
+The same desktop works on the cloud providers ([daytona](/docs/daytona), [vercel](/docs/vercel), [hetzner](/docs/hetzner)). You also reach it from the `(VNC)` link in `agentbox ls`, the tray's **Open VNC**, and the hub.
 
 ## Screen sharing
 
-`agentbox screen` does more than open the noVNC viewer. When the box has a web service that declares `expose:`, it also opens a headed browser _inside_ the box pointed at the box's own web app — so you land on the running app rather than an empty desktop.
-
-It's idempotent: if a browser session is already active (the agent is mid-task), `screen` leaves it untouched and never navigates the agent's page away.
+When the box has a web service with `expose:`, `agentbox screen` also opens a browser in the box pointed at your app. If the agent already has a browser session open, it leaves it alone.
 
 ```bash
 agentbox screen mybox          # noVNC viewer + opens the web app inside the box's desktop
 agentbox url mybox             # open the web app host-side
 ```
 
-The most useful part is one origin from both sides: the in-box browser loads the same URL the host uses, so Next.js `allowedDevOrigins`, OAuth, and CORS behave identically on both sides. This holds across engines and cloud providers (see [local-docker](/docs/local-docker) for the Portless vs OrbStack details).
+The browser in the box loads the same URL you use on your host, so OAuth and CORS behave the same on both sides. See [local-docker](/docs/local-docker).
 
-**From another device.** A box whose viewer lives on the hub machine's loopback (docker, hetzner and DigitalOcean forwards, [vz](/docs/vz#the-screen)) can still be opened from a phone or another computer through the hub web UI: when the request comes from another device, the hub serves the viewer itself under `/screen/<ticket>/`, sandboxed so the page never sees your hub sign-in. The ticket expires after 15 idle minutes and 12 hours at most. Cloud boxes with a public preview URL open directly, as before.
+From a phone or another computer, open the screen through the hub web UI.
 
-From [`agentbox dashboard`](/docs/background-and-parallel), the same two actions are chords on the selected box: `Ctrl-a s` (screen — noVNC viewer + in-box browser) and `Ctrl-a u` (url — web app host-side). They shell out to `agentbox screen` / `agentbox url`, inheriting the same Portless behavior.
+In [`agentbox dashboard`](/docs/background-and-parallel), `Ctrl-a s` runs `screen` and `Ctrl-a u` runs `url` on the selected box.
 
 <Callout title="TIP">
   Run `agentbox screen` while the agent is working and you'll see exactly what its browser sees.
 </Callout>
 
-The `expose:` service that makes the web app reachable is covered in [services-and-tasks](/docs/services-and-tasks).
+See [services-and-tasks](/docs/services-and-tasks) for the `expose:` service.

@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(extend)/mcp-servers.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # MCP servers
 
 Give the agent in every box your MCP servers, with each key only in the one process that needs it, or kept on the hub entirely

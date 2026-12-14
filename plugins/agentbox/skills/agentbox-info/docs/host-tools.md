@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(extend)/host-tools.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Host tools
 
 Let a box drive your host's CLIs — gh, terraform, aws, ntn, linear — without ever putting their credentials in the box

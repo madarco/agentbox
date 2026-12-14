@@ -4,77 +4,67 @@ description: Declare dev servers and setup steps in agentbox.yaml and let the su
 ---
 
 <Callout title="Two things called tasks">
-  The **setup tasks** on this page are commands the in-box supervisor runs — `pnpm install`, a
-  migration, a build. They are not the work items in [Workspaces &amp;
-  tasks](/docs/cli#workspaces--tasks), which are what you and a manager agent plan and assign to
-  boxes.
+  The setup tasks on this page are commands the box runs, like `pnpm install` or a migration. They aren't the work items in [Workspaces &amp; tasks](/docs/cli#workspaces--tasks), which you and a manager agent assign to boxes.
 </Callout>
 
-Every box ships with `agentbox-ctl`, a small supervisor that reads `/workspace/agentbox.yaml` and keeps your declared **services** alive while running your one-shot **tasks** to completion. It starts automatically on `agentbox create` and `agentbox start`, so your dev server and setup steps are up before the agent starts work. See [core concepts](/docs/core-concepts) for how the box and supervisor fit together.
+Every box runs `agentbox-ctl`, a small supervisor that reads `/workspace/agentbox.yaml`. It runs your one-shot **tasks** and keeps your **services** alive, so your dev server is up before the agent starts work. See [core concepts](/docs/core-concepts).
 
 ## agentbox.yaml
 
-The file lives at your project root and is read at `/workspace/agentbox.yaml` inside the box. Two top-level maps matter here: `services:` (long-running) and `tasks:` (one-shot).
+Put the file at your project root. It has two main maps, `tasks:` and `services:`:
 
 ```yaml
-# agentbox.yaml — at the project root
 tasks:
   install:
     command: pnpm install --frozen-lockfile
 services:
   web:
     command: pnpm dev
-    cwd: apps/web # relative to /workspace
-    needs: [install] # waits for the install task to finish
+    cwd: apps/web
+    needs: [install]
     ready_when:
       http: http://127.0.0.1:3000/health
 ```
 
-For the full set of service and task fields, see the [agentbox.yaml reference](/docs/agentbox-yaml).
+See the [agentbox.yaml reference](/docs/agentbox-yaml) for every field.
 
 ### Several repos in one box
 
-When `/workspace` holds several repos, the top `agentbox.yaml` can pull in each repo's own file instead of repeating it:
+When `/workspace` holds several repos, the top `agentbox.yaml` can include each repo's own file:
 
 ```yaml
-# agentbox.yaml — in the folder that holds api/ and web/
 include: [api/agentbox.yaml, web/agentbox.yaml]
 ```
 
-Each included file's units run from its own folder and are named after it: `dev` in `web/agentbox.yaml` becomes `web:dev`, and `needs: [api:migrate]` waits on a task of the api file. Two services of different files on one port, or both claiming the box web URL, stop the box from starting with an error that names both files. The full rules are in the [include reference](/docs/agentbox-yaml#include).
+Each included unit runs from its own folder and gets the folder's name as a prefix, so `dev` in `web/agentbox.yaml` becomes `web:dev`. See the [include reference](/docs/agentbox-yaml#include).
 
 <Callout title="TIP">
-  The setup wizard writes a starter `agentbox.yaml` for you on first create — see [teleport a
-  project](/docs/teleport-a-project). Hand-edit it afterward.
+  The setup wizard writes a starter `agentbox.yaml` on your first create. See [teleport a project](/docs/teleport-a-project).
 </Callout>
 
 ## Services vs tasks
 
-**Services** are long-running processes — dev servers, workers, databases. They get a restart policy, backoff, autostart, readiness probes, and `expose`.
+Services are long-running processes like dev servers, workers and databases. A crashed service restarts with backoff, and its output goes to `/var/log/agentbox/<service>.log`.
 
-**Tasks** are one-shot units that run to completion, intended to run _before_ dependent services via `needs:`. A task supports only `command`, `cwd`, `env`, and `needs`. The canonical task is a setup step like rebuilding `node_modules` inside the Linux box so host binaries don't leak in.
-
-Crashed services restart with exponential backoff, and per-service output is captured to `/var/log/agentbox/<service>.log`. A blocked unit sits in `waiting` and surfaces its `blockedOn` in `agentbox status`.
+Tasks run once to completion, usually before the services that need them. A task takes only `command`, `cwd`, `env` and `needs`.
 
 <Callout type="warn" title="HEADS UP">
-  `restart`, `autostart`, `backoff`, and `ready_when` belong on services only — putting them under a
-  task is a config error and fails validation.
+  `restart`, `autostart`, `backoff` and `ready_when` work on services only. Putting them on a task fails validation.
 </Callout>
 
 ## Readiness
 
-Gate dependents on a service being live with a `ready_when:` probe (`port`, `log_match`, or `http`) — see [agentbox.yaml](/docs/agentbox-yaml). A `needs:` dependent won't start until the service is `ready`, and readiness also gates the published web URL.
+Add a `ready_when:` probe (`port`, `log_match` or `http`) to a service. Units that need it wait until it's `ready`, and so does the box's web URL.
 
 <Callout title="TIP">
-  Slow first compile? Use `on_timeout: mark_unhealthy` (or raise `timeout_ms`) instead of letting
-  the probe kill and restart the service.
+  For a slow first compile, use `on_timeout: mark_unhealthy` or raise `timeout_ms`, so the probe doesn't restart the service.
 </Callout>
 
-The `expose:` key turns a ready service into the box's web URL — see [web apps & tunnels](/docs/web-apps-and-tunnels).
+Add `expose:` to a service to make it the box's web URL. See [web apps & tunnels](/docs/web-apps-and-tunnels).
 
 ## Dependencies
 
-`needs:` on any unit lists tasks or services that must reach their terminal-good state before this unit starts. That forms a **DAG**, and independent units launch in **parallel**. "Terminal-good state" means `done` for a task and `ready` for a service.
+`needs:` lists the units that must finish (a task) or be ready (a service) before this one starts. Independent units start in parallel.
 
 ```yaml
 tasks:
@@ -90,7 +80,7 @@ services:
       port: 5432
   web:
     command: pnpm dev
-    needs: [migrate, db] # waits for the migrate task AND the db service
+    needs: [migrate, db]
 ```
 
 {/* DIAGRAM /diagrams/services-and-tasks.png — nano-banana-pro, home-diagram style ref. Recipe + prompt in apps/web/images.md → Phase D. */}
@@ -100,22 +90,13 @@ services:
   caption="needs forms a DAG: install → migrate, db runs in parallel, and web waits on both."
 />
 
-<Callout type="warn" title="HEADS UP">
-  A `needs:` referencing a name that doesn't exist, or a dependency cycle, is rejected at config
-  load — `agentbox create` aborts before touching Docker.
-</Callout>
+An unknown name in `needs:` or a dependency cycle stops `agentbox create` before it starts the box.
 
 ## Seeding & stateful data
 
-Tasks must be **idempotent**, because they re-run more often than you'd expect:
+Tasks run again on every `start` and on every box made from a [checkpoint](/docs/checkpoints-and-pausing). Only `pause` and `unpause` skip them. So write tasks that are safe to repeat.
 
-- On `stop`/`start` the supervisor is relaunched from scratch, so it re-runs every task from `pending`.
-- On a new box from a [checkpoint](/docs/checkpoints-and-pausing) the tasks run again on the warm filesystem.
-- Only `pause`/`unpause` skips them — the daemon is frozen and thawed, not restarted.
-
-For deps, declare [`run_once: true`](/docs/agentbox-yaml#tasks) — the supervisor stores a command-hash marker on the box rootfs and skips warm boots automatically (no hand-written marker file).
-
-A **command-hash marker is the wrong guard for a containerized database's seed**, though. A [docker-in-docker](/docs/docker-in-docker) DB keeps its data in a per-box volume that checkpoints don't capture, so a box launched from a checkpoint has the marker but an empty DB — and the seed wrongly skips. Use the `run_once: { check }` form instead, gating on the **actual data**: the probe queries the DB for a sentinel row and the seed runs unless it exits 0. That's a no-op once data exists (warm `stop`/`start`) and correctly re-seeds an empty DB (fresh checkpoint box).
+For dependency installs, set `run_once: true` and the supervisor skips the task on warm boots. For a database seed in [docker-in-docker](/docs/docker-in-docker), check the data itself, because checkpoints don't capture the database volume:
 
 ```yaml
 tasks:
@@ -129,11 +110,11 @@ tasks:
           "SELECT EXISTS (SELECT 1 FROM users LIMIT 1)" 2>/dev/null | grep -q t
 ```
 
+The seed runs unless the check exits 0.
+
 ## Status & logs
 
-From the host, inspect and tail units with `agentbox status` and `agentbox logs`; inside the box, talk to the daemon directly with `agentbox-ctl` (`status`, `logs`, `restart`, `reload`, …). See [CLI commands](/docs/cli) for the full surface.
-
-`agentbox services <box>` lists the services with their live state (`services list <box> --json` prints the raw snapshot — services, tasks, ports — for scripting) and `agentbox services restart <box> [name]` restarts one service (or all when no name is given) — the same controls are on the [hub](/docs/hub) box-detail page and the [REST API](/docs/api) (`GET /boxes/{id}/services`, `POST /boxes/{id}/services/restart`).
+Check units with `agentbox status` and `agentbox logs`. Restart a service with `agentbox services restart <box> [name]`, or every service when you leave out the name.
 
 <ViaSwitch web />
 
@@ -160,35 +141,22 @@ install  done
 
 <ViaWeb>
 
-On the box's page, the **Services** card shows each service's live state. Click a service's restart button to restart it, or **Restart all** for every service.
+The **Services** card on the box's page shows each service's state. Restart one service, or click **Restart all**.
 
 <Figure src="/screenshots/app/hub-box-services.webp" alt="The Services card of a box page" caption="The Services card on a box's page" />
 
 </ViaWeb>
 
-The supervisor also posts `service-state` / `task-state` events to the host relay on transitions; see [background & parallel](/docs/background-and-parallel) for how those surface.
-
 <Callout title="TIP">
-  After editing `agentbox.yaml` in a running box, `agentbox-ctl reload` applies the diff in place —
-  no `stop`/`start`, no box restart. This is also how a freshly-added `expose:` web service goes
-  live.
+  After you edit `agentbox.yaml` in a running box, run `agentbox-ctl reload` to apply the change without restarting the box.
 </Callout>
 
 ## Units an agent brings with it
 
-Most units come from your `agentbox.yaml`. An agent can also contribute its own — a **service agent** is a tool the box runs as a daemon rather than a TUI you attach to, and it declares the service (and any one-shot setup tasks) that run it. Those units arrive from the host when the box asks for the agent catalog, and the supervisor folds them in through the same reload diff as an edit to your file, so a box booted from an older snapshot still runs an agent that did not exist when the snapshot was baked.
+A service agent, a tool the box runs as a daemon rather than a TUI, adds its own service and setup tasks. If your `agentbox.yaml` has a unit with the same name, yours wins, which is how you override the agent's command or env. Only one unit can `expose:` the web port. If yours already does, the agent's is dropped with a warning.
 
-Two rules make that predictable:
-
-- **Your file wins.** A service or task in `agentbox.yaml` with the same name as one the agent contributes replaces it. That is the supported way to override an agent's unit — change its command, its env, or its readiness probe — and the daemon logs which unit it dropped.
-- **Only one unit may `expose:`.** If your file already publishes the box's web port, the agent's `expose:` is dropped with a warning rather than silently taking it over. Remove one of the two.
-
-A service agent may also own a **layered config**: it names a top-level `agentbox.yaml` key as its overlay, and `agentbox-ctl agent render <agent>` pushes that overlay into the tool's own config file through the tool's own patch command. Only the keys whose overlay value changed since the last render are sent, so anything you edited by hand inside the box survives — and removing a key from the overlay restores the tool's own default rather than freezing the last value AgentBox wrote. Never put a real secret in the overlay; carry it into the box with a [`carry:`](/docs/agentbox-yaml) entry and reference it by name (the render warns when a value looks like a literal token).
+Never put a real secret in an agent's config overlay. Bring it in with [`carry:`](/docs/agentbox-yaml) and refer to it by name.
 
 ## Schema & editor support
 
-A JSON Schema ships with `@agentbox/ctl`. Add the `yaml-language-server` modeline to the top of `agentbox.yaml` and any YAML-LSP editor gives you key completion, hover docs, and inline error squiggles. See [agentbox.yaml](/docs/agentbox-yaml) for the modeline and `agentbox-ctl validate` details.
-
-The schema does not know an agent's overlay key — which key that is lives in the host's agent catalog, not in the schema — so an editor flags it as unknown. The supervisor accepts it and warns only when no agent claimed it.
-
-For the full file reference (including `carry:`, `ide:`, and `defaults:`), see [agentbox.yaml](/docs/agentbox-yaml). The `defaults:` block ties into [layered configuration](/docs/configuration), and the [CLI reference](/docs/cli) lists every `agentbox status` and `agentbox logs` flag.
+A JSON Schema ships with `@agentbox/ctl`. Add the `yaml-language-server` modeline to the top of `agentbox.yaml` to get completion and inline errors in your editor. See [agentbox.yaml](/docs/agentbox-yaml) for the modeline and for `carry:`, `ide:` and `defaults:`.

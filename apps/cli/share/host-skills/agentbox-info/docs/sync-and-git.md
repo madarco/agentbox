@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(work)/sync-and-git.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Sync & git push
 
 Get untracked work back to the host and reach remotes through the host relay with explicit approval

@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/daytona.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Daytona
 
 Run your agents in a managed Daytona cloud sandbox seeded from your host repo

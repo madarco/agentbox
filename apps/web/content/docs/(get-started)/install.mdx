@@ -1,6 +1,6 @@
 ---
 title: Full install guide
-description: Spin up your first isolated agent box and launch Claude Code inside it — from a single terminal command. This guide takes about three minutes end to end.
+description: Install AgentBox, start your first isolated box and launch Claude Code in it. It takes about three minutes.
 ---
 
 <Figure
@@ -14,21 +14,19 @@ description: Spin up your first isolated agent box and launch Claude Code inside
 
 ## Before you begin
 
-AgentBox runs your agents inside dedicated, isolated VMs — local or in the cloud.
-Before the quickstart, make sure you have the runtime in place. Everything here uses
-the **local Docker** provider, which needs no account.
+AgentBox runs your agents in isolated machines, on your computer or in the cloud. This guide uses the local Docker provider, which needs no account. You need:
 
-- **Docker** — Desktop or OrbStack, running.
-- **Node** `>=22.12` on your `PATH`. On an older Node, `agentbox` stops with a message saying which version to install.
-- **MacOS** or **Linux**
-- An agent CLI — e.g. `claude`, `codex`, `opencode` or `pi`.
-- (Optional) an account for Vercel, Hetzner, DigitalOcean or Daytona.
+- **Docker**: Docker Desktop or OrbStack, running
+- **Node** `>=22.12` on your `PATH`. On an older Node, `agentbox` stops and says which version to install
+- **macOS** or **Linux**
+- An agent CLI, such as `claude`, `codex`, `opencode` or `pi`
+- Optional: an account with Vercel, Hetzner, DigitalOcean or Daytona
 
-NB: Agentbox will open a link for OAuth and acquire the tokens for your AI subscription and for cloud providers API keys.
+AgentBox opens a link to sign in to your AI subscription and to get cloud provider API keys.
 
 <Callout title="NOTE">
-  The first run builds the `agentbox/box:dev` image (~1&nbsp;GB). It's a one-time download. On cloud
-  boxes it will create a base snapshot directly online.
+  The first run builds the `agentbox/box:dev` image (~1&nbsp;GB), once. On a cloud provider it
+  builds a base snapshot online instead.
 </Callout>
 
 ## Install the CLI
@@ -37,41 +35,35 @@ NB: Agentbox will open a link for OAuth and acquire the tokens for your AI subsc
 
 <ViaApp>
 
-Download [AgentBox.dmg](https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg),
-drag AgentBox to Applications and open it. The setup wizard starts with a system check.
+Download [AgentBox.dmg](https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg), drag AgentBox to Applications and open it. The setup wizard starts with a system check.
 
 <Figure
   src="/screenshots/firstrun/app-welcome-clean.webp"
   caption="The setup wizard on a new Mac. Node.js is the one thing it cannot install for you."
 />
 
-If Node.js is missing, install it from [nodejs.org](https://nodejs.org) and come back.
-The wizard checks again on its own, then offers to install the CLI.
+If Node.js is missing, install it from [nodejs.org](https://nodejs.org) and come back. The wizard checks again on its own, then offers to install the CLI.
 
 <Figure
   src="/screenshots/firstrun/app-cli-install.webp"
   caption="With Node.js in place, Install puts the AgentBox CLI on your PATH."
 />
 
-Click **Install**. With Node.js from the nodejs.org installer, the global npm folder
-belongs to root, so the wizard shows **needs admin rights**. Click **Open Terminal**
-and enter your password there to finish.
+Click **Install**. With Node.js from the nodejs.org installer, root owns the global npm folder, so the wizard shows **needs admin rights**. Click **Open Terminal** and enter your password there.
 
 <Figure
   src="/screenshots/firstrun/app-cli-admin.webp"
   caption="The CLI install needs your password, so the wizard hands it to Terminal."
 />
 
-The rest of the check is optional. Docker is only needed for local boxes, and
-Portless gives each box a `https://<box>.localhost` URL. Click **Get started**.
+The rest of the check is optional. Docker is only for local boxes, and Portless gives each box a `https://<box>.localhost` URL. Click **Get started**.
 
 <Figure
   src="/screenshots/firstrun/app-system-check.webp"
   caption="The full system check. A warning is something you can add later."
 />
 
-Pick where boxes run. A cloud provider asks for its API token once and keeps it on
-this Mac. The base image builds in the background while you finish setup.
+Pick where boxes run. A cloud provider asks for its API token once and keeps it on this Mac. The base image builds in the background while you finish setup.
 
 <Figure
   src="/screenshots/firstrun/app-provider.webp"
@@ -82,36 +74,21 @@ this Mac. The base image builds in the background while you finish setup.
 
 <ViaCli>
 
-Install AgentBox globally and run the one-time setup. The setup step wires up
-`portless` so box web apps share the same URL inside the box and on your host.
+Install AgentBox globally and run the one-time setup:
 
 ```bash
-# install globally, then run one-time setup
 npm -g i @madarco/agentbox && agentbox install
 ```
 
-On a Mac you can also start from the [menu-bar app](https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg):
-its setup wizard installs the CLI for you. You only need Node.js.
-
-You can also ask your coding agent to do it. Paste this into Claude Code, Codex
-or another agent:
+You can also ask your coding agent to do it. Paste this into Claude Code, Codex or another agent:
 
 ```text
 Read https://agent-box.sh/SKILL.md and install AgentBox
 ```
 
-The agent reads [SKILL.md](https://agent-box.sh/SKILL.md), checks Docker and
-Node, then installs the CLI, the menu-bar app on a Mac and the box image. It
-skips the `agentbox install` wizard, which needs a terminal: the first box you
-start from your terminal asks its few remaining questions.
+The agent installs the CLI, the menu-bar app on a Mac, and the box image. The `agentbox install` questions need a terminal, so the first box you start from a terminal asks them.
 
-During `agentbox install` you'll be prompted to log in to any cloud providers you
-want to use (Vercel, Hetzner, DigitalOcean, Daytona, E2B) — this is **not** needed for the
-default local Docker provider. You'll then be asked to build the base image for
-each selected provider (e.g. the local Ubuntu Docker image, the Vercel base
-sandbox, the E2B template, etc.) so the first box starts fast, and finally whether
-to make that provider the **default for new boxes** — say yes and a plain
-`agentbox claude` goes there, with no `--provider` flag or provider prefix.
+`agentbox install` asks which cloud providers to sign in to. Local Docker needs no sign-in. It then builds the base image for each provider you picked, so the first box starts fast. Last, it asks whether to make that provider the default for new boxes. Say yes and a plain `agentbox claude` runs there.
 
 <Figure
   src="/screenshots/firstrun/cli-first-run.webp"
@@ -132,45 +109,26 @@ to make that provider the **default for new boxes** — say yes and a plain
 
 ### Node version managers (nvm, fnm, volta, asdf)
 
-`npm -g` installs AgentBox under the Node that is active at the time. A project
-that pins another Node version (an `.nvmrc`, say) puts that version first on
-`PATH`, and that version may not have AgentBox. To keep `agentbox` working
-everywhere, AgentBox writes a small launcher at `~/.agentbox/bin/agentbox`. The
-launcher runs the install and the Node you installed it with, whatever `node` is
-active.
+`npm -g` installs AgentBox under the active Node. A project that pins another Node version (an `.nvmrc`, say) may not have AgentBox on its `PATH`. To keep `agentbox` working everywhere, AgentBox writes a launcher at `~/.agentbox/bin/agentbox` that runs with the Node you installed it with.
 
-`agentbox install` offers to add one line to your shell startup file (`~/.zshenv`
-for zsh, `~/.bashrc` or your existing login file for bash on macOS, `config.fish`
-for fish), marked `# added by agentbox`:
+`agentbox install` offers to add this line to your shell startup file:
 
 ```bash
 export PATH="$PATH:$HOME/.agentbox/bin" # added by agentbox
 ```
 
-The folder goes at the **end** of `PATH`. When the active Node has its own
-`agentbox`, that one runs (and the launcher switches to it). When it doesn't, the
-launcher runs instead. If you say no, AgentBox prints the line so you can add it
-yourself. With `-y` the line is added for you.
-
-`agentbox self-update` updates the install the launcher points at. If you later
-uninstall that Node version, the launcher falls back to another `agentbox` on
-your `PATH` and warns you. Reinstall with `npm -g i @madarco/agentbox` under the
-Node you want, and the launcher switches to it on the next run. With Volta,
-AgentBox writes no launcher: Volta already pins each global package to its own
-Node.
+If you say no, it prints the line so you can add it yourself. With Volta, AgentBox writes no launcher: Volta already pins each global package to its own Node.
 
 <Callout title="NOTE">
-  You can run `agentbox install` again at any time to add more providers — each run only logs in and
-  builds the base image for the providers you pick.
+  Run `agentbox install` again at any time to add more providers. Each run only signs in and builds
+  the base image for the providers you pick.
 </Callout>
 
 ## Launch your first box
 
 <ViaApp>
 
-The last step of the wizard starts your first box. Try the demo project, or choose one of
-your own folders, then click **Start Manager**. It opens your agent with a first prompt
-that asks for parallel boxes.
+The last step of the wizard starts your first box. Try the demo project or choose one of your own folders, then click **Start Manager**. It opens your agent with a first prompt that asks for parallel boxes.
 
 <Figure
   src="/screenshots/firstrun/app-project.webp"
@@ -188,8 +146,7 @@ Every box then shows in the menu bar, with its status and the usage of the subsc
 
 <ViaCli>
 
-One command teleports your current project into a fresh box and attaches an agent
-session. Run it from inside your project directory:
+Run this from your project folder. It copies the project into a fresh box and attaches an agent session:
 
 ```console
 $ agentbox claude
@@ -197,47 +154,22 @@ $ agentbox claude
 ↳ teleporting ./my-app → /workspace
 ↳ injecting ~/.claude credentials & sessions
 ✓ box 1 ready in 0.8s · claude code attached
-
-╭─ Claude Code v2.1.161 ───────────────────────────────────╮
-│                                                          │
-│                   Welcome back, User!                    │
-│                                                          │
-│                        ▐▛███▜▌                           │
-│                       ▝▜█████▛▘                          │
-│                         ▘▘ ▝▝                            │
-│                                                          │
-│        Opus 4.8 (1M context) · Claude Max ·              │
-│        user@example.com's Organization                   │
-│        ~/workspace                                       │
-│                                                          │
-╰──────────────────────────────────────────────────────────╯
 ```
 
-The first time you launch a box in a project, you'll be asked to complete the
-setup wizard. It creates an `agentbox.yaml` file describing how to install and run
-your project, and captures a snapshot of the box with all your project's
-dependencies already installed — so the next box boots fast. You can optionally
-commit `agentbox.yaml` to your repo to share it with your team, or simply ask the
-agent to download it into your local machine.
+The first box in a project runs a setup wizard. It writes an `agentbox.yaml` that says how to install and run your project, then snapshots the box with the dependencies installed, so the next box starts fast. Commit `agentbox.yaml` to share it with your team.
 
-That's it — you're now inside an isolated box with your files mounted two-way at
-`/workspace` and Claude Code running in a detachable tmux session. Detach any time
-with `Ctrl+b d`; the agent keeps working.
+You're now in an isolated box with your files at `/workspace` and Claude Code running in a detachable tmux session. Detach with `Ctrl+a d`. The agent keeps working.
 
-On Cloud boxes, the workspace is synced with the box but the git credentials are kept
-on your computer, and each write operation needs to be authorized from the footer.
+On cloud boxes, your git credentials stay on your computer, and you approve each git write from the footer.
 
-To use a cloud provider, run `agentbox install` and select the desired provider, then
-prefix the command with the provider name — for example:
+To use a cloud provider, set it up with `agentbox install`, then prefix the command with its name:
 
 ```bash
 agentbox hetzner claude
 agentbox vercel codex
 ```
 
-The prefix is only needed when the provider isn't your default. If you said yes to
-"make it the default for new boxes" during `agentbox install`, plain `agentbox claude`
-already goes there — see [`box.provider`](/docs/configuration#provider).
+You don't need the prefix for your default provider. See [`box.provider`](/docs/configuration#provider).
 
 <Figure
   src="/screenshots/firstrun/cli-box-ready.webp"
@@ -248,43 +180,36 @@ already goes there — see [`box.provider`](/docs/configuration#provider).
 
 ### Watch it work
 
-Detach with `Ctrl+b` followed by `d` in rapid succession. Then you can reattach
-with `agentbox attach 1`, where `1` is the number assigned in sequence to
-every box in the same project.
+Detach with `Ctrl+a d`, then reattach with `agentbox attach 1`. The number is the box's place in the project.
 
-You can attach to any running Claude / Codex / OpenCode session, and also open the box's live screen to follow the agent's browser and IDE in real time.
-
-The viewer streams the box's full desktop over noVNC.
+You can attach to any running agent session, or open the box's live screen to watch the agent's browser and IDE. The viewer streams the box's desktop over noVNC.
 
 ## Useful commands
 
-A handful of commands cover most day-to-day work. Run `agentbox --help` for the full
-list.
+These cover most day-to-day work. Run `agentbox --help` for the full list.
 
-| Keys       | What it does                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `Ctrl+a d` | Detach from the box                                                    |
-| `Ctrl+v`   | Paste an image or screenshot, even on cloud boxes                      |
-| `Ctrl+a u` | Open the web preview in your computer browser with a transparent proxy |
-| `Ctrl+a s` | Open a screen sharing of the box browser shared with your agent        |
-| `Ctrl+a c` | Attach to the VSCode server running inside the box                     |
-| `Ctrl+a t` | Open a fresh shell in the same box, in a new tab                       |
-| `Ctrl+a k` | Destroy the box (asks to confirm)                                      |
+| Keys       | What it does                                      |
+| ---------- | ------------------------------------------------- |
+| `Ctrl+a d` | Detach from the box                               |
+| `Ctrl+v`   | Paste an image or screenshot, even on cloud boxes |
+| `Ctrl+a u` | Open the box's web app in your browser            |
+| `Ctrl+a s` | Open the box's screen, with the agent's browser   |
+| `Ctrl+a c` | Attach to the VS Code server running in the box   |
+| `Ctrl+a t` | Open a fresh shell in the same box, in a new tab  |
+| `Ctrl+a k` | Destroy the box (asks to confirm)                 |
 
-| Command                            | What it does                                                                     |
-| ---------------------------------- | -------------------------------------------------------------------------------- |
-| `agentbox list`                    | List every box in the current project with its agent's live state.               |
-| `agentbox attach 1`                | Reattach to the running agent session on box 1 (claude / codex / opencode / pi). |
-| `agentbox shell 1`                 | Open an interactive bash shell inside the box.                                   |
-| `agentbox url`                     | Open the box's web app URL in your browser.                                      |
-| `agentbox pause 1`                 | Freeze the box to save resources — resumes sub-second.                           |
-| `agentbox destroy <N or box name>` | Tear down the box and discard its upper volume.                                  |
+| Command                            | What it does                                                |
+| ---------------------------------- | ----------------------------------------------------------- |
+| `agentbox list`                    | List the project's boxes and their agents' state            |
+| `agentbox attach 1`                | Reattach to the agent session on box 1                      |
+| `agentbox shell 1`                 | Open a bash shell in the box                                |
+| `agentbox url`                     | Open the box's web app in your browser                      |
+| `agentbox pause 1`                 | Freeze the box to save resources. Resumes in under a second |
+| `agentbox destroy <N or box name>` | Delete the box and its filesystem                           |
 
-Want to run the same agent on a cloud provider instead? Prefix the command with the
-provider name — for example `agentbox hetzner claude`. See [Hetzner](/docs/hetzner)
-to get set up.
+To run on a cloud provider instead, prefix the command with its name, such as `agentbox hetzner claude`. See [Hetzner](/docs/hetzner) to set it up.
 
 <Callout type="warn" title="HEADS UP">
-  Git credentials never leave the host. When the agent pushes to a remote, AgentBox forwards an
-  explicit **permission request** back to your machine before anything goes out.
+  Git credentials never leave your computer. When the agent pushes to a remote, AgentBox asks for
+  your approval on your machine before anything goes out.
 </Callout>

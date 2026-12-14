@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(extend)/skills.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # AgentBox Skills
 
 AgentBox installs Claude Code skills so the agent can drive boxes for you — fork a session, operate the CLI, and configure a box from the inside

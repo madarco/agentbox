@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(work)/services-and-tasks.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Services & tasks
 
 Declare dev servers and setup steps in agentbox.yaml and let the supervisor run them

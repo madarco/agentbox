@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(integrations)/integrations-iterm2.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # iTerm2
 
 How AgentBox places attached agent sessions in iTerm2 on macOS — splits, tabs, windows, and the Ctrl+a chords

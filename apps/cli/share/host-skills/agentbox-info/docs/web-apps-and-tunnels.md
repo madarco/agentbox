@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(work)/web-apps-and-tunnels.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Web apps & tunnels
 
 Expose a box web app at the same URL inside the box and on your host

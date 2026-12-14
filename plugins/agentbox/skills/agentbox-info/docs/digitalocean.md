@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/digitalocean.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # DigitalOcean
 
 Run your agents on a DigitalOcean Droplet with full root and Docker-in-Docker

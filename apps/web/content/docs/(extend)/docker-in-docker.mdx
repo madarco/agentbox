@@ -1,67 +1,51 @@
 ---
 title: Docker-in-Docker
-description: Run containers inside a box — storage drivers, caching, and cloud parity
+description: Run containers inside a box, cache their layers, and use Docker on cloud providers
 ---
 
-Every AgentBox box ships its own `dockerd`, so an agent can `docker build`, `docker run`, and bring up Compose stacks without ever seeing your host's Docker daemon. The inner daemon lives in the box's own mount + network namespaces, so anything it spawns is contained — the same isolation guarantee described in [core-concepts](/docs/core-concepts).
+Every box has its own Docker daemon, so an agent can `docker build`, `docker run` and start Compose stacks without seeing your host's Docker. Anything it starts stays inside the box. See [core-concepts](/docs/core-concepts).
 
 ## Running Docker inside a box
 
-Docker-in-Docker is on by default — no flag needed. The box images bake the docker engine plus the **Compose v2** and **buildx** CLI plugins, so `docker compose` and BuildKit `docker build` work out of the box, and an in-box `dockerd` is launched automatically (`agentbox-dockerd-start`). It is relaunched on `agentbox start`, since `dockerd` dies with the container.
-
-`dockerd` is brought up **and awaited ready before the supervisor starts your services**, on both create and restart. That ordering means a `docker run` / `docker compose` declared as a [service](/docs/services-and-tasks) in `agentbox.yaml` is safe — it never races a not-yet-ready `/var/run/docker.sock`. (`examples/express-ready` ships a `postgres` service that relies on exactly this.)
-
-The in-container `vscode` user is in the `docker` group, so the agent runs `docker` with no `sudo`.
-
-Inner containers can run as any user, including images whose `USER` is non-root (for example `sosedoff/pgweb` or `redis/redisinsight`). On the docker and remote-docker providers, a box created by an older AgentBox release lacks the `SYS_PTRACE` capability this needs, and such images fail with `bind-mount /proc/<pid>/ns/net ...: permission denied`. Recreate the box (or restore a checkpoint into a new one) to pick up the fix; `stop`/`start` keeps the old capabilities.
+Docker-in-Docker is on by default. The box includes Docker with Compose v2 and buildx, and its daemon starts with the box, before your [services](/docs/services-and-tasks). So a `docker compose` service in `agentbox.yaml` never starts before Docker is ready. The agent runs `docker` without `sudo`.
 
 ```bash
 agentbox shell mybox -- docker run --rm hello-world
 agentbox shell mybox -- bash -lc 'cd /workspace && docker compose up -d'
 ```
 
-The inner daemon never touches your host Docker daemon. Use [`agentbox shell`](/docs/access-your-box) to drive it, let an [agent](/docs/run-an-agent) use it directly, or prefer the supervisor for long-lived processes — see [services-and-tasks](/docs/services-and-tasks) for Compose vs the supervisor.
+If a non-root image fails with `bind-mount /proc/<pid>/ns/net ...: permission denied`, the box comes from an older AgentBox release. Recreate it; `stop`/`start` isn't enough.
 
 <Callout title="WHY">
   AgentBox never runs the outer container with `--privileged`. It grants only the capabilities DinD
-  needs (`SYS_ADMIN`, `NET_ADMIN`, `SYS_PTRACE`, `/dev/fuse`, unconfined seccomp/AppArmor, a private
-  cgroup namespace), which is exactly why the same setup works on cloud providers that reject
-  privileged containers.
+  needs, which is why the same setup works on cloud providers that reject privileged containers.
 </Callout>
 
 ## Storage driver
 
-The storage driver is chosen automatically at runtime, not pinned in the image: the box prefers kernel-native `overlay2` and falls back to `fuse-overlayfs` only when the kernel can't support it. You don't configure anything.
+AgentBox picks the storage driver for you: `overlay2` when the kernel supports it, `fuse-overlayfs` otherwise. There's nothing to configure.
 
 ```bash
 agentbox shell mybox -- docker info --format '{{.Driver}}'
 ```
 
-That prints `overlay2` on most hosts, but the result is host-dependent.
-
 <Callout type="warn" title="HEADS UP">
-  Don't try to force `fuse-overlayfs` — it's broken on recent kernels (notably Docker Desktop's 6.x
-  linuxkit kernel), where inner `docker run` fails at `execve()`. AgentBox auto-selects `overlay2`
-  whenever the kernel supports it for exactly this reason. The host engine matters here — see
-  [local-docker](/docs/local-docker).
+  Don't force `fuse-overlayfs`. It's broken on recent kernels, including Docker Desktop's, where an
+  inner `docker run` fails. See [local-docker](/docs/local-docker).
 </Callout>
 
 ## Shared build cache
 
-By default the data root `/var/lib/docker` is a per-box named volume, `agentbox-docker-<id>`, wiped on `agentbox destroy` — a clean slate per box.
+By default, each box keeps its Docker data in its own volume, deleted on `agentbox destroy`.
 
 <Callout type="warn" title="HEADS UP">
-  This volume is **not** captured by [checkpoints](/docs/checkpoints-and-pausing). A checkpoint is a
-  `docker commit` of the writable layer (`/workspace` + system); the inner `dockerd`'s storage lives
-  outside it. So a database or cache you run as a **container** starts **empty on every new box**
-  created from a checkpoint — even though `/workspace` and any marker files were restored. It *does*
-  survive `stop`/`start` (same volume), but not a fresh box. Gate migrate/seed tasks on the actual
-  data (query the DB for a sentinel row), not on a filesystem marker — see [services &
-  tasks](/docs/services-and-tasks). To persist the data itself, run the DB as a native process with
-  its data dir on the box filesystem, or bind a `/workspace` path in as the container's data volume.
+  [Checkpoints](/docs/checkpoints-and-pausing) don't include that volume. A database you run as a
+  container starts empty in every new box made from a checkpoint, though it survives `stop`/`start`.
+  Check for real data before you skip a seed task, not for a marker file. To keep the data, run the
+  database as a native process, or mount a `/workspace` path as its data volume.
 </Callout>
 
-To make pulled image layers and build cache persist across boxes, opt into the shared cache. This swaps to the shared `agentbox-docker-cache` volume, which is preserved on `destroy` and allowlisted in `prune --all`.
+To keep image layers and build cache across boxes, use the shared cache. It survives `destroy`.
 
 ```bash
 agentbox create --shared-docker-cache   # uses agentbox-docker-cache volume
@@ -69,37 +53,34 @@ agentbox create --shared-docker-cache   # uses agentbox-docker-cache volume
 agentbox config set box.dockerCacheShared true --global
 ```
 
-`box.dockerCacheShared` works in any config layer — see [configuration](/docs/configuration) for precedence and [CLI commands](/docs/cli) for all flags.
-
 <Callout type="warn" title="HEADS UP">
-  The shared cache is mutually exclusive at runtime: only one box can mount `agentbox-docker-cache`
-  at a time. It's great for serial workflows but will conflict if you run boxes in
+  Only one box at a time can use the shared cache. It suits boxes you run one after another, not in
   [parallel](/docs/background-and-parallel).
 </Callout>
 
 ## Cloud parity & limits
 
-[Daytona](/docs/daytona), [Hetzner](/docs/hetzner), [Vercel](/docs/vercel), and [E2B](/docs/e2b) get the same DinD setup as the default docker provider — `dockerd` is auto-launched with no opt-in, the Compose v2 + buildx plugins are baked in, and the data root lives on the sandbox/VPS filesystem (wiped with the box on `destroy`). On Vercel and E2B the docker engine is baked into the prepare snapshot/template and pulled images carry over across pause/resume.
+[Daytona](/docs/daytona), [Hetzner](/docs/hetzner), [Vercel](/docs/vercel) and [E2B](/docs/e2b) run Docker the same way, started with the box, with Compose and buildx. The Docker data is deleted with the box.
 
 <Callout type="warn" title="EXISTING CLOUD BASES">
-The compose + buildx plugins land in the base at bake time. If you prepared a hetzner/vercel/e2b base before they were added, re-run `agentbox prepare --provider <name>` to pick them up (docker-provider boxes get them with the next image pull/build automatically).
+If you baked a hetzner, vercel or e2b base before Compose and buildx were added, run `agentbox prepare --provider <name>` again.
 </Callout>
 
-| Provider         | DinD                                                                    |
-| ---------------- | ----------------------------------------------------------------------- |
-| docker (default) | Yes — per-box volume; `--shared-docker-cache` available                 |
-| daytona          | Yes — auto-launched; no shared-cache option                             |
-| hetzner          | Yes — runs inside the VPS, baked into the prepare snapshot              |
-| vercel           | Yes — baked into the prepare snapshot; auto-launched on create/resume   |
-| e2b              | Yes — baked into the prepare template; auto-launched on create/resume   |
-| vz, vz-omarchy   | Yes — a Linux kernel per box; baked into the base, started with the box |
-| vz-macos         | No — a macOS guest gets no nested virtualization                        |
+| Provider         | DinD                                            |
+| ---------------- | ----------------------------------------------- |
+| docker (default) | Yes, with `--shared-docker-cache` available     |
+| daytona          | Yes                                             |
+| hetzner          | Yes                                             |
+| vercel           | Yes, and pulled images survive pause/resume     |
+| e2b              | Yes, and pulled images survive pause/resume     |
+| vz, vz-omarchy   | Yes                                             |
+| vz-macos         | No, a macOS guest gets no nested virtualization |
 
 ```bash
 agentbox shell <cloud-box> -- docker info
 ```
 
 <Callout title="NOTE">
-  `--shared-docker-cache` is a docker-provider feature only. Every other provider (daytona, hetzner,
-  vercel, e2b) still gets a working in-box `docker` — just without the shared-cache volume.
+  `--shared-docker-cache` is a docker-provider feature only. Every other provider still gets a
+  working in-box `docker`, without the shared cache.
 </Callout>

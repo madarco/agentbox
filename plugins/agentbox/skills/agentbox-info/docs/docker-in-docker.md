@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(extend)/docker-in-docker.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Docker-in-Docker
 
 Run containers inside a box — storage drivers, caching, and cloud parity

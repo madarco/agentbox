@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/(community)/islo.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # islo
 
 Run your agents on islo.dev microVMs — a community AgentBox provider plugin with pause/resume, public preview URLs, and fast async exec

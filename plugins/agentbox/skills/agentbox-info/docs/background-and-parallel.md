@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(scale)/background-and-parallel.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Orchestration & queue boxes
 
 Run many boxes at once, queue background runs with -i, and drive a fleet of agents programmatically

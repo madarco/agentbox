@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(reference)/nightly.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Nightly channel
 
 Run pre-release AgentBox builds to help test features before they ship. One command opts in, one opts out, and you keep getting stable releases automatically.

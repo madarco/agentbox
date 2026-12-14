@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(work)/checkpoints-and-pausing.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Checkpoints & pausing
 
 Freeze a live box for sub-second context switches, and capture warm state new boxes can start from

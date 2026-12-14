@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(work)/teleport-a-project.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Teleport a project
 
 How agentbox create copies your project into an isolated box, and how the setup wizard configures it for you

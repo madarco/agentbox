@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(providers)/hetzner.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Hetzner
 
 Run your agents on a real, inexpensive Hetzner VPS with full root and Docker-in-Docker

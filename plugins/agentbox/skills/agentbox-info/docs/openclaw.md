@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(extend)/openclaw.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # OpenClaw
 
 Run the OpenClaw gateway as a hosted service in its own box — one box per tenant, its own identity, its config under version control

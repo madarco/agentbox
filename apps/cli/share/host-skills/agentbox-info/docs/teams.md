@@ -1,5 +1,3 @@
-<!-- Generated from apps/web/content/docs/(scale)/teams.mdx by scripts/gen-skill-docs.mjs. Do not edit by hand. -->
-
 # Work as a team on one hub
 
 Invite colleagues to your control box, give each person their own computers, subscriptions and git identity, and hand boxes and tasks between people.
