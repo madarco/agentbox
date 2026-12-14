@@ -19,7 +19,7 @@
 <h3 align="center"><a href="https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg"><ins>Download for macOS</ins></a> &nbsp;·&nbsp; <a href="#install"><ins>Install the CLI</ins></a> &nbsp;·&nbsp; <a href="https://agent-box.sh/docs"><ins>Read the docs →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/readme/hero.jpg" alt="The AgentBox hub in a browser, with six agents working across four projects, and the AgentBox menu opened from the macOS menu bar, listing boxes by project" width="960" />
+  <img src="docs/readme/hero.jpg" alt="From local sandboxes to software factory, centered around you, the developer. Tags for open source, self-hosted, local macOS VMs, the agents and the providers, above the AgentBox hub in a browser with six agents working, and the AgentBox menu opened from the macOS menu bar" width="960" />
 </p>
 
 ## Features
@@ -36,7 +36,7 @@ Open a box in Claude, Codex, VS Code or any program you use. Attach to the agent
 
 </td>
 <td width="50%">
-  <a href="https://agent-box.sh/docs/access-your-box"><img src="docs/readme/features/tray.jpg" alt="The AgentBox menu in the macOS menu bar: boxes grouped by project, each with its agent's state, plus subscriptions and environment sync" width="100%" /></a>
+  <a href="https://agent-box.sh/docs/access-your-box"><img src="docs/readme/features/desktop.jpg" alt="A Mac desktop with VS Code open on a box over SSH, the AgentBox menu open from the menu bar, and a switcher for Claude, Codex, VS Code and Terminal" width="100%" /></a>
 </td>
 </tr>
 <tr>
