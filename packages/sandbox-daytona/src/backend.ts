@@ -71,6 +71,26 @@ export const DEFAULT_BOX_IMAGE_REF = 'agentbox/box:dev';
 export const DAYTONA_DEFAULT_RESOURCES = { cpu: 2, memory: 4, disk: 8 } as const;
 
 /**
+ * Idle window a `linux-vm` box gets when `box.daytonaTimeoutMs` is unset. Its
+ * pause freezes memory, so stopping an idle one costs nothing but the wake.
+ */
+export const DAYTONA_VM_IDLE_STOP_MS = 25 * 60_000;
+
+/**
+ * The idle window a box is created with: the user's `box.daytonaTimeoutMs` when
+ * set, else a class default. A `container` (and a box of unknown class) gets
+ * none: its "pause" is a stop plus archive that kills the dev server, the test
+ * run and the agent's session, so it only happens when the user asked for it.
+ */
+export function daytonaIdleStopMs(
+  requested: number | undefined,
+  sandboxClass: string | undefined,
+): number {
+  if (typeof requested === 'number' && requested >= 0) return requested;
+  return sandboxClass === 'linux-vm' ? DAYTONA_VM_IDLE_STOP_MS : 0;
+}
+
+/**
  * Clients keyed by region target ('' = the account default).
  *
  * Region only matters for **create**: `Daytona.create()` places the sandbox in
@@ -456,13 +476,6 @@ export const daytonaBackend: CloudBackend = {
             ? { volumes: req.volumes.map(toDaytonaVolumeMount) }
             : {}),
           labels: { 'agentbox.name': req.name },
-          // Daytona auto-stops a sandbox after N minutes of INACTIVITY (its own
-          // default is 15). The host keepalive loop pushes this forward via
-          // `renewTimeout` while an agent is working, so only a genuinely idle
-          // box lapses. 0 disables it entirely.
-          ...(typeof req.timeoutMs === 'number'
-            ? { autoStopInterval: Math.max(0, Math.round(req.timeoutMs / 60_000)) }
-            : {}),
         };
         // The class the base we're about to boot was ACTUALLY baked as. A
         // snapshot's class is immutable, so this — not `box.daytonaClass` —
@@ -496,6 +509,13 @@ export const daytonaBackend: CloudBackend = {
             ),
           );
         }
+        // Daytona auto-stops a sandbox after N minutes of INACTIVITY (its own
+        // default is 15, so it is always sent). The host keepalive loop pushes
+        // it forward while an agent is working and does the idle stop itself,
+        // since its own polling resets this clock. 0 disables it entirely. The
+        // default depends on the class we actually boot (see daytonaIdleStopMs).
+        const idleStopMs = daytonaIdleStopMs(req.timeoutMs, sandboxClass);
+        const autoStop = { autoStopInterval: Math.max(0, Math.round(idleStopMs / 60_000)) };
         // `create` places the sandbox in its CLIENT's region — the `regionId`
         // create param is ignored — and only `us-east-1` has linux-vm runners.
         // An explicit `box.daytonaRegion` wins; otherwise derive the region from
@@ -588,9 +608,12 @@ export const daytonaBackend: CloudBackend = {
           );
         }
         const sandbox = snapshotName
-          ? await client.create({ snapshot: snapshotName, ...snapshotParams }, { timeout: 900 })
+          ? await client.create(
+              { snapshot: snapshotName, ...snapshotParams, ...autoStop },
+              { timeout: 900 },
+            )
           : await client.create(
-              { image: resolveImage(req.image), ...baseParams },
+              { image: resolveImage(req.image), ...baseParams, ...autoStop },
               {
                 timeout: 900,
                 ...(req.onLog ? { onSnapshotCreateLogs: req.onLog } : {}),
@@ -611,6 +634,7 @@ export const daytonaBackend: CloudBackend = {
           sandboxId: sandbox.id,
           ...(bootedClass ? { sandboxClass: bootedClass } : {}),
           ...(landed ? { landedLocation: landed } : {}),
+          sessionTimeoutMs: idleStopMs,
         };
       },
       { retryOnAmbiguous: false, attemptTimeoutMs: 900_000 },
@@ -777,6 +801,14 @@ export const daytonaBackend: CloudBackend = {
    * for a lapse that never comes. See `CloudBackend.timeoutModel`.
    */
   timeoutModel: 'inactivity',
+
+  /**
+   * Only a `linux-vm` pause freezes memory. A `container` pause is a stop plus
+   * archive, and a record with no class predates classes, i.e. a container.
+   */
+  pauseKeepsProcesses(h: CloudHandle): boolean {
+    return h.sandboxClass === 'linux-vm';
+  },
 
   /**
    * Daytona's SSH gateway gives a shell session a terminal but an exec session

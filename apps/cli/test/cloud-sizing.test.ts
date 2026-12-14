@@ -186,6 +186,11 @@ describe('daytona class / region coupling', () => {
     });
   });
 
+  it('leaves timeoutMs to the backend when daytonaTimeoutMs is unset (it picks by class)', () => {
+    const out = cloudSizingProviderOptions('daytona', makeCfg({ daytonaTimeoutMs: undefined }));
+    expect('timeoutMs' in out).toBe(false);
+  });
+
   it('passes daytonaTimeoutMs=0 through, so "disable auto-stop" is not silently dropped', () => {
     expect(cloudSizingProviderOptions('daytona', makeCfg({ daytonaTimeoutMs: 0 }))).toMatchObject({
       timeoutMs: 0,

@@ -1164,6 +1164,10 @@ export function createCloudProvider(
         }
       }
 
+      // The window the box actually got: a backend that picks its own default
+      // (daytona, from the class it booted) reports it on the handle.
+      const appliedTimeoutMs = handle.sessionTimeoutMs ?? timeoutMs;
+
       // From here a sandbox exists: a cancel destroys it at once, which also ends
       // an exec blocked on it, and the rollback below waits for that teardown.
       let aborting: Promise<void> | undefined;
@@ -1838,9 +1842,14 @@ export function createCloudProvider(
             bridgeToken,
             snapshotRef: resolvedCheckpointRef,
             lastState: 'running',
-            sessionTimeoutMs: timeoutMs,
+            sessionTimeoutMs: appliedTimeoutMs,
             sessionDeadlineEpochMs:
-              timeoutMs != null && timeoutMs > 0 ? Date.now() + timeoutMs : undefined,
+              appliedTimeoutMs != null && appliedTimeoutMs > 0
+                ? Date.now() + appliedTimeoutMs
+                : undefined,
+            // The host stands in for an inactivity-model provider's idle timer
+            // (see cloud-keepalive), so it needs the window this box was given.
+            ...(backend.timeoutModel === 'inactivity' ? { idleStopMs: appliedTimeoutMs ?? 0 } : {}),
             // Real resources the backend reported (Hetzner: the plan's actual
             // cores/memory/disk). Absent → readers fall back to defaultResources.
             resources: handle.resources,

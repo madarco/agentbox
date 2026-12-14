@@ -213,6 +213,13 @@ export interface CloudHandle {
    * default placement does not pin its clones to today's default.
    */
   landedSize?: string;
+  /**
+   * The session/idle timeout (ms) the backend actually applied, when it chose
+   * one itself rather than taking `CloudProvisionRequest.timeoutMs` as given
+   * (daytona derives its default from the class it boots). Recorded as
+   * `cloud.sessionTimeoutMs` in preference to the requested value.
+   */
+  sessionTimeoutMs?: number;
 }
 
 export type CloudState = 'running' | 'paused' | 'stopped' | 'missing';
@@ -586,6 +593,17 @@ export interface CloudBackend {
    * rather than waiting for a lapse that will never arrive.
    */
   readonly timeoutModel?: 'absolute' | 'inactivity';
+
+  /**
+   * Do running processes survive this box's pause (or the provider's own
+   * session lapse)? Absent means yes. `false` where a pause is really a stop:
+   * a daytona `container` archives (filesystem only), and a vercel lapse
+   * snapshots the filesystem and shuts the VM down. The keepalive loop never
+   * idle-stops such a box unless its record carries an explicit
+   * `cloud.idleStopMs`, and holds an idle one for its full session window rather
+   * than the short renewal window.
+   */
+  pauseKeepsProcesses?(h: CloudHandle): boolean;
 
   /**
    * Set when the backend's `attachArgv` transport allocates a terminal for a

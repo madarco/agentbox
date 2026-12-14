@@ -45,13 +45,22 @@ Daytona offers two sandbox classes. `box.daytonaClass` selects one; changing it 
 > `box.daytonaRegion`, or per box with `--location eu` (a typed `--location` wins over the config
 > key).
 
-## Idle boxes pause themselves
+## Idle boxes
 
-An idle Daytona box is paused after **25 minutes** (`box.daytonaTimeoutMs`; `0` disables). While an agent is actually working the box is held open, so only a genuinely idle one lapses. A `linux-vm` box is frozen (memory and running processes survive); a `container` box is archived to cold storage. Either way the filesystem is preserved, and simply using the box again — `agentbox shell`, `agentbox claude`, … — resumes it automatically.
+What happens to an idle box depends on its class, because only one of them can pause without losing anything:
+
+- **`linux-vm`**: paused after **25 idle minutes**. The pause freezes CPU and memory, so running processes and tmux sessions survive.
+- **`container`** (the default): **never paused for being idle**. A container's "pause" is a stop plus archive to cold storage (filesystem only), which ends the dev server, test runs and the agent's session, so it only happens when you ask for it.
+
+`box.daytonaTimeoutMs` sets the idle time for either class (e.g. `5400000` = 90 min); `0` means never. Set it on a container box if you'd rather stop idle boxes than pay for them running. While an agent is working the box is held open, so only a genuinely idle one is paused. Using a paused box again (`agentbox shell`, `agentbox claude`, …) resumes it automatically.
+
+**When the setting applies.** It is read once, when the box is created, by the machine that creates it: your PC for `agentbox create` / `agentbox claude` (project config included, sent along to a control box), the control box's own config for a box made from the web UI, the tray or a manager. It is stored on the box, so changing it later does not reach existing boxes; recreate the box (or clone it) to pick up a new value. `autopause.idleMinutes` does not set this: it is docker's auto-pause threshold and the renewal step for cloud sessions.
+
+Boxes created before this rule (with the old 25-minute window recorded) are treated the same way: a container one is never paused for being idle, a `linux-vm` one keeps its recorded window.
 
 > **The host does this, not Daytona**
 >
-> Daytona's own idle timer is an *inactivity* window that any request to the sandbox resets — including the continuous polling AgentBox's host relay does to talk to the box. That polling is itself activity, so Daytona's timer never fires for a box AgentBox is tracking. The host therefore enforces the timeout itself. Daytona's timer remains as a backstop for when the relay isn't running (laptop asleep, `agentbox relay stop`), which is exactly when the host can't.
+> Daytona's own idle timer is an *inactivity* window that any request to the sandbox resets — including the continuous polling AgentBox's host relay does to talk to the box. That polling is itself activity, so Daytona's timer never fires for a box AgentBox is tracking. The host therefore enforces the timeout itself. Daytona's timer is still set to the same value, as a backstop for when the relay isn't running (laptop asleep, `agentbox relay stop`); a container box with no idle time has none.
 >
 > One consequence: the timeout is measured against your **agent's** activity, not raw requests to the box. A box you're only using through an attached shell, with no agent running, is left alone entirely.
 
@@ -229,7 +238,7 @@ Two differences from Docker: there is no `--merged` (Daytona snapshots are flatt
 | Arch             | x86_64 (amd64)                                                                                                                                                                          |
 | Live snapshots   | ~2 s filesystem capture; the box stops and reboots for it                                                                                                                               |
 | Pause            | `linux-vm`: true VM freeze (CPU + memory, running processes survive). `container`: archive to cold storage — no quota while archived, slower first resume                               |
-| Idle             | Paused after 25 min idle (`box.daytonaTimeoutMs`), by the host — Daytona's own idle timer never fires while the relay is polling the box; held open while an agent is working           |
+| Idle             | `linux-vm`: paused after 25 min idle; `container`: never, unless `box.daytonaTimeoutMs` is set. Done by the host (Daytona's own timer never fires while the relay polls); held open while an agent works |
 | Preview URL      | Signed CloudFront `https://{port}-{token}.proxy.daytona.work` (1h TTL, up to 24h via `--ttl`)                                                                                           |
 
 ## Caveats
