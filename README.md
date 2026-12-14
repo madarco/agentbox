@@ -19,7 +19,7 @@
 <h3 align="center"><a href="https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg"><ins>Download for macOS</ins></a> &nbsp;·&nbsp; <a href="#install"><ins>Install the CLI</ins></a> &nbsp;·&nbsp; <a href="https://agent-box.sh/docs"><ins>Read the docs →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/readme/hero.jpg" alt="From local sandboxes to software factory, centered around you, the developer. Tags for open source, self-hosted, local macOS VMs, the agents and the providers, above the AgentBox hub in a browser with six agents working, and the AgentBox menu opened from the macOS menu bar" width="960" />
+  <img src="docs/readme/hero-hub.jpg" alt="From local sandboxes to software factory, centered around you, the developer. Tags for open source, self-hosted, local macOS VMs, the agents and the providers, above the AgentBox hub in a browser with six agents working, and the AgentBox menu opened from the macOS menu bar" width="960" />
 </p>
 
 ## Features
