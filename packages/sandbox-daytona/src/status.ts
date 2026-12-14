@@ -1,15 +1,12 @@
 /**
  * Read-only status helpers for `agentbox prepare` (no-args mode). Surfaces
- * the user-facing inventory of agentbox-owned base images / snapshots /
- * volumes on the configured Daytona org so the user can see at a glance
- * what's already prepared and what isn't.
+ * the agentbox-owned base images on the configured Daytona project so the user
+ * can see at a glance what's already prepared and what isn't.
  *
- * Daytona-side state lives in two places:
- *   - **Snapshots** — built by `agentbox prepare --provider daytona`. Listed
- *     filtered to `agentbox*` so we don't surface unrelated org snapshots.
- *   - **Volumes** — the per-org `agentbox-credentials` volume created lazily
- *     by `ensureAgentVolumesForCloud` on first `agentbox create --provider
- *     daytona`.
+ * Daytona v2 state is images only: built by `agentbox prepare --provider
+ * daytona` (and checkpoints), listed filtered to `agentbox*`. The `snapshots`
+ * field keeps its v0-era name for the callers; v2 boxes use no volumes, so
+ * `volumes` is always empty.
  *
  * All calls swallow auth/network errors and return an empty section — the
  * status command must work for users who don't have Daytona configured.
@@ -21,7 +18,7 @@ import { getClient } from './backend.js';
 export interface DaytonaSnapshotSummary {
   name: string;
   state?: string;
-  /** Snapshot size in GB, as reported by Daytona (may be undefined for non-`active` states). */
+  /** Image size in GB, as reported by Daytona (may be undefined while building). */
   sizeGb?: number;
   createdAt?: string;
   errorReason?: string;
@@ -38,9 +35,9 @@ export interface DaytonaVolumeSummary {
 export interface DaytonaStatus {
   /** True when Daytona credentials are present + the SDK could connect. */
   configured: boolean;
-  /** Snapshots whose name starts with `agentbox` (case-insensitive). */
+  /** Images whose name starts with `agentbox` (case-insensitive). */
   snapshots: DaytonaSnapshotSummary[];
-  /** Volumes whose name starts with `agentbox` (case-insensitive). */
+  /** Always empty on Daytona v2. */
   volumes: DaytonaVolumeSummary[];
   /** Non-fatal explanation when `configured` is false. */
   reason?: string;
@@ -102,27 +99,15 @@ export function hasDaytonaCredentials(): { configured: boolean; reason?: string 
   }
 }
 
-export interface DaytonaStatusOptions {
-  /**
-   * Fetch the volume list. Each list is a separate round-trip to the Daytona
-   * API, and `doctor` renders only the snapshot count — so it asks for snapshots
-   * alone and halves the network cost of the check. `prepare --status`, which
-   * prints the volume inventory, leaves this on. Default true (the full picture).
-   */
-  volumes?: boolean;
-}
-
 /**
- * Collect a read-only summary of agentbox-owned snapshots + volumes on the
- * Daytona org. Never throws — failure paths return `configured: false` with
+ * Collect a read-only summary of agentbox-owned images on the Daytona project. Never throws — failure paths return `configured: false` with
  * a one-line reason.
  *
  * Only reaches the network when credentials are present: with no key `getClient()`
  * throws and we return `configured: false` before any request — so an unconfigured
  * machine pays nothing.
  */
-export async function getDaytonaStatus(opts: DaytonaStatusOptions = {}): Promise<DaytonaStatus> {
-  const wantVolumes = opts.volumes !== false;
+export async function getDaytonaStatus(): Promise<DaytonaStatus> {
   try {
     ensureDaytonaEnvLoaded();
   } catch (err) {
@@ -156,51 +141,25 @@ export async function getDaytonaStatus(opts: DaytonaStatusOptions = {}): Promise
   // stall just looks like a freeze).
   const listSnapshots = async (): Promise<void> => {
     try {
-      const list = await withStatusTimeout(client.snapshot.list(), 'snapshot list');
-      const items = (list as { items?: unknown[] }).items ?? (Array.isArray(list) ? list : []);
-      for (const s of items) {
-        const dto = s as { name?: unknown; state?: unknown; size?: unknown; createdAt?: unknown; errorReason?: unknown };
-        if (!isAgentboxName(dto.name)) continue;
+      const page = await withStatusTimeout(client.images.list({ limit: 200 }), 'image list');
+      for (const img of page.items) {
+        if (!isAgentboxName(img.name)) continue;
         snapshots.push({
-          name: dto.name as string,
-          state: typeof dto.state === 'string' ? dto.state : undefined,
-          sizeGb: typeof dto.size === 'number' ? dto.size : undefined,
-          createdAt: typeof dto.createdAt === 'string' ? dto.createdAt : undefined,
-          errorReason: typeof dto.errorReason === 'string' ? dto.errorReason : undefined,
+          name: img.name as string,
+          state: img.status,
+          sizeGb: typeof img.bytes === 'number' ? Math.round(img.bytes / 1e8) / 10 : undefined,
+          createdAt: img.createdAt,
+          errorReason: img.error,
         });
       }
     } catch (err) {
       reasons.push(
-        `snapshot list failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`,
+        `image list failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`,
       );
     }
   };
 
-  const listVolumes = async (): Promise<void> => {
-    try {
-      const list = await withStatusTimeout(client.volume.list(), 'volume list');
-      const items: unknown[] = Array.isArray(list)
-        ? list
-        : ((list as { items?: unknown[] }).items ?? []);
-      for (const v of items) {
-        const dto = v as { name?: unknown; id?: unknown; state?: unknown; createdAt?: unknown; lastUsedAt?: unknown };
-        if (!isAgentboxName(dto.name)) continue;
-        volumes.push({
-          name: dto.name as string,
-          id: typeof dto.id === 'string' ? dto.id : '',
-          state: typeof dto.state === 'string' ? dto.state : undefined,
-          createdAt: typeof dto.createdAt === 'string' ? dto.createdAt : undefined,
-          lastUsedAt: typeof dto.lastUsedAt === 'string' ? dto.lastUsedAt : undefined,
-        });
-      }
-    } catch (err) {
-      reasons.push(
-        `volume list failed: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`,
-      );
-    }
-  };
-
-  await Promise.all(wantVolumes ? [listSnapshots(), listVolumes()] : [listSnapshots()]);
+  await listSnapshots();
   const reason = reasons.length > 0 ? reasons.join('; ') : undefined;
 
   return {

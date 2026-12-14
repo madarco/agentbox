@@ -60,8 +60,7 @@ function printStatus(): void {
   const s = readDaytonaCredStatus();
   if (s.source === 'none') {
     process.stdout.write(
-      'daytona: not configured\n' +
-        '  run `agentbox daytona login` to set up credentials\n',
+      'daytona: not configured\n' + '  run `agentbox daytona login` to set up credentials\n',
     );
     return;
   }
@@ -69,7 +68,7 @@ function printStatus(): void {
   if (s.source === 'secrets.env') lines.push(`  file:   ${secretsPath()}`);
   if (s.apiKey) lines.push(`  apiKey: ${maskKey(s.apiKey)}`);
   if (s.jwtToken) lines.push(`  jwt:    ${maskKey(s.jwtToken)}`);
-  if (s.organizationId) lines.push(`  orgId:  ${s.organizationId}`);
+  if (s.projectId) lines.push(`  project: ${s.projectId}`);
   process.stdout.write(lines.join('\n') + '\n');
 }
 
@@ -87,9 +86,7 @@ const KNOWN_AGENTS: readonly CloudAgentKind[] = ['claude', 'codex', 'opencode'];
 function resolveAgentSelection(raw: string | undefined): CloudAgentKind[] {
   if (!raw || raw === 'all') return [...KNOWN_AGENTS];
   if (!(KNOWN_AGENTS as readonly string[]).includes(raw)) {
-    throw new Error(
-      `unknown agent '${raw}'. Expected one of: ${KNOWN_AGENTS.join(', ')}, all.`,
-    );
+    throw new Error(`unknown agent '${raw}'. Expected one of: ${KNOWN_AGENTS.join(', ')}, all.`);
   }
   return [raw as CloudAgentKind];
 }
@@ -98,11 +95,7 @@ const resyncSub = new Command('resync')
   .description(
     'Re-upload host agent credentials (~/.claude, ~/.codex, opencode) into the shared Daytona volumes.',
   )
-  .option(
-    '-a, --agent <name>',
-    'which agent to refresh: claude | codex | opencode | all',
-    'all',
-  )
+  .option('-a, --agent <name>', 'which agent to refresh: claude | codex | opencode | all', 'all')
   .action(async (opts: ResyncOpts) => {
     try {
       const agents = resolveAgentSelection(opts.agent);

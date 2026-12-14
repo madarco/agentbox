@@ -75,11 +75,10 @@ export async function removeLeaks(t: Target, leaks: Leak[], log: string): Promis
         ok = await Sandbox.kill(l.id, { apiKey: secrets.get('E2B_API_KEY') });
       } else if (t.provider === 'daytona') {
         const { Daytona } = await import('@daytona/sdk');
-        const d = new Daytona({
-          apiKey: secrets.get('DAYTONA_API_KEY'),
-          ...(secrets.get('DAYTONA_API_URL') ? { apiUrl: secrets.get('DAYTONA_API_URL') } : {}),
+        // The v2 client reads a DAYTONA_V2_API_URL override from the env itself.
+        await new Daytona({ apiKey: secrets.get('DAYTONA_API_KEY') }).v2.delete(l.id, {
+          timeoutSeconds: 120,
         });
-        await d.delete(await d.get(l.id));
         ok = true;
       } else if (t.provider === 'hetzner') {
         const res = await fetch(`https://api.hetzner.cloud/v1/servers/${l.id}`, {

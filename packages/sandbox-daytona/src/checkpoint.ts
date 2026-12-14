@@ -49,6 +49,9 @@ export function makeDaytonaCheckpoint(cloudProvider: Provider): ProviderCheckpoi
         throw new Error(`daytona box ${box.name} has no sandboxId — record is malformed`);
       }
       const handle = { sandboxId, sandboxClass: box.cloud?.sandboxClass };
+      if (!daytonaBackend.createSnapshot) {
+        throw new Error('daytona: checkpoints are not available in this build');
+      }
       // Unique per capture — see the name-reuse note above.
       const snapshotName = `${cloudSnapshotName(scope, name)}-${Math.floor(Date.now() / 1000).toString(36)}`;
 

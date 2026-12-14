@@ -47,7 +47,7 @@ export type ProviderName = ProviderKind | (string & {});
 
 // Mirrors MIN_NODE in bin/node-check.js (the bin refuses to start below it).
 const NODE_MIN_MAJOR = 22;
-const NODE_MIN_MINOR = 12;
+const NODE_MIN_MINOR = 15;
 
 async function probeVersion(bin: string, args: string[] = ['--version']): Promise<string | null> {
   try {

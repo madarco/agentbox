@@ -34,29 +34,33 @@ export const GENERATED_PROVIDERS = {
     },
     "sizes": [
       {
-        "key": "2-4-8",
-        "label": "2 vCPU / 4 GB / 8 GB disk (default)"
+        "key": "2-4-20",
+        "label": "2 cores / 4 GB / 20 GB disk (default)"
       },
       {
-        "key": "4-8-10",
-        "label": "4 vCPU / 8 GB / 10 GB disk"
+        "key": "4-8-40",
+        "label": "4 cores / 8 GB / 40 GB disk"
       },
       {
-        "key": "8-16-10",
-        "label": "8 vCPU / 16 GB / 10 GB disk"
+        "key": "8-16-80",
+        "label": "8 cores / 16 GB / 80 GB disk"
       }
     ],
     "regions": [
+      {
+        "key": "earth",
+        "label": "earth - anywhere (cheapest)"
+      },
       {
         "key": "us",
         "label": "us - United States"
       },
       {
-        "key": "eu",
-        "label": "eu - Europe"
+        "key": "us-east",
+        "label": "us-east - US East"
       }
     ],
-    "sizeAppliesAt": "bake"
+    "sizeAppliesAt": "create"
   },
   "hetzner": {
     "label": "Hetzner (cloud VPS)",

@@ -267,7 +267,7 @@ export const PROVIDERS = [
     },
     bake: {
       required: true,
-      approxMinutes: '7',
+      approxMinutes: '2',
       createProgressSteps: 1900,
       bakeProgressSteps: 1500,
     },
@@ -286,36 +286,34 @@ export const PROVIDERS = [
       prune: true,
       vnc: true,
       dind: true,
-      // linux-vm `pause()` freezes CPU + memory. The `container` class has no
-      // pause primitive and archives instead (filesystem only) — see backend.ts.
+      // Every v2 sandbox is a VM whose pause keeps CPU state and memory.
       pauseSemantics: 'freeze',
       hubRoutable: true,
       timeoutModel: 'inactivity',
     },
-    // `cpu-memory-disk` GB (parseDaytonaSize). First entry is
-    // DAYTONA_DEFAULT_RESOURCES. Disk is capped at 10 GB per sandbox on the
-    // free plan, so no preset asks for more.
+    // `cpu-memory-disk` (cores, GiB, GiB; parseDaytonaSize). First entry is
+    // DAYTONA_DEFAULT_RESOURCES. Resources apply per box at create on v2.
     sizes: [
-      { key: '2-4-8', label: '2 vCPU / 4 GB / 8 GB disk (default)' },
-      { key: '4-8-10', label: '4 vCPU / 8 GB / 10 GB disk' },
-      { key: '8-16-10', label: '8 vCPU / 16 GB / 10 GB disk' },
+      { key: '2-4-20', label: '2 cores / 4 GB / 20 GB disk (default)' },
+      { key: '4-8-40', label: '4 cores / 8 GB / 40 GB disk' },
+      { key: '8-16-80', label: '8 cores / 16 GB / 80 GB disk' },
     ],
-    sizeHint: 'cpu-memory-disk in GB, e.g. 4-8-10',
-    sizeAppliesAt: 'bake',
-    // The shared regions. linux-vm runs only in `us-east-1` (DAYTONA_VM_REGION),
-    // which is invitation-only, so it is reachable as a custom value rather than
-    // offered to every account. Absent = the account default (container class)
-    // or `us-east-1` (linux-vm).
+    sizeHint: 'cpu-memory-disk (cores, GB, GB), e.g. 4-8-40',
+    sizeAppliesAt: 'create',
+    // Absent = `earth`, the cheapest multiplier (DAYTONA_DEFAULT_REGION). Which
+    // narrower regions an organization may use is Daytona's answer at create
+    // (`eu` was "unavailable" for ours, measured 2026-12-14).
     regions: [
+      { key: 'earth', label: 'earth - anywhere (cheapest)' },
       { key: 'us', label: 'us - United States' },
-      { key: 'eu', label: 'eu - Europe' },
+      { key: 'us-east', label: 'us-east - US East' },
     ],
-    regionHint: 'a Daytona region, e.g. us-east-1 (linux-vm only runs there)',
+    regionHint: 'a Daytona region, e.g. us-east-ash-1',
     blurb: 'Daytona Cloud sandboxes',
     sizeDesc:
-      'Per-provider override of `box.size` for daytona. `cpu-memory-disk` GB spec (e.g. `4-8-20`). Only honored on the image/Dockerfile create path; on the snapshot path the size is fixed at bake time (Daytona rejects custom resources on snapshot-resume).',
+      'Per-provider override of `box.size` for daytona. `cpu-memory-disk` spec in cores, GB and GB (e.g. `4-8-40`), applied to each box at create.',
     imageDesc:
-      'Per-provider override of `box.image` for daytona (named snapshot, e.g. `agentbox-base-<fingerprint>`). Written by `agentbox prepare --provider daytona`.',
+      'Per-provider override of `box.image` for daytona (a Daytona image id or name, e.g. `img_...`). Written by `agentbox prepare --provider daytona`.',
   },
   {
     name: 'hetzner',

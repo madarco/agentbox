@@ -1,6 +1,6 @@
 /**
  * Cloud end-to-end smoke test. Real Daytona sandbox lifecycle gated on
- * `DAYTONA_API_KEY` (and optionally `DAYTONA_ORGANIZATION_ID`). Skipped
+ * `DAYTONA_API_KEY`. Skipped
  * silently when the env isn't configured — CI without the secrets sees
  * nothing; a developer with `~/.agentbox/secrets.env` exported can run
  * `pnpm --filter @madarco/agentbox test cloud-e2e` and exercise the full
@@ -32,9 +32,22 @@ describe.skipIf(!hasCreds)('cloud e2e (DAYTONA_API_KEY)', () => {
     workspace = await mkdtemp(join(tmpdir(), 'agentbox-e2e-'));
     // Initialize a tiny git repo so seedCloudWorkspace has a bundle to ship.
     await execa('git', ['init', '-q'], { cwd: workspace });
-    await execa('git', ['-c', 'user.email=ci@agentbox', '-c', 'user.name=ci', 'commit', '--allow-empty', '-m', 'init'], {
-      cwd: workspace,
-    });
+    await execa(
+      'git',
+      [
+        '-c',
+        'user.email=ci@agentbox',
+        '-c',
+        'user.name=ci',
+        'commit',
+        '--allow-empty',
+        '-m',
+        'init',
+      ],
+      {
+        cwd: workspace,
+      },
+    );
   }, 30_000);
 
   afterAll(async () => {
@@ -50,42 +63,38 @@ describe.skipIf(!hasCreds)('cloud e2e (DAYTONA_API_KEY)', () => {
     }
   }, 180_000);
 
-  it(
-    'create → shell -- echo → destroy round-trip',
-    async () => {
-      // Create
-      const create = await execa(
-        'node',
-        [cliEntry, 'create', '--provider', 'daytona', '-y', '-n', boxName, '--no-vnc'],
-        { cwd: workspace, reject: false, timeout: 600_000 },
-      );
-      expect(create.exitCode, `create stderr: ${create.stderr}`).toBe(0);
+  it('create → shell -- echo → destroy round-trip', async () => {
+    // Create
+    const create = await execa(
+      'node',
+      [cliEntry, 'create', '--provider', 'daytona', '-y', '-n', boxName, '--no-vnc'],
+      { cwd: workspace, reject: false, timeout: 600_000 },
+    );
+    expect(create.exitCode, `create stderr: ${create.stderr}`).toBe(0);
 
-      // Shell one-shot — round-trips through SSH + provider.buildAttach.
-      const shell = await execa(
-        'node',
-        [cliEntry, 'shell', boxName, '--', 'echo', 'agentbox-e2e-ping'],
-        { cwd: workspace, reject: false, timeout: 60_000 },
-      );
-      expect(shell.exitCode, `shell stderr: ${shell.stderr}`).toBe(0);
-      expect(shell.stdout).toMatch(/agentbox-e2e-ping/);
+    // Shell one-shot — round-trips through SSH + provider.buildAttach.
+    const shell = await execa(
+      'node',
+      [cliEntry, 'shell', boxName, '--', 'echo', 'agentbox-e2e-ping'],
+      { cwd: workspace, reject: false, timeout: 60_000 },
+    );
+    expect(shell.exitCode, `shell stderr: ${shell.stderr}`).toBe(0);
+    expect(shell.stdout).toMatch(/agentbox-e2e-ping/);
 
-      // Status — exercises provider.probeState.
-      const status = await execa('node', [cliEntry, 'status', boxName], {
-        cwd: workspace,
-        reject: false,
-        timeout: 30_000,
-      });
-      expect(status.exitCode).toBe(0);
+    // Status — exercises provider.probeState.
+    const status = await execa('node', [cliEntry, 'status', boxName], {
+      cwd: workspace,
+      reject: false,
+      timeout: 30_000,
+    });
+    expect(status.exitCode).toBe(0);
 
-      // Destroy
-      const destroy = await execa('node', [cliEntry, 'destroy', boxName, '-y'], {
-        cwd: workspace,
-        reject: false,
-        timeout: 180_000,
-      });
-      expect(destroy.exitCode, `destroy stderr: ${destroy.stderr}`).toBe(0);
-    },
-    900_000, // 15-minute total budget — first-run Dockerfile.box snapshot is ~7 min cold.
-  );
+    // Destroy
+    const destroy = await execa('node', [cliEntry, 'destroy', boxName, '-y'], {
+      cwd: workspace,
+      reject: false,
+      timeout: 180_000,
+    });
+    expect(destroy.exitCode, `destroy stderr: ${destroy.stderr}`).toBe(0);
+  }, 900_000); // 15-minute total budget — first-run Dockerfile.box snapshot is ~7 min cold.
 });

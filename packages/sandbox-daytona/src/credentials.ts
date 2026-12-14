@@ -38,7 +38,14 @@ const DASHBOARD_KEYS_URL = 'https://app.daytona.io/dashboard/keys';
  * strip any prior values for these keys before appending the new ones so the
  * file never accumulates duplicates.
  */
-const MANAGED_KEYS = ['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN', 'DAYTONA_ORGANIZATION_ID'] as const;
+// DAYTONA_ORGANIZATION_ID is the v0 JWT companion: still managed so a re-login
+// strips it from secrets.env, never written again (v2 scopes a JWT to a project).
+const MANAGED_KEYS = [
+  'DAYTONA_API_KEY',
+  'DAYTONA_JWT_TOKEN',
+  'DAYTONA_PROJECT_ID',
+  'DAYTONA_ORGANIZATION_ID',
+] as const;
 type ManagedKey = (typeof MANAGED_KEYS)[number];
 
 export interface EnsureDaytonaCredentialsOptions {
@@ -48,7 +55,7 @@ export interface EnsureDaytonaCredentialsOptions {
 
 /**
  * First-run interactive setup for Daytona credentials. Walks the user through
- * opening the dashboard, pasting an API key (or JWT + organization ID), and
+ * opening the dashboard, pasting an API key (or a JWT + project ID), and
  * persists the result to `~/.agentbox/secrets.env` — which the env-loader
  * already picks up for every cloud command.
  *
@@ -111,14 +118,14 @@ export async function ensureDaytonaCredentials(
 
 function hasUsableCredentials(): boolean {
   if (process.env.DAYTONA_API_KEY) return true;
-  if (process.env.DAYTONA_JWT_TOKEN && process.env.DAYTONA_ORGANIZATION_ID) return true;
+  if (process.env.DAYTONA_JWT_TOKEN && process.env.DAYTONA_PROJECT_ID) return true;
   return false;
 }
 
 interface Credentials {
   apiKey?: string;
   jwtToken?: string;
-  organizationId?: string;
+  projectId?: string;
 }
 
 async function promptForCredentials(): Promise<Credentials> {
@@ -133,20 +140,20 @@ async function promptForCredentials(): Promise<Credentials> {
   );
   const trimmed = key.trim();
 
-  // JWTs start with `eyJ` (base64-encoded `{"`). API keys don't, and don't need
-  // an org ID — the SDK derives it from the key. Only ask for org ID for JWTs.
+  // JWTs start with `eyJ` (base64-encoded `{"`). API keys don't, and carry their
+  // project; Daytona v2 scopes a JWT to a project, so only a JWT needs its ID.
   if (trimmed.startsWith('eyJ')) {
-    const org = exitOnCancel(
+    const project = exitOnCancel(
       await text({
-        message: 'Paste your Daytona organization ID',
-        placeholder: 'org_...',
+        message: 'Paste your Daytona project ID',
+        placeholder: 'prj-...',
         validate(v) {
           if (!v || v.trim().length === 0) return 'Cannot be empty';
           return undefined;
         },
       }),
     );
-    return { jwtToken: trimmed, organizationId: org.trim() };
+    return { jwtToken: trimmed, projectId: project.trim() };
   }
 
   return { apiKey: trimmed };
@@ -170,8 +177,7 @@ async function validateCredentials(creds: Credentials): Promise<ValidationResult
     // Dynamic import so the SDK only loads when we actually need it (keeps the
     // Docker hot path lean, same reason as the provider registry).
     const { Daytona } = await import('@daytona/sdk');
-    const client = new Daytona();
-    await probeDaytonaAuth(client);
+    await probeDaytonaAuth(new Daytona().v2);
     s.stop('Daytona credentials accepted');
     return { ok: true };
   } catch (err) {
@@ -186,22 +192,14 @@ async function validateCredentials(creds: Credentials): Promise<ValidationResult
 }
 
 /**
- * Force a real round trip to Daytona, rather than merely building a call.
- *
- * `client.list()` returns an AsyncIterableIterator that pages lazily (see
- * `backend.ts`), so `await client.list()` resolves the *generator object* and
- * issues no request at all — validation accepted every string, including a
- * revoked key, and the failure only surfaced a bake later as a bare
- * "Invalid credentials". Pulling the first item forces the first page, which is
- * where a dead key raises `DaytonaAuthenticationError`. An organization with no
- * sandboxes yields nothing and the loop simply ends: still a successful call.
+ * Force a real round trip to Daytona. The v2 client checks nothing at
+ * construction, so a revoked key surfaces only on the first request; one
+ * one-item page is that request.
  */
 export async function probeDaytonaAuth(client: {
-  list: () => AsyncIterable<unknown>;
+  list: (opts: { limit: number }) => Promise<unknown>;
 }): Promise<void> {
-  const pages = client.list()[Symbol.asyncIterator]();
-  await pages.next();
-  await pages.return?.(undefined);
+  await client.list({ limit: 1 });
 }
 
 function snapshotManagedEnv(): Record<ManagedKey, string | undefined> {
@@ -223,18 +221,18 @@ function applyToEnv(creds: Credentials): void {
   for (const k of MANAGED_KEYS) delete process.env[k];
   if (creds.apiKey) process.env.DAYTONA_API_KEY = creds.apiKey;
   if (creds.jwtToken) process.env.DAYTONA_JWT_TOKEN = creds.jwtToken;
-  if (creds.organizationId) process.env.DAYTONA_ORGANIZATION_ID = creds.organizationId;
+  if (creds.projectId) process.env.DAYTONA_PROJECT_ID = creds.projectId;
 }
 
 function persistCredentials(creds: Credentials): void {
   // Only the provided auth method's keys are written; `writeManagedSecrets`
   // strips every managed key first, so a stale JWT is cleared when switching to
-  // an API key (and vice-versa). Unrelated DAYTONA_API_URL / DAYTONA_TARGET the
-  // user dropped in the file stay untouched.
+  // an API key (and vice-versa). Unrelated keys the user dropped in the file stay
+  // untouched.
   const record: Record<string, string> = {};
   if (creds.apiKey) record.DAYTONA_API_KEY = creds.apiKey;
   if (creds.jwtToken) record.DAYTONA_JWT_TOKEN = creds.jwtToken;
-  if (creds.organizationId) record.DAYTONA_ORGANIZATION_ID = creds.organizationId;
+  if (creds.projectId) record.DAYTONA_PROJECT_ID = creds.projectId;
   writeManagedSecrets(MANAGED_KEYS, record);
 }
 
@@ -246,13 +244,13 @@ async function publishDaytonaToHub(creds: Credentials): Promise<void> {
   const fields: Record<string, string> = {};
   if (creds.apiKey) fields.apiKey = creds.apiKey;
   if (creds.jwtToken) fields.jwtToken = creds.jwtToken;
-  if (creds.organizationId) fields.organizationId = creds.organizationId;
+  if (creds.projectId) fields.projectId = creds.projectId;
   await publishManagedCredentials('daytona', fields);
 }
 
 /**
  * Non-interactive credential set (the headless path the hub drives). Accepts
- * either `{ apiKey }` or `{ jwtToken, organizationId }`, validates against
+ * either `{ apiKey }` or `{ jwtToken, projectId }`, validates against
  * Daytona (a cheap `list()`), then persists to `~/.agentbox/secrets.env`. A
  * network failure still persists (offline host isn't blocked) but reports a
  * warning label.
@@ -262,16 +260,16 @@ export async function setDaytonaCredentials(
 ): Promise<CredSetResult> {
   const apiKey = (fields.apiKey ?? '').trim();
   const jwtToken = (fields.jwtToken ?? '').trim();
-  const organizationId = (fields.organizationId ?? '').trim();
+  const projectId = (fields.projectId ?? '').trim();
   let creds: Credentials;
   if (apiKey) {
     creds = { apiKey };
-  } else if (jwtToken && organizationId) {
-    creds = { jwtToken, organizationId };
+  } else if (jwtToken && projectId) {
+    creds = { jwtToken, projectId };
   } else {
     return {
       ok: false,
-      error: 'provide apiKey, or jwtToken + organizationId',
+      error: 'provide apiKey, or jwtToken + projectId',
       status: { configured: false },
     };
   }
@@ -307,7 +305,7 @@ export function secretsPath(): string {
 export interface DaytonaCredStatus {
   apiKey?: string;
   jwtToken?: string;
-  organizationId?: string;
+  projectId?: string;
   source: 'env' | 'secrets.env' | 'none';
 }
 
@@ -318,12 +316,12 @@ export function readDaytonaCredStatus(): DaytonaCredStatus {
   ensureDaytonaEnvLoaded();
   const apiKey = process.env.DAYTONA_API_KEY;
   const jwtToken = process.env.DAYTONA_JWT_TOKEN;
-  const organizationId = process.env.DAYTONA_ORGANIZATION_ID;
+  const projectId = process.env.DAYTONA_PROJECT_ID;
   if (!apiKey && !jwtToken) return { source: 'none' };
   return {
     apiKey,
     jwtToken,
-    organizationId,
+    projectId,
     source: shellHadKey ? 'env' : 'secrets.env',
   };
 }

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_DEFAULTS } from '../src/types.js';
-import { DAYTONA_VM_REGION, resolveDaytonaClass, resolveDaytonaRegion } from '../src/daytona.js';
+import {
+  DAYTONA_DEFAULT_REGION,
+  DAYTONA_IMAGE_REGION,
+  daytonaImageRegionFor,
+  resolveDaytonaRegion,
+} from '../src/daytona.js';
 import type { EffectiveConfig } from '../src/types.js';
 
 /** A minimal EffectiveConfig with only the box keys under test overridden. */
@@ -11,45 +16,29 @@ function cfg(box: Partial<EffectiveConfig['box']>): EffectiveConfig {
   } as EffectiveConfig;
 }
 
-describe('resolveDaytonaClass', () => {
-  // `us-east-1` — the only region with VM runners — is dedicated and handed out
-  // by invitation, so a linux-vm default is one most accounts cannot bake at all.
-  it('defaults to container, the class every account can run', () => {
-    expect(resolveDaytonaClass(cfg({}))).toBe('container');
+describe('resolveDaytonaRegion', () => {
+  it('defaults to earth, the cheapest multiplier', () => {
+    expect(resolveDaytonaRegion(cfg({}))).toBe(DAYTONA_DEFAULT_REGION);
+    expect(DAYTONA_DEFAULT_REGION).toBe('earth');
   });
 
-  it('honors an explicit linux-vm choice', () => {
-    expect(resolveDaytonaClass(cfg({ daytonaClass: 'linux-vm' }))).toBe('linux-vm');
+  it('lets an explicit region win', () => {
+    expect(resolveDaytonaRegion(cfg({ daytonaRegion: 'us-east' }))).toBe('us-east');
   });
 
-  it('degrades any other value to container rather than passing junk to the SDK', () => {
-    expect(resolveDaytonaClass(cfg({ daytonaClass: 'windows' }))).toBe('container');
+  it('ignores a whitespace-only region', () => {
+    expect(resolveDaytonaRegion(cfg({ daytonaRegion: '   ' }))).toBe(DAYTONA_DEFAULT_REGION);
   });
 });
 
-describe('resolveDaytonaRegion', () => {
-  it('derives us-east-1 for linux-vm — the only region with VM runners', () => {
-    expect(resolveDaytonaRegion(cfg({ daytonaClass: 'linux-vm' }))).toBe(DAYTONA_VM_REGION);
+describe('daytonaImageRegionFor', () => {
+  // Daytona refuses earth/us/eu as an image's home ("too broad for an image").
+  it.each(['earth', 'us', 'eu', '', undefined])('bakes %s boxes in us-east', (r) => {
+    expect(daytonaImageRegionFor(r)).toBe(DAYTONA_IMAGE_REGION);
   });
 
-  it('leaves the default (container) on the account default region', () => {
-    expect(resolveDaytonaRegion(cfg({}))).toBe('');
-  });
-
-  it('lets an explicit region win over the class-derived one', () => {
-    // So a user can follow Daytona to a second VM region without a release.
-    expect(resolveDaytonaRegion(cfg({ daytonaRegion: 'eu-west-9' }))).toBe('eu-west-9');
-  });
-
-  it('lets an explicit region win for container too', () => {
-    expect(resolveDaytonaRegion(cfg({ daytonaClass: 'container', daytonaRegion: 'eu' }))).toBe(
-      'eu',
-    );
-  });
-
-  it('ignores whitespace-only region', () => {
-    expect(resolveDaytonaRegion(cfg({ daytonaClass: 'linux-vm', daytonaRegion: '   ' }))).toBe(
-      DAYTONA_VM_REGION,
-    );
+  it('bakes in a narrow box region itself', () => {
+    expect(daytonaImageRegionFor('us-east-ash-1')).toBe('us-east-ash-1');
+    expect(daytonaImageRegionFor('eu-central')).toBe('eu-central');
   });
 });

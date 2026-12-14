@@ -19,7 +19,6 @@ import {
   isProviderKind,
   loadEffectiveConfig,
   resolveBoxSize,
-  resolveDaytonaClass,
   resolvePrepareLocation,
   setConfigValue,
   allAgentSettings,
@@ -155,13 +154,12 @@ async function runPrepareJob(job: QueueJob, log: JobLog): Promise<void> {
   const agentSettings = job.prepare?.agentSettings ?? (eff ? allAgentSettings(eff) : {});
   // Bake INPUTS: the CLI's per-invocation flags (on job.prepare) win; when a flag
   // is absent they fall back to the hub's effective config, so a `box.sizeDaytona`
-  // / `box.daytonaClass` / `box.hetznerLocation` / `box.digitaloceanRegion` pin
+  // / `box.daytonaRegion` / `box.hetznerLocation` / `box.digitaloceanRegion` pin
   // bakes the same base the old local path did. `--build` forces a local docker
   // build (skip the registry pull).
   const allowPull = job.prepare?.build ? false : undefined;
   const size = job.prepare?.size || (eff ? resolveBoxSize(eff, providerName) : '') || undefined;
   const location = resolvePrepareLocation(providerName, job.prepare?.location, eff);
-  const sandboxClass = providerName === 'daytona' && eff ? resolveDaytonaClass(eff) : undefined;
   const vmBaseImage =
     providerName === 'daytona' ? eff?.box.daytonaVmBaseImage || undefined : undefined;
 
@@ -207,7 +205,6 @@ async function runPrepareJob(job: QueueJob, log: JobLog): Promise<void> {
     ...(job.prepare?.agents ? { agents: job.prepare.agents } : {}),
     size,
     location,
-    sandboxClass,
     vmBaseImage,
     ...(remoteHost ? { host: remoteHost } : {}),
     onLog: (line) => log.write(line),

@@ -3,24 +3,12 @@
  * edge intermittently 504s on `executeCommand` and other API calls (backlog
  * item 6.1) — without bounded retries an edge hiccup propagates as an
  * unbounded wedge in the calling code. This helper classifies transient
- * failures vs. permanent ones using the SDK's typed error classes, bounds
+ * failures vs. permanent ones from the SDK error's status and code, bounds
  * each attempt with a timeout, and caps the total wall-clock cost.
  *
  * Non-idempotent ops (`provision`) pass `retryOnAmbiguous: false` so a 504
  * after the request reached the origin doesn't create a duplicate sandbox.
  */
-
-import {
-  DaytonaAuthenticationError,
-  DaytonaAuthorizationError,
-  DaytonaConflictError,
-  DaytonaConnectionError,
-  DaytonaError,
-  DaytonaNotFoundError,
-  DaytonaRateLimitError,
-  DaytonaTimeoutError,
-  DaytonaValidationError,
-} from '@daytona/sdk';
 
 export interface WithRetryOptions {
   /** Method name, used in retry log lines. */
@@ -62,66 +50,50 @@ export function isAttemptTimeout(err: unknown): err is AttemptTimeoutError {
  * decides based on idempotency.
  */
 export function isRetriable(err: unknown, allowAmbiguous: boolean): boolean {
-  // Rate-limit responses always carry an intent from the server: back off.
-  if (err instanceof DaytonaRateLimitError) return true;
-
-  // Permanent client-side failures: never retry — the next call will get
-  // the same answer and we'd just be wasting wall-clock.
+  if (err instanceof AttemptTimeoutError) return allowAmbiguous;
+  if (!err || typeof err !== 'object') return false;
+  // SDK 2.x errors carry `statusCode` and an open-vocabulary `code`
+  // (`RATE_LIMITED`, `OVERLOADED`, `LIMIT_EXCEEDED`, `NOT_FOUND`, ...). Classify
+  // on those rather than on classes: the v2 classes and the root marker classes
+  // are different constructors, so `instanceof` against either misses the other.
+  const e = err as { code?: unknown; statusCode?: unknown; name?: unknown };
+  const code = typeof e.code === 'string' ? e.code : undefined;
+  // An organization limit (concurrent sandboxes, ...) does not clear by waiting
+  // a few seconds; the caller has to free capacity.
+  if (code === 'LIMIT_EXCEEDED') return false;
+  if (code === 'RATE_LIMITED' || code === 'OVERLOADED' || code === 'TOO_MANY_REQUESTS') return true;
+  const status =
+    typeof e.statusCode === 'number'
+      ? e.statusCode
+      : ((err as { response?: { status?: unknown } }).response?.status ??
+        (err as { status?: unknown }).status);
+  if (status === 429) return true;
+  if (typeof status === 'number' && status >= 500 && status <= 599) return allowAmbiguous;
+  if (typeof status === 'number' && status >= 400 && status <= 499) return false;
+  const name = typeof e.name === 'string' ? e.name : (err.constructor?.name ?? '');
+  if (/ConnectionError|ClientTimeoutError|RequestTimeoutError/.test(name)) return allowAmbiguous;
   if (
-    err instanceof DaytonaNotFoundError ||
-    err instanceof DaytonaAuthenticationError ||
-    err instanceof DaytonaAuthorizationError ||
-    err instanceof DaytonaValidationError ||
-    err instanceof DaytonaConflictError
-  ) {
-    return false;
-  }
-
-  // Connection / per-attempt timeout: the request may not have reached
-  // the server. Gated by allowAmbiguous so non-idempotent callers can opt
-  // out of double-execute risk.
-  if (
-    err instanceof DaytonaConnectionError ||
-    err instanceof DaytonaTimeoutError ||
-    err instanceof AttemptTimeoutError
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ECONNABORTED' ||
+    code === 'EAI_AGAIN' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND'
   ) {
     return allowAmbiguous;
   }
-
-  // Base DaytonaError: branch on statusCode. 5xx is ambiguous; 4xx we
-  // didn't catch above is a permanent failure we hadn't seen before.
-  if (err instanceof DaytonaError) {
-    const status = err.statusCode;
-    if (typeof status === 'number' && status >= 500 && status <= 599) {
-      return allowAmbiguous;
-    }
-    return false;
-  }
-
-  // Axios-style fallback for raw errors that leak through without an SDK
-  // wrapper. Match the same shape the SDK uses internally.
-  if (err && typeof err === 'object') {
-    const code = (err as { code?: unknown }).code;
-    if (
-      code === 'ECONNRESET' ||
-      code === 'ETIMEDOUT' ||
-      code === 'ECONNABORTED' ||
-      code === 'EAI_AGAIN' ||
-      code === 'ECONNREFUSED' ||
-      code === 'ENOTFOUND'
-    ) {
-      return allowAmbiguous;
-    }
-    const status =
-      (err as { response?: { status?: unknown } }).response?.status ??
-      (err as { status?: unknown }).status ??
-      (err as { statusCode?: unknown }).statusCode;
-    if (typeof status === 'number' && status >= 500 && status <= 599) {
-      return allowAmbiguous;
-    }
-  }
-
   return false;
+}
+
+/** True for a definite "does not exist" from the Daytona API. */
+export function isDaytonaNotFound(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; statusCode?: unknown; message?: unknown };
+  if (e.code === 'NOT_FOUND' || e.statusCode === 404) return true;
+  // The message only when the error carries no status: a 4xx such as "project
+  // not found" is a scope problem, not a missing resource.
+  if (e.statusCode !== undefined || e.code !== undefined) return false;
+  return typeof e.message === 'string' && /\bnot found\b/i.test(e.message);
 }
 
 /**
@@ -182,14 +154,15 @@ async function raceTimeout<T>(p: Promise<T>, ms: number, method: string): Promis
 }
 
 function errorSummary(err: unknown): string {
-  if (err instanceof DaytonaError) {
-    const status = err.statusCode;
-    const cls = err.constructor.name;
-    return `${cls}${typeof status === 'number' ? ` ${String(status)}` : ''}: ${truncate(err.message)}`;
+  const status = (err as { statusCode?: unknown } | undefined)?.statusCode;
+  if (err instanceof Error && typeof status === 'number') {
+    return `${err.name} ${String(status)}: ${truncate(err.message)}`;
   }
   if (err instanceof Error) {
     const code = (err as { code?: unknown }).code;
-    return code !== undefined ? `${err.name}(${String(code)}): ${truncate(err.message)}` : `${err.name}: ${truncate(err.message)}`;
+    return code !== undefined
+      ? `${err.name}(${String(code)}): ${truncate(err.message)}`
+      : `${err.name}: ${truncate(err.message)}`;
   }
   return truncate(String(err));
 }

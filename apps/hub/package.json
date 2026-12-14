@@ -17,7 +17,7 @@
     "test": "vitest run"
   },
   "engines": {
-    "node": ">=22.5"
+    "node": ">=22.15"
   },
   "dependencies": {
     "@agentbox/agent-modules": "workspace:*",
@@ -38,7 +38,7 @@
     "@agentbox/sandbox-vz": "workspace:*",
     "@agentbox/usage-view": "workspace:*",
     "@better-auth/passkey": "1.7.27",
-    "@daytona/sdk": "^0.196.0",
+    "@daytona/sdk": "^2.12.0",
     "@orpc/client": "1.16.4",
     "@orpc/contract": "1.16.4",
     "@orpc/openapi": "1.16.4",

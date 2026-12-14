@@ -3,10 +3,11 @@
 // await, no imports): it is what turns "too old a Node" into one readable line
 // instead of a SyntaxError or ERR_REQUIRE_ESM from deep inside a dependency.
 
-// The real floor: the e2b SDK `require()`s ESM-only chalk (needs require(esm),
-// unflagged in 22.12), and the hub every command goes through needs node:sqlite
-// (22.5+). Keep in sync with package.json `engines.node`.
-export var MIN_NODE = '22.12.0';
+// The real floor: the Daytona SDK 2.x needs 22.15, the e2b SDK `require()`s
+// ESM-only chalk (needs require(esm), unflagged in 22.12), and the hub every
+// command goes through needs node:sqlite (22.5+). Keep in sync with
+// package.json `engines.node`.
+export var MIN_NODE = '22.15.0';
 
 function parse(v) {
   var parts = String(v).replace(/^v/, '').split('.');

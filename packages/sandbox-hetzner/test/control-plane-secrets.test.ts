@@ -49,7 +49,7 @@ describe('mergeControlPlaneSecrets', () => {
   });
 
   it("drops the provider's other keys when the upload carries that provider", () => {
-    const existing = 'DAYTONA_JWT_TOKEN=jwt\nDAYTONA_ORGANIZATION_ID=org\nKEEP=1\n';
+    const existing = 'DAYTONA_JWT_TOKEN=jwt\nDAYTONA_PROJECT_ID=prj\nKEEP=1\n';
     expect(mergeControlPlaneSecrets(existing, 'DAYTONA_API_KEY=key\n')).toBe(
       'KEEP=1\nDAYTONA_API_KEY=key\n',
     );
@@ -114,9 +114,9 @@ describe('filterProviderSecrets: scope keys need their credential', () => {
   });
 
   it('keeps values byte for byte, trailing whitespace included', () => {
-    const upload = filterProviderSecrets('DAYTONA_API_KEY=k\nDAYTONA_API_URL=https://x/ \n');
+    const upload = filterProviderSecrets('DAYTONA_API_KEY=k\nDAYTONA_V2_API_URL=https://x/ \n');
     expect(mergeControlPlaneSecrets('', upload)).toBe(
-      'DAYTONA_API_KEY=k\nDAYTONA_API_URL=https://x/ \n',
+      'DAYTONA_API_KEY=k\nDAYTONA_V2_API_URL=https://x/ \n',
     );
   });
 });
