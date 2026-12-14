@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   daytonaBackend,
+  daytonaCredentialProblem,
+  daytonaPlacementVerdict,
   daytonaV0BoxMessage,
   DAYTONA_V2_CLASS,
   isDaytonaV2Handle,
@@ -28,12 +30,12 @@ describe('Daytona v2 platform marker', () => {
     expect(daytonaV0BoxMessage('old-1')).toMatch(/app\.daytona\.io/);
   });
 
-  // destroy says so too: the v0 sandbox keeps running (and billing) there, and
-  // `agentbox destroy --force` is what drops the record.
-  it('reports a v0 box as missing, and destroy names the --force way out', async () => {
+  // A throwing destroy leaves the record stuck: the hub reports a failed
+  // destroy and the CLI aborts, `--force` or not.
+  it('reports a v0 box as missing and lets destroy drop its record', async () => {
     const h = { sandboxId: 'old-1', sandboxClass: 'linux-vm' };
     expect(await daytonaBackend.state(h)).toBe('missing');
-    await expect(daytonaBackend.destroy(h)).rejects.toThrow(/destroy <name> --force/);
+    await expect(daytonaBackend.destroy(h)).resolves.toBeUndefined();
   });
 });
 
@@ -63,5 +65,39 @@ describe('defaultImageName', () => {
     expect(defaultImageName('abcdef0123456789', 'claude,codex')).toBe(
       'agentbox-claude-codex-abcdef012345',
     );
+  });
+});
+
+describe('daytonaCredentialProblem', () => {
+  it('accepts an API key, or a JWT with its project', () => {
+    expect(daytonaCredentialProblem({ DAYTONA_API_KEY: 'k' })).toBeNull();
+    expect(
+      daytonaCredentialProblem({ DAYTONA_JWT_TOKEN: 'j', DAYTONA_PROJECT_ID: 'p' }),
+    ).toBeNull();
+  });
+
+  // A v0 JWT setup would otherwise fail late with an opaque SDK auth error.
+  it('names the missing project for a v0 JWT + organization setup', () => {
+    expect(
+      daytonaCredentialProblem({ DAYTONA_JWT_TOKEN: 'j', DAYTONA_ORGANIZATION_ID: 'o' }),
+    ).toMatch(/DAYTONA_PROJECT_ID/);
+  });
+});
+
+describe('daytonaPlacementVerdict', () => {
+  it('offers a box anywhere on the image continent, and in earth', () => {
+    expect(daytonaPlacementVerdict('earth', 'us-east-ash-1').offered).toBe(true);
+    expect(daytonaPlacementVerdict('us', 'us-east-ash-1').offered).toBe(true);
+    expect(daytonaPlacementVerdict('us-east-iad-2', 'us-east-ash-1').offered).toBe(true);
+  });
+
+  it('refuses a box pinned to the other continent, naming the fix', () => {
+    const v = daytonaPlacementVerdict('eu-central', 'us-east-ash-1');
+    expect(v.offered).toBe(false);
+    expect(v.reason).toMatch(/--location eu-central/);
+  });
+
+  it('cannot tell without a recorded image region', () => {
+    expect(daytonaPlacementVerdict('eu-central', undefined).offered).toBe(true);
   });
 });

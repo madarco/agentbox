@@ -422,13 +422,16 @@ findings" table holds every measured fact this section relies on.
 - `lifecyclePolicy`: `timeoutSeconds: 86400, onTimeout: 'pause'` (the Starter plan
   maximum, 172800 is refused; unset, Daytona gives 300 s), `idleExpirySeconds` =
   the idle window with `onIdleTimeout: 'pause'` (`-1` when the window is 0),
-  `wakeOnRequest: false` (a stray request must not resume, and bill, a box the host
-  paused).
+  `wakeOnRequest: true`. The idle backstop fires only while the hub is not
+  polling, and it pauses even a box whose agent is working (work inside the box
+  is not activity to Daytona); the hub's next poll, an attach or a preview link
+  resumes it with its memory. The host stops a box's poller before it pauses it,
+  and re-polls only boxes it re-registers, so a box the host paused stays paused.
 
 The record carries `cloud.sandboxClass: 'linux-v2'`. A Daytona record with
 `container` or `linux-vm` there was made on v0: every op on it throws a
 "delete it at app.daytona.io, then `agentbox destroy`" message, `state` reports
-`missing`, and `destroy` refuses too, so `agentbox destroy <name> --force` drops the record. A handle with no class counts as
+`missing`, and `destroy` only drops the record. A handle with no class counts as
 v2 (prune, `recover` and the keepalive build handles from the bare id).
 
 **Lifecycle** (`packages/sandbox-daytona/src/backend.ts`):

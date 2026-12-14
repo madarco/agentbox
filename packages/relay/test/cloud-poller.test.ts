@@ -200,7 +200,7 @@ describe('CloudBoxPoller preview token re-mint', () => {
 describe('CloudBoxPoller refused bridge token', () => {
   // A 401 that a fresh preview token does not fix (the in-box relay refusing
   // the BRIDGE token) must keep backing off, not re-mint every 1.5 s.
-  it('backs off when the re-minted token is unchanged', async () => {
+  it('re-mints once per refusal streak and keeps backing off', async () => {
     const server = createServer((_req, res) => {
       res.statusCode = 401;
       res.end('invalid bridge token');
@@ -217,18 +217,16 @@ describe('CloudBoxPoller refused bridge token', () => {
       bridgeToken: 'wrong',
       previewToken: 'same',
       logger: () => {},
+      // Daytona mints a NEW token on every call, so a changed token proves nothing.
       recoverPreviewUrl: async () => {
         recoveries += 1;
-        return { url, token: 'same' };
+        return { url, token: `t${String(recoveries)}` };
       },
     });
     poller.start();
-    // Backoff 1.5 s then 3 s: at most two recoveries in 4 s (a storm would be ~3+
-    // per 1.5 s window with no growth).
     await new Promise((r) => setTimeout(r, 4000));
     await poller.stop();
-    expect(recoveries).toBeGreaterThanOrEqual(1);
-    expect(recoveries).toBeLessThanOrEqual(2);
+    expect(recoveries).toBe(1);
   });
 });
 

@@ -10,7 +10,7 @@ Use it for one box with `--provider daytona`, or for a whole project with `box.p
 >
 > Boxes, snapshots and credential volumes made by an AgentBox before Daytona v2 live on Daytona v0 (app.daytona.io), which this version no longer drives. Your API key works on both. Then:
 >
-> - Every command on an old box fails with a message saying so. Delete the sandbox from [app.daytona.io](https://app.daytona.io) (it keeps billing while it runs there), then drop the local record with `agentbox destroy <name> --force`.
+> - Every command on an old box fails with a message saying so. Delete the sandbox from [app.daytona.io](https://app.daytona.io) (it keeps billing while it runs there), then drop the local record with `agentbox destroy <name>` (it removes only the record; the v0 sandbox is not touched).
 > - The old base snapshot can't boot on v2: `daytona-prepared.json` from before reads as "not prepared". Run `agentbox prepare --provider daytona` once.
 > - A `box.imageDaytona` pin naming an old `agentbox-base-*` snapshot fails the create with a message to re-bake.
 > - Old checkpoints don't carry over; take new ones.
@@ -29,7 +29,7 @@ Use a paused box (`agentbox shell`, `agentbox claude`, …) and it resumes.
 
 > **The host does this, not Daytona**
 >
-> Daytona's idle timer counts authenticated preview traffic as activity, and the host relay polls every box continuously, so Daytona's timer never runs out for a box AgentBox is tracking. The host enforces the timeout itself. Daytona's timer is set to the same window with a **pause** action, as the backstop for when the relay isn't running (laptop asleep, `agentbox relay stop`); a pause loses nothing.
+> Daytona's idle timer counts authenticated preview traffic as activity, and the host relay polls every box continuously, so Daytona's timer never runs out for a box AgentBox is tracking. The host enforces the timeout itself. Daytona's timer is set to the same window with a **pause** action, as the backstop for when the relay isn't running (laptop asleep, `agentbox relay stop`). That backstop pauses a box even while its agent is working, since work inside the box is not activity to Daytona. A pause loses nothing, and the box is created with `wakeOnRequest`, so the hub's next poll (or an attach, or a preview link) resumes it and the agent carries on.
 
 ### The 24-hour lifetime
 

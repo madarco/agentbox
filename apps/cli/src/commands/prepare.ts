@@ -974,8 +974,8 @@ export async function runPrepare(
 
   if (providerName === 'daytona' && !opts.yes && process.stdin.isTTY) {
     process.stdout.write(
-      'This will trigger a Daytona image build (~7 min cold, ~seconds with cache) and ' +
-        'register a named snapshot in your org.\n' +
+      'This will build a Daytona base image (a minute or two; a few minutes when the box ' +
+        'image for this build is not published) and keep it in your Daytona project.\n' +
         'Re-run with --yes to skip this notice.\n',
     );
   }

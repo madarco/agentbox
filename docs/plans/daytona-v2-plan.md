@@ -5,7 +5,7 @@
 ## Where the implementation differs from this plan
 
 - **Platform marker:** `cloud.sandboxClass: 'linux-v2'` rather than a new `cloud.daytonaPlatform` field. `sandboxClass` already rides the record, the relay registration and hub adoption, so no new plumbing was needed. A record with `container` / `linux-vm` is a v0 box. A handle with **no** class counts as v2, because prune, `recover` and the keepalive build handles from the bare sandbox id.
-- **v0 destroy:** `destroy` on a v0 record refuses like every other op, with the delete-at-app.daytona.io message; `agentbox destroy <name> --force` drops the record.
+- **v0 destroy:** `destroy` on a v0 record drops the record (a throwing destroy would leave it stuck: the hub reports a failed destroy and the CLI aborts even with `--force`); every other op refuses with the delete-at-app.daytona.io message.
 - **Phases 1 and 2 landed in one commit:** swapping the SDK breaks every v0 call in the package, the bake included, so the bake port went with it to keep the build green.
 - **Bake:** one `buildFromContext` of a generated Dockerfile `FROM` the GHCR image (Phase 0 showed that works), not boot + `captureImage`. `prepare-vm.ts` is deleted, not promoted.
 - **Bridge token:** re-minted when the preview proxy refuses a poll or an action result (`recoverPreviewUrl` returns `{url, token}`), not ahead of a recorded `relayPreviewExpiresAt`. It costs one refused poll an hour; the proactive form is in the backlog.
@@ -67,7 +67,7 @@ Run by the coordinator on the owner's host with `packages/sandbox-daytona/script
 - **Lifecycle policy:**
   - `timeoutSeconds` = 86400 (the plan maximum; 172800 is refused), with `onTimeout: 'pause'`. The default lifetime is **300 s** (measured), so it is always set.
   - `idleExpirySeconds` as a backstop, with `onIdleTimeout: 'pause'`.
-  - `wakeOnRequest: false`, so a stray poll can't wake a paused box and bill it. Revisit after Phase 0.
+  - `wakeOnRequest: true` (changed after review: the idle backstop can pause a box under a working agent while the hub is away, and the hub's next poll must resume it; the host stops a box's poller before it pauses it, so a box the host paused stays paused).
 - **Pause / resume** = `sandbox.pause()` / `resume()`, which keep memory. **Stop / start** keep the disk only.
   - `pauseKeepsProcesses: true` for every v2 box.
   - Host-driven idle pause comes back for all Daytona boxes: `box.daytonaTimeoutMs`, default 25 min.

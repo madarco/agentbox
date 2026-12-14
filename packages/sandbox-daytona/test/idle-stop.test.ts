@@ -44,8 +44,10 @@ describe('daytonaLifecyclePolicy', () => {
     expect(p.onIdleTimeout).toBeUndefined();
   });
 
-  it('never wakes a paused box on a stray request', () => {
-    expect(daytonaLifecyclePolicy(DAYTONA_IDLE_STOP_MS).wakeOnRequest).toBe(false);
+  // The idle backstop can pause a box under a working agent while the hub is
+  // away; the hub's next poll (or an attach) must bring it back.
+  it('wakes a paused box on the next authenticated request', () => {
+    expect(daytonaLifecyclePolicy(DAYTONA_IDLE_STOP_MS).wakeOnRequest).toBe(true);
   });
 });
 

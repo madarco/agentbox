@@ -44,7 +44,13 @@ import {
   DOCKER_CONTEXT_FILE_MAP,
 } from '@agentbox/sandbox-core';
 import { stageAllAgentStatic } from '@agentbox/sandbox-cloud';
-import { deleteImageQuietly, getClient, parseDaytonaSize } from './backend.js';
+import {
+  deleteImageOrQueue,
+  deleteImageQuietly,
+  getClient,
+  parseDaytonaSize,
+  retryQueuedImageDeletes,
+} from './backend.js';
 import { reapDaytonaSuperseded } from './bake-reap.js';
 import { resolveDaytonaCustomClaudeMd, resolveDockerfileContext } from './dockerfile-context.js';
 import { ensureDaytonaEnvLoaded } from './env-loader.js';
@@ -279,6 +285,18 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
   const priorEntry = preparedEntryFor(prepared, variantKey);
   const client = getClient();
 
+  // Images a past bake could not delete because a box still used them.
+  const pending = await retryQueuedImageDeletes();
+  if (pending.deleted.length > 0) {
+    log(`deleted ${String(pending.deleted.length)} replaced daytona image(s) no box uses any more`);
+  }
+  if (pending.waiting.length > 0) {
+    log(
+      `${String(pending.waiting.length)} replaced daytona image(s) still used by a box; ` +
+        'they are deleted once those boxes are destroyed',
+    );
+  }
+
   if (
     !opts.force &&
     fingerprint &&
@@ -419,7 +437,14 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
       // Reap the image this bake replaces — only after the replacement is
       // recorded, so a failed bake never leaves the user with no image.
       await reapDaytonaSuperseded({
-        deleteSnapshot: (ref) => deleteImageQuietly(ref),
+        deleteSnapshot: async (ref) => {
+          if ((await deleteImageOrQueue(ref)) === 'queued') {
+            log(
+              `daytona image ${ref} is still used by a box; it is deleted once that box is ` +
+                'destroyed (or at the next prepare)',
+            );
+          }
+        },
         entry: priorEntry,
         superseded: priorEntry?.imageRef,
         replacement: image.id,

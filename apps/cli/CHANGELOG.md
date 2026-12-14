@@ -13,7 +13,7 @@ CLI, not the raw commits.
 
 ### Breaking
 
-- **Daytona moves to Daytona v2** (app.daytona.com). Every Daytona box is now a VM whose pause keeps memory, so dev servers and the agent session survive an idle pause (25 minutes, `box.daytonaTimeoutMs`). Boxes run in `earth`, Daytona's cheapest region, and `--size` now applies to each box at create (default `2-4-20`). Boxes, base snapshots and checkpoints made before are on Daytona v0, which AgentBox no longer drives: delete those boxes at app.daytona.io, drop their records with `agentbox destroy <name> --force`, and run `agentbox prepare --provider daytona` once. `box.daytonaClass` and `agentbox daytona resync` are gone (credentials are uploaded to each box and kept fresh by the hub). A JWT login now pairs with `DAYTONA_PROJECT_ID`. Checkpoints capture the running box without stopping it.
+- **Daytona moves to Daytona v2** (app.daytona.com). Every Daytona box is now a VM whose pause keeps memory, so dev servers and the agent session survive an idle pause (25 minutes, `box.daytonaTimeoutMs`). Boxes run in `earth`, Daytona's cheapest region, and `--size` now applies to each box at create (default `2-4-20`). Boxes, base snapshots and checkpoints made before are on Daytona v0, which AgentBox no longer drives: delete those boxes at app.daytona.io, drop their records with `agentbox destroy <name>`, and run `agentbox prepare --provider daytona` once. `box.daytonaClass` and `agentbox daytona resync` are gone (credentials are uploaded to each box and kept fresh by the hub). A JWT login now pairs with `DAYTONA_PROJECT_ID`. Checkpoints capture the running box without stopping it.
 - **Node 22.15 or newer** is required (the Daytona SDK 2.x needs it).
 
 ### Changed

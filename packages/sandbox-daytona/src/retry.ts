@@ -170,3 +170,13 @@ function errorSummary(err: unknown): string {
 function truncate(s: string, max = 160): string {
   return s.length > max ? `${s.slice(0, max)}…` : s;
 }
+
+/**
+ * True for Daytona refusing an operation because of the resource's state, such
+ * as deleting an image a live sandbox still boots from.
+ */
+export function isDaytonaConflict(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: unknown; statusCode?: unknown };
+  return e.statusCode === 409 || e.code === 'CONFLICT';
+}

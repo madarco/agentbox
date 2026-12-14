@@ -22,8 +22,9 @@ vi.mock('../src/prepared-state.js', async (orig) => ({
   }),
 }));
 process.env.DAYTONA_API_KEY = 'test-key';
-const { daytonaBackend, DAYTONA_V2_CLASS, DAYTONA_LIFETIME_SECONDS } =
+const { daytonaBackend, deleteImageOrQueue, DAYTONA_V2_CLASS, DAYTONA_LIFETIME_SECONDS } =
   await import('../src/backend.js');
+const { pendingImageDeletes } = await import('../src/pending-deletes.js');
 
 const notFound = Object.assign(new Error('not found'), { code: 'NOT_FOUND', statusCode: 404 });
 
@@ -35,7 +36,7 @@ beforeEach(() => {
 
 describe('provision', () => {
   it('creates a persistent box as vscode in earth with a pausing lifecycle', async () => {
-    fake.create.mockResolvedValue({ id: 'sbx_1', region: 'earth' });
+    fake.create.mockResolvedValue({ id: 'sbx_1', region: 'earth', state: 'started' });
     const h = await daytonaBackend.provision({
       name: 'b1',
       image: 'agentbox/box:dev',
@@ -55,18 +56,29 @@ describe('provision', () => {
         timeoutSeconds: DAYTONA_LIFETIME_SECONDS,
         onTimeout: 'pause',
         onIdleTimeout: 'pause',
-        wakeOnRequest: false,
+        wakeOnRequest: true,
       },
     });
     expect(h).toMatchObject({ sandboxId: 'sbx_1', sandboxClass: DAYTONA_V2_CLASS });
   });
 
   it('applies --size at create', async () => {
-    fake.create.mockResolvedValue({ id: 'sbx_2' });
+    fake.create.mockResolvedValue({ id: 'sbx_2', state: 'started' });
     await daytonaBackend.provision({ name: 'b2', image: 'agentbox/box:dev', size: '4-8-40' });
     expect(fake.create.mock.calls[0]![1]).toMatchObject({
       resources: { cpu: 4, memory: 8, disk: 40 },
     });
+  });
+
+  // `create` returns the handle when its wait ends, an error state included.
+  it('fails, and deletes the sandbox, when it never reached started', async () => {
+    fake.create.mockResolvedValue({ id: 'sbx_bad', state: 'error', error: 'boot failed' });
+    const del = vi.fn().mockResolvedValue(undefined);
+    (fake as unknown as { delete: typeof del }).delete = del;
+    await expect(
+      daytonaBackend.provision({ name: 'b4', image: 'agentbox/box:dev' }),
+    ).rejects.toThrow(/did not start \(state error: boot failed\)/);
+    expect(del).toHaveBeenCalledWith('sbx_bad', { timeoutSeconds: 0 });
   });
 
   it('says a missing checkpoint image did not carry over from v0', async () => {
@@ -154,7 +166,27 @@ describe('exec', () => {
     fake.get.mockResolvedValue({ process: { run } });
     const h = { sandboxId: 'sbx_1', sandboxClass: DAYTONA_V2_CLASS };
     const r = await daytonaBackend.exec(h, 'true', { attemptTimeoutMs: 10_000 });
-    expect(run.mock.calls[0]![1]).toMatchObject({ timeoutSeconds: 9 });
+    // executionTimeoutSeconds ends the process; timeoutSeconds alone only stops waiting.
+    expect(run.mock.calls[0]![1]).toMatchObject({ executionTimeoutSeconds: 9, timeoutSeconds: 9 });
     expect(r).toEqual({ exitCode: 0, stdout: 'ok', stderr: '' });
+  });
+});
+
+describe('deleteImageOrQueue', () => {
+  // A replaced base still booted by a live box: Daytona answers 409.
+  it('queues an image Daytona refuses to delete while a box uses it', async () => {
+    const home = (await import('node:fs')).mkdtempSync(
+      (await import('node:path')).join((await import('node:os')).tmpdir(), 'agentbox-q-'),
+    );
+    const realHome = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      fake.images.get.mockResolvedValue({ id: 'img_busy' });
+      fake.images.delete.mockRejectedValue(Object.assign(new Error('in use'), { statusCode: 409 }));
+      expect(await deleteImageOrQueue('img_busy')).toBe('queued');
+      expect(pendingImageDeletes()).toEqual(['img_busy']);
+    } finally {
+      process.env.HOME = realHome;
+    }
   });
 });

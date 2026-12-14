@@ -2744,7 +2744,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             // the cloud-provider tags onto BoxRecord.container — what the
             // backend's `get(sandboxId)` expects is the bare sandbox id.
             recoverPreviewUrl: reg.backend
-              ? async () => refreshCloudPreviewUrl(reg.backend!, reg.boxId, DEFAULT_BOX_RELAY_PORT)
+              ? async () =>
+                  refreshCloudPreviewUrl(reg.backend!, reg.boxId, DEFAULT_BOX_RELAY_PORT, {
+                    ...(reg.sandboxId ? { sandboxId: reg.sandboxId } : {}),
+                    ...(reg.sandboxClass ? { sandboxClass: reg.sandboxClass } : {}),
+                  })
               : undefined,
             logger: log,
           });

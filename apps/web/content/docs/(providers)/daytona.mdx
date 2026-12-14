@@ -10,7 +10,7 @@ Every Daytona box is a Linux VM. `agentbox pause` keeps CPU state and memory, so
 Use it for one box with `--provider daytona`, or for the whole project with `box.provider: daytona` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [vercel](/docs/vercel) and [e2b](/docs/e2b).
 
 <Callout type="warn" title="Moving from an older AgentBox">
-  AgentBox now runs on Daytona v2 (app.daytona.com). Boxes and snapshots made before it are on Daytona v0, which AgentBox no longer drives. Delete those boxes from [app.daytona.io](https://app.daytona.io), drop each local record with `agentbox destroy <name> --force`, and run `agentbox prepare --provider daytona` once. Your API key works on both.
+  AgentBox now runs on Daytona v2 (app.daytona.com). Boxes and snapshots made before it are on Daytona v0, which AgentBox no longer drives. Delete those boxes from [app.daytona.io](https://app.daytona.io), drop each local record with `agentbox destroy <name>`, and run `agentbox prepare --provider daytona` once. Your API key works on both.
 </Callout>
 
 ## Idle boxes
@@ -25,8 +25,9 @@ Use a paused box again, with `agentbox shell` or `agentbox claude` for example, 
 
 <Callout title="The host does this, not Daytona">
   AgentBox keeps talking to the box, which resets Daytona's own idle timer, so the host enforces the
-  timeout. Daytona's timer still applies when the relay isn't running, like when your laptop sleeps,
-  and it pauses the box the same way.
+  timeout. Daytona's timer still applies when the relay isn't running, like when your laptop sleeps.
+  It pauses the box the same way, even with an agent at work. When AgentBox reaches the box again,
+  the box resumes and the agent carries on where it stopped.
 </Callout>
 
 ## Set up

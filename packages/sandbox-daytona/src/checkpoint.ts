@@ -25,6 +25,7 @@ import {
 } from '@agentbox/sandbox-cloud';
 import { readCliStamp } from '@agentbox/sandbox-core';
 import { daytonaBackend } from './backend.js';
+import { isDaytonaConflict } from './retry.js';
 
 const BACKEND_NAME = 'daytona';
 
@@ -72,9 +73,17 @@ export function makeDaytonaCheckpoint(): ProviderCheckpoint {
       if (!entry) return;
       try {
         await daytonaBackend.deleteSnapshot?.(entry.manifest.snapshotName);
-      } catch {
-        // Best-effort: drop the local manifest even when the remote delete fails,
-        // so the user isn't left holding a pointer to nothing.
+      } catch (err) {
+        // Keep the manifest: dropping it would orphan an image that bills for
+        // storage with nothing pointing at it. A gone image is already success
+        // (deleteSnapshot treats "not found" as deleted).
+        if (isDaytonaConflict(err)) {
+          throw new Error(
+            `checkpoint '${ref}' is still used by a box created from it. Destroy that box, ` +
+              'then run `agentbox checkpoint rm` again.',
+          );
+        }
+        throw err;
       }
       await removeCloudCheckpointDir(projectRoot, BACKEND_NAME, ref);
     },

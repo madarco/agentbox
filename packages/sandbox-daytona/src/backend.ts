@@ -32,7 +32,8 @@ import { agentSetArg, normalizeAgentSet, type PlacementCheck } from '@agentbox/s
 import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import { ensureDaytonaEnvLoaded } from './env-loader.js';
 import { preparedEntryFor, readPreparedDaytonaState } from './prepared-state.js';
-import { isDaytonaNotFound, withDaytonaRetry } from './retry.js';
+import { isDaytonaConflict, isDaytonaNotFound, withDaytonaRetry } from './retry.js';
+import { queueImageDelete, retryPendingImageDeletes } from './pending-deletes.js';
 
 /**
  * Thin shorthand for `withDaytonaRetry` with our defaults. Most methods are
@@ -92,7 +93,7 @@ export function daytonaV0BoxMessage(sandboxId: string): string {
   return (
     `daytona: sandbox ${sandboxId} was created on Daytona v0, which this version of ` +
     `agentbox no longer drives. Delete it at https://app.daytona.io (it keeps billing ` +
-    `while it runs there), then drop the local record with \`agentbox destroy <name> --force\`.`
+    `while it runs there), then drop the local record with \`agentbox destroy <name>\`.`
   );
 }
 
@@ -131,16 +132,20 @@ export function daytonaIdleStopMs(requested: number | undefined): number {
  * The host pauses an idle box itself (the relay's preview polling counts as
  * activity, so Daytona's idle timer never runs out while the hub is up). The
  * idle timeout here is the backstop for a hub that is down: polling stops, and
- * Daytona pauses the box once the window passes. A pause keeps memory, so the
- * backstop loses nothing. `wakeOnRequest` stays off so a stray request cannot
- * resume (and bill) a box the host paused.
+ * Daytona pauses the box once the window passes, even under a working agent
+ * (work inside the box is not activity to Daytona). A pause keeps memory, so
+ * nothing is lost, and `wakeOnRequest` resumes the box on the next
+ * authenticated request: the hub's own poll when it comes back, an SSH attach,
+ * a preview link. The agent then carries on where it froze. The host stops a
+ * box's poller before it pauses it, and a hub re-polls only boxes it re-registers
+ * (create, start, resume, recover), so a box the host paused stays paused.
  */
 export function daytonaLifecyclePolicy(idleStopMs: number): {
   timeoutSeconds: number;
   onTimeout: 'pause';
   idleExpirySeconds: number;
   onIdleTimeout?: 'pause';
-  wakeOnRequest: false;
+  wakeOnRequest: true;
 } {
   const idle =
     idleStopMs > 0
@@ -154,7 +159,7 @@ export function daytonaLifecyclePolicy(idleStopMs: number): {
     timeoutSeconds: DAYTONA_LIFETIME_SECONDS,
     onTimeout: 'pause',
     ...idle,
-    wakeOnRequest: false,
+    wakeOnRequest: true,
   };
 }
 
@@ -163,6 +168,22 @@ export const BOX_USER = 'vscode';
 
 let client: DaytonaV2Client | undefined;
 
+/**
+ * Why the configured credentials cannot work on v2, or null. A JWT needs a
+ * project on v2; a v0 setup (`DAYTONA_JWT_TOKEN` + `DAYTONA_ORGANIZATION_ID`)
+ * would otherwise fail later with an opaque auth error from the SDK.
+ */
+export function daytonaCredentialProblem(env: NodeJS.ProcessEnv): string | null {
+  if (env.DAYTONA_API_KEY) return null;
+  if (env.DAYTONA_JWT_TOKEN && !env.DAYTONA_PROJECT_ID) {
+    return (
+      'Daytona v2 needs DAYTONA_PROJECT_ID with a JWT (DAYTONA_ORGANIZATION_ID was the v0 ' +
+      'companion). Run `agentbox daytona login` again, or use an API key.'
+    );
+  }
+  return null;
+}
+
 export function getClient(): DaytonaV2Client {
   if (client) return client;
   // Pull DAYTONA_* keys from `~/.agentbox/secrets.env` into process.env first:
@@ -170,6 +191,10 @@ export function getClient(): DaytonaV2Client {
   // from there. The v2 client checks nothing at construction; a missing or
   // rejected key fails on the first request.
   ensureDaytonaEnvLoaded();
+  const problem = daytonaCredentialProblem(process.env);
+  if (problem) {
+    throw new Error(problem);
+  }
   if (!process.env.DAYTONA_API_KEY && !process.env.DAYTONA_JWT_TOKEN) {
     // The interactive prompt in `agentbox daytona login` handles first-run
     // setup; this error path is for non-TTY callers (CI, scripts).
@@ -202,6 +227,30 @@ export async function deleteImageQuietly(ref: string): Promise<void> {
     await client.images.delete(id);
   } catch (err) {
     if (!isDaytonaNotFound(err)) throw err;
+  }
+}
+
+/**
+ * Delete an image, or queue it when Daytona refuses because a live sandbox
+ * still boots from it (see `pending-deletes.ts`). Other failures throw.
+ */
+export async function deleteImageOrQueue(ref: string): Promise<'deleted' | 'queued'> {
+  try {
+    await deleteImageQuietly(ref);
+    return 'deleted';
+  } catch (err) {
+    if (!isDaytonaConflict(err)) throw err;
+    queueImageDelete(ref);
+    return 'queued';
+  }
+}
+
+/** Retry every queued image delete once; never throws. */
+export async function retryQueuedImageDeletes(): Promise<{ deleted: string[]; waiting: string[] }> {
+  try {
+    return await retryPendingImageDeletes((ref) => deleteImageQuietly(ref));
+  } catch {
+    return { deleted: [], waiting: [] };
   }
 }
 
@@ -347,6 +396,10 @@ async function resolveBootImage(req: CloudProvisionRequest): Promise<string> {
       'no Daytona base image to boot. Run `agentbox prepare --provider daytona` to bake one.',
     );
   }
+  if (req.location) {
+    const verdict = daytonaPlacementVerdict(req.location, entry.extras?.imageRegion);
+    if (!verdict.offered) throw new Error(`${verdict.reason ?? ''} Or create without --location.`);
+  }
   return entry.imageRef;
 }
 
@@ -416,6 +469,18 @@ export const daytonaBackend: CloudBackend = {
           // A fresh image's first boot took 36 s; a cold one can take minutes.
           waitSeconds: 900,
         });
+        // `create` hands the sandbox back when its wait ends, also in an error
+        // state or out of time: a box that never started is a failed create,
+        // and it must not be left behind (it would bill, unrecorded).
+        if (sandbox.state !== 'started') {
+          await getClient()
+            .delete(sandbox.id, { timeoutSeconds: 0 })
+            .catch(() => {});
+          throw new Error(
+            `daytona: sandbox ${sandbox.id} did not start (state ${sandbox.state}` +
+              `${sandbox.error ? `: ${sandbox.error}` : ''}); it was deleted`,
+          );
+        }
         return {
           sandboxId: sandbox.id,
           sandboxClass: DAYTONA_V2_CLASS,
@@ -549,9 +614,11 @@ export const daytonaBackend: CloudBackend = {
   },
 
   async destroy(h: CloudHandle): Promise<void> {
-    // A v0 box cannot be reached from here. Say so rather than report success:
-    // the sandbox keeps running (and billing) on v0. `--force` drops the record.
-    assertV2(h);
+    // A v0 box cannot be reached from here, so dropping the local record is all
+    // destroy can do; every other op on it explains that the sandbox must be
+    // deleted at app.daytona.io. Throwing here would leave the record stuck:
+    // the hub reports a failed destroy and the CLI aborts, `--force` or not.
+    if (!isDaytonaV2Handle(h)) return;
     return retry(
       'destroy',
       async () => {
@@ -564,6 +631,9 @@ export const daytonaBackend: CloudBackend = {
           if ((err as { name?: unknown })?.name === 'RequestTimeoutError') return;
           throw err;
         }
+        // This box may have been the last one holding an image a re-bake
+        // replaced: retry those deletes now.
+        await retryQueuedImageDeletes();
       },
       { attemptTimeoutMs: 120_000 },
     );
@@ -595,6 +665,9 @@ export const daytonaBackend: CloudBackend = {
           // not cut to nothing), so a command that runs out of
           // time ends as `timed_out` (exit 124) rather than as an ambiguous
           // attempt timeout that would run a non-idempotent command again.
+          // `executionTimeoutSeconds` ends the process; `timeoutSeconds` alone
+          // only bounds our wait and leaves it running.
+          executionTimeoutSeconds: Math.max(1, Math.floor((attemptTimeoutMs * 0.9) / 1000)),
           timeoutSeconds: Math.max(1, Math.floor((attemptTimeoutMs * 0.9) / 1000)),
         });
         const exitCode =
@@ -738,11 +811,43 @@ export const daytonaBackend: CloudBackend = {
   },
 };
 
+/** The continent a Daytona region sits in (`us`, `eu`), or undefined for `earth` / unknown. */
+function daytonaContinent(region: string): string | undefined {
+  const r = region.trim();
+  if (r === 'us' || r.startsWith('us-')) return 'us';
+  if (r === 'eu' || r.startsWith('eu-')) return 'eu';
+  return undefined;
+}
+
 /**
- * `ProviderModule.checkPlacement` for daytona. A v2 image boots in any region
- * Daytona offers the organization, so the only thing worth checking offline is
- * that a base exists; whether the region is offered is Daytona's answer at
- * create ("region 'eu' is unavailable"). Null when there is nothing to say.
+ * Can a box requested in `boxRegion` boot an image stored in `imageRegion`?
+ * Daytona places a box in a city that holds its image. Measured: an image in
+ * `us-east` boots a box requested in `earth`. A box pinned to the other
+ * continent cannot find the image there, so that is refused up front; within
+ * one continent (or for a region we cannot place) Daytona decides at create.
+ */
+export function daytonaPlacementVerdict(
+  boxRegion: string,
+  imageRegion: string | undefined,
+): PlacementCheck {
+  if (!imageRegion) return { offered: true };
+  const box = daytonaContinent(boxRegion);
+  const image = daytonaContinent(imageRegion);
+  if (box && image && box !== image) {
+    return {
+      offered: false,
+      reason:
+        `The daytona base image is in ${imageRegion}, so a box in '${boxRegion}' cannot boot it. ` +
+        `Bake one there: agentbox prepare --provider daytona --force --location ${boxRegion}.`,
+    };
+  }
+  return { offered: true };
+}
+
+/**
+ * `ProviderModule.checkPlacement` for daytona: can the prepared base (the
+ * agent's variant, else the agentless one) boot in `location`? Null when there
+ * is nothing to check.
  */
 export async function checkDaytonaPlacement(q: {
   size?: string;
@@ -755,5 +860,5 @@ export async function checkDaytonaPlacement(q: {
     preparedEntryFor(prepared, agentSetArg(normalizeAgentSet(q.agents))) ??
     preparedEntryFor(prepared, '');
   if (!region || !entry) return null;
-  return { offered: true };
+  return daytonaPlacementVerdict(region, entry.extras?.imageRegion);
 }

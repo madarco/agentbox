@@ -483,12 +483,26 @@ export async function refreshCloudPreviewUrl(
   backendName: string,
   boxId: string,
   port: number,
+  /**
+   * The registration's own id and class, for a box this host knows only from
+   * its registration (a PC-created box registered on a control box is in the
+   * store, not in `~/.agentbox/state.json`).
+   */
+  registered?: { sandboxId?: string; sandboxClass?: string },
 ): Promise<{ url: string; token?: string } | null> {
   try {
     const backend = await resolveCloudBackend(backendName);
     if (!backend.refreshPreviewUrl) return null;
-    const lookup = await lookupCloudBox(boxId);
-    const handle: CloudHandle = cloudHandleOf(lookup);
+    let handle: CloudHandle;
+    try {
+      handle = cloudHandleOf(await lookupCloudBox(boxId));
+    } catch (err) {
+      if (!registered?.sandboxId) throw err;
+      handle = {
+        sandboxId: registered.sandboxId,
+        ...(registered.sandboxClass ? { sandboxClass: registered.sandboxClass } : {}),
+      };
+    }
     const fresh = await backend.refreshPreviewUrl(handle, port);
     // The token too: Daytona's preview token expires and changes on resume.
     return fresh.token ? { url: fresh.url, token: fresh.token } : { url: fresh.url };

@@ -90,6 +90,8 @@ const FAST_REQUEST_TIMEOUT_MS = 8_000;
  */
 const FAST_MODE_DECAY_POLLS = 5;
 const STOPPED_TICK_MS = 250;
+/** Least time between two preview-token re-mints within one refusal streak. */
+const AUTH_REMINT_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
  * True for connection-level failures — the local transport behind
@@ -357,6 +359,7 @@ export class CloudBoxPoller {
       try {
         const body = await this.pollOnce();
         this.currentBackoffMs = 0;
+        this.authRemintAt = undefined;
         if (body.events.length > 0) this.deps.onEvents?.(body.events);
         if (body.status != null) this.deps.onStatus?.(body.status);
         // An action waiting for an approval must not hold the box's other
@@ -388,10 +391,13 @@ export class CloudBoxPoller {
         // recovery hook reopens it and hands us a fresh URL.
         if (this.deps.recoverPreviewUrl && isConnectionLevelError(err)) {
           await this.tryRecoverPreviewUrl();
-        } else if (this.canRemintToken() && isAuthRefusal(err)) {
-          // A refused credential: re-mint the preview token. Only a token that
-          // actually changed skips the backoff — a 401 for a wrong BRIDGE token
-          // (which no re-mint fixes) must keep backing off, not re-mint every 1.5 s.
+        } else if (this.canRemintToken() && isAuthRefusal(err) && this.mayRemintNow()) {
+          // A refused credential: re-mint the preview token, ONCE per refusal
+          // streak. Daytona mints a new token on every call, so "the token
+          // changed" proves nothing; a 401 that survives a fresh token is the
+          // box refusing the BRIDGE token, which no re-mint fixes, and must
+          // keep backing off rather than call the API every 1.5 s.
+          this.authRemintAt = Date.now();
           await this.tryRecoverPreviewUrl({ onlyIfTokenChanged: true });
         }
         await this.backoff();
@@ -418,6 +424,19 @@ export class CloudBoxPoller {
     };
     await delay(this.currentBackoffMs, undefined, { signal: wake.signal }).catch(() => {});
     this.backoffWake = null;
+  }
+
+  /**
+   * When the last re-mint of this refusal streak happened (undefined: none, or
+   * a poll got through since). A streak re-mints again only after
+   * {@link AUTH_REMINT_INTERVAL_MS}, in case the token expired once more.
+   */
+  private authRemintAt: number | undefined;
+
+  private mayRemintNow(): boolean {
+    return (
+      this.authRemintAt === undefined || Date.now() - this.authRemintAt >= AUTH_REMINT_INTERVAL_MS
+    );
   }
 
   private async tryRecoverPreviewUrl(opts: { onlyIfTokenChanged?: boolean } = {}): Promise<void> {
