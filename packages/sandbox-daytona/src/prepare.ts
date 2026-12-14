@@ -41,6 +41,7 @@ import {
   renderInstallRecipe,
   renderPackageInstall,
   registryRefForSha,
+  DOCKER_CONTEXT_FILE_MAP,
 } from '@agentbox/sandbox-core';
 import { stageAllAgentStatic } from '@agentbox/sandbox-cloud';
 import { deleteImageQuietly, getClient, parseDaytonaSize } from './backend.js';
@@ -106,6 +107,27 @@ export async function ghcrTagExists(ref: string): Promise<boolean> {
     // Network trouble is not "the tag is missing": let the build surface the
     // real error rather than silently building the whole Dockerfile.
     return true;
+  }
+}
+
+/**
+ * Copy the docker build-context files into `contextDir` at the paths
+ * `Dockerfile.box` COPYs them from. A `ContextFile.rel` is the file map's
+ * logical key (`scripts/agentbox-dockerd-start`), not that path
+ * (`packages/sandbox-docker/scripts/agentbox-dockerd-start`): the map's
+ * `staged` entry is the path inside the staged runtime context, which is the
+ * one the Dockerfile names.
+ */
+export function stageDockerContextFiles(
+  files: ReadonlyArray<{ rel: string; abs: string }>,
+  contextDir: string,
+): void {
+  for (const f of files) {
+    const staged = DOCKER_CONTEXT_FILE_MAP[f.rel]?.staged;
+    if (!staged) throw new Error(`no staged path for docker context file '${f.rel}'`);
+    const dest = join(contextDir, staged);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(f.abs, dest);
   }
 }
 
@@ -349,11 +371,7 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
         `daytona: no published box image for this build context (${fromRef ?? 'unknown'}); ` +
           `building the whole Dockerfile.box on Daytona (a few minutes)`,
       );
-      for (const f of files) {
-        const dest = join(contextDir, f.rel);
-        mkdirSync(dirname(dest), { recursive: true });
-        copyFileSync(f.abs, dest);
-      }
+      stageDockerContextFiles(files, contextDir);
       dockerfile = `${readFileSync(ctx.dockerfile, 'utf8').trimEnd()}\n`;
     }
 
