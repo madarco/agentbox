@@ -18,8 +18,11 @@ export type LabPreset = (typeof LAB_PRESETS)[number];
 /**
  * A spread of providers, sizes and locations, including combinations few users
  * run. Daytona and E2B carry their size in the baked base, so they have one size
- * each; the DigitalOcean base snapshot lives in nyc3 only; the Hetzner base is
- * amd64, so no CAX cells; Vercel runs in iad1 only.
+ * each, and their base runs in the one region it was baked in, so Daytona has
+ * one cell; the DigitalOcean base snapshot lives in nyc3 only, and Dedicated CPU
+ * sizes (`c-*`, `g-*`, `m-*`) need DigitalOcean to enable them per account, so
+ * the third size is Premium Intel; the Hetzner base is amd64, so no CAX cells;
+ * Vercel runs in iad1 only.
  */
 const STANDARD: readonly LabCellSpec[] = [
   { provider: 'docker' },
@@ -33,9 +36,8 @@ const STANDARD: readonly LabCellSpec[] = [
   { provider: 'hetzner', size: 'cpx21', location: 'ash' },
   { provider: 'digitalocean', size: 's-2vcpu-4gb', location: 'nyc3' },
   { provider: 'digitalocean', size: 's-4vcpu-8gb', location: 'nyc3' },
-  { provider: 'digitalocean', size: 'c-2', location: 'nyc3' },
+  { provider: 'digitalocean', size: 's-2vcpu-4gb-intel', location: 'nyc3' },
   { provider: 'daytona', location: 'us' },
-  { provider: 'daytona', location: 'eu' },
   { provider: 'e2b' },
   { provider: 'vercel', size: '2' },
   { provider: 'vercel', size: '4' },
