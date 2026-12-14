@@ -101,8 +101,10 @@ agentbox vercel claude
 >
 > While the in-box agent is actively working, the host relay automatically renews the box's session
 > timeout (keeping it a rolling [`autopause.idleMinutes`](configuration.md) window ahead of now),
-> so a long Claude/Codex run isn't killed mid-work. Once the agent goes idle the box stops being
-> renewed and lapses about one window later. The renewal is bounded by your Vercel plan's max
+> so a long Claude/Codex run isn't killed mid-work. Once the agent goes idle the box is held for
+> `box.vercelTimeoutMs` more (45 min by default), then lapses. A lapse is a stop: the filesystem is
+> snapshotted, but running processes (dev server, test run) end, which is why it is not the short
+> renewal window. The renewal is bounded by your Vercel plan's max
 > session (Hobby ~45 min hard cap; Pro+ ~5 hr) — it mainly helps Pro+ plans run past the
 > conservative 45-min default.
 

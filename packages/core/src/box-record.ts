@@ -151,6 +151,16 @@ export interface CloudBoxFields {
    */
   sessionDeadlineEpochMs?: number;
   /**
+   * How long the box's agent may sit idle before the host stops the box, for
+   * an `inactivity`-model backend (daytona, e2b), whose own idle timer never
+   * fires while the host polls it. Written at create from the effective
+   * timeout; `0` = never. Absent on records written before it: the keepalive
+   * then falls back to `sessionTimeoutMs`, but only for a box whose pause keeps
+   * its processes (`CloudBackend.pauseKeepsProcesses`), so an older daytona
+   * container box is never idle-stopped.
+   */
+  idleStopMs?: number;
+  /**
    * Actual resources the backend provisioned, read back from the create
    * response (Hetzner reports the real `server_type` cores/memory/disk). Shown
    * by `agentbox status --inspect`. Absent on backends that can't report it and

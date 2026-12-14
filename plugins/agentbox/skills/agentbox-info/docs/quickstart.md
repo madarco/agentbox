@@ -17,11 +17,11 @@ the agent that runs inside the boxes.
 
 On a Mac, download [AgentBox.dmg](https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg)
 and open the app. Its setup wizard installs the CLI and takes you through the next steps. You
-need Node.js 22.12 or later.
+need Node.js 22.15 or later.
 
 **CLI:**
 
-On macOS or Linux, with Node.js 22.12 or later:
+On macOS or Linux, with Node.js 22.15 or later:
 
 ```bash
 npm -g i @madarco/agentbox && agentbox install

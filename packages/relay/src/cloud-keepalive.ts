@@ -20,7 +20,9 @@
  * out and an idle box would bill forever. For those backends
  * (`CloudBackend.timeoutModel === 'inactivity'`) the loop performs the stop
  * itself: it pauses the box AND stops that box's poller, without which the very
- * next long-poll would revive what we just paused.
+ * next long-poll would revive what we just paused. A box whose pause would end
+ * its processes (a daytona `container`: stop plus archive) is stopped only when
+ * the user set an idle window for it (`cloud.idleStopMs`, `resolveIdleStopMs`).
  *
  * The additive-vs-absolute SDK split (vercel `extendTimeout` adds to the
  * current deadline and can't read remaining; e2b `setTimeout` sets TTL from
@@ -73,6 +75,14 @@ export interface KeepaliveScanEntry {
    * every heuristic below would otherwise read as abandoned.
    */
   persistent?: boolean;
+  /**
+   * How long an idle box is held before its session lapses, when that is
+   * longer than the renewal window. Set for a box whose lapse ends its
+   * processes (`CloudBackend.pauseKeepsProcesses` false: vercel), to the box's
+   * own session timeout (`box.vercelTimeoutMs`), so a dev server is not killed
+   * five minutes after the agent goes quiet.
+   */
+  idleHoldMs?: number;
 }
 
 export interface RenewDecision {
@@ -89,7 +99,8 @@ export interface RenewDecision {
  *   - active agent  -> keep alive a full window from NOW (`now + windowMs`).
  *   - idle, < window since it went idle -> lapse `window` after it went idle
  *     (`lastActivityMs + windowMs`, where `lastActivityMs` is the fresh
- *     working->idle transition time).
+ *     working->idle transition time). The idle window is `idleHoldMs` when the
+ *     entry has a longer one.
  *   - idle >= window, no agent state, or a wedged agent (error/unknown) -> skip.
  *
  * The active case anchors on `now`, NOT on `lastActivityMs`, and does NOT
@@ -115,14 +126,15 @@ export function selectBoxesToRenew(
     }
     if (e.agentState == null) continue;
     let target: number | null = null;
+    const idleWindowMs = Math.max(windowMs, e.idleHoldMs ?? 0);
     if (e.agentState === 'active') {
       target = now + windowMs;
     } else if (
       e.agentState === 'idle' &&
       e.lastActivityMs != null &&
-      now - e.lastActivityMs < windowMs
+      now - e.lastActivityMs < idleWindowMs
     ) {
-      target = e.lastActivityMs + windowMs;
+      target = e.lastActivityMs + idleWindowMs;
     }
     if (target != null) {
       out.push({ boxId: e.boxId, backend: e.backend, targetDeadlineEpochMs: target });
@@ -137,7 +149,7 @@ export function selectBoxesToRenew(
  * If so the host pauses it, standing in for the provider's dead timer.
  *
  * `idleWindowMs` is the BOX'S OWN idle timeout — the one it was created with
- * (`cloud.sessionTimeoutMs`, i.e. `box.daytonaTimeoutMs`, 25 min by default) —
+ * (`cloud.idleStopMs`, from `box.daytonaTimeoutMs`; see `resolveIdleStopMs`) —
  * NOT the keepalive/autopause renewal window (5 min). We are emulating the
  * provider's timer, so we must honour the interval the user configured for it;
  * using the renewal window would pause boxes five times sooner than
@@ -200,6 +212,26 @@ export interface CloudBoxLookup {
    * rejected for the other class. Without it the backend has to guess.
    */
   sandboxClass?: string;
+  /** `cloud.idleStopMs`, or null on a record written before it. */
+  idleStopMs?: number | null;
+}
+
+/**
+ * The idle window after which the host stops an `inactivity`-model box; `0`
+ * means never. The record's `idleStopMs` when it has one. An older record has
+ * only `sessionTimeoutMs`, which was the provider default more often than a
+ * choice, so it counts only when a pause keeps the box's processes: an older
+ * daytona `container` box (whose pause is a stop plus archive) is never
+ * idle-stopped.
+ */
+export function resolveIdleStopMs(
+  lookup: Pick<CloudBoxLookup, 'idleStopMs' | 'createTimeoutMs'>,
+  pauseKeepsProcesses: boolean,
+  fallbackMs: number,
+): number {
+  if (lookup.idleStopMs != null) return lookup.idleStopMs;
+  if (!pauseKeepsProcesses) return 0;
+  return lookup.createTimeoutMs ?? fallbackMs;
 }
 
 export interface CloudKeepaliveLoopDeps {
@@ -308,6 +340,21 @@ export function startCloudKeepaliveLoop(deps: CloudKeepaliveLoopDeps): CloudKeep
         });
       }
 
+      // An idle box whose lapse ends its processes (vercel) is held for its own
+      // session timeout, not the renewal window. Looked up only for those.
+      for (const e of entries) {
+        if (e.agentState !== 'idle' || e.persistent) continue;
+        const backend = await resolveCached(e.backend);
+        if (!backend?.pauseKeepsProcesses || backend.timeoutModel === 'inactivity') continue;
+        const lookup = await lookupBox(e.boxId);
+        if (!lookup || lookup.createTimeoutMs == null) continue;
+        const h = {
+          sandboxId: lookup.sandboxId,
+          ...(lookup.sandboxClass ? { sandboxClass: lookup.sandboxClass } : {}),
+        };
+        if (!backend.pauseKeepsProcesses(h)) e.idleHoldMs = lookup.createTimeoutMs;
+      }
+
       // Drop per-box state for boxes that are gone (destroyed / forgotten).
       for (const id of [...tracked.keys()]) if (!live.has(id)) tracked.delete(id);
       for (const id of [...backoffUntil.keys()]) if (!live.has(id)) backoffUntil.delete(id);
@@ -348,7 +395,10 @@ export function startCloudKeepaliveLoop(deps: CloudKeepaliveLoopDeps): CloudKeep
           const backend = await resolveCached(d.backend);
           if (!backend?.renewTimeout) continue;
           await backend.renewTimeout(
-            { sandboxId: lookup.sandboxId },
+            {
+              sandboxId: lookup.sandboxId,
+              ...(lookup.sandboxClass ? { sandboxClass: lookup.sandboxClass } : {}),
+            },
             d.targetDeadlineEpochMs,
             current,
           );
@@ -391,8 +441,19 @@ export function startCloudKeepaliveLoop(deps: CloudKeepaliveLoopDeps): CloudKeep
         if (!lookup) continue;
         // The box's OWN idle timeout (box.daytonaTimeoutMs), not the renewal
         // window — we're standing in for the provider's timer, so we wait as
-        // long as the user told the provider to wait. `0` disables it.
-        const idleWindowMs = lookup.createTimeoutMs ?? (await fallbackCreateTimeoutMs(e.backend));
+        // long as the user told the provider to wait. `0` disables it, and a
+        // box whose pause would kill its processes gets none unless its record
+        // says one was set.
+        const keepsProcesses =
+          backend.pauseKeepsProcesses?.({
+            sandboxId: lookup.sandboxId,
+            ...(lookup.sandboxClass ? { sandboxClass: lookup.sandboxClass } : {}),
+          }) ?? true;
+        const idleWindowMs = resolveIdleStopMs(
+          lookup,
+          keepsProcesses,
+          await fallbackCreateTimeoutMs(e.backend),
+        );
         if (idleWindowMs <= 0) continue;
         if (!shouldIdlePause(e, idleWindowMs, now)) continue;
         // Stop polling BEFORE pausing. On a backend with auto-resume (e2b) a
@@ -476,6 +537,7 @@ async function defaultLookupBox(boxId: string): Promise<CloudBoxLookup | null> {
     createdAtMs: toEpoch(hit.box.createdAt),
     createTimeoutMs: hit.box.cloud?.sessionTimeoutMs ?? null,
     sessionDeadlineEpochMs: hit.box.cloud?.sessionDeadlineEpochMs ?? null,
+    idleStopMs: hit.box.cloud?.idleStopMs ?? null,
     ...(sandboxClass ? { sandboxClass } : {}),
   };
 }

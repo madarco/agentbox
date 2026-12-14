@@ -94,7 +94,7 @@ agentbox config set box.provider docker:buildbox    # a Remote Docker host
 | `box.inbound`         | `locked` | SSH access to a VPS box: `locked` (your IP only), `open`, or a CIDR list. See [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline) |
 | `box.swap`            | `auto`   | swap for VPS boxes: `auto`, `off` or a size like `4G`                               |
 
-Daytona and E2B fix the size when the base is baked. Change it with `agentbox prepare --provider <name> --size <spec> --force`. Run `agentbox config list --include-advanced` for the per-provider region and timeout keys.
+E2B fixes the size when the base is baked. Change it with `agentbox prepare --provider e2b --size <spec> --force`. Daytona applies the size to each box at create. Run `agentbox config list --include-advanced` for the per-provider region and timeout keys.
 
 ### Box image
 
@@ -127,11 +127,19 @@ An ordinary `git push` runs without a prompt whatever these keys say. Only a des
 
 `box.isolateClaudeConfig` (and the Codex, OpenCode and Pi keys) gives the box its own agent config volume instead of the shared one. Default `false`.
 
+### Daytona only
+
+| Key                    | Default                                          | Meaning                                                               |
+| ---------------------- | ------------------------------------------------ | --------------------------------------------------------------------- |
+| `box.daytonaTimeoutMs` | unset: 25 min                                    | idle time before the box is paused; `0` never. Applies to new boxes   |
+
+See [Daytona](/docs/daytona#idle-boxes).
+
 ### Vercel only
 
 | Key                       | Default             | Meaning                                                      |
 | ------------------------- | ------------------- | ------------------------------------------------------------ |
-| `box.vercelTimeoutMs`     | `2700000` (45 min)  | session length before the box snapshots                      |
+| `box.vercelTimeoutMs`     | `2700000` (45 min)  | session length, and how long an idle box lives before it stops |
 | `box.vercelNetworkPolicy` | empty (`allow-all`) | egress: `allow-all`, `deny-all`, or a domain allowlist       |
 
 See [Vercel](/docs/vercel).

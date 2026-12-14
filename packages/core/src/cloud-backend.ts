@@ -70,10 +70,8 @@ export interface CloudProvisionRequest {
   size?: string;
   /**
    * Backend-interpreted datacenter / region. Hetzner reads it as a datacenter
-   * (`nbg1`, `fsn1`, …); Daytona as a region (`us`, `eu`, `us-east-1`) that
-   * also selects which SDK client target is used, since `create` takes its
-   * region from the client rather than a param. Other backends have a fixed or
-   * account-level region.
+   * (`nbg1`, `fsn1`, …); Daytona as a region (`earth`, `us`, `us-east`, …)
+   * passed on create. Other backends have a fixed or account-level region.
    */
   location?: string;
   /**
@@ -83,11 +81,8 @@ export interface CloudProvisionRequest {
    */
   locationPinned?: boolean;
   /**
-   * Backend-interpreted sandbox class. Only Daytona reads it: `linux-vm` (real
-   * pause/resume, one region, no volume mounts) or `container` (archivable,
-   * Dockerfile-buildable). The class is a property of the *snapshot* the box
-   * boots from, so this is the class the caller expects — the backend still
-   * derives the truth from the prepared state and records that.
+   * Backend-interpreted sandbox class, as the caller asks for it. No built-in
+   * backend reads it since Daytona v2 (one class); kept for plugin backends.
    */
   sandboxClass?: string;
   /**
@@ -176,14 +171,12 @@ export interface CloudHandle {
    */
   inbound?: InboundPolicy;
   /**
-   * Daytona sandbox class (`linux-vm` | `container`), persisted on the record
-   * and threaded back in so lifecycle ops can branch without an extra API call.
-   * It cannot be read off the SDK's `Sandbox` (the class lives only on the
-   * api-client DTO), and the two classes need different calls: a VM pauses and
-   * cannot be archived; a container archives and cannot be paused.
+   * Backend-defined per-box class, persisted on the record and threaded back
+   * in so lifecycle ops can branch without an extra API call. Daytona writes
+   * `linux-v2` on every box; `container` / `linux-vm` mark a record made on
+   * Daytona v0, which the v2 backend refuses to drive.
    *
-   * Absent for non-Daytona backends and for records written before the class
-   * existed — `pause()` falls back to trying both.
+   * Absent for other backends.
    */
   sandboxClass?: string;
   /**
@@ -213,6 +206,13 @@ export interface CloudHandle {
    * default placement does not pin its clones to today's default.
    */
   landedSize?: string;
+  /**
+   * The session/idle timeout (ms) the backend actually applied, when it chose
+   * one itself rather than taking `CloudProvisionRequest.timeoutMs` as given
+   * (daytona applies its 25-min default). Recorded as
+   * `cloud.sessionTimeoutMs` in preference to the requested value.
+   */
+  sessionTimeoutMs?: number;
 }
 
 export type CloudState = 'running' | 'paused' | 'stopped' | 'missing';
@@ -350,12 +350,10 @@ export interface CloudBackend {
    * Box user an attach must drop to, for backends whose interactive session
    * lands as root.
    *
-   * Only Daytona's `linux-vm` needs it: its SSH gateway takes an opaque access
-   * token rather than a unix user (`createSshAccess` has no user parameter), so
-   * the session lands as whatever the sandbox execs as — root on a VM, because
-   * the rootfs conversion drops the image's `USER` metadata. Left unset, the
-   * tmux server and the agent inside it run as root with `HOME=/root` and never
-   * see the credentials seeded into `/home/vscode`.
+   * No built-in backend needs it today (Daytona v0's `linux-vm` did: its SSH
+   * session landed as root). Left unset on such a backend, the tmux server and
+   * the agent inside it would run as root with `HOME=/root` and never see the
+   * credentials seeded into `/home/vscode`.
    *
    * When set, `buildAttach` wraps the rendered inner command in
    * `sudo -n -u <user> -H bash -lc …` so the whole session — tmux server
@@ -367,9 +365,8 @@ export interface CloudBackend {
    * `exec` and its socket is 0660 in a user-owned dir, so a tmux client of a
    * different user could not talk to it.
    *
-   * A method rather than a flag because it is per-box, not per-backend: Daytona
-   * needs it for `linux-vm` and must NOT wrap its `container` class, which
-   * already lands as the box user. Return undefined to leave the session alone.
+   * A method rather than a flag because it can be per-box, not per-backend.
+   * Return undefined to leave the session alone.
    */
   attachRunAs?(h: CloudHandle): string | undefined;
 
@@ -386,7 +383,7 @@ export interface CloudBackend {
 
   start(h: CloudHandle): Promise<void>;
   stop(h: CloudHandle): Promise<void>;
-  /** Pause semantics: cold storage (Daytona archive); backends without pause map it to stop. */
+  /** Pause the box; `pauseKeepsProcesses` says whether memory survives. Backends without pause map it to stop. */
   pause(h: CloudHandle): Promise<void>;
   resume(h: CloudHandle): Promise<void>;
   destroy(h: CloudHandle): Promise<void>;
@@ -408,9 +405,9 @@ export interface CloudBackend {
    * `-L` forward whose ControlMaster died after a host sleep/wake) — without
    * this hook the poller would back off forever against a dead local port.
    *
-   * Backends whose preview URL is permanent (Daytona's CloudFront alias)
-   * omit this and the poller treats a connection error as a transient blip
-   * to back off on. Backends that own the transport (Hetzner's SSH tunnel)
+   * Daytona keeps its URL and returns a re-minted preview token (it expires
+   * an hour after minting); the poller asks for one when the proxy refuses a
+   * poll. Backends with a permanent URL and no credential omit this. Backends that own the transport (Hetzner's SSH tunnel)
    * implement this to tear down + reopen the master and re-mint the
    * forward. Implementations MUST NOT silently return the same URL — return
    * the new one (which may differ from the prior URL).
@@ -481,8 +478,8 @@ export interface CloudBackend {
 
   /**
    * Optional: capture the running sandbox's filesystem into a named provider
-   * snapshot. Daytona maps this to `sb._experimental_createSnapshot(name)`
-   * (the only SDK method that captures live state). The resulting snapshot
+   * snapshot. Daytona maps this to `sandbox.captureImage({ name })`, a live
+   * capture of the running box. The resulting snapshot
    * becomes a separate org-scoped artifact that future `provision()` calls
    * can boot from via `CloudProvisionRequest.snapshot`. Names must be unique
    * within the provider's namespace — callers usually prefix them with a
@@ -588,11 +585,23 @@ export interface CloudBackend {
   readonly timeoutModel?: 'absolute' | 'inactivity';
 
   /**
+   * Do running processes survive this box's pause (or the provider's own
+   * session lapse)? Absent means yes. `false` where a pause is really a stop:
+   * a daytona `container` archives (filesystem only), and a vercel lapse
+   * snapshots the filesystem and shuts the VM down. The keepalive loop never
+   * idle-stops such a box unless its record carries an explicit
+   * `cloud.idleStopMs`, and holds an idle one for its full session window rather
+   * than the short renewal window.
+   */
+  pauseKeepsProcesses?(h: CloudHandle): boolean;
+
+  /**
    * Set when the backend's `attachArgv` transport allocates a terminal for a
    * SHELL session but not for an EXEC one — i.e. passing a remote command costs
    * you the TTY.
    *
-   * Daytona's SSH gateway does exactly this (measured 2026-07-13):
+   * Daytona v0's SSH gateway did exactly this (measured 2026-07-13; v2's
+   * gateway gives an exec session a terminal, so it no longer sets the flag):
    *
    *     ssh -tt <token>@ssh.app.daytona.io 'tty'   ->  not a tty
    *     ssh -tt <token>@ssh.app.daytona.io          ->  /dev/pts/1

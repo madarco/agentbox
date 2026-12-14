@@ -10,7 +10,7 @@ Each box is one local container. `/workspace` is an in-container git worktree on
 
 - macOS (arm64 or Intel) or Linux.
 - A Docker engine: **Docker Desktop** or **OrbStack**.
-- Node `>=22.12`.
+- Node `>=22.15`.
 - First create pulls (or builds) the `agentbox/box:dev` image, a one-time ~1 GB cost covered below.
 
 Install the CLI and run the setup wizard:

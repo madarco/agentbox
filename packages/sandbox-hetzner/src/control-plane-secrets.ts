@@ -17,9 +17,9 @@ import { join } from 'node:path';
 // file (it may hold unrelated secrets). This is the exact set each provider's
 // `env-loader.ts` reads (`E2B_KEYS`/`HETZNER_KEYS`/`DAYTONA_KEYS`/`VERCEL_KEYS`/
 // `DIGITALOCEAN_KEYS`) MINUS `VERCEL_AUTH_SOURCE` (see below) — that's the source
-// of truth; `test/provider-secret-keys.test.ts` fails if this drifts from it (it
-// once carried `DAYTONA_ORG_ID`, but the real key is `DAYTONA_ORGANIZATION_ID`, so
-// JWT-mode Daytona shipped with no org id and failed at create). The parallel
+// of truth; `test/provider-secret-keys.test.ts` fails if this drifts from it (a
+// missing JWT companion key once shipped JWT-mode Daytona with no scope, which
+// failed at create). The parallel
 // `PROVIDER_CRED_KEYS` in apps/hub (the "configured" badge) is a required-key
 // subset of this; a key missing here shows the provider "not configured" remotely.
 export const PROVIDER_SECRET_KEYS = [
@@ -29,9 +29,8 @@ export const PROVIDER_SECRET_KEYS = [
   'E2B_DOMAIN',
   'DAYTONA_API_KEY',
   'DAYTONA_JWT_TOKEN',
-  'DAYTONA_ORGANIZATION_ID',
-  'DAYTONA_API_URL',
-  'DAYTONA_TARGET',
+  'DAYTONA_PROJECT_ID',
+  'DAYTONA_V2_API_URL',
   // Vercel: only the ACCESS-TOKEN keys travel. A CLI-login setup keeps the token
   // in the Vercel CLI store (not secrets.env) and marks it with
   // VERCEL_AUTH_SOURCE — deliberately NOT copied, since there's no vercel CLI on
@@ -48,7 +47,7 @@ export const PROVIDER_SECRET_KEYS = [
 
 /**
  * The keys that ARE a provider's login, as opposed to its scope or endpoint
- * (`VERCEL_TEAM_ID`, `DAYTONA_API_URL`, …). An upload replaces a provider on the
+ * (`VERCEL_TEAM_ID`, `DAYTONA_V2_API_URL`, …). An upload replaces a provider on the
  * box only when it carries one of these.
  */
 const PROVIDER_CREDENTIAL_KEYS: ReadonlySet<string> = new Set([

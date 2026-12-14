@@ -34,7 +34,11 @@ describe('buildDaytonaSeedCommands', () => {
       const remoteTar = `/tmp/agentbox-seed-${s.kind}.tar.gz`;
       expect(cmds).toContain(`COPY agentbox-seed-${s.kind}.tar.gz ${remoteTar}`);
       expect(
-        cmds.some((c) => c.startsWith(`RUN mkdir -p ${s.extractDir}`) && c.includes(`tar -xzf ${remoteTar} -C ${s.extractDir}`)),
+        cmds.some(
+          (c) =>
+            c.startsWith(`RUN mkdir -p ${s.extractDir}`) &&
+            c.includes(`tar -xzf ${remoteTar} -C ${s.extractDir}`),
+        ),
       ).toBe(true);
     }
   });

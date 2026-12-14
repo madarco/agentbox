@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { db } from '@/lib/share/store';
+import { dropPreEpochLab, dropPreEpochRollup } from './epochs';
 import { loadLabRuns, loadRollup } from './store';
 import { benchView, benchWindow, labWindow, type BenchSource, type BenchView } from './view';
 
@@ -18,5 +19,9 @@ export const loadBench = cache(async (source: BenchSource = 'all'): Promise<Benc
     source === 'lab' ? [] : loadRollup(sql, w.sinceDay, w.untilDay),
     source === 'users' ? [] : loadLabRuns(sql, lw.sinceDay, lw.untilDay),
   ]);
-  return benchView(rows, w, { source, lab, labWindow: lw });
+  return benchView(dropPreEpochRollup(rows), w, {
+    source,
+    lab: dropPreEpochLab(lab),
+    labWindow: lw,
+  });
 });

@@ -1,4 +1,4 @@
-import { resolveBoxSize, resolveDaytonaClass, type EffectiveConfig } from '@agentbox/config';
+import { resolveBoxSize, type EffectiveConfig } from '@agentbox/config';
 import { resolveProviderDescriptor } from '@agentbox/sandbox-core';
 
 /**
@@ -97,13 +97,9 @@ export interface CloudSizingFlags {
  * - **e2b**: `timeoutMs` — the session timeout the box is created with (and
  *   records as `cloud.sessionTimeoutMs`, which seeds the host keepalive loop so
  *   it can push the deadline forward while the agent is working).
- * - **daytona**: `timeoutMs` (auto-stop inactivity window, same keepalive rail
- *   as e2b), `sandboxClass` (`linux-vm` | `container`) and `location` (region).
- *   `location` carries only an EXPLICIT `--location` or `box.daytonaRegion` — the class-derived
- *   region (`linux-vm` ⇒ `us-east-1`, the only region with VM runners) is left
- *   to the backend, which derives it from the class it actually boots. That's
- *   the class the base snapshot was BAKED as, which is not always the one asked
- *   for.
+ * - **daytona**: `timeoutMs` (idle-pause window, same keepalive rail as e2b)
+ *   and `location` (region). `location` carries only an EXPLICIT `--location` or
+ *   `box.daytonaRegion`; unset, the backend creates in `earth`.
  *
  * Shared by `agentbox create`, the agent-create commands (`claude` / `codex`
  * / `opencode`) and the queued-job worker so a box gets the same size and
@@ -191,17 +187,9 @@ export function cloudSizingProviderOptions(
   if (providerName === 'daytona') {
     // `timeoutMs` rides the same rail vercel/e2b use: cloud-provider records it
     // as `cloud.sessionTimeoutMs`, which seeds the host keepalive loop. Daytona
-    // reads it as an *inactivity* window (auto-stop) rather than an absolute
-    // TTL, so the loop's `refreshActivity` renewals hold a working box open and
-    // only a genuinely idle one lapses.
-    out.timeoutMs = cfg.box.daytonaTimeoutMs;
-    out.sandboxClass = resolveDaytonaClass(cfg);
-    // Only an EXPLICIT region, never the class-derived one. The backend derives
-    // the region from the class it actually boots — which is the class the base
-    // snapshot was BAKED as, not the one config asks for (they diverge whenever
-    // a linux-vm bake fell back to a container). Pre-deriving `us-east-1` here
-    // sent container-base lookups to the one region with no container runners,
-    // where the snapshot reads as missing.
+    // reads it as an *inactivity* window, after which the host pauses the box.
+    // Unset: the backend default (25 min).
+    if (cfg.box.daytonaTimeoutMs !== undefined) out.timeoutMs = cfg.box.daytonaTimeoutMs;
     // A typed `--location` (set above via the declared `regions`) wins over it.
     const region = (cfg.box.daytonaRegion ?? '').trim();
     if (out.location === undefined && region.length > 0) out.location = region;

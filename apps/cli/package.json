@@ -1,12 +1,12 @@
 {
   "name": "@madarco/agentbox",
-  "version": "0.36.0",
+  "version": "0.37.0-nightly.202612141726",
   "description": "Launch Claude Code, Codex, and other coding agents in isolated sandboxes",
   "license": "MIT",
   "author": "Marco D'Alia",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.15"
   },
   "bin": {
     "agentbox": "./bin/agentbox.js"
@@ -58,7 +58,7 @@
     "@better-auth/passkey": "1.7.27",
     "@clack/core": "^0.4.1",
     "@clack/prompts": "^0.9.0",
-    "@daytona/sdk": "^0.196.0",
+    "@daytona/sdk": "^2.12.0",
     "@vercel/sandbox": "^2.0.1",
     "@xterm/headless": "^5.5.0",
     "better-auth": "1.7.27",

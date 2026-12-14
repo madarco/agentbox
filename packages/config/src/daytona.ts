@@ -1,58 +1,42 @@
 /**
- * Daytona sandbox-class + region resolution.
+ * Daytona region resolution (Daytona v2).
  *
- * Daytona has two sandbox classes and they are not interchangeable:
+ * Every v2 Linux sandbox is a Firecracker VM, so there is no sandbox class to
+ * choose any more. What remains is where things live:
  *
- *   - `linux-vm` — a real VM. Gives true pause/resume (CPU + memory frozen, so
- *     running processes and tmux sessions survive), a filesystem+memory
- *     snapshot capability, and a base bake that takes ~1 min instead of ~7
- *     (it boots a prebuilt registry image rather than building a Dockerfile).
- *     It cannot be archived, and it runs in exactly ONE region.
- *   - `container` — the original shape. Archivable, buildable from a
- *     Dockerfile via Daytona's declarative builder, available in the shared
- *     regions (`us`, `eu`).
- *
- * The region coupling is the sharp edge: only `us-east-1` has linux-vm runners.
- * Asking for a VM anywhere else fails at create with "No runners are configured
- * in region '<r>' for sandbox class 'linux-vm'". So an unset `box.daytonaRegion`
- * derives from the class rather than defaulting to a constant — otherwise the
- * default class and the default region would contradict each other.
- *
- * `container` is the DEFAULT because `us-east-1` is a dedicated region Daytona
- * hands out by invitation: an account without it cannot bake a VM base at all,
- * and the failure lands as a bare `DaytonaNotFoundError` mid-bake. A default
- * that most accounts cannot use is not a default. Container also builds its
- * base from the Dockerfile, so it needs no published box image — the one thing
- * the VM path cannot do without. Users WITH a VM region set
- * `box.daytonaClass=linux-vm` and get true pause/resume and a ~1 min bake.
+ *   - A BOX can be requested in a broad region. `earth` (the default) is the
+ *     cheapest multiplier (1.0x) and lets Daytona place the box in any city
+ *     region that holds its image.
+ *   - An IMAGE cannot: Daytona refuses `earth`, `us` and `eu` as an image's home
+ *     ("too broad for an image", measured 2026-12-14), and stores one named for
+ *     `us-east` in a city region inside it. So the bake goes to
+ *     {@link DAYTONA_IMAGE_REGION} unless the user pinned a narrower region.
  */
 import type { EffectiveConfig } from './types.js';
 
-export type DaytonaSandboxClass = 'linux-vm' | 'container';
+/** Where a box is created when `box.daytonaRegion` is unset. */
+export const DAYTONA_DEFAULT_REGION = 'earth';
 
-/** The only Daytona region with linux-vm runners (verified 2026-07-12). */
-export const DAYTONA_VM_REGION = 'us-east-1';
+/** Where the base image is baked when `box.daytonaRegion` is not a narrow region. */
+export const DAYTONA_IMAGE_REGION = 'us-east';
 
-export function resolveDaytonaClass(cfg: EffectiveConfig): DaytonaSandboxClass {
-  // Anything that isn't an explicit `linux-vm` resolves to the default rather
-  // than being forwarded to the SDK — Daytona also has `windows`/`android`
-  // classes we don't support, and a typo shouldn't reach the API. Falling back
-  // to `container` also means a typo degrades to the class every account can
-  // run, not the one most cannot.
-  return cfg.box.daytonaClass === 'linux-vm' ? 'linux-vm' : 'container';
+/** Regions Daytona refuses as an image's home (they span several cities). */
+const BROAD_REGIONS = new Set(['earth', 'us', 'eu']);
+
+/** The region new boxes are created in. */
+export function resolveDaytonaRegion(cfg: EffectiveConfig): string {
+  // `?? ''` rather than trusting the type: callers can hand us a config that
+  // predates the key (a partially-merged or hand-built object).
+  const explicit = (cfg.box.daytonaRegion ?? '').trim();
+  return explicit.length > 0 ? explicit : DAYTONA_DEFAULT_REGION;
 }
 
 /**
- * The region to create in. An explicit `box.daytonaRegion` always wins (so a
- * user can follow Daytona to a second VM region the day one appears, without
- * waiting on a release). Empty derives from the class; for `container` — the
- * default — we return '' and let the SDK use the account default.
+ * The region a base image is baked in for a box region: the box region itself
+ * when it is narrow enough to hold an image, else {@link DAYTONA_IMAGE_REGION}.
  */
-export function resolveDaytonaRegion(cfg: EffectiveConfig): string {
-  // `?? ''` rather than trusting the type: callers can hand us a config that
-  // predates these keys (a partially-merged or hand-built object), and a
-  // resolver that throws on a missing optional key is a poor neighbour.
-  const explicit = (cfg.box.daytonaRegion ?? '').trim();
-  if (explicit.length > 0) return explicit;
-  return resolveDaytonaClass(cfg) === 'linux-vm' ? DAYTONA_VM_REGION : '';
+export function daytonaImageRegionFor(boxRegion: string | undefined): string {
+  const r = (boxRegion ?? '').trim();
+  if (r.length === 0 || BROAD_REGIONS.has(r)) return DAYTONA_IMAGE_REGION;
+  return r;
 }

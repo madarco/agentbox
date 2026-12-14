@@ -1,11 +1,15 @@
 /**
  * Daytona provider's `~/.agentbox/daytona-prepared.json` reader/writer +
- * build-context fingerprinting for the org-scoped base snapshot.
+ * build-context fingerprinting for the project-scoped base image.
  *
  * The daytona prepare bakes the docker `Dockerfile.box` plus a daytona-
  * specific `custom-system-CLAUDE.md` overlay. The fingerprint covers both
  * — same canonical file map as the docker provider for the dockerfile
  * inputs, plus one extra entry for the daytona overlay.
+ *
+ * Schema 3 is Daytona v2: `imageRef` is a v2 image id. A schema 1 or 2 file
+ * describes Daytona v0 snapshots, which v2 cannot boot, so it reads as "not
+ * prepared" and the next create asks for a bake.
  */
 
 import { tryGetMachineId } from '@agentbox/config';
@@ -13,7 +17,6 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DaytonaSandboxClass } from '@agentbox/config';
 import {
   computeContextSha256,
   DOCKER_CONTEXT_FILE_MAP,
@@ -26,46 +29,15 @@ import {
 } from '@agentbox/sandbox-core';
 import { resolveDaytonaCustomClaudeMd, resolveDockerfileContext } from './dockerfile-context.js';
 
-const SCHEMA = 2 as const;
+const SCHEMA = 3 as const;
 
-/** Provider-specific extras baked into the daytona snapshot. `size` is the
- *  normalized `cpu-memory-disk` spec the snapshot was created with (absent =
- *  a default-resource bake). `class` is the sandbox class it was baked as —
- *  absent means a snapshot from before classes existed, i.e. a container.
- *  A snapshot's class is immutable and cannot make a sandbox of the other
- *  class, so this is what `provision` records on the box record. */
+/** Provider-specific extras of a baked daytona image. */
 export interface DaytonaPreparedExtras {
-  size?: string;
-  /**
-   * The resources the snapshot ACTUALLY has, including when they came from a
-   * default rather than an explicit `--size`. Separate from `size` on purpose:
-   * `size` is the REQUESTED spec and feeds both `defaultSnapshotName` and
-   * `preparedMatches`, so populating it for a default bake would rename every
-   * existing snapshot and re-bake the world. This field is advisory only — it
-   * lets the "your size is ignored" warning name real numbers instead of
-   * "the default size". Absent when the bake could not know them (a container
-   * snapshot created with no resources takes Daytona's server-side default).
-   */
-  effectiveSize?: string;
-  class?: DaytonaSandboxClass;
-  /**
-   * The box image's `ENV` (`KEY=VALUE` strings), recorded by the linux-vm bake.
-   *
-   * A VM does NOT inherit the image's env — the conversion keeps the rootfs and
-   * drops the metadata — so the bake writes it into the VM's `/etc` AND records
-   * it here, because those two cover different processes: on-disk covers login
-   * shells, while `create` hands this list to the sandbox as env vars, which is
-   * what a plain non-login `exec` (how `agent-browser` starts Chromium) sees.
-   * Absent on container bakes, which inherit `ENV` normally.
-   */
-  env?: string[];
+  /** The region the image was built in (its home; boxes boot it from anywhere). */
+  imageRegion?: string;
 }
 
-/**
- * One baked snapshot for one agent set. Carries its own `extras` because a
- * daytona snapshot's identity is (context, size, class) as well as the agent
- * set — a claude snapshot baked as `linux-vm` cannot serve a `container` box.
- */
+/** One baked image for one agent set. */
 export interface DaytonaVariantRecord {
   imageRef: string;
   contextSha256?: string;
@@ -116,22 +88,13 @@ export function preparedEntryFor(
   };
 }
 
-/**
- * Variant-aware {@link preparedMatches}: same (context, size, class) rules, but
- * against the record for THIS agent set rather than whatever was baked last.
- */
+/** Does the record for THIS agent set match the current build context? */
 export function preparedVariantMatches(
   state: PreparedDaytonaState | null,
   variant: string,
   current: string,
-  size?: string,
-  sandboxClass?: DaytonaSandboxClass,
 ): boolean {
-  const entry = preparedEntryFor(state, variant);
-  if (!entry || entry.contextSha256 !== current) return false;
-  if ((entry.extras?.size ?? undefined) !== (size ?? undefined)) return false;
-  if (sandboxClass === undefined) return true;
-  return (entry.extras?.class ?? 'container') === sandboxClass;
+  return preparedEntryFor(state, variant)?.contextSha256 === current;
 }
 
 /**
@@ -212,7 +175,8 @@ export interface DaytonaFingerprint {
  * COPYs (which silently never landed) to relative `dockerfileCommands` COPYs.
  * Folding it into the fingerprint forces existing snapshots to re-bake once.
  */
-const DAYTONA_SEED_SCHEMA = 'relctx-1';
+// `v2-1`: Daytona v2 — one `buildFromContext` FROM the published box image.
+const DAYTONA_SEED_SCHEMA = 'v2-1';
 
 export async function computeDaytonaContextFingerprint(): Promise<DaytonaFingerprint | null> {
   const files = resolveDaytonaContextFiles();
@@ -247,26 +211,7 @@ export function readPreparedDaytonaState(): PreparedDaytonaState | null {
   const raw = readPreparedStateRaw('daytona');
   if (raw === null || typeof raw !== 'object') return null;
   const parsed = raw as Partial<PreparedDaytonaState>;
-  if ((parsed as { schema?: unknown }).schema === 1) {
-    // Lossless: a v1 file has exactly one bake and it is the agentless base
-    // (nothing ever baked agents into a daytona snapshot), so seed the variants
-    // map from it rather than forcing a re-bake.
-    if (!parsed.base) return { schema: SCHEMA };
-    return {
-      schema: SCHEMA,
-      base: parsed.base,
-      ...(parsed.extras ? { extras: parsed.extras } : {}),
-      variants: {
-        '': {
-          imageRef: parsed.base.imageRef,
-          ...(parsed.base.contextSha256 !== undefined
-            ? { contextSha256: parsed.base.contextSha256 }
-            : {}),
-          ...(parsed.extras ? { extras: parsed.extras } : {}),
-        },
-      },
-    };
-  }
+  // Schema 1/2 = Daytona v0 snapshots: not bootable on v2.
   if (parsed.schema !== SCHEMA) return null;
   return {
     schema: SCHEMA,
@@ -282,16 +227,11 @@ export function writePreparedDaytonaState(opts: {
    * A variant bake writes ONLY its `variants` entry and leaves `base` alone.
    */
   variant?: string;
-  snapshotName: string;
+  /** The v2 image id. */
+  imageRef: string;
   contextSha256: string;
-  /** Normalized `cpu-memory-disk` size the snapshot was baked with (absent = default). */
-  size?: string;
-  /** Resources the snapshot actually has, default included (see DaytonaPreparedExtras). */
-  effectiveSize?: string;
-  /** Sandbox class the snapshot was baked as. Absent on pre-class bakes = container. */
-  class?: DaytonaSandboxClass;
-  /** The image env the linux-vm bake had to restore (see DaytonaPreparedExtras). */
-  env?: string[];
+  /** The region the image was built in. */
+  imageRegion?: string;
   /** The skills the bake staged (`bakeSkillsStamp`). */
   skillsDigest?: string;
   skillsHost?: string;
@@ -300,10 +240,7 @@ export function writePreparedDaytonaState(opts: {
 }): void {
   const stamp = readCliStamp();
   const extras: DaytonaPreparedExtras = {
-    ...(opts.size ? { size: opts.size } : {}),
-    ...(opts.effectiveSize ? { effectiveSize: opts.effectiveSize } : {}),
-    ...(opts.class ? { class: opts.class } : {}),
-    ...(opts.env && opts.env.length > 0 ? { env: opts.env } : {}),
+    ...(opts.imageRegion ? { imageRegion: opts.imageRegion } : {}),
   };
   const createdAt = new Date().toISOString();
   const variant = opts.variant ?? '';
@@ -316,7 +253,7 @@ export function writePreparedDaytonaState(opts: {
     ...(bakedBy ? { bakedBy } : {}),
   };
   const entry: DaytonaVariantRecord = {
-    imageRef: opts.snapshotName,
+    imageRef: opts.imageRef,
     contextSha256: opts.contextSha256,
     ...skills,
     createdAt,
@@ -331,7 +268,7 @@ export function writePreparedDaytonaState(opts: {
     ...(variant === ''
       ? {
           base: {
-            imageRef: opts.snapshotName,
+            imageRef: opts.imageRef,
             contextSha256: opts.contextSha256,
             ...skills,
             cliVersion: stamp.cliVersion,
@@ -351,25 +288,7 @@ export function writePreparedDaytonaState(opts: {
   writePreparedStateRaw('daytona', state);
 }
 
-/**
- * A prepared snapshot matches when its build-context fingerprint, its baked
- * size AND its baked class all equal the requested ones. Neither size nor class
- * is folded into `contextSha256` — the live freshness check
- * (`currentDaytonaBaseFingerprintLive`) compares fingerprints only and takes no
- * config, so folding either in would make every sized/classed bake read as
- * "context drifted".
- *
- * An absent baked class means a snapshot from before classes existed, which was
- * necessarily a container — so it only matches a container request.
- */
-export function preparedMatches(
-  state: PreparedDaytonaState | null,
-  current: string,
-  size?: string,
-  sandboxClass?: DaytonaSandboxClass,
-): boolean {
-  if (state?.base?.contextSha256 !== current) return false;
-  if ((state?.extras?.size ?? undefined) !== (size ?? undefined)) return false;
-  if (sandboxClass === undefined) return true;
-  return (state?.extras?.class ?? 'container') === sandboxClass;
+/** The agentless base matches when its build-context fingerprint equals the current one. */
+export function preparedMatches(state: PreparedDaytonaState | null, current: string): boolean {
+  return state?.base?.contextSha256 === current;
 }

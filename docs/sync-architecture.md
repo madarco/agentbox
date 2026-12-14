@@ -132,11 +132,14 @@ ensureVolume?(name)   seedVolumeFromHost?(volume, sources)   ← persistent-volu
 `TransportCaps` is how a concern branches on *class of mechanism* without knowing
 the provider:
 
-| cap | docker | daytona (volume) | vercel/hetzner/e2b (ephemeral) |
-|---|---|---|---|
-| `persistentVolumes` | ✅ | ✅ | ❌ |
-| `helperContainer` (throwaway rsync container) | ✅ | ❌ | ❌ |
-| `ephemeralFs` (creds re-pushed every create) | ❌ | ❌ | ✅ |
+| cap | docker | daytona/vercel/hetzner/e2b (ephemeral) |
+|---|---|---|
+| `persistentVolumes` | ✅ | ❌ |
+| `helperContainer` (throwaway rsync container) | ✅ | ❌ |
+| `ephemeralFs` (creds re-pushed every create) | ❌ | ✅ |
+
+Daytona v0 used a credentials volume (`persistentVolumes`); Daytona v2 boxes have
+none, since a v2 box with a volume attached cannot pause.
 
 ### `WorkspaceResyncPorts` — the resync mechanism
 `core/src/sync/workspace.ts`. The resync needs ops the stateless

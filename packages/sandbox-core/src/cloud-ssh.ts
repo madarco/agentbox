@@ -103,7 +103,13 @@ export async function resolveCloudSshTarget(
   if (!target) {
     throw new Error(`could not parse <user>@<host> from cloud SSH argv: ${spec.argv.join(' ')}`);
   }
-  return { alias, host: target.host, user: target.user, identityFile: target.identityFile };
+  return {
+    alias,
+    host: target.host,
+    user: target.user,
+    identityFile: target.identityFile,
+    ...(target.port !== undefined ? { port: target.port } : {}),
+  };
 }
 
 /**

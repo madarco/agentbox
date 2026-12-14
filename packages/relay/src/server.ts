@@ -180,7 +180,7 @@ import {
 import { MemoryStore } from './store/memory-store.js';
 import { WriteThroughStore } from './store/write-through-store.js';
 import type { Store } from './store/store.js';
-import { DEFAULT_BOX_RELAY_PORT } from './types.js';
+import { BRIDGE_TOKEN_HEADER, DEFAULT_BOX_RELAY_PORT } from './types.js';
 import { buildCpArgv, cpFlags, normalizeCpParams, type CpMethod } from './cp-rpc.js';
 import type {
   BoxRegistration,
@@ -553,6 +553,18 @@ function hostReachDeviceId(
   const claimed = req.headers['x-agentbox-device'];
   const v = typeof claimed === 'string' ? claimed.trim() : '';
   return /^[A-Za-z0-9-]{8,64}$/.test(v) ? v : undefined;
+}
+
+/**
+ * The host poller's bridge token: its own header first, then the bearer. A
+ * Daytona v2 preview proxy reads `Authorization: Bearer` as a Daytona access
+ * token and strips it before the request reaches the box, so on Daytona the
+ * bearer never arrives (every poll was "invalid bridge token").
+ */
+function bridgeTokenOf(req: IncomingMessage): string {
+  const raw = req.headers[BRIDGE_TOKEN_HEADER];
+  if (typeof raw === 'string' && raw.trim().length > 0) return raw.trim();
+  return bearerToken(req);
 }
 
 function bearerToken(req: IncomingMessage): string {
@@ -1079,7 +1091,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 404, { error: 'bridge routes available only in mode=box' });
         return;
       }
-      if (bearerToken(req) !== bridgeToken) {
+      if (bridgeTokenOf(req) !== bridgeToken) {
         send(res, 401, { error: 'invalid bridge token' });
         return;
       }
@@ -2744,7 +2756,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             // the cloud-provider tags onto BoxRecord.container — what the
             // backend's `get(sandboxId)` expects is the bare sandbox id.
             recoverPreviewUrl: reg.backend
-              ? async () => refreshCloudPreviewUrl(reg.backend!, reg.boxId, DEFAULT_BOX_RELAY_PORT)
+              ? async () =>
+                  refreshCloudPreviewUrl(reg.backend!, reg.boxId, DEFAULT_BOX_RELAY_PORT, {
+                    ...(reg.sandboxId ? { sandboxId: reg.sandboxId } : {}),
+                    ...(reg.sandboxClass ? { sandboxClass: reg.sandboxClass } : {}),
+                  })
               : undefined,
             logger: log,
           });

@@ -27,7 +27,11 @@ describe('display allowlist', () => {
 
   it('prices the sizes it knows, and none for your own machine', () => {
     expect(listPrice('hetzner', 'cx23')!.usdPerHour).toBeCloseTo(0.0114, 4);
-    expect(listPrice('daytona', null)!.size).toBe('2-4-8');
+    expect(listPrice('daytona', null)!.size).toBe('2-4-20');
+    // Daytona v2 bills every GiB of persistent disk.
+    expect(listPrice('daytona', '2-4-20')!.usdPerHour).toBeCloseTo(
+      2 * 0.0504 + 4 * 0.0162 + 20 * 0.000108,
+    );
     expect(listPrice('e2b', '2-4')!.usdPerHour).toBeCloseTo(0.1656, 4);
     expect(listPrice('vercel', '2')).toMatchObject({ idleUsdPerHour: expect.any(Number) });
     expect(listPrice('docker', null)).toBeNull();

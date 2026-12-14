@@ -288,11 +288,11 @@ an upper bound (a fully busy box).
 |---|---|---|---|---|
 | docker | default @ local (the control box itself) | - | own machine | $0 |
 | hetzner | cx23 @ nbg1, fsn1, hel1; cx33 @ nbg1; ccx13 @ nbg1; cpx22 @ hel1, sin; cpx21 @ ash | 1 h each | EUR 0.2093/h for the seven priced cells, cpx21 unpriced (add it) | about $0.26 |
-| digitalocean | s-2vcpu-4gb, s-4vcpu-8gb, c-2 @ nyc3 | 10 min each | $0.0357 + 0.0714 + 0.0625/h | $0.03 |
-| daytona | 2-4-8 @ us, eu | 10 min | $0.166/h | $0.06 |
+| digitalocean | s-2vcpu-4gb, s-4vcpu-8gb, s-2vcpu-4gb-intel @ nyc3 (Dedicated CPU `c-*` needs DigitalOcean to enable it per account) | 10 min each | $0.0357 + 0.0714 + 0.0417/h | $0.03 |
+| daytona | 2-4-8 @ us (the base runs only in the region it was baked in) | 10 min | $0.166/h | $0.03 |
 | e2b | 2-4 | 10 min | $0.166/h | $0.03 |
 | vercel | 2, 4 @ iad1 | 10 min, busy | $0.341 + 0.682/h | at most $0.17 |
-| **Total** | 17 boxes (16 cloud) | | | **about $0.55** |
+| **Total** | 16 boxes (15 cloud) | | | **about $0.52** |
 
 So daily is about $17 a month, monthly under $1. Hetzner's started-hour billing is about half of it. The claude turns (16 a run, about 600 output
 tokens each) count against the lab account's plan, not dollars. Once Phase 1 records each box's

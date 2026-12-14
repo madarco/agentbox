@@ -120,7 +120,7 @@ describe('declared provider sizes', () => {
     const baked = PROVIDERS.filter((p) => descriptor(p.name).sizeAppliesAt === 'bake').map(
       (p) => p.name,
     );
-    expect([...baked].sort()).toEqual(['daytona', 'e2b']);
+    expect([...baked].sort()).toEqual(['e2b']);
   });
 });
 

@@ -129,6 +129,7 @@ export const CLONE_CLOUD_POLICY = {
   lastState: 'n/a',
   sessionTimeoutMs: 'n/a',
   sessionDeadlineEpochMs: 'n/a',
+  idleStopMs: 'n/a', // the clone gets its own from config at create
   resources: 'n/a', // what the backend reported; `size` is what was asked
   publicHost: 'n/a',
   inbound: 'carry',

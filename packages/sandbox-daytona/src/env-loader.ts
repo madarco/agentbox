@@ -21,12 +21,13 @@ import { parseEnvFile } from '@agentbox/sandbox-core';
  * Only Daytona-prefixed keys are imported; the rest of the file is left
  * alone. The loader is idempotent and side-effect-free after the first call.
  */
+// SDK 2.x reads these itself. `DAYTONA_V2_API_URL` is its endpoint override;
+// the v0-era `DAYTONA_API_URL` / `DAYTONA_TARGET` mean nothing to the v2 client.
 const DAYTONA_KEYS = [
   'DAYTONA_API_KEY',
   'DAYTONA_JWT_TOKEN',
-  'DAYTONA_ORGANIZATION_ID',
-  'DAYTONA_API_URL',
-  'DAYTONA_TARGET',
+  'DAYTONA_PROJECT_ID',
+  'DAYTONA_V2_API_URL',
 ] as const;
 
 let loaded = false;

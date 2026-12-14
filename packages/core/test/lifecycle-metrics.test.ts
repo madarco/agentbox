@@ -371,6 +371,21 @@ describe('classifyLifecycleError: config vs capacity', () => {
     ).toBe('config');
     expect(classifyLifecycleError('DigitalOcean size "huge" does not exist.')).toBe('config');
   });
+  it('a region the daytona base was not baked in is config', () => {
+    expect(
+      classifyLifecycleError(
+        "The daytona base snapshot 'agentbox-base-e59708575fef-tphob1' exists in us, not in 'eu'. " +
+          'Bake one there first: agentbox prepare --provider daytona --force --location eu. ' +
+          'Or create without --location.',
+        { step: 'provision' },
+      ),
+    ).toBe('config');
+    expect(
+      classifyLifecycleError(
+        "The daytona base is a linux-vm snapshot, which runs only in us, not 'eu'. To use another region, re-bake it as a container.",
+      ),
+    ).toBe('config');
+  });
   it('a config word inside an auth error stays auth', () => {
     expect(
       classifyLifecycleError('Unauthorized: workspace token does not exist for this org', {

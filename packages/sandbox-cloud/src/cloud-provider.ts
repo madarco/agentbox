@@ -991,7 +991,7 @@ export function createCloudProvider(
       const hostOpt = req.providerOptions?.['remoteHost'];
       const host =
         typeof hostOpt === 'string' && hostOpt.trim() !== '' ? hostOpt.trim() : undefined;
-      // Sandbox class (daytona's `box.daytonaClass`): `linux-vm` | `container`.
+      // Backend-interpreted sandbox class (no built-in backend reads it now).
       const classOpt = req.providerOptions?.['sandboxClass'];
       const sandboxClass =
         typeof classOpt === 'string' && classOpt.trim() !== '' ? classOpt.trim() : undefined;
@@ -1163,6 +1163,10 @@ export function createCloudProvider(
           throw err;
         }
       }
+
+      // The window the box actually got: a backend that picks its own default
+      // (daytona: 25 min unless the key is set) reports it on the handle.
+      const appliedTimeoutMs = handle.sessionTimeoutMs ?? timeoutMs;
 
       // From here a sandbox exists: a cancel destroys it at once, which also ends
       // an exec blocked on it, and the rollback below waits for that teardown.
@@ -1838,9 +1842,18 @@ export function createCloudProvider(
             bridgeToken,
             snapshotRef: resolvedCheckpointRef,
             lastState: 'running',
-            sessionTimeoutMs: timeoutMs,
+            sessionTimeoutMs: appliedTimeoutMs,
             sessionDeadlineEpochMs:
-              timeoutMs != null && timeoutMs > 0 ? Date.now() + timeoutMs : undefined,
+              appliedTimeoutMs != null && appliedTimeoutMs > 0
+                ? Date.now() + appliedTimeoutMs
+                : undefined,
+            // The host stands in for an inactivity-model provider's idle timer
+            // (see cloud-keepalive), so it needs the window this box was given.
+            // Unknown window: leave it out, so the keepalive falls back to its own
+            // default rather than reading 0 as "never idle-pause".
+            ...(backend.timeoutModel === 'inactivity' && appliedTimeoutMs != null
+              ? { idleStopMs: appliedTimeoutMs }
+              : {}),
             // Real resources the backend reported (Hetzner: the plan's actual
             // cores/memory/disk). Absent → readers fall back to defaultResources.
             resources: handle.resources,

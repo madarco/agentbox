@@ -128,7 +128,7 @@ Cloud credentials live in `~/.agentbox/secrets.env`, written by each provider's 
 
 | Provider                 | Keys                                                                                               | Login                    |
 | ------------------------ | -------------------------------------------------------------------------------------------------- | ------------------------ |
-| [Daytona](daytona.md) | `DAYTONA_API_KEY` (or `DAYTONA_JWT_TOKEN` + `DAYTONA_ORGANIZATION_ID`), optional `DAYTONA_API_URL` | `agentbox daytona login` |
+| [Daytona](daytona.md) | `DAYTONA_API_KEY` (or `DAYTONA_JWT_TOKEN` + `DAYTONA_PROJECT_ID`), optional `DAYTONA_V2_API_URL` | `agentbox daytona login` |
 | [Hetzner](hetzner.md) | `HCLOUD_TOKEN`, optional `HCLOUD_ENDPOINT`                                                         | `agentbox hetzner login` |
 | [Vercel](vercel.md)   | `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID`                                            | `agentbox vercel login`  |
 

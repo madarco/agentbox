@@ -45,6 +45,23 @@ describe('parseSshTarget', () => {
     expect(r?.identityFile).toBeUndefined();
   });
 
+  it('reads the port and the token user of a Daytona v2 gateway argv', () => {
+    const argv = [
+      'ssh',
+      '-p',
+      '2222',
+      '-o',
+      'StrictHostKeyChecking=accept-new',
+      'sbx_1-us-east-iad-2#tok@ssh.ash-1.us-east.daytona.com',
+    ];
+    expect(parseSshTarget(argv)).toEqual({
+      user: 'sbx_1-us-east-iad-2#tok',
+      host: 'ssh.ash-1.us-east.daytona.com',
+      identityFile: undefined,
+      port: 2222,
+    });
+  });
+
   it('returns undefined when argv has no user@host token', () => {
     expect(parseSshTarget(['ssh', '-V'])).toBeUndefined();
   });
@@ -126,6 +143,26 @@ describe('syncAgentboxSshConfig + Include model', () => {
     expect(cfg).toContain('  HostName 127.0.0.1');
     expect(cfg).toContain('  Port 54321');
     expect(cfg).toContain('  IdentityFile /box/dk/key');
+  });
+
+  it('quotes a Daytona token user, so its `#` cannot start a comment', async () => {
+    await writeState([
+      {
+        id: 'id-dt',
+        name: 'dt',
+        provider: 'daytona',
+        container: 'cloud:dt',
+        image: 'img_1',
+        workspacePath: '/x',
+        createdAt: 'now',
+        ssh: { host: 'ssh.ash-1.us-east.daytona.com', user: 'sbx_1#tok', port: 2222 },
+        cloud: { backend: 'daytona', sandboxId: 'sbx_1' },
+      },
+    ]);
+    await syncAgentboxSshConfig();
+    const cfg = await readOwned();
+    expect(cfg).toContain('  User "sbx_1#tok"');
+    expect(cfg).toContain('  Port 2222');
   });
 
   it('skips boxes without a resolved box.ssh (docker or cloud)', async () => {

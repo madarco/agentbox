@@ -449,6 +449,12 @@ export const vercelBackend: CloudBackend = {
     await this.start(h);
   },
 
+  // The auto-snapshot keeps the filesystem only: a stop (or a session lapse)
+  // ends every process in the box.
+  pauseKeepsProcesses(): boolean {
+    return false;
+  },
+
   async destroy(h: CloudHandle): Promise<void> {
     await ensureFreshCredentials();
     await withVercelRetry(

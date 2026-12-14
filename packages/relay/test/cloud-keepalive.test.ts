@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  resolveIdleStopMs,
   selectBoxesToRenew,
   shouldIdlePause,
   startCloudKeepaliveLoop,
@@ -102,6 +103,62 @@ describe('selectBoxesToRenew', () => {
     const a = selectBoxesToRenew([e], WINDOW, NOW);
     const b = selectBoxesToRenew([e], WINDOW, NOW + 30_000);
     expect(a[0]!.targetDeadlineEpochMs).toBe(b[0]!.targetDeadlineEpochMs);
+  });
+});
+
+describe('selectBoxesToRenew idle hold', () => {
+  const HOLD = 45 * 60_000;
+  it('holds an idle box whose lapse ends its processes for its own session window', () => {
+    const idleFor = WINDOW + 60_000; // past the renewal window, inside the hold
+    expect(
+      selectBoxesToRenew(
+        [
+          entry({
+            boxId: 'v',
+            agentState: 'idle',
+            lastActivityMs: NOW - idleFor,
+            idleHoldMs: HOLD,
+          }),
+        ],
+        WINDOW,
+        NOW,
+      ),
+    ).toEqual([{ boxId: 'v', backend: 'vercel', targetDeadlineEpochMs: NOW - idleFor + HOLD }]);
+  });
+  it('lets it lapse once the hold has passed', () => {
+    expect(
+      selectBoxesToRenew(
+        [entry({ boxId: 'v', agentState: 'idle', lastActivityMs: NOW - HOLD, idleHoldMs: HOLD })],
+        WINDOW,
+        NOW,
+      ),
+    ).toEqual([]);
+  });
+  it('never holds an idle box for less than the renewal window', () => {
+    const out = selectBoxesToRenew(
+      [entry({ boxId: 'v', agentState: 'idle', lastActivityMs: NOW, idleHoldMs: 60_000 })],
+      WINDOW,
+      NOW,
+    );
+    expect(out[0]?.targetDeadlineEpochMs).toBe(NOW + WINDOW);
+  });
+});
+
+describe('resolveIdleStopMs', () => {
+  it('uses the recorded idle window, even when a pause would end the processes', () => {
+    expect(resolveIdleStopMs({ idleStopMs: 90 * 60_000, createTimeoutMs: null }, false, 1)).toBe(
+      90 * 60_000,
+    );
+  });
+  it('keeps a recorded 0 (never)', () => {
+    expect(resolveIdleStopMs({ idleStopMs: 0, createTimeoutMs: WINDOW }, true, 1)).toBe(0);
+  });
+  it('falls back to the session timeout on an older record whose pause keeps processes', () => {
+    expect(resolveIdleStopMs({ idleStopMs: null, createTimeoutMs: WINDOW }, true, 1)).toBe(WINDOW);
+    expect(resolveIdleStopMs({ createTimeoutMs: null }, true, 7)).toBe(7);
+  });
+  it('never idle-stops an older record whose pause would end its processes', () => {
+    expect(resolveIdleStopMs({ idleStopMs: null, createTimeoutMs: 25 * 60_000 }, false, 1)).toBe(0);
   });
 });
 
@@ -675,6 +732,117 @@ describe('startCloudKeepaliveLoop', () => {
     await new Promise((r) => setTimeout(r, 40));
     await loop.stop();
     expect(pauses).toBe(0);
+  });
+
+  /** A daytona-shaped backend: only a `linux-vm` pause keeps the box's processes. */
+  function classAwareBackend(onPause: (h: CloudHandle) => void): CloudBackend {
+    return {
+      ...inactivityBackend(onPause),
+      pauseKeepsProcesses: (h: CloudHandle) => h.sandboxClass === 'linux-vm',
+    } as unknown as CloudBackend;
+  }
+
+  async function pausesWith(lookup: CloudBoxLookup): Promise<number> {
+    const registry = new BoxRegistry();
+    registerCloud(registry, 'b1', 'daytona');
+    let pauses = 0;
+    const backend = classAwareBackend(() => {
+      pauses++;
+    });
+    const loop = startCloudKeepaliveLoop({
+      registry,
+      statusStore: idleStatus(WINDOW + 60_000),
+      log: () => {},
+      intervalMs: 5,
+      now: () => NOW,
+      loadConfig: async () => CFG,
+      resolveBackend: async () => backend,
+      lookupBox: async () => lookup,
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    await loop.stop();
+    return pauses;
+  }
+
+  it('never idle-stops a container box created before idleStopMs (its pause kills processes)', async () => {
+    expect(
+      await pausesWith({
+        sandboxId: 'sb-1',
+        createdAtMs: NOW,
+        createTimeoutMs: WINDOW,
+        sandboxClass: 'container',
+      }),
+    ).toBe(0);
+  });
+
+  it('never idle-stops a container box created with no idle window', async () => {
+    expect(
+      await pausesWith({
+        sandboxId: 'sb-1',
+        createdAtMs: NOW,
+        createTimeoutMs: 0,
+        idleStopMs: 0,
+        sandboxClass: 'container',
+      }),
+    ).toBe(0);
+  });
+
+  it('idle-stops a container box once the user set an idle window', async () => {
+    expect(
+      await pausesWith({
+        sandboxId: 'sb-1',
+        createdAtMs: NOW,
+        createTimeoutMs: WINDOW,
+        idleStopMs: WINDOW,
+        sandboxClass: 'container',
+      }),
+    ).toBe(1);
+  });
+
+  it('still idle-stops an older linux-vm box on its session timeout (its pause keeps memory)', async () => {
+    expect(
+      await pausesWith({
+        sandboxId: 'sb-1',
+        createdAtMs: NOW,
+        createTimeoutMs: WINDOW,
+        sandboxClass: 'linux-vm',
+      }),
+    ).toBe(1);
+  });
+
+  it('holds an idle box whose lapse ends its processes for its own session timeout', async () => {
+    const registry = new BoxRegistry();
+    registerCloud(registry, 'b1', 'vercel');
+    const HOLD = 45 * 60_000;
+    const idleFor = WINDOW + 60_000;
+    const calls: Array<{ target: number; current: number }> = [];
+    const got = deferred<void>();
+    const backend = {
+      name: 'vercel',
+      renewTimeout: async (_h: CloudHandle, target: number, current: number) => {
+        calls.push({ target, current });
+        got.resolve();
+      },
+      pauseKeepsProcesses: () => false,
+    } as unknown as CloudBackend;
+    const loop = startCloudKeepaliveLoop({
+      registry,
+      statusStore: idleStatus(idleFor),
+      log: () => {},
+      intervalMs: 5,
+      now: () => NOW,
+      loadConfig: async () => CFG,
+      resolveBackend: async () => backend,
+      lookupBox: async (): Promise<CloudBoxLookup> => ({
+        sandboxId: 'sb-1',
+        createdAtMs: NOW - HOLD,
+        createTimeoutMs: HOLD,
+        sessionDeadlineEpochMs: NOW,
+      }),
+    });
+    await got.promise;
+    await loop.stop();
+    expect(calls[0]).toEqual({ target: NOW - idleFor + HOLD, current: NOW });
   });
 
   it('leaves a box with no agent state alone (an attached shell is not idle evidence)', async () => {

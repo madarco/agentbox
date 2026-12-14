@@ -41,4 +41,14 @@ describe('daytona isStaleBasePin', () => {
       false,
     );
   });
+
+  it('also flags a pinned v2 image id that no longer exists', async () => {
+    expect(
+      await isStaleBasePin(
+        { image: 'img_oldbase' },
+        { base: { imageRef: 'img_new' } },
+        async () => false,
+      ),
+    ).toBe(true);
+  });
 });

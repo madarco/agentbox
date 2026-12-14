@@ -151,6 +151,189 @@ describe('CloudBoxPoller recoverPreviewUrl', () => {
   });
 });
 
+describe('CloudBoxPoller preview token re-mint', () => {
+  // Daytona's preview token expires an hour after minting: the proxy then
+  // answers 401, and the poller must re-mint it rather than back off forever.
+  it('re-mints the token on a 401 and polls with the new one', async () => {
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      const tok = String(req.headers['x-daytona-preview-token'] ?? '');
+      if (req.url?.startsWith('/bridge/poll')) seen.push(tok);
+      if (tok !== 'fresh') {
+        res.statusCode = 401;
+        res.end('unauthorized');
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ actions: [], events: [], status: null, cursor: 0 }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    let recoveries = 0;
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      previewToken: 'expired',
+      logger: () => {},
+      recoverPreviewUrl: async () => {
+        recoveries += 1;
+        return { url, token: 'fresh' };
+      },
+    });
+    poller.start();
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline && !seen.includes('fresh')) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    await poller.stop();
+    expect(seen[0]).toBe('expired');
+    expect(seen).toContain('fresh');
+    expect(recoveries).toBe(1);
+  });
+});
+
+describe('CloudBoxPoller refused bridge token', () => {
+  // A 401 that a fresh preview token does not fix (the in-box relay refusing
+  // the BRIDGE token) must keep backing off, not re-mint every 1.5 s.
+  it('re-mints once per refusal streak and keeps backing off', async () => {
+    const server = createServer((_req, res) => {
+      res.statusCode = 401;
+      res.end('invalid bridge token');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    let recoveries = 0;
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'wrong',
+      previewToken: 'same',
+      logger: () => {},
+      // Daytona mints a NEW token on every call, so a changed token proves nothing.
+      recoverPreviewUrl: async () => {
+        recoveries += 1;
+        return { url, token: `t${String(recoveries)}` };
+      },
+    });
+    poller.start();
+    await new Promise((r) => setTimeout(r, 4000));
+    await poller.stop();
+    expect(recoveries).toBe(1);
+  });
+});
+
+describe('CloudBoxPoller 401 without a preview token', () => {
+  // On an SSH-tunnelled backend (no preview token) a 401 is the box refusing
+  // the bridge token; recovering would rebuild the tunnel every backoff cycle.
+  it('does not call recoverPreviewUrl', async () => {
+    const server = createServer((_req, res) => {
+      res.statusCode = 401;
+      res.end('invalid bridge token');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    let recoveries = 0;
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'wrong',
+      logger: () => {},
+      recoverPreviewUrl: async () => {
+        recoveries += 1;
+        return url;
+      },
+    });
+    poller.start();
+    await new Promise((r) => setTimeout(r, 1000));
+    await poller.stop();
+    expect(recoveries).toBe(0);
+  });
+});
+
+describe('CloudBoxPoller respond with an expired preview token', () => {
+  it('re-mints the token and sends the result once more', async () => {
+    const results: string[] = [];
+    const server = createServer((req, res) => {
+      const tok = String(req.headers['x-daytona-preview-token'] ?? '');
+      if (req.url?.startsWith('/bridge/action-result')) {
+        results.push(tok);
+        res.statusCode = tok === 'fresh' ? 204 : 401;
+        res.end();
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      previewToken: 'expired',
+      logger: () => {},
+      recoverPreviewUrl: async () => ({ url, token: 'fresh' }),
+    });
+    await poller.respond('a1', { exitCode: 0, stdout: '', stderr: '' });
+    expect(results).toEqual(['expired', 'fresh']);
+  });
+});
+
+describe('CloudBoxPoller bridge auth headers', () => {
+  async function captureFirstPoll(previewToken?: string): Promise<Record<string, unknown>> {
+    let seen: Record<string, unknown> = {};
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith('/bridge/poll')) seen = { ...req.headers };
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ actions: [], events: [], status: null, cursor: 0 }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: `http://127.0.0.1:${String(addr.port)}`,
+      bridgeToken: 'bt',
+      ...(previewToken ? { previewToken } : {}),
+      logger: () => {},
+    });
+    poller.start();
+    await new Promise((r) => setTimeout(r, 400));
+    await poller.stop();
+    return seen;
+  }
+
+  // A Daytona v2 proxy reads the bearer as a Daytona access token and strips it.
+  it('behind a Daytona preview proxy: the bridge header and preview token, no bearer', async () => {
+    const h = await captureFirstPoll('pt');
+    expect(h['x-agentbox-bridge-token']).toBe('bt');
+    expect(h['x-daytona-preview-token']).toBe('pt');
+    expect(h.authorization).toBeUndefined();
+  });
+
+  it('elsewhere: the bridge header and the bearer, for older in-box relays', async () => {
+    const h = await captureFirstPoll();
+    expect(h['x-agentbox-bridge-token']).toBe('bt');
+    expect(h.authorization).toBe('Bearer bt');
+  });
+});
+
 describe('CloudBoxPoller stop', () => {
   /** A bridge that accepts `/bridge/poll` and never answers — a real long-poll. */
   function hangingBridge(): Promise<{ url: string; close: () => Promise<void> }> {
