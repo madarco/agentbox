@@ -35,11 +35,18 @@ Use it for one box with `--provider daytona`, or for the whole project with `box
   `linux-vm` pins your boxes to US-East. If you need EU data residency, stay on `container` and set `box.daytonaRegion`, or pass `--location eu` for one box.
 </Callout>
 
-## Idle boxes pause themselves
+## Idle boxes
 
-AgentBox pauses a Daytona box after 25 idle minutes. Change it with `box.daytonaTimeoutMs`, or set `0` to turn it off. A box is never paused while an agent is working. A box you only use through a shell, with no agent running, is left alone.
+What happens to an idle box depends on its class:
 
-The filesystem survives the pause. Use the box again, with `agentbox shell` or `agentbox claude` for example, and it resumes.
+- `linux-vm`: AgentBox pauses the box after 25 idle minutes. The pause freezes memory, so your dev server and tmux sessions are still there when it resumes.
+- `container` (the default): AgentBox leaves the box running. Pausing a container stops it, which ends the dev server, test runs and the agent's session, so it only happens if you ask for it.
+
+Set `box.daytonaTimeoutMs` to choose the idle time for either class, for example `5400000` for 90 minutes, or `0` to never pause. A container box bills while it runs, so set it if you'd rather stop idle boxes than keep them. A box is never paused while an agent is working, and a box you only use through a shell, with no agent running, is left alone.
+
+The setting is read when a box is created, on the machine that creates it: your PC for `agentbox create`, the control box for a box made from the web UI or the tray. A change applies to new boxes, not to boxes that already exist.
+
+Use a paused box again, with `agentbox shell` or `agentbox claude` for example, and it resumes.
 
 <Callout title="The host does this, not Daytona">
 AgentBox keeps talking to the box, which resets Daytona's own idle timer, so the host enforces the timeout. Daytona's timer still applies when the relay isn't running, like when your laptop sleeps.

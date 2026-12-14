@@ -75,7 +75,7 @@ Then [run an agent](/docs/run-an-agent) and [access your box](/docs/access-your-
 | SSH               | None                                                                |
 
 <Callout title="SESSION KEEPALIVE">
-  While the agent is working, AgentBox keeps renewing the box's session so a long run isn't cut off. Once the agent goes idle, the session runs out. Your Vercel plan's maximum still applies: about 45 minutes on Hobby, 5 hours on Pro+.
+  While the agent is working, AgentBox keeps renewing the box's session so a long run isn't cut off. Once the agent goes idle, the box lives `box.vercelTimeoutMs` more (45 minutes by default), then stops. A stop keeps the filesystem but ends running processes, like a dev server. Your Vercel plan's maximum still applies: about 45 minutes on Hobby, 5 hours on Pro+.
 </Callout>
 
 <Callout title="IN-BOX DOCKER">

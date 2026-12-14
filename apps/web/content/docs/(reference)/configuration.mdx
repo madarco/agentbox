@@ -127,11 +127,19 @@ An ordinary `git push` runs without a prompt whatever these keys say. Only a des
 
 `box.isolateClaudeConfig` (and the Codex, OpenCode and Pi keys) gives the box its own agent config volume instead of the shared one. Default `false`.
 
+### Daytona only
+
+| Key                    | Default                                          | Meaning                                                               |
+| ---------------------- | ------------------------------------------------ | --------------------------------------------------------------------- |
+| `box.daytonaTimeoutMs` | unset: 25 min on `linux-vm`, none on `container` | idle time before the box is paused; `0` never. Applies to new boxes   |
+
+See [Daytona](/docs/daytona#idle-boxes).
+
 ### Vercel only
 
 | Key                       | Default             | Meaning                                                      |
 | ------------------------- | ------------------- | ------------------------------------------------------------ |
-| `box.vercelTimeoutMs`     | `2700000` (45 min)  | session length before the box snapshots                      |
+| `box.vercelTimeoutMs`     | `2700000` (45 min)  | session length, and how long an idle box lives before it stops |
 | `box.vercelNetworkPolicy` | empty (`allow-all`) | egress: `allow-all`, `deny-all`, or a domain allowlist       |
 
 See [Vercel](/docs/vercel).

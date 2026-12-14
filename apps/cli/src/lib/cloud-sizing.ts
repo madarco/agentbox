@@ -194,7 +194,9 @@ export function cloudSizingProviderOptions(
     // reads it as an *inactivity* window (auto-stop) rather than an absolute
     // TTL, so the loop's `refreshActivity` renewals hold a working box open and
     // only a genuinely idle one lapses.
-    out.timeoutMs = cfg.box.daytonaTimeoutMs;
+    // Unset: the backend picks by the class it actually boots (none for a
+    // container, whose pause ends every process).
+    if (cfg.box.daytonaTimeoutMs !== undefined) out.timeoutMs = cfg.box.daytonaTimeoutMs;
     out.sandboxClass = resolveDaytonaClass(cfg);
     // Only an EXPLICIT region, never the class-derived one. The backend derives
     // the region from the class it actually boots — which is the class the base

@@ -537,7 +537,7 @@ export interface EffectiveConfig {
     bundleDepth: number | undefined;
     daytonaClass: string;
     daytonaRegion: string;
-    daytonaTimeoutMs: number;
+    daytonaTimeoutMs: number | undefined;
     daytonaVmBaseImage: string;
     hetznerLocation: string;
     vzMacosXcode: string;
@@ -793,7 +793,9 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     // Empty = derive from the class: linux-vm implies us-east-1 (the only
     // region with VM runners), container keeps Daytona's own default.
     daytonaRegion: '',
-    daytonaTimeoutMs: 1_500_000,
+    // Unset = by class: 25 min for linux-vm (its pause keeps memory), none for
+    // a container (its pause is a stop that ends every process).
+    daytonaTimeoutMs: undefined,
     // Empty = the fingerprint-tagged image CI publishes to GHCR.
     daytonaVmBaseImage: '',
     hetznerLocation: 'nbg1',
@@ -1334,7 +1336,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     key: 'box.daytonaTimeoutMs',
     type: 'int',
     description:
-      'Idle timeout (ms) a new --provider daytona box is created with, after which Daytona auto-stops it. The host keepalive loop pushes this forward while the agent is working, so only genuinely idle boxes lapse. Default 1500000 (25 min). 0 disables auto-stop entirely. Unlike vercel/e2b (absolute session TTLs) this is an *inactivity* window. Daytona-only.',
+      'Idle timeout (ms) a new --provider daytona box is created with: once its agent has been idle this long, the box is paused. Unset (the default) depends on the class the box boots: `linux-vm` gets 1500000 (25 min), since its pause freezes memory and running processes survive; `container` gets none, since its pause is a stop that ends the dev server, test runs and the agent session. Set it to stop idle container boxes anyway (they bill while running); 0 disables auto-stop for both classes. Read when a box is created, on the machine that creates it (the control box for a box made from the web UI or the tray), so a change applies to new boxes only. Daytona-only.',
   },
   {
     key: 'box.daytonaVmBaseImage',
