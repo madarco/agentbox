@@ -19,6 +19,11 @@
     },
     "clean": {
       "cache": false
+    },
+    "@agentbox/web#build": {
+      "dependsOn": ["^build"],
+      "outputs": [".next/**", "!.next/cache/**"],
+      "passThroughEnv": ["DATABASE_URL"]
     }
   }
 }

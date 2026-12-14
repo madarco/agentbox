@@ -149,6 +149,9 @@ Latest AgentBox version, shown on both home and docs. Source of truth is
 - Next.js is auto-detected; **set the Vercel project Root Directory to
   `apps/web`**. No `vercel.json` needed (the old static one was removed; its
   schema copy now lives in `prebuild`).
+- Turbo hides undeclared env vars from a task, so `turbo.json` passes `DATABASE_URL`
+  through to `@agentbox/web#build`: without it the build prerenders `/bench` with no
+  data, and the page stays empty until it revalidates.
 
 ## Conventions
 
