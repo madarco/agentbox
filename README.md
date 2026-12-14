@@ -1,70 +1,146 @@
-<h1 style="font-weight:normal">
-  AgentBox&nbsp;
-  <a href="./LICENSE"><img src="https://img.shields.io/github/license/madarco/agentbox.svg?colorB=ff0000"></a>
-  <a href="https://www.npmjs.com/package/@madarco/agentbox"><img src="https://img.shields.io/npm/d18m/%40madarco%2Fagentbox?label=npm" /></a>
-  <img src="https://img.shields.io/github/stars/madarco/agentbox" />
+<h1 align="center">
+  <a href="https://agent-box.sh"><img src="docs/readme/icon.png" alt="AgentBox" width="64" valign="middle" /></a> AgentBox
 </h1>
 
-Run multiple agents in parallel, with a single command, on your PC, self-hosted, or in the cloud
-
-Works with [iterm2](https://agent-box.sh/docs/integrations-iterm2) - [cmux](https://agent-box.sh/docs/integrations-cmux) - [tmux](https://agent-box.sh/docs/integrations-tmux) - [Herdr](https://agent-box.sh/docs/integrations-herdr)
-<br>
-
 <p align="center">
-
-![AgentBox](./docs/cover.jpg)
+  <a href="https://github.com/madarco/agentbox"><img src="https://img.shields.io/github/stars/madarco/agentbox?style=flat&amp;label=%E2%98%85&amp;color=128a4f" alt="GitHub stars" /></a>
+  <a href="https://www.npmjs.com/package/@madarco/agentbox"><img src="https://img.shields.io/npm/d18m/%40madarco%2Fagentbox?style=flat&amp;label=npm&amp;color=128a4f" alt="npm downloads" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-128a4f?style=flat" alt="License: MIT" /></a>
+  <a href="https://x.com/madarco"><img src="https://img.shields.io/badge/X-000000?logo=x&amp;logoColor=white" alt="Follow @madarco on X" /></a>
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Linux-4493F8?style=flat-square" alt="Supported platforms: macOS and Linux" />
 </p>
 
-## How it works
+<h2 align="center">From local sandboxes to a software factory<br/>centered around you, the developer.</h2>
 
-```sh
-agentbox claude # launch a new VM with claude and your project inside
-```
+<p align="center">
+  AgentBox runs Claude Code, Codex or any agent in isolated boxes that work as you, with your skills, memories and subscriptions. Keep the IDE, terminal and apps you already use. AgentBox stays in the menu bar.
+</p>
 
-- 📦 **Teleport** - Move your project to a dedicated VM, local or in the cloud, with a single command.
-- 🤖 **Automatic** - Bring all your skills, plugins, and settings for **Claude Code**, **Codex**, **Open Code**
-- 🌐 **A full Computer** — Dedicated browser, screen sharing, persistent shells and warmed up VS Code / Cursor IDE, with each box.
-- 💾 **Checkpoints** — Sub <1s startup of new boxes from a previous checkpoint, auto pause to save cost/resources when not in use.
-- 🔒 **Safe** - Your git credentials are kept on your local machine, with permission requests to push to the remote repository.
+<h3 align="center"><a href="https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg"><ins>Download for macOS</ins></a> &nbsp;·&nbsp; <a href="#install"><ins>Install the CLI</ins></a> &nbsp;·&nbsp; <a href="https://agent-box.sh/docs"><ins>Read the docs →</ins></a></h3>
 
-Full [Documentation](https://agent-box.sh/docs)
+<p align="center">
+  <img src="docs/readme/hero.jpg" alt="The AgentBox hub in a browser, with six agents working across four projects, and the AgentBox menu opened from the macOS menu bar, listing boxes by project" width="960" />
+</p>
 
-### Complete setup:
+## Features
 
-```sh
-npm -g install @madarco/agentbox
-agentbox install
+<table>
+<tr>
+<td width="50%" valign="middle">
 
-# Launch a new VM with claude, copy all your settings and workspace
-agentbox claude
+### Run tasks in parallel
 
-# Also install required project libraries and launch your dev server
-> Run setup wizard? -> Yes
+Talk to one manager agent and it runs the work across boxes on your Mac and in the cloud. Your skills, memories and subscriptions teleport into every box, so there's nothing to set up.
 
-# Also use a cloud:
-agentbox hetzner claude # or vercel, daytona
+[Docs →](https://agent-box.sh/docs/use-from-your-agent)
 
-# Ctrl+a d to detach, claude keep going, to reconnect later:
-agentbox attach 1
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/use-from-your-agent"><img src="docs/readme/features/parallel.jpg" alt="The hub's timeline of a day: a dozen boxes working in parallel, with their pushes and merged pull requests, and the live list of what each agent is doing" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
 
-# To open a persistent shell inside the box:
-agentbox shell 1
+### Run your own software factory
 
-# Create a second box:
-agentbox claude
-agentbox attach 2
-agentbox shell 2
+Launch tasks from your manager agent, Linear, Slack or any MCP. Your skills, memories and subscriptions stay synced on all your PCs and cloud boxes. Deploy the hub to a server and boxes keep working with your laptop off.
 
-# Open your web project on a .local url tunnel on your pc
-agentbox url 2
-# Or the in-box browser via webVNC:
-agentbox screen 2
-# Or connect to vscode/cursor inside the box:
-agentbox code 2
+[Hub](https://agent-box.sh/docs/hub) · [Deployed hub →](https://agent-box.sh/docs/deployed-hub)
 
-# See status and quickly switch between agents:
-agentbox dashboard
-```
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/hub"><img src="docs/readme/features/factory.jpg" alt="The hub's dashboard: 6 agents at work across 4 projects, a push waiting for approval, and the day's agent-hours, commits and tokens" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Work with a team
+
+Every developer has an agent double. Assign a task to someone and their double does it, with their own skills, libraries, memories and subscriptions.
+
+[Docs →](https://agent-box.sh/docs/teams)
+
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/teams"><img src="docs/readme/features/team.jpg" alt="The hub's Members page: each teammate with their agents, profile, running boxes and activity this week" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Every task gets a whole computer
+
+A box is an isolated machine with your project, your setup and an agent already running. Open its dev server in your own browser, or watch its desktop live and take control. macOS and Omarchy run as local VMs on your Mac. Ubuntu runs in Docker or in the cloud.
+
+[Teleport a project](https://agent-box.sh/docs/teleport-a-project) · [Access your box →](https://agent-box.sh/docs/access-your-box)
+
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/access-your-box"><img src="docs/readme/features/computer.jpg" alt="The live screen of a macOS box, shared in a window on the host" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Don't change how you work
+
+Open a box in Claude, Codex, VS Code or any program you use. Attach to the agent's session from iTerm2, cmux or Herdr. AgentBox stays in the menu bar.
+
+[Docs →](https://agent-box.sh/docs/access-your-box)
+
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/access-your-box"><img src="docs/readme/features/open-in.jpg" alt="The menu-bar app's Open In menu for a box: Claude, Codex, Herdr, cmux, VS Code, iTerm2 and Finder" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Your own private cloud
+
+Connect any server and your boxes run on it, or pick a cloud: Hetzner, DigitalOcean, Daytona, Vercel or E2B. A cloud box pauses when idle, so you stop paying when it has nothing to do.
+
+[Remote Docker](https://agent-box.sh/docs/remote-docker) · [All providers →](#cloud-providers)
+
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/remote-docker"><img src="docs/readme/features/cloud.jpg" alt="The hub's Create box dialog, with the project, the provider, the base branch, the agent and the account" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Never holds your git keys
+
+Pushes go through your machine, and you approve them. By default the box gets no SSH keys or GitHub tokens.
+
+[Docs →](https://agent-box.sh/docs/sync-and-git)
+
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/sync-and-git"><img src="docs/readme/features/push.jpg" alt="Claude Code in a box asking to run gh pr create, waiting for the host's approval" width="100%" /></a>
+</td>
+</tr>
+</table>
+
+### And also
+
+- **Subscriptions**: boxes run on your own Claude and Codex plans. When one hits its limit, move a running box to another account and the session resumes.
+- **[Skills](https://agent-box.sh/docs/skills) and [MCP servers](https://agent-box.sh/docs/mcp-servers)**: every box starts with yours, and keys stay out of the agent.
+- **[Checkpoints and pausing](https://agent-box.sh/docs/checkpoints-and-pausing)**: freeze a box for sub-second switches, and start new boxes from a warm state.
+- **[Services and tasks](https://agent-box.sh/docs/services-and-tasks)**: `agentbox.yaml` brings up the database, Redis and dev server.
+- **[Web apps and tunnels](https://agent-box.sh/docs/web-apps-and-tunnels)**: a box's web app has the same URL inside the box and on your host.
+- **[Browser and screen](https://agent-box.sh/docs/browser-and-screen)**: a browser for the agent, and the box's desktop over noVNC.
+- **[Docker in a box](https://agent-box.sh/docs/docker-in-docker)**: run containers inside a box, on every provider.
+- **[Host tools](https://agent-box.sh/docs/host-tools)**: let a box run your `gh`, `terraform`, `aws` or `linear` without their credentials in the box.
+- **[OpenClaw](https://agent-box.sh/docs/openclaw)**: run the OpenClaw gateway as an always-on service in its own box.
+- **Terminals**: [iTerm2](https://agent-box.sh/docs/integrations-iterm2), [cmux](https://agent-box.sh/docs/integrations-cmux), [tmux](https://agent-box.sh/docs/integrations-tmux) and [Herdr](https://agent-box.sh/docs/integrations-herdr).
+- **[Local VMs on your Mac](https://agent-box.sh/docs/vz)**: Linux, macOS and Omarchy boxes through Apple's Virtualization framework (preview).
+- **[HTTP API](https://agent-box.sh/docs/api)** and **[MCP clients](https://agent-box.sh/docs/mcp-clients)**: drive boxes from scripts, IDEs or another agent.
+- **[Provider plugins](https://agent-box.sh/docs/build-a-provider)**: run boxes on your own infrastructure.
+- **[Sandbox benchmark](https://agent-box.sh/bench)**: how fast each provider creates, starts and runs boxes.
 
 ## Demo
 
@@ -72,8 +148,34 @@ agentbox dashboard
 
 ## Install
 
+**The app** (macOS): [download AgentBox.dmg](https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg), drag it to Applications and launch it. Setup checks Docker and builds the box image. Start your first box from the menu bar.
+
+**The CLI** (macOS and Linux):
+
 ```sh
 npm -g install @madarco/agentbox
+agentbox install
+
+# Launch a new box with Claude Code, your settings and your project
+agentbox claude
+
+# Or in a cloud
+agentbox hetzner claude # or vercel, daytona, e2b, digitalocean
+
+# Ctrl+a d to detach, Claude keeps going. To reconnect later:
+agentbox attach 1
+
+agentbox shell 1      # a persistent shell inside the box
+agentbox url 1        # the box's web app on your host
+agentbox screen 1     # the box's desktop over noVNC
+agentbox code 1       # VS Code or Cursor inside the box
+agentbox dashboard    # every box, and quick switching between agents
+```
+
+**From your agent**: paste this into Claude Code, Codex or any agent. The agent reads [SKILL.md](https://agent-box.sh/SKILL.md) and installs AgentBox. Then ask it to start your first box.
+
+```text
+Read https://agent-box.sh/SKILL.md and install AgentBox
 ```
 
 Want to help test what's coming? `npm -g install @madarco/agentbox@nightly` puts you on the
