@@ -63,7 +63,7 @@ A submission never contains box, project, repo, branch, session, host or user na
 
 The page merges the 30 most recent closed days and rebuilds once a day, never on a hub's submission. Percentiles come from bucketed histograms, so they're approximate.
 
-- A day counts toward a row only when at least 3 distinct hubs from 3 distinct network addresses contributed to it
+- A day counts toward a row as soon as one hub contributed to it, while few hubs share, so a row can show a single hub's numbers. The site will raise this to 3 distinct hubs from 3 distinct network addresses once more hubs contribute
 - Each network address weighs at most one busy hub per row and day, so a flood of failed creates can't push a provider's failure rate to 100%
 - Each ranking bar is one size and location: the provider's default size where it has data, else its busiest
 - Only public sizes, locations and model ids are shown. Anything else is "other"
