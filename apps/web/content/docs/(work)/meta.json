@@ -1,0 +1,12 @@
+{
+  "title": "Work in a box",
+  "pages": [
+    "teleport-a-project",
+    "run-an-agent",
+    "access-your-box",
+    "web-apps-and-tunnels",
+    "checkpoints-and-pausing",
+    "sync-and-git",
+    "services-and-tasks"
+  ]
+}

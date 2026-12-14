@@ -84,6 +84,21 @@ export const SETUPS = {
     notes: ["--hide nextjs-portal drops the Next dev-mode badge."],
   },
 
+  "clean-mac-vm": {
+    title: "First run on a clean Mac (a vz-macos box)",
+    what: "The real menu-bar app and CLI, installed on a macOS VM that nobody set up: no Node, no Docker, no AgentBox. Taken for the install guides and kept in apps/web/public/screenshots/firstrun. The VM is a box, so nothing here is the owner's data, but a cloud provider and an agent login are real: crop out anything that names the account.",
+    commands: [
+      "agentbox config set --global box.vzMacosClean true   # then unset it after the create",
+      "agentbox create --provider vz-macos -n cleanmac -y",
+      "# in the box: install iTerm2 and AgentBox.dmg; Node from nodejs.org when the wizard asks",
+      "agentbox screen cleanmac --screenshot step.png        # with no VNC viewer open, or the menu bar shows the sharing icon",
+      "# crop the screen out of the window capture and to the wizard: x 400, y 0, 1120x990 of 1920x1200, saved as webp",
+      "# a terminal step: write the command to ~/run.command in the box and `open -a iTerm ~/run.command` over `agentbox shell`; answer prompts through the box's Screen",
+      "# iTerm prefs for clean shots: RunJobsInServers false, OpenNoWindowsAtStartup true, profile 118x24, Menlo 14",
+      "agentbox destroy cleanmac -y   # and destroy the boxes it created on the cloud provider",
+    ],
+  },
+
   "docs-site": {
     title: "Taken for the public docs (apps/web)",
     what: "Real screenshots of real boxes, taken for agent-box.sh/docs and kept in apps/web/public/screenshots. How each was taken, and which are stale, is in apps/web/images.md.",

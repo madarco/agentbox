@@ -6,10 +6,14 @@ export const docs = defineDocs({
   dir: 'content/docs',
 });
 
-// Terminal *session* fences render as the dark "terminal" card (see global.css).
-// Matches the mockup: plain commands (```bash) stay light code cards; an
-// interactive transcript (```console / ```ansi) becomes the black terminal.
+// Shell fences render as the dark "terminal" card (see global.css): commands
+// (```bash, ```sh) and transcripts (```console, ```ansi) alike. Config and
+// code (```yaml, ```json, ```ts) stay light code cards.
 const terminalLangs = new Set([
+  'bash',
+  'sh',
+  'shell',
+  'zsh',
   'console',
   'shell-session',
   'shellsession',

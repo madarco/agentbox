@@ -38,10 +38,17 @@ documentation. Deployed on Vercel as a single Next.js app.
   the pixel layer), `app/api/version` (version JSON endpoint).
 - `app/global.css` — imports the Fumadocs preset, then maps the Fumadocs
   `--color-fd-*` variables onto the AgentBox design tokens. Edit theme here.
-- `content/docs/` — the `.md` docs sources + `meta.json` (sidebar order).
+- `content/docs/` — the docs sources, one folder per sidebar group. The folder
+  names are in parentheses (`(get-started)`, `(work)`, …), which Fumadocs leaves
+  out of the URL: a page keeps `/docs/<file>` whatever group it is in. Each
+  folder's `meta.json` has the group's title and page order; the root
+  `meta.json` orders the groups. Only `(get-started)` is open by default.
 - `lib/` — `source.ts` (Fumadocs loader), `layout.shared.tsx` (nav/brand/badge),
   `version.ts` (npm-registry fetch + fallback), generated `version-fallback.json`.
 - `components/version-badge.tsx` — the version pill (docs nav).
+- `components/page-actions.tsx` — the "Copy page" split button in a docs page's
+  head. It reads the page as Markdown from `/docs/<slug>.md`, which
+  `app/docs-md/[[...slug]]/route.ts` serves.
 - `components/figure.tsx` — `<Figure src? caption />`: a docs screenshot/diagram;
   renders a dashed placeholder until a `src` is added.
 - `components/pixel/` — the docs pixel art: sprites as data (`sprites.ts`),
@@ -107,12 +114,13 @@ documentation. Deployed on Vercel as a single Next.js app.
 
 ## Rewrites — important
 
-`next.config.mjs` adds two `beforeFiles` rewrites:
+`next.config.mjs` adds these `beforeFiles` rewrites:
 
 - `/` → `/home.html` — serves the static marketing page at the site root.
 - `/public/:path*` → `/:path*` — the marketing markup references assets with a
   legacy `/public/` prefix; this maps them to Next's public root, so the HTML
   needs no asset-path edits.
+- `/docs.md` and `/docs/:path*.md` → `/docs-md/…` — a docs page as Markdown.
 
 ## Version badge
 
@@ -148,7 +156,10 @@ Latest AgentBox version, shown on both home and docs. Source of truth is
   (the pixel layer's own `--agb-px-*` / `--agb-dash` tokens, light and dark,
   are at the top of `app/docs/pixel.css`); reuse the existing tokens, don't
   invent new colors.
-- New docs pages: add a `.md` under `content/docs/` and list it in `meta.json`.
+- New docs pages: add an `.mdx` to its group folder under `content/docs/` and
+  list it in that folder's `meta.json`. Don't number `##` headings: the theme
+  numbers them. Write new pages with the `agentbox-copywriting` skill; the
+  existing guides were refined by hand, so move them, don't rewrite them.
 - Docs figures: use `<Figure caption="…" />` (placeholder) and fill `src` from
   `public/screenshots/`; capture/recapture per [`images.md`](./images.md).
 - No emojis in output unless asked.

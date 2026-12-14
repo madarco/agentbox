@@ -135,6 +135,18 @@ From the host, inspect and tail units with `agentbox status` and `agentbox logs`
 
 `agentbox services <box>` lists the services with their live state (`services list <box> --json` prints the raw snapshot — services, tasks, ports — for scripting) and `agentbox services restart <box> [name]` restarts one service (or all when no name is given) — the same controls are on the [hub](/docs/hub) box-detail page and the [REST API](/docs/api) (`GET /boxes/{id}/services`, `POST /boxes/{id}/services/restart`).
 
+<ViaSwitch web />
+
+<ViaApp>
+
+Choose **Restart Services** in the box's submenu to restart every service.
+
+<Figure src="/screenshots/app/tray-box-menu.webp" width={343} alt="A box submenu in the menu-bar app" caption="A box's submenu, with Restart Services" />
+
+</ViaApp>
+
+<ViaCli>
+
 ```console
 $ agentbox status mybox
 SERVICE  STATE    PID    RESTARTS
@@ -143,6 +155,16 @@ worker   running  1255   0
 TASK     STATE
 install  done
 ```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, the **Services** card shows each service's live state. Click a service's restart button to restart it, or **Restart all** for every service.
+
+<Figure src="/screenshots/app/hub-box-services.webp" alt="The Services card of a box page" caption="The Services card on a box's page" />
+
+</ViaWeb>
 
 The supervisor also posts `service-state` / `task-state` events to the host relay on transitions; see [background & parallel](/docs/background-and-parallel) for how those surface.
 

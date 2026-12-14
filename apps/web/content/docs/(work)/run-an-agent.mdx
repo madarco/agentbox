@@ -15,10 +15,32 @@ The agent verbs (`claude`, `codex`, `opencode`, `pi`) each create the box if it 
 
 `agentbox claude` is the one-liner: it creates a box (snapshotting the current directory), starts Claude Code in a detached tmux session, and attaches you. `agentbox codex`, `agentbox opencode` and `agentbox pi` have the identical shape.
 
+<ViaSwitch web />
+
+<ViaApp>
+
+On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, open **Advanced** to add a **Prompt** if you want one, and click **Create Box**. The box shows as building, then running, and the panel signs the agent in if it needs to.
+
+<Figure src="/screenshots/app/tray-new-box.webp" width={430} alt="The New Box panel of the menu-bar app" caption="The New Box panel in the menu-bar app" />
+
+</ViaApp>
+
+<ViaCli>
+
 ```bash
 agentbox claude                       # create a box + start Claude Code, then attach
 agentbox claude -- --model sonnet     # pass extra args through to claude
 ```
+
+</ViaCli>
+
+<ViaWeb>
+
+Open the [hub](/docs/hub) with `agentbox hub` and click **New box** on the dashboard. Pick the project, **Provider** and **Agent**, add a task if you want one, and click **Create box**. The build log streams while the box goes from creating to running.
+
+<Figure src="/screenshots/app/hub-create-box.webp" width={556} alt="The Create box dialog in the hub" caption="The Create box dialog in the hub" />
+
+</ViaWeb>
 
 Target another directory with `-w`, and put pass-through args after `--`. Boxes get an auto-numbered name by default; pass `-n <name>` to label one. The first run pulls or builds the `agentbox/box:dev` image (~1 GB, one-time) and offers a setup wizard that installs project deps and your dev server. See [local Docker](/docs/local-docker) for the image and [services and tasks](/docs/services-and-tasks) for the wizard.
 
@@ -44,11 +66,31 @@ The agent runs in a detachable tmux session whose prefix is **`Control+a`** (not
 
 Reattach with `agentbox attach` — it picks the running agent session in the box automatically. Resync your host config and (re)start a session with `agentbox claude start` (or `codex start` / `opencode start` / `pi start`).
 
+<ViaApp>
+
+In the box's submenu, open **Open In…** and pick iTerm2, cmux or Herdr. The same submenu also opens the box in VS Code, Cursor, the Claude or Codex app, or Finder, for whichever of them you have installed.
+
+<Figure src="/screenshots/app/tray-box-open-in.webp" width={865} alt="A box submenu with Open In open" caption="Open In, in a box's submenu" />
+
+</ViaApp>
+
+<ViaCli>
+
 ```bash
 # detach from inside the session: press Control+a then d
 agentbox attach 1                     # reattach to whichever agent is running on box 1
 agentbox claude start mybox           # start a session (resyncs host ~/.claude)
 ```
+
+</ViaCli>
+
+<ViaWeb>
+
+Click the box to open its page. On a Mac, the **Apps** row of the **Access** card opens the box in iTerm2, cmux or Herdr, as well as Claude, Codex, VS Code, Cursor or Finder.
+
+<Figure src="/screenshots/app/hub-box-access.webp" alt="The Access card of a box page" caption="The Access card on a box's page" />
+
+</ViaWeb>
 
 `agentbox attach` is agent-agnostic — if multiple agent sessions live in the same box it prompts you to pick. It never auto-starts: when nothing is running it prints a warning and exits non-zero. To start a fresh session use the agent's own command (`agentbox claude`, `codex`, `opencode`, `pi`) — `start` also resyncs your host config so new skills, plugins, or a fresh login flow into the box. For `--attach-in`, `--no-attach`, and the other attach controls, see [CLI commands](/docs/cli).
 
