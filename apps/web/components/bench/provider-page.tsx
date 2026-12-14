@@ -431,9 +431,14 @@ function windowLine(
   return `${parts.join(' · ')} (UTC). `;
 }
 
+const SHOWS_ONCE =
+  BENCH_MIN_SUBMITTERS > 1
+    ? `shows once ${BENCH_MIN_SUBMITTERS} hubs report it on the same day`
+    : 'shows as soon as a hub reports it';
+
 const RULE: Record<BenchSource, string> = {
-  all: `A user-data row shows once ${BENCH_MIN_SUBMITTERS} hubs report it on the same day. Lab rows come from our own scheduled runs. Each row says which.`,
-  users: `From AgentBox hubs that share anonymous numbers. A row shows once ${BENCH_MIN_SUBMITTERS} hubs report it on the same day.`,
+  all: `A user-data row ${SHOWS_ONCE}. Lab rows come from our own scheduled runs. Each row says which.`,
+  users: `From AgentBox hubs that share anonymous numbers. A row ${SHOWS_ONCE}.`,
   lab: 'From our own scheduled lab runs, short-lived boxes measured the same way as user boxes.',
 };
 
@@ -449,7 +454,8 @@ function EmptyData({ name, source }: { name: string; source: BenchSource }) {
             {source === 'all'
               ? 'Rows appear here once a lab run covers it, or once '
               : 'Rows appear here once '}
-            {BENCH_MIN_SUBMITTERS} hubs share numbers for the same size and location. Share yours
+            {BENCH_MIN_SUBMITTERS > 1 ? `${BENCH_MIN_SUBMITTERS} hubs share` : 'a hub shares'} numbers
+            for the same size and location. Share yours
             with <code>agentbox config set --global bench.share on</code>.
           </>
         )}
