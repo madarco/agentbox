@@ -11,8 +11,24 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-14
+
+### Breaking
+
+- **The `hub.mode` config key is gone.** With a control box configured, docker and vz boxes build on this machine's hub like any other local box; `config set hub.mode` is rejected and a leftover line is ignored.
+- **Keys that decide where credentials, files or code go are read from the global config only** (`relay.controlPlaneUrl`, `relay.port`, `llm.proxyUrl`, `llm.proxyPort`, `update.registry`, `share.endpoint`, `bench.*` endpoints), so a cloned repo can no longer redirect them.
+
 ### Added
 
+- **MCP servers in boxes.** A hub-owned MCP library reaches every box through one entry (`agentbox-ctl mcp servers`). A server runs in the box, on the hub (which holds its key or OAuth token and applies a per-tool Allow/Ask/Deny policy), or on your PC through the relay. `agentbox mcp` and Settings > MCP servers manage the library; the first create offers to upload your user-scope servers, and a repo's own `.mcp.json` or `agentbox.yaml` `mcp:` servers are asked about once per project. Host MCP configs no longer leak into boxes.
+- **This machine's boxes beside a control box.** `agentbox ls` lists local docker and vz boxes under `This Mac` next to the control box's, and every box command reaches the hub that owns the box.
+- **Cancel a create that is still running**, and destroy a box while it is creating (web UI, tray and `POST /api/v1/jobs/{id}/cancel`); a cloud create deletes the sandbox it had started.
+- **`agentbox shell exec <box> <cmd>`** runs a one-shot command whose flags pass through without `--`.
+- **`agentbox codex login --browser`** signs a Codex account in through the browser.
+- **Open a box's links on your computer or in the box**, with login callbacks to `localhost` forwarded to the box.
+- **vz boxes show the memory they use** against their size in `ls`, `status` and the box page, and the Screen window gets a toolbar (Control / View only, fit, screenshot, full screen, Open Web) and clipboard sharing.
+- **`box.vzMacosClean`** makes a `vz-macos` box look like a Mac nobody set up, to test a first install.
+- **Usage shares as a public page or a card image**, with a Today period and the API cost per day.
 - **Agents can launch and drive boxes over MCP.** The hub's MCP server (`agentbox mcp`, `POST /api/mcp`) gains `boxes_list`, `box_get`, `projects_list`, `box_create`, `job_get`, `box_start`/`stop`/`pause`/`resume` and `approvals_list`, each running the same `/api/v1` route with your role; agents inside boxes do not get them.
 - **Connect any MCP client to the hub over OAuth.** `claude mcp add --transport http agentbox https://<hub>/api/mcp` (or Codex, OpenClaw, claude.ai) opens the hub, you sign in and allow it with chosen scopes, and it acts as you; Settings > MCP clients lists and revokes them.
 - **A team on one hub.** On a deployed hub with users, every box, job, approval, manager and device belongs to a person. `agentbox create --owner <user-id|email>` (and `agentbox <agent> --owner`) builds a box for another member; members work on any box, but only its owner attaches. `agentbox assign <box> [--to <user-id>]` moves a box to a new owner, detaching whoever was attached, and `ls` gains an OWNER column.
@@ -49,6 +65,13 @@ CLI, not the raw commits.
 - **A computer with no cloud token can attach to and start hub boxes**, and `-d` without a terminal exits 0 after a successful create.
 - **A box's `agentbox-ctl download env`, `download config` and `download claude` on a control box land on your computer.** They ran on the control box against a project folder that no longer exists there. Like `download` (the workspace), each one now goes to the computer the box was created from, which asks you first and writes into your project (or `~/.claude`); with that computer off, the box is told so. The same kinds now work for a cloud box on a local hub too, where they used to fail as unsupported.
 - **agentbox's own git calls inside a box bypass the box's git shim.**
+- **A cloud box's bootstrap fails after 4 minutes** (20 with an in-box clone) naming the hung box, instead of waiting forever on a guest that never answers.
+- **Stuck SSH control calls are capped at 10 s** and the connection is reopened; an expired agent login says the credentials were rejected and points at `agentbox credentials renew`.
+- **`agentbox <agent> start` installs a missing agent** on vz and cloud boxes made with `agentbox create`.
+- **`agentbox ls` gives a connected control box time to answer** and names a hub it cannot reach.
+- **The skills out-of-sync notice prints once per change**, not on every command.
+- **A shallow cloud box gets the full fetch retry again.**
+- **Hetzner bases bake on arm64 servers too.**
 
 ## [0.35.0] - 2026-12-03
 
