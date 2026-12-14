@@ -26,8 +26,12 @@ export const BENCH_VERSION = 1 as const;
 export const BENCH_MAX_BYTES = 256 * 1024;
 /** Rows per section per day, and days per submission. */
 export const BENCH_LIMITS = { rows: 100, days: 8 } as const;
-/** The site's public page hides a row seen from fewer distinct submitters than this. */
-export const BENCH_MIN_SUBMITTERS = 3;
+/**
+ * The site's public page hides a row seen from fewer distinct submitters than this.
+ * 1 while few hubs share (owner's call, 2026-12-14): a row can show one hub's day.
+ * Raise it back to 3 once more hubs contribute.
+ */
+export const BENCH_MIN_SUBMITTERS = 1;
 
 export const BENCH_AGENTS = [...AGENT_IDS, 'none'] as const;
 

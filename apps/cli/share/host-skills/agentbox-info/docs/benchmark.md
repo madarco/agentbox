@@ -177,9 +177,11 @@ arrives), never on a hub's submission, so two versions of the page never differ
 by one hub's post. Percentiles are read
 from the bucketed histograms, so they are approximate.
 
-- A day counts toward a row only when at least **3 distinct hubs from 3 distinct
-  network addresses** contributed to it that day (IPv6 counted per /48), so ids
-  minted from one address do not unlock a row.
+- A day counts toward a row as soon as **one hub** contributed to it
+  (`BENCH_MIN_SUBMITTERS = 1` while few hubs share, since 2026-12-14), so a row
+  can show a single hub's numbers. At the planned 3 it takes 3 distinct hubs from
+  3 distinct network addresses (IPv6 counted per /48), so ids minted from one
+  address do not unlock a row.
 - Each network address weighs at most one busy hub per row and day, however many
   submitter ids and rows it sends: 100 creates, 5000 turns, ten box-days of
   resource minutes, 20 boxes. An honest hub stays under these; a flood of failed

@@ -55,6 +55,8 @@ const day = (d: string, over: Partial<BenchDay> = {}): BenchDay => ({
 const subId = (): string => randomBytes(16).toString('base64url');
 const secret = (): string => randomBytes(32).toString('base64url');
 const WIN = { sinceDay: '2026-10-01', untilDay: '2026-11-30' };
+/** The 3-hub rule the site applies once more hubs share (BENCH_MIN_SUBMITTERS is 1 for now). */
+const T3 = { minSubmitters: 3 };
 
 describe('acceptableDay', () => {
   it('takes complete days up to 8 days back: older days are closed', () => {
@@ -100,19 +102,23 @@ describe('benchView', () => {
   });
 
   it('hides a cell with fewer than 3 hubs on every day', () => {
-    const v = benchView([row(DAY, { a: '1', b: '2' }), row('2026-11-28', { a: '1', b: '2' })], WIN);
+    const v = benchView(
+      [row(DAY, { a: '1', b: '2' }), row('2026-11-28', { a: '1', b: '2' })],
+      WIN,
+      T3,
+    );
     expect(v.boot).toEqual([]);
     expect(v.hidden).toBe(1);
   });
 
   it('three ids from one address do not unlock a cell (sybil)', () => {
-    const v = benchView([row(DAY, { a: 'same', b: 'same', c: 'same' })], WIN);
+    const v = benchView([row(DAY, { a: 'same', b: 'same', c: 'same' })], WIN, T3);
     expect(v.boot).toEqual([]);
   });
 
   it('applies the threshold per day, not to the merged window (n-1 across days)', () => {
     // Two hubs on one day and one other hub on another: no day has three.
-    const v = benchView([row(DAY, { a: '1', b: '2' }), row('2026-11-28', { c: '3' })], WIN);
+    const v = benchView([row(DAY, { a: '1', b: '2' }), row('2026-11-28', { c: '3' })], WIN, T3);
     expect(v.boot).toEqual([]);
     // A day that passes is shown, and a failing day does not mix into it.
     const ok = benchView(
@@ -131,6 +137,7 @@ describe('benchView', () => {
         ),
       ],
       WIN,
+      T3,
     );
     expect(ok.boot).toHaveLength(1);
     expect(ok.boot[0]).toMatchObject({
@@ -273,8 +280,8 @@ describe('benchView with lab runs', () => {
         },
       },
     ];
-    const all = benchView(secret, WIN, { lab: runs });
-    const labOnly = benchView(secret, WIN, { lab: runs, source: 'lab' });
+    const all = benchView(secret, WIN, { ...T3, lab: runs });
+    const labOnly = benchView(secret, WIN, { ...T3, lab: runs, source: 'lab' });
     expect(all.boot).toEqual(labOnly.boot);
     expect(all.resources).toEqual(labOnly.resources);
     expect(all.rankings.boot.bars).toEqual(labOnly.rankings.boot.bars);
@@ -283,7 +290,7 @@ describe('benchView with lab runs', () => {
     // And the same as with no user data at all.
     expect(benchView([], WIN, { lab: runs }).boot).toEqual(all.boot);
     // The hidden count is the user-data page's, so it says nothing about the lab merge.
-    expect(all.hidden).toBe(benchView(secret, WIN, { source: 'users' }).hidden);
+    expect(all.hidden).toBe(benchView(secret, WIN, { ...T3, source: 'users' }).hidden);
   });
 
   it("prefers the provider's default size for a bar, so a lab-only big size is not its bar", () => {
@@ -624,7 +631,7 @@ describe.skipIf(!URL_)('the bench API', () => {
     const [c] = await cell('2026-11-24');
     expect(new Set(Object.values(c!.contributors)).size).toBe(1);
     // ...which the page counts as one hub (sybil).
-    expect(benchView(await loadRollup(sql, '2026-11-24', '2026-11-24'), WIN).boot).toEqual([]);
+    expect(benchView(await loadRollup(sql, '2026-11-24', '2026-11-24'), WIN, T3).boot).toEqual([]);
   });
 
   it('deletes with the secret, answers one 403 for unknown and wrong, tombstones the id', async () => {
