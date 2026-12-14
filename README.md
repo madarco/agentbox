@@ -28,6 +28,34 @@
 <tr>
 <td width="50%" valign="middle">
 
+### Don't change how you work
+
+Open a box in Claude, Codex, VS Code or any program you use. Attach to the agent's session from iTerm2, cmux or Herdr. AgentBox stays in the menu bar.
+
+[Docs →](https://agent-box.sh/docs/access-your-box)
+
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/access-your-box"><img src="docs/readme/features/tray.jpg" alt="The AgentBox menu in the macOS menu bar: boxes grouped by project, each with its agent's state, plus subscriptions and environment sync" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Or use only the CLI
+
+Everything works from the terminal. `agentbox claude` starts a box with your project and Claude Code inside, and `agentbox ls` lists your boxes, on any provider. No app needed, on macOS or Linux.
+
+[CLI reference →](https://agent-box.sh/docs/cli)
+
+</td>
+<td width="50%">
+  <a href="https://agent-box.sh/docs/cli"><img src="docs/readme/features/cli.jpg" alt="A terminal running agentbox claude for the first time, and a second terminal running agentbox ls with one box on Hetzner" width="100%" /></a>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
 ### Run tasks in parallel
 
 Talk to one manager agent and it runs the work across boxes on your Mac and in the cloud. Your skills, memories and subscriptions teleport into every box, so there's nothing to set up.
@@ -79,20 +107,6 @@ A box is an isolated machine with your project, your setup and an agent already 
 </td>
 <td width="50%">
   <a href="https://agent-box.sh/docs/access-your-box"><img src="docs/readme/features/computer.jpg" alt="The live screen of a macOS box, shared in a window on the host" width="100%" /></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
-
-### Don't change how you work
-
-Open a box in Claude, Codex, VS Code or any program you use. Attach to the agent's session from iTerm2, cmux or Herdr. AgentBox stays in the menu bar.
-
-[Docs →](https://agent-box.sh/docs/access-your-box)
-
-</td>
-<td width="50%">
-  <a href="https://agent-box.sh/docs/access-your-box"><img src="docs/readme/features/open-in.jpg" alt="The menu-bar app's Open In menu for a box: Claude, Codex, Herdr, cmux, VS Code, iTerm2 and Finder" width="100%" /></a>
 </td>
 </tr>
 <tr>
@@ -187,12 +201,12 @@ Uses `portless` to give box web apps the same URL from inside the box and on the
 
 ## Cloud Providers
 
-|                     | local docker              | remote docker          | hetzner                | daytona            | vercel             | e2b                |
-| ------------------- | ------------------------- | ---------------------- | ---------------------- | ------------------ | ------------------ | ------------------ |
-| Support             | ✅                        | ✅                     | ✅                     | ⚠️ Partial         | ✅                 | ✅                 |
-| Base image          | Dockerfile                | Dockerfile (on the remote) | Setup script (Ubuntu)  | Dockerfile         | Setup script       | Dockerfile (`Template.build`) |
-| Live snapshots      | ✅                        | ✅ (`docker commit`)   | ✅                     | 🧪 Experimental    | ✅                 | ✅                 |
-| Private preview URLs| ✅ (portless or OrbStack) | ✅ (portless over SSH) | ✅ (portless)          | ✅ (native)        | ✅ (native)        | ✅ (native)        |
+|  | local docker | remote docker | hetzner | digitalocean | daytona | vercel | e2b |
+| ------------------- | ------------------------- | ---------------------- | ---------------------- | --- | ------------------ | ------------------ | ------------------ |
+| Support | ✅ | ✅ | ✅ | ✅ | ⚠️ Partial | ✅ | ✅ |
+| Base image | Dockerfile | Dockerfile (on the remote) | Setup script (Ubuntu) | Setup script (Ubuntu) | Dockerfile | Setup script | Dockerfile (`Template.build`) |
+| Live snapshots | ✅ | ✅ (`docker commit`) | ✅ | ✅ | 🧪 Experimental | ✅ | ✅ |
+| Private preview URLs | ✅ (portless or OrbStack) | ✅ (portless over SSH) | ✅ (portless) | ✅ (portless) | ✅ (native) | ✅ (native) | ✅ (native) |
 
 **Cloud setup** (optional — skip for local Docker)
 
