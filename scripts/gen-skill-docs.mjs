@@ -1,0 +1,179 @@
+#!/usr/bin/env node
+// Turns every public docs page (apps/web/content/docs/**/*.mdx) into a plain
+// Markdown file inside the agentbox-info skill, and writes the table of contents
+// into its SKILL.md. An agent reads SKILL.md for the common commands and opens a
+// page from the TOC when it needs the details. The same skill folder reaches
+// boxes through the ~/.claude sync, so host and in-box agents read the same pages.
+//
+// Usage:
+//   node scripts/gen-skill-docs.mjs          # regenerate (then commit the result)
+//   node scripts/gen-skill-docs.mjs --check  # exit 1 when the committed copy is stale (CI)
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DOCS_DIR = join(repoRoot, 'apps/web/content/docs');
+const SKILL_DIR = join(repoRoot, 'apps/cli/share/host-skills/agentbox-info');
+const SKILL_MD = join(SKILL_DIR, 'SKILL.md');
+const OUT_DIR = join(SKILL_DIR, 'docs');
+const SITE = 'https://agent-box.sh';
+const TOC_START = '<!-- docs-toc:start -->';
+const TOC_END = '<!-- docs-toc:end -->';
+
+/** The docs index page is the Quickstart; every other page keeps its URL slug. */
+const slugOf = (file) => (file === 'index' ? 'quickstart' : file);
+
+/** Walk meta.json order: [{ group: title|null, pages: [{ slug, path }] }]. */
+function collect(dir, groupTitle, out) {
+  const meta = JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8'));
+  let current = null;
+  for (const entry of meta.pages) {
+    if (entry.startsWith('(')) {
+      const sub = join(dir, entry);
+      const subMeta = JSON.parse(readFileSync(join(sub, 'meta.json'), 'utf8'));
+      const title = groupTitle ? `${groupTitle}: ${subMeta.title}` : subMeta.title;
+      collect(sub, title, out);
+      current = null;
+      continue;
+    }
+    const path = join(dir, `${entry}.mdx`);
+    if (!existsSync(path))
+      throw new Error(`meta.json lists a missing page: ${relative(repoRoot, path)}`);
+    if (!current) {
+      current = { group: groupTitle, pages: [] };
+      out.push(current);
+    }
+    current.pages.push({ slug: slugOf(entry), path });
+  }
+  return out;
+}
+
+function frontmatter(src) {
+  const m = src.match(/^---\n([\s\S]*?)\n---\n/);
+  if (!m) return { data: {}, body: src };
+  const data = {};
+  for (const line of m[1].split('\n')) {
+    const kv = line.match(/^(\w+):\s*(.*)$/);
+    if (kv) data[kv[1]] = kv[2].replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return { data, body: src.slice(m[0].length) };
+}
+
+function dedent(text) {
+  const lines = text.split('\n');
+  const indents = lines.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length);
+  const min = indents.length ? Math.min(...indents) : 0;
+  return lines.map((l) => l.slice(min)).join('\n');
+}
+
+const attr = (attrs, name) =>
+  attrs
+    .match(new RegExp(`${name}=(?:"([^"]*)"|'([^']*)')`))
+    ?.slice(1)
+    .find(Boolean);
+
+function toMarkdown(body) {
+  let s = body;
+  s = s.replace(/\{\/\*[\s\S]*?\*\/\}\n?/g, '');
+  s = s.replace(/<Figure[\s\S]*?\/>\n?/g, '');
+  s = s.replace(/<ViaSwitch[^>]*\/>\n?/g, '');
+  s = s.replace(/<ViaApp>/g, '**In the menu-bar app:**');
+  s = s.replace(/<ViaCli>/g, '**With the CLI:**');
+  s = s.replace(/<ViaWeb>/g, '**In the hub web UI:**');
+  s = s.replace(/<\/Via(App|Cli|Web)>\n?/g, '');
+  s = s.replace(/^[ \t]*(<Tabs[^>]*>|<\/Tabs>)\n?/gm, '');
+  s = s.replace(
+    /^[ \t]*<Tab value="([^"]*)">([\s\S]*?)<\/Tab>/gm,
+    (_, v, inner) => `**${v}:**\n\n${dedent(inner).trim()}\n`,
+  );
+  s = s.replace(/<Callout([^>]*)>([\s\S]*?)<\/Callout>/g, (_, attrs, inner) => {
+    const title = attr(attrs, 'title');
+    const lines = dedent(inner).trim().split('\n');
+    if (title) lines.unshift(`**${title}**`, '');
+    return lines.map((l) => (l ? `> ${l}` : '>')).join('\n');
+  });
+  s = s.replace(/^[ \t]*(<Cards>|<\/Cards>)\n?/gm, '');
+  s = s.replace(/^[ \t]*<Card([^>]*)>([\s\S]*?)<\/Card>/gm, (_, attrs, inner) => {
+    const desc = inner.trim().replace(/\s+/g, ' ');
+    return `- [${attr(attrs, 'title')}](${attr(attrs, 'href')})${desc ? `: ${desc}` : ''}`;
+  });
+  // Links between pages point at the sibling files; anything else on the site gets its full URL.
+  s = s.replace(
+    /\]\(\/docs(?:\/([a-z0-9-]+))?(#[^)]*)?\)/g,
+    (_, slug, hash) => `](${slug ?? 'quickstart'}.md${hash ?? ''})`,
+  );
+  s = s.replace(
+    /href="\/docs(?:\/([a-z0-9-]+))?(#[^"]*)?"/g,
+    (_, slug, hash) => `href="${slug ?? 'quickstart'}.md${hash ?? ''}"`,
+  );
+  s = s.replace(/\]\(\/(?!\/)/g, `](${SITE}/`);
+  s = s.replace(/&nbsp;/g, ' ');
+  s = s.replace(/\n{3,}/g, '\n\n');
+  return s.trim() + '\n';
+}
+
+function render() {
+  const groups = collect(DOCS_DIR, null, []);
+  const files = new Map();
+  const toc = [
+    TOC_START,
+    '<!-- Generated by scripts/gen-skill-docs.mjs from apps/web/content/docs. Do not edit by hand. -->',
+    '',
+    'Each page of the public docs (https://agent-box.sh/docs) is a file in `docs/` next to this',
+    'file. Open one when you need more than this skill covers, for example every flag of a',
+    "command, a provider's setup, or how a feature works. The reference pages (CLI commands,",
+    'REST API, configuration) are long: search them for the command or key you need rather than',
+    'reading them whole.',
+  ];
+  for (const { group, pages } of groups) {
+    // A page outside any sidebar group (the hub) heads its own section.
+    const firstTitle = frontmatter(readFileSync(pages[0].path, 'utf8')).data.title;
+    toc.push('', `### ${group ?? firstTitle ?? pages[0].slug}`, '');
+    for (const { slug, path } of pages) {
+      const { data, body } = frontmatter(readFileSync(path, 'utf8'));
+      const title = data.title ?? slug;
+      const source = relative(repoRoot, path);
+      const head = `<!-- Generated from ${source} by scripts/gen-skill-docs.mjs. Do not edit by hand. -->\n\n# ${title}\n\n${data.description ? `${data.description}\n\n` : ''}`;
+      files.set(`${slug}.md`, head + toMarkdown(body));
+      toc.push(`- [${title}](docs/${slug}.md)${data.description ? `: ${data.description}` : ''}`);
+    }
+  }
+  toc.push(TOC_END);
+  const skill = readFileSync(SKILL_MD, 'utf8');
+  const a = skill.indexOf(TOC_START);
+  const b = skill.indexOf(TOC_END);
+  if (a < 0 || b < a)
+    throw new Error(`${relative(repoRoot, SKILL_MD)} has no ${TOC_START} ... ${TOC_END} block`);
+  const nextSkill = skill.slice(0, a) + toc.join('\n') + skill.slice(b + TOC_END.length);
+  return { files, nextSkill, skill };
+}
+
+const check = process.argv.includes('--check');
+const { files, nextSkill, skill } = render();
+
+if (check) {
+  const stale = [];
+  if (skill !== nextSkill) stale.push('SKILL.md (docs TOC)');
+  const existing = existsSync(OUT_DIR) ? readdirSync(OUT_DIR) : [];
+  for (const [name, content] of files) {
+    const p = join(OUT_DIR, name);
+    if (!existsSync(p) || readFileSync(p, 'utf8') !== content) stale.push(`docs/${name}`);
+  }
+  for (const name of existing) if (!files.has(name)) stale.push(`docs/${name} (no such page)`);
+  if (stale.length) {
+    console.error(`agentbox-info skill docs are stale: ${stale.join(', ')}`);
+    console.error('Run: node scripts/gen-skill-docs.mjs');
+    process.exit(1);
+  }
+  console.log(`agentbox-info skill docs are current (${files.size} pages).`);
+} else {
+  rmSync(OUT_DIR, { recursive: true, force: true });
+  mkdirSync(OUT_DIR, { recursive: true });
+  for (const [name, content] of files) writeFileSync(join(OUT_DIR, name), content);
+  writeFileSync(SKILL_MD, nextSkill);
+  console.log(
+    `Wrote ${files.size} pages to ${relative(repoRoot, OUT_DIR)} and the TOC in SKILL.md.`,
+  );
+}

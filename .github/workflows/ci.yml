@@ -22,6 +22,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm check:skill-docs
       - run: pnpm check:plugin-skill
       - run: pnpm lint
       - run: pnpm build

@@ -24,6 +24,8 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "check:plugin-skill": "node scripts/check-plugin-skill-sync.mjs",
+    "check:skill-docs": "node scripts/gen-skill-docs.mjs --check",
+    "gen:skill-docs": "node scripts/gen-skill-docs.mjs && node scripts/check-plugin-skill-sync.mjs --fix",
     "check:cloud-backends": "node scripts/check-cloud-backend-wiring.mjs",
     "gen:bench-providers": "tsx scripts/gen-bench-providers.mjs",
     "clean": "turbo run clean && rm -rf node_modules .turbo",

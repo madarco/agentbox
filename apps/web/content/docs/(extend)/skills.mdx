@@ -46,6 +46,8 @@ Under the hood it calls `agentbox fork`. It's host-only in v1 (forking from insi
 
 `agentbox-info` is a host-side _reference_ skill. Claude loads it automatically — there's nothing to type — when you ask it to spin up boxes, queue background runs with `-i`, or push commits safely through the host relay. It's the knowledge that lets an agent already running on your laptop operate the `agentbox` CLI on your behalf.
 
+The skill also includes every page of these docs as a Markdown file in its `docs/` folder, and `SKILL.md` ends with a table of contents that lists them. `SKILL.md` keeps the common commands, so the agent opens a page only when it needs more detail, such as every flag of a command or a provider's setup. `agentbox install` copies the folder to `~/.claude/skills/agentbox-info/docs/`, and the agent in each box gets the same pages because boxes receive your `~/.claude` skills.
+
 <Callout title="TIP">
   You never invoke `agentbox-info` directly; it's auto-loaded by relevance. Just ask your host agent
   to "start a box" or "queue three runs" and it knows the commands. See [Orchestration & queue

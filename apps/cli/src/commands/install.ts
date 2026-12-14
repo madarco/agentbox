@@ -37,6 +37,7 @@ import {
 import { Command } from 'commander';
 import { execa } from 'execa';
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -228,6 +229,9 @@ interface InstallTarget {
   dest: string;
   /** Only install when this dir exists (i.e. the tool is set up on this host). */
   gateDir?: string;
+  /** A folder that ships beside `src` (the skill's docs pages), installed whole
+   *  next to `dest` whenever `dest` is ours to write. */
+  dir?: { src: string; dest: string };
 }
 
 // The user-invokable `/agentbox` fork skill is installed separately via the open
@@ -241,6 +245,10 @@ function installTargets(): InstallTarget[] {
     {
       src: join('agentbox-info', 'SKILL.md'),
       dest: join(claudeSkills, 'agentbox-info', 'SKILL.md'),
+      dir: {
+        src: join('agentbox-info', 'docs'),
+        dest: join(claudeSkills, 'agentbox-info', 'docs'),
+      },
     },
     {
       src: join('codex', 'agentbox.md'),
@@ -337,9 +345,11 @@ export function installHostSkills(opts: InstallHostSkillsOptions = {}): InstallH
       skipped++;
       continue;
     }
+    const dirSrc = t.dir ? join(srcDir, t.dir.src) : undefined;
     if (dryRun) {
       if (!quiet) log.info(`would ${link ? 'link' : 'write'} ${t.dest} (${reason})`);
       written.push(t.dest);
+      if (t.dir && dirSrc && existsSync(dirSrc)) written.push(t.dir.dest);
       continue;
     }
     mkdirSync(dirname(t.dest), { recursive: true });
@@ -355,6 +365,13 @@ export function installHostSkills(opts: InstallHostSkillsOptions = {}): InstallH
       writeFileSync(t.dest, readFileSync(src, 'utf8'));
     }
     written.push(t.dest);
+    if (t.dir && dirSrc && existsSync(dirSrc)) {
+      // Replaced whole, so a page removed from the docs leaves no stale file behind.
+      rmSync(t.dir.dest, { recursive: true, force: true });
+      if (link) symlinkSync(resolve(dirSrc), t.dir.dest);
+      else cpSync(dirSrc, t.dir.dest, { recursive: true });
+      written.push(t.dir.dest);
+    }
   }
 
   return { written, skipped, blocked };
