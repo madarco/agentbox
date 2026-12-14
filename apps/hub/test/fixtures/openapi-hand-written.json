@@ -944,6 +944,78 @@
     }
    }
   },
+  "/boxes/{id}/screenshot": {
+   "get": {
+    "tags": [
+     "Boxes"
+    ],
+    "summary": "A PNG of the box's native window on the hub's Mac",
+    "description": "Captures the VM window of a box whose payload carries `nativeScreen` (vz-macos, vz-omarchy). When the window is closed it is opened for the capture and closed again, so it flashes on the hub's Mac. 409 for any other box, a box that is not running, and while the Mac's screen is locked (the window server captures nothing then).",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "PNG",
+      "content": {
+       "image/png": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "503": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/boxes/{id}/web": {
    "get": {
     "tags": [
@@ -10845,7 +10917,7 @@
      "Managers"
     ],
     "summary": "Record a box a manager produced",
-    "description": "The hub that BUILT a box says which manager it belongs to. Usually that is this hub and nothing travels; with a control box configured and `hub.mode=local` the box is built on the user's own machine while the record lives here, and the id is a fact only the builder has. Send `boxJobId` while the create is still a queued job (it is promoted to the box id when the worker writes it back) or `boxId` for a box that exists. Appends one id to the manager's list and can neither move nor remove anything, which is why — unlike every other patch — it is accepted from another host.",
+    "description": "The hub that BUILT a box says which manager it belongs to. Usually that is this hub and nothing travels; with a control box configured, a vz or docker box is built on the user's own machine while the record lives here, and the id is a fact only the builder has. Send `boxJobId` while the create is still a queued job (it is promoted to the box id when the worker writes it back) or `boxId` for a box that exists. Appends one id to the manager's list and can neither move nor remove anything, which is why — unlike every other patch — it is accepted from another host.",
     "parameters": [
      {
       "name": "id",
@@ -17268,6 +17340,315 @@
       }
      },
      "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/boxes/{id}/exec": {
+   "post": {
+    "tags": [
+     "Boxes"
+    ],
+    "summary": "Run one command in a docker:hub box (for a computer that cannot dial its engine)",
+    "description": "Runs `cmd` with `bash -lc` in a remote-docker box this hub owns, as `user` (default `vscode`), in `cwd`, with `env`, for at most `timeoutMs` (default 5 minutes, at most 30). For a `docker:hub` box reached from a computer that did not deploy this control box: that computer may not dial the engine, so its exec goes through here. The box is started first if it is not running. Owner only, like attach (`403 not_box_owner`); `409 conflict` for a box of any other provider, which a computer reaches directly.",
+    "parameters": [
+     {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "required": [
+         "cmd"
+        ],
+        "properties": {
+         "cmd": {
+          "type": "string"
+         },
+         "user": {
+          "type": "string"
+         },
+         "cwd": {
+          "type": "string"
+         },
+         "env": {
+          "type": "object",
+          "additionalProperties": {
+           "type": "string"
+          }
+         },
+         "timeoutMs": {
+          "type": "number"
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "The command ran (whatever its exit code)",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "required": [
+          "exitCode",
+          "stdout",
+          "stderr"
+         ],
+         "properties": {
+          "exitCode": {
+           "type": "integer"
+          },
+          "stdout": {
+           "type": "string"
+          },
+          "stderr": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/boxes/{id}/file": {
+   "parameters": [
+    {
+     "name": "id",
+     "in": "path",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    },
+    {
+     "name": "path",
+     "in": "query",
+     "required": true,
+     "schema": {
+      "type": "string"
+     },
+     "description": "Absolute path inside the box."
+    }
+   ],
+   "get": {
+    "tags": [
+     "Boxes"
+    ],
+    "summary": "Read one file out of a docker:hub box",
+    "description": "Raw `application/octet-stream`. The file at `path` in a remote-docker box this hub owns, for a computer that cannot dial its engine (`agentbox cp <box>:… ./` to a `docker:hub` box). Owner only, like attach.",
+    "responses": {
+     "200": {
+      "description": "The file",
+      "content": {
+       "application/octet-stream": {
+        "schema": {
+         "type": "string",
+         "format": "binary"
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Boxes"
+    ],
+    "summary": "Write one file into a docker:hub box",
+    "description": "Raw `application/octet-stream` body, written to `path` in a remote-docker box this hub owns (parent folders created), at most `box.cpMaxBytes` (100 MiB by default). For a computer that cannot dial the engine (`agentbox cp ./x <box>:…` to a `docker:hub` box). Owner only, like attach.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/octet-stream": {
+       "schema": {
+        "type": "string",
+        "format": "binary"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Written",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          },
+          "size": {
+           "type": "integer"
+          }
+         }
+        }
+       }
+      }
+     },
+     "400": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "401": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "404": {
+      "description": "Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Error"
+        }
+       }
+      }
+     },
+     "409": {
       "description": "Error",
       "content": {
        "application/json": {

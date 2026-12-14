@@ -1,0 +1,138 @@
+---
+title: Environment variables
+description: In-box AGENTBOX_* variables and host-side tokens and control knobs
+---
+
+AgentBox uses environment variables in two places: inside the box, where they tell a box who it is, and on the host, for cloud tokens, agent auth and a few controls. For persistent settings, use [config keys](/docs/configuration) instead.
+
+## In-box variables
+
+Every box gets identity variables at launch, so an agent knows it's sandboxed and which box it's in:
+
+| Variable                  | Meaning                                                      |
+| ------------------------- | ------------------------------------------------------------ |
+| `AGENTBOX=1`              | Set in every box. Check it to know you're inside a box.      |
+| `AGENTBOX_BOX_ID`         | The box's internal id.                                       |
+| `AGENTBOX_BOX_NAME`       | The box name.                                                |
+| `AGENTBOX_HOST_WORKSPACE` | The workspace path on the host. Informational, not a mount.  |
+| `AGENTBOX_PROJECT_ROOT`   | Set only when the workspace has an `agentbox.yaml` ancestor. |
+| `AGENTBOX_PROJECT_INDEX`  | The per-project box index (same condition).                  |
+
+`AGENTBOX_RELAY_URL` and `AGENTBOX_RELAY_TOKEN` connect the in-box `agentbox-ctl` to the host relay, so `agentbox-ctl git pull|push` works (see [Sync & git](/docs/sync-and-git)).
+
+Inspect them with `agentbox shell`:
+
+```console
+$ agentbox shell mybox -- env | grep '^AGENTBOX'
+AGENTBOX=1
+AGENTBOX_BOX_ID=2f9c1a...
+AGENTBOX_BOX_NAME=mybox
+AGENTBOX_HOST_WORKSPACE=/Users/you/projects/app
+```
+
+<Callout title="TIP">
+  Scripts and hooks can check `AGENTBOX=1` to behave differently inside a box.
+</Callout>
+
+<Callout type="warn" title="HEADS UP">
+  `AGENTBOX_HOST_WORKSPACE` is only a reference string. Your workspace isn't mounted into the box:
+  the box edits its own git worktree at `/workspace`. See [Core concepts](/docs/core-concepts).
+</Callout>
+
+## box.env
+
+AgentBox also writes the identity variables to `/etc/agentbox/box.env`, and login shells source it. That's how `agentbox shell` and any login shell see them.
+
+The file is world-readable, so it never holds the relay or bridge tokens.
+
+```console
+$ agentbox shell mybox -- cat /etc/agentbox/box.env
+AGENTBOX_BOX_ID='2f9c1a...'
+AGENTBOX='1'
+AGENTBOX_BOX_NAME='mybox'
+AGENTBOX_HOST_WORKSPACE='/Users/you/projects/app'
+```
+
+## Agent model, effort, and credential forwarding
+
+When you launch an agent, AgentBox forwards a fixed list of host variables into the box. It re-reads your current shell on every launch, including `agentbox claude start <box>`:
+
+- **Claude**: `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_EFFORT`, `ANTHROPIC_MODEL`
+- **Codex**: `OPENAI_API_KEY`
+- **OpenCode**: none, its auth lives in a synced config volume
+
+For Claude, a key or token in your shell wins. Otherwise AgentBox uses the OAuth token it captured on your first `agentbox claude`, stored in `~/.agentbox/auth.json`.
+
+Pick a model or effort by exporting it before launch:
+
+```bash
+ANTHROPIC_MODEL=claude-opus-4-6 agentbox claude
+```
+
+```bash
+CLAUDE_EFFORT=high agentbox claude
+```
+
+Or bring your own key:
+
+```bash
+OPENAI_API_KEY=sk-... agentbox codex
+```
+
+<Callout type="warn" title="HEADS UP">
+  Don't put these tokens in `agentbox.yaml` or a config key. Use your shell env, or `--with-env` /
+  `carry:` for `.env` files in the workspace. See [Teleport a project](/docs/teleport-a-project).
+</Callout>
+
+## Host env vars
+
+These are read on the host.
+
+### Cloud provider tokens
+
+Each provider's `login` command writes its credentials to `~/.agentbox/secrets.env`. Don't edit that file by hand: run `login` again. A key set in your shell wins, which is handy for CI:
+
+```bash
+agentbox hetzner login
+HCLOUD_TOKEN=... agentbox create --provider hetzner -y
+```
+
+| Provider                 | Keys                                                    |
+| ------------------------ | ------------------------------------------------------- |
+| [Daytona](/docs/daytona) | `DAYTONA_API_KEY`                                       |
+| [Hetzner](/docs/hetzner) | `HCLOUD_TOKEN`                                          |
+| [Vercel](/docs/vercel)   | `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID` |
+
+### carry: controls
+
+These match the `carry:` flags (see [Teleport a project](/docs/teleport-a-project)):
+
+| Variable               | Effect                                                                     |
+| ---------------------- | -------------------------------------------------------------------------- |
+| `AGENTBOX_CARRY_YES=1` | Approve the `carry:` prompt (`--carry-yes`). Needed for non-TTY `-y` runs. |
+| `AGENTBOX_CARRY=skip`  | Skip carry for this run (`--carry skip`).                                  |
+
+### Relay and host-action controls
+
+These control the host actions the relay runs for a box (see [Sync & git](/docs/sync-and-git)):
+
+| Variable                        | Effect                                                         |
+| ------------------------------- | -------------------------------------------------------------- |
+| `AGENTBOX_PROMPT=off`           | Accept host-action prompts (like `git push`) without asking.   |
+| `AGENTBOX_GH_PR_CHECKOUT=allow` | Allow `gh pr checkout`, which switches the host repo's branch. |
+
+On a cloud or remote-docker box, a request that needs approval waits in the hub's approvals. With no answer in 10 minutes, it's refused and the box can retry.
+
+<Callout type="warn" title="HEADS UP">
+  `AGENTBOX_PROMPT=off` lets a box run host git operations without asking. Use it only with boxes
+  you trust.
+</Callout>
+
+### Other host knobs
+
+| Variable           | Effect                                            |
+| ------------------ | ------------------------------------------------- |
+| `AGENTBOX_HOME`    | Change the `~/.agentbox` state directory.         |
+| `AGENTBOX_NO_ANIM` | Turn off CLI animation (`NO_COLOR` and `CI` too). |
+
+See [CLI](/docs/cli) for the matching flags.

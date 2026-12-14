@@ -253,6 +253,30 @@ export type PrepareRestoreResult =
     }
   | { ok: false; error: string };
 
+/** A repo project registered by URL, as the API serves it. */
+export interface RepoProjectView {
+  id: string;
+  name: string;
+  originUrl: string;
+  slug?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Repo projects registered by URL (`repo-projects.ts`), every call scoped to a tenant. */
+export interface RepoProjectsBackend {
+  /** Idempotent per (organization, repo). */
+  registerRepoProject(
+    input: { repoUrl: string; slug?: string },
+    tenant: TenantScope,
+  ): Promise<
+    { ok: true; project: RepoProjectView; created: boolean } | { ok: false; error: string }
+  >;
+  repoProjectExists(id: string, tenant: TenantScope): Promise<boolean>;
+  /** False when `tenant` has no such record. */
+  removeRepoProject(id: string, tenant: TenantScope): Promise<boolean>;
+}
+
 /** A multi-repo project record as the API serves it (no tenant, no stored file). */
 export interface MultiRepoProjectView {
   id: string;

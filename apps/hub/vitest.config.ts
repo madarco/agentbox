@@ -20,7 +20,7 @@ export default defineConfig({
   // Next build).
   css: { postcss: { plugins: [] } },
   test: {
-    include: ['lib/**/*.test.ts', 'test/**/*.test.ts'],
+    include: ['lib/**/*.test.ts', 'test/**/*.test.ts', 'test/**/*.test.tsx'],
     environment: 'node',
     setupFiles: ['./test/setup.ts'],
     alias: [

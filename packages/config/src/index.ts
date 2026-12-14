@@ -15,6 +15,8 @@ export {
   lookupKey,
   UserConfigError,
   type AttachOpenIn,
+  type OpenLinksIn,
+  OPEN_LINKS_IN,
   type BrowserKind,
   type ConfigLayer,
   type ConfigScope,
@@ -43,6 +45,7 @@ export {
   CLOUD_PROVIDER_NAMES,
   HUB_ROUTABLE_PROVIDER_NAMES,
   isHubRoutableProvider,
+  hasNativeScreen,
   isProviderKind,
   providerMeta,
   providerKeyCap,
@@ -90,6 +93,7 @@ export {
 
 export {
   loadEffectiveConfig,
+  loadGlobalConfigValues,
   loadProjectAgentboxDefaults,
   setConfigWarningSink,
   type LoadEffectiveConfigOptions,
@@ -148,6 +152,27 @@ export {
   type ToolGrant,
   type ToolGrantSource,
 } from './tools.js';
+export {
+  expandMcpGrantValue,
+  findMcpGrant,
+  isDangerousMcpEnvKey,
+  mcpDangerousEnvKeys,
+  GLOBAL_MCP_GRANTS_FILE,
+  mcpGrantPin,
+  mcpGrantProjectRoot,
+  McpGrantFileError,
+  mcpPinDifferences,
+  projectMcpGrantsFile,
+  readMcpGrantsFile,
+  removeMcpGrant,
+  writeMcpGrant,
+  type McpGrant,
+  type McpGrantMatch,
+  type McpGrantPin,
+  type McpGrantScope,
+  type McpGrantToolPolicy,
+  type McpPinnable,
+} from './mcp-grants.js';
 export {
   getMachineId,
   getMachineLabel,

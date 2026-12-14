@@ -51,6 +51,8 @@ const KEY_Y_LOW = 0x79;
 const KEY_Y_UP = 0x59;
 const KEY_N_LOW = 0x6e;
 const KEY_N_UP = 0x4e;
+const KEY_B_LOW = 0x62;
+const KEY_B_UP = 0x42;
 const KEY_LEADER = 0x01; // Ctrl-a
 const KEY_CTRL_V = 0x16; // Ctrl-v — Claude Code's "paste image from clipboard"
 const KEY_A_LOW = 0x61; // 'a'
@@ -275,12 +277,17 @@ export function createInputRouter(opts: InputRouterOptions): InputRouter {
     opts.onForward(Buffer.from([b]));
   };
 
-  const settle = (answer: PromptAnswerBody['answer'], cancelled?: boolean): void => {
+  const settle = (
+    answer: PromptAnswerBody['answer'],
+    cancelled?: boolean,
+    openIn?: PromptAnswerBody['openIn'],
+  ): void => {
     if (!active) return;
     const body: PromptAnswerBody = {
       id: active.ev.id,
       answer,
       ...(cancelled ? { cancelled: true } : {}),
+      ...(openIn ? { openIn } : {}),
     };
     const p = active;
     active = null;
@@ -296,6 +303,15 @@ export function createInputRouter(opts: InputRouterOptions): InputRouter {
     }
     if (b === KEY_N_LOW || b === KEY_N_UP) {
       settle('n');
+      return;
+    }
+    // `b`: open a link in the box's own browser, when the box has a desktop.
+    if (
+      (b === KEY_B_LOW || b === KEY_B_UP) &&
+      active.ev.kind === 'open-link' &&
+      active.ev.targets?.includes('box') === true
+    ) {
+      settle('y', false, 'box');
       return;
     }
     if (b === KEY_ESC || b === KEY_CTRL_C) {

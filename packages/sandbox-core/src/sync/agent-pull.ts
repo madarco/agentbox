@@ -520,7 +520,8 @@ export async function pullFlatConfigViaTransport(
   // no new field and no naming convention: Pi's activity extension is seeded
   // into `extensions/agentbox-state.js` and would otherwise be offered back as
   // if the user had written it, installing our extension into their real Pi.
-  const seeded = new Set((spec.seeds ?? []).map((s) => s.destRel));
+  // `ownedFiles` are ours too, written by something other than a seed.
+  const seeded = new Set([...(spec.seeds ?? []).map((s) => s.destRel), ...(spec.ownedFiles ?? [])]);
 
   for (const entry of parseFlatInventory(inv.stdout)) {
     const root = roots[entry.group];

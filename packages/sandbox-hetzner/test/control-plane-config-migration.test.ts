@@ -51,3 +51,15 @@ describe('buildControlPlaneConfigYaml', () => {
     expect(out?.match(/install:/g)).toHaveLength(1);
   });
 });
+
+describe('hub config from deploy flags', () => {
+  it('turns hub.signInLinks on and off again, keeping the rest', () => {
+    const remote = 'schema: 1\nbox:\n  remoteDockerHost: my-server\n';
+    const on = buildControlPlaneConfigYaml(remote, { 'hub.signInLinks': true });
+    expect(on).toMatch(/hub:\n\s+signInLinks: true/);
+    expect(on).toContain('remoteDockerHost: my-server');
+    const off = buildControlPlaneConfigYaml(on!, { 'hub.signInLinks': false });
+    expect(off).toMatch(/signInLinks: false/);
+    expect(off).not.toMatch(/signInLinks: true/);
+  });
+});

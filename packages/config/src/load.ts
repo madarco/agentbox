@@ -55,6 +55,16 @@ async function loadOptionalUserConfig(
 }
 
 /**
+ * The global config file alone (`~/.agentbox/config.yaml`), with no project,
+ * workspace or built-in layer: for a reader that must not be swayed by the
+ * folder it runs in, such as the hub deciding a `globalOnly` key. `{}` when the
+ * file is missing.
+ */
+export async function loadGlobalConfigValues(): Promise<Partial<UserConfig>> {
+  return loadOptionalUserConfig(GLOBAL_CONFIG_FILE, []);
+}
+
+/**
  * Read the `defaults:` block from `<workspacePath>/agentbox.yaml`. Returns
  * `{}` if the file is missing or has no `defaults:` key. Throws on YAML
  * parse errors or invalid `defaults:` content (so typos surface as soon as
@@ -122,6 +132,22 @@ export async function loadEffectiveConfig(
 
   const cliValues = opts.cliOverrides ?? {};
 
+  for (const [label, values] of [
+    [workspacePath ?? 'agentbox.yaml', workspaceValues],
+    [projectPath, projectValues],
+  ] as const) {
+    for (const desc of KEY_REGISTRY) {
+      if (!desc.globalOnly) continue;
+      const idx = desc.key.indexOf('.');
+      if (readLeaf(values, desc.key.slice(0, idx), desc.key.slice(idx + 1)) !== undefined) {
+        collectWarning(
+          warnings,
+          `${label}: ${desc.key} is read from the global config only; ignored here`,
+        );
+      }
+    }
+  }
+
   const { effective, sources } = mergeLayers({
     cli: cliValues,
     workspace: workspaceValues,
@@ -163,7 +189,9 @@ function mergeLayers(input: MergeInput): {
   sources: Record<string, ConfigSource>;
 } {
   // Deep-clone the defaults; we'll overwrite leaves in place.
-  const effective: EffectiveConfig = JSON.parse(JSON.stringify(BUILT_IN_DEFAULTS)) as EffectiveConfig;
+  const effective: EffectiveConfig = JSON.parse(
+    JSON.stringify(BUILT_IN_DEFAULTS),
+  ) as EffectiveConfig;
   const sources: Record<string, ConfigSource> = {};
 
   const layerOrder: Array<{ source: ConfigSource; values: Partial<UserConfig> }> = [
@@ -180,6 +208,7 @@ function mergeLayers(input: MergeInput): {
 
     let chosen: { source: ConfigSource; value: unknown } | null = null;
     for (const layer of layerOrder) {
+      if (desc.globalOnly && layer.source !== 'global') continue;
       const v = readLeaf(layer.values, branch, leaf);
       if (v !== undefined) {
         chosen = { source: layer.source, value: v };
@@ -198,11 +227,7 @@ function mergeLayers(input: MergeInput): {
   return { effective, sources };
 }
 
-function readLeaf(
-  obj: Partial<UserConfig>,
-  branch: string,
-  leaf: string,
-): unknown {
+function readLeaf(obj: Partial<UserConfig>, branch: string, leaf: string): unknown {
   let cur: unknown = (obj as Record<string, unknown>)[branch];
   for (const seg of leaf.split('.')) {
     if (cur === undefined || cur === null || typeof cur !== 'object') return undefined;
@@ -211,14 +236,10 @@ function readLeaf(
   return cur;
 }
 
-function writeLeaf(
-  obj: EffectiveConfig,
-  branch: string,
-  leaf: string,
-  value: unknown,
-): void {
-  let cur: Record<string, unknown> | undefined =
-    (obj as unknown as Record<string, Record<string, unknown>>)[branch];
+function writeLeaf(obj: EffectiveConfig, branch: string, leaf: string, value: unknown): void {
+  let cur: Record<string, unknown> | undefined = (
+    obj as unknown as Record<string, Record<string, unknown>>
+  )[branch];
   if (!cur) return; // BUILT_IN_DEFAULTS guarantees the branch exists
   const segs = leaf.split('.');
   for (let i = 0; i < segs.length - 1; i++) {

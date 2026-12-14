@@ -4,8 +4,17 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CredentialsFanout, UNVERIFIABLE_ACCOUNT } from '../src/credentials-fanout.js';
 
+// A box's refreshed login names its owner; one without these fields is refused.
 const claudeBlob = (expiresAt: number, refresh = 'r') =>
-  JSON.stringify({ claudeAiOauth: { accessToken: 'a', refreshToken: refresh, expiresAt } });
+  JSON.stringify({
+    claudeAiOauth: {
+      accessToken: 'a',
+      refreshToken: refresh,
+      expiresAt,
+      accountUuid: 'acct-1',
+      organizationUuid: 'org-1',
+    },
+  });
 
 const payload = (agent: string, content: string) => ({
   schema: 1,
@@ -127,10 +136,11 @@ describe('CredentialsFanout', () => {
     expect(put).toHaveBeenCalledWith(
       'agents/claude/accounts/11111111-2222-3333-4444-555555555555/work/.credentials.json',
       expect.anything(),
+      'box-work',
     );
     // A default box updates the default, on its own chain.
     expect((await fanout.handle('box-a', payload('claude', claudeBlob(100)))).accepted).toBe(true);
-    expect(put).toHaveBeenCalledWith('agents/claude/.credentials.json', expect.anything());
+    expect(put).toHaveBeenCalledWith('agents/claude/.credentials.json', expect.anything(), 'box-a');
     await vi.advanceTimersByTimeAsync(150);
     await fanout.flush();
     expect(runs.sort()).toEqual(['claude:box-a:default', 'claude:box-work:work']);
@@ -210,9 +220,9 @@ describe('CredentialsFanout', () => {
       if (runs.length === 1) await gate;
       runs.push(`end:${box}`);
     });
-    await fanout.handle('box-a', payload('codex', '{"v":1}'));
+    await fanout.handle('box-a', payload('codex', '{"tokens":{"account_id":"a"},"v":1}'));
     await vi.advanceTimersByTimeAsync(150); // first run starts, blocked on gate
-    await fanout.handle('box-b', payload('codex', '{"v":2}'));
+    await fanout.handle('box-b', payload('codex', '{"tokens":{"account_id":"a"},"v":2}'));
     await vi.advanceTimersByTimeAsync(150); // second run chains behind the first
     expect(runs).toEqual(['start:box-a']);
     resolveFirst();
@@ -289,7 +299,10 @@ describe('CredentialsFanout — custody write-back', () => {
     const fanout = makeWithCustody(async (path) => {
       paths.push(path);
     });
-    await fanout.handle('box-1', payload('codex', JSON.stringify({ tokens: { access: 'x' } })));
+    await fanout.handle(
+      'box-1',
+      payload('codex', JSON.stringify({ tokens: { access: 'x', account_id: 'a' } })),
+    );
     expect(paths).toEqual(['agents/codex/auth.json']);
   });
 
@@ -332,15 +345,26 @@ describe('CredentialsFanout — custody write-back', () => {
     const r = await fanout.handle('box-b', payload('claude', owned('w', 200)));
     expect(r).toEqual({ accepted: false, reason: 'identity mismatch' });
     expect(await readFile(workPath, 'utf8')).toBe(owned('w', 200));
+    await new Promise((r) => setImmediate(r));
     expect(repushes).toEqual(['claude:box-b:default']);
     // Once a minute at most.
     await fanout.handle('box-b', payload('claude', owned('w', 300)));
+    await new Promise((r) => setImmediate(r));
     expect(repushes).toEqual(['claude:box-b:default']);
     // A login that is neither account's, right after a switch: a person's own /login.
     await fanout.handle('box-d', payload('claude', owned('someone', 400)));
-    // Long after a switch, even the left account's login is left alone.
+    // Long after a switch, the left account's login is not stored either; the
+    // box gets its own account's login back and is flagged until it matches.
     await fanout.handle('box-c', payload('claude', owned('w', 500)));
-    expect(repushes).toEqual(['claude:box-b:default']);
+    // The re-push runs after its scope lookups resolve: let them.
+    await new Promise((r) => setImmediate(r));
+    expect(repushes).toEqual([
+      'claude:box-b:default',
+      'claude:box-d:default',
+      'claude:box-c:default',
+    ]);
+    expect(fanout.loginMismatchesOf('box-c').map((m) => m.agent)).toEqual(['claude']);
+    expect(fanout.loginMismatchesOf('box-d').map((m) => m.agent)).toEqual(['claude']);
     expect(await readFile(workPath, 'utf8')).toBe(owned('w', 300));
     expect(await readFile(join(dir, 'claude-credentials.json'), 'utf8')).toBe(owned('me', 100));
     await fanout.flush();

@@ -88,9 +88,7 @@ describe('uploadCarryPaths', () => {
     expect(cmd).toContain(`mkdir -p '${HOST_HOME_REPLACE}/.agentbox'`);
     expect(cmd).toContain(`tar -xf /tmp/agentbox-carry-0.tar -C '${HOST_HOME_REPLACE}/.agentbox'`);
     expect(cmd).toContain(`chmod -R 0600 '${HOST_HOME_REPLACE}/.agentbox/marker.txt'`);
-    expect(cmd).toContain(
-      `chown -R --reference=/home/vscode '${HOST_HOME_REPLACE}/.agentbox/marker.txt'`,
-    );
+    expect(cmd).toContain(`chown -R vscode: '${HOST_HOME_REPLACE}/.agentbox/marker.txt'`);
     expect(cmd).toContain('rm -f /tmp/agentbox-carry-0.tar');
     // Regression guard: `vscode` is not uid 1000 on vercel/e2b, so no numeric
     // owner may appear in the default command.
@@ -124,8 +122,8 @@ describe('uploadCarryPaths', () => {
     expect(cmd).toContain('[ "$parent" != "/home/vscode" ]');
     // The leaf chown and the parent-chain chown must name the SAME owner —
     // a drift there leaves the file readable but its directory not.
-    expect(cmd).toContain('chown -R --reference=/home/vscode');
-    expect(cmd).toContain('chown --reference=/home/vscode "$parent"');
+    expect(cmd).toContain('chown -R vscode: ');
+    expect(cmd).toContain('chown vscode: "$parent"');
     // `$(dirname ...)` in the parent walk is the only substitution; the owner
     // token itself must contribute none.
     expect(cmd.match(/\$\(/g) ?? []).toHaveLength(2); // parent= and parent=$(dirname "$parent")

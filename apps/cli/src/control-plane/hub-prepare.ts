@@ -21,6 +21,7 @@ import type { Provider } from '@agentbox/core';
 import type { AgentSettingsMap } from '@agentbox/sandbox-core';
 import { HubApiError, type HubApiClient } from './hub-api-client.js';
 import { pinAdoptedBase } from './prepared-custody.js';
+import { sayJobContinuesOnInterrupt } from './job-interrupt.js';
 
 /** How often the job's terminal status is re-checked while the log streams. */
 const JOB_POLL_MS = 3000;
@@ -119,24 +120,31 @@ export async function bakeViaHub(args: {
   // user as an opaque line plus a stack trace. `create` already surfaces this
   // field; `prepare` was throwing it away.
   let jobError: string | undefined;
+  let timedOut = false;
   try {
-    for (;;) {
-      await delay(JOB_POLL_MS);
-      const job = await args.client.getJob(jobId).catch(() => null);
-      // A job that vanished (hub restarted mid-bake) is not a success.
-      if (!job) {
-        status = 'gone';
-        break;
+    await sayJobContinuesOnInterrupt('bake', jobId, async () => {
+      for (;;) {
+        await delay(JOB_POLL_MS);
+        const job = await args.client.getJob(jobId).catch(() => null);
+        // A job that vanished (hub restarted mid-bake) is not a success.
+        if (!job) {
+          status = 'gone';
+          break;
+        }
+        status = job.status;
+        jobError = job.error;
+        if (status === 'done' || status === 'failed' || status === 'cancelled') break;
+        if (Date.now() > deadline) {
+          timedOut = true;
+          break;
+        }
       }
-      status = job.status;
-      jobError = job.error;
-      if (status === 'done' || status === 'failed' || status === 'cancelled') break;
-      if (Date.now() > deadline) {
-        return {
-          status: 'failed',
-          detail: `the bake is still running on the control box after ${String(Math.round(BAKE_TIMEOUT_MS / 60_000))} minutes — watch job ${jobId} there`,
-        };
-      }
+    });
+    if (timedOut) {
+      return {
+        status: 'failed',
+        detail: `the bake is still running on the control box after ${String(Math.round(BAKE_TIMEOUT_MS / 60_000))} minutes — watch job ${jobId} there`,
+      };
     }
   } finally {
     abort.abort();

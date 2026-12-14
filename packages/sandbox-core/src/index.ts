@@ -53,14 +53,25 @@ export {
   scrubControlPlaneHubEnv,
 } from './hub-expose.js';
 export {
+  DeployedHubLifecycleError,
+  adoptDeployedHubPort,
+  deployedHubApiTarget,
+  deployedHubPort,
+  refuseOnDeployedHub,
+} from './deployed-hub.js';
+export {
   applyDeviceCredentialEnv,
+  controlPlaneEnvFilePath,
   deviceCredentialPath,
   deviceTokenFor,
+  HUB_KEY_ISSUER_KEY,
   hubBearerFor,
   isDeviceToken,
   normalizeHubUrl,
   readDeviceCredential,
   removeDeviceCredential,
+  sharedKeyIssuer,
+  sharedKeyMayGoTo,
   writeDeviceCredential,
   type DeviceCredential,
 } from './hub-device.js';
@@ -349,7 +360,14 @@ export {
   stagedRuntimeRootCandidates,
 } from './runtime-root.js';
 
-export { BOX_IMAGE_REGISTRY, registryRefForSha } from './box-registry.js';
+export {
+  BOX_IMAGE_REGISTRY,
+  PUBLISHED_VZ_BASES,
+  isPublishedVzBase,
+  registryRefForSha,
+  vzBaseRefFor,
+  type PublishedVzBase,
+} from './box-registry.js';
 export { checkoutEntriesFor } from './checkout-entries.js';
 export {
   boxNameBasisFromOriginUrl,
@@ -572,3 +590,103 @@ export {
   gitAccountPinEnvForRepo,
   remoteHostOwner,
 } from './git-account-pin.js';
+export {
+  BAKE_LEDGER_DIR,
+  applyBakeResourceEvent,
+  bakeLedgerPath,
+  listBakeLedgerJobIds,
+  readBakeLedger,
+  removeBakeLedger,
+  writeBakeLedger,
+  type BakeLedger,
+} from './bake-ledger.js';
+export {
+  adoptHubWideBoxInstructions,
+  applyOwnerBoxInstructions,
+  boxInstructionsForOwner,
+  boxInstructionsPath,
+  readBoxInstructions,
+  writeBoxInstructions,
+} from './box-instructions-store.js';
+
+export { ensurePrivateDir, ensurePrivateFile, openPrivateAppend } from './private-files.js';
+export {
+  bakedByStamp,
+  bakerLabel,
+  keptSupersededLine,
+  mayReapSuperseded,
+  prepareCommandFor,
+  reapSuperseded,
+  type BakedByFields,
+  type ReapDecision,
+} from './bake-reap.js';
+export {
+  boxBrowserCommand,
+  boxDesktopFor,
+  desktopOpenCommand,
+  type BoxDesktop,
+} from './box-browser.js';
+export {
+  defaultMcpPlacement,
+  expandMcpVars,
+  libraryMcpName,
+  looksLikeSecretValue,
+  scanPcMcpServers,
+  splitMcpValues,
+} from './mcp/scan.js';
+export type { McpScanOptions, McpScanResult, ScannedMcpServer } from './mcp/scan.js';
+export {
+  compareMcpServers,
+  MCP_COMPARE_NONCE_RE,
+  mcpSecretDigest,
+  mcpShape,
+  mcpSideDiff,
+  mcpValueDigestKey,
+  pcMcpInventory,
+  sha256Hex,
+  valueDigests,
+} from './mcp/compare.js';
+export type {
+  McpCompareRow,
+  McpCompareSide,
+  McpCompareStatus,
+  McpShapeDef,
+  McpShapeField,
+  PcMcpInventory,
+  PcMcpInventoryOptions,
+  PcMcpInventoryServer,
+} from './mcp/compare.js';
+export {
+  isMcpInstallTarget,
+  MCP_INSTALL_TARGETS,
+  prepareMcpInstall,
+  readPcMcpServer,
+} from './mcp/pc-sync.js';
+export type {
+  McpInstallAction,
+  McpInstallOptions,
+  McpInstallOutcome,
+  McpInstallPlan,
+  McpInstallTarget,
+  McpResolvedServer,
+  PcMcpReadResult,
+  PreparedMcpInstall,
+} from './mcp/pc-sync.js';
+export {
+  detectLoopbackCallback,
+  MIN_CALLBACK_PORT,
+  type LoopbackCallback,
+} from './link-callback.js';
+export {
+  CALLBACK_FORWARD_LINGER_MS,
+  CALLBACK_FORWARD_TTL_MS,
+  childProcessStream,
+  dockerPortPipeArgv,
+  openCallbackForward,
+  requestPath,
+  somethingListens,
+  type BoxPortDial,
+  type CallbackForward,
+  type OpenForwardOptions,
+  type OpenForwardResult,
+} from './link-forward.js';

@@ -76,8 +76,8 @@ export interface ManagerRecordStore {
   /**
    * Record that a box (or the job building one) belongs to a manager. Travels,
    * unlike the other patches: the hub that BUILT the box is the only one that
-   * knows, and with `hub.mode=local` under a control box that is not the hub
-   * holding the record.
+   * knows, and for a box this machine's hub built beside a control box that is
+   * not the hub holding the record.
    */
   attachBox(wsId: string, id: string, target: ManagerBoxTarget): Promise<void>;
   patchManager(wsId: string, id: string, patch: ManagerRecordPatch): Promise<ManagerRecord | null>;

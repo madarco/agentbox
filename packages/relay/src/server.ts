@@ -1,3 +1,4 @@
+import { loginClearOf } from './login-clear.js';
 import {
   recordBoxGhResult,
   recordBoxGitPush,
@@ -16,8 +17,9 @@ import {
   refreshCloudPreviewUrl,
   resolveHostPath,
 } from './host-actions.js';
-import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
-import { offerBrowserOpen } from './open-link.js';
+import { canAutoApproveTransfer, downloadApprovalDetail } from './safe-transfer.js';
+import { defaultBoxLinkOps } from './box-link-ops.js';
+import { offerBrowserOpen, type BoxLinkOps } from './open-link.js';
 import { HostActionQueue } from './host-action-queue.js';
 import { HostReachQueue, type HostReachTried, type HostReachUnreachable } from './host-reach.js';
 import { hostReachRouteFor } from './checkouts/route.js';
@@ -29,7 +31,11 @@ import { HubNotifier } from './hub-notifier.js';
 import { BoxNotices } from './notices.js';
 import { boxOwner, parseTenant, tenantOfBox } from './box-tenant.js';
 import { scopedStore } from './store/scoped-store.js';
-import { buildAgentDescriptors, isValidLlmProxyUpstream } from '@agentbox/sandbox-core';
+import {
+  buildAgentDescriptors,
+  isValidLlmProxyUpstream,
+  readAccounts,
+} from '@agentbox/sandbox-core';
 import { registrationAgents } from './registration-to-record.js';
 import { mergeRegistrationOrigin } from './registration-origin.js';
 import {
@@ -42,9 +48,16 @@ import {
   sanitizeGitArgs,
   upstreamRef,
   accountIdProblem,
+  realGit,
   namedAccounts,
   ALL_ORGANIZATIONS,
   DEFAULT_ORGANIZATION_ID,
+  accountOwnedBy,
+  custodyStoragePath,
+  DEFAULT_ACCOUNT_ID,
+  findAccount,
+  isDefaultAccount,
+  type CustodySlotScope,
   type TenantFilter,
   type TenantScope,
 } from '@agentbox/core';
@@ -65,7 +78,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
-import { gitAccountEnv } from './git-accounts.js';
+import { hubGitEnv, isGitHubCredentialError } from './github-credentials.js';
 import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
 import { leaseTokenResult } from './lease.js';
@@ -97,6 +110,7 @@ import { handleRemoteBoxesRequest, isRemoteBoxesPath } from './remote-boxes.js';
 import { readCreateJobLog } from './job-log-tail.js';
 import { handleStoreRpcRequest, isStoreRpcPath } from './store/store-rpc-routes.js';
 import { parseSkillSelection, runSkillsRpc, skillContextForRegistration } from './skills-rpc.js';
+import { isMcpLibraryMethod, parseMcpSelection, runMcpLibraryRpc } from './mcp-servers-rpc.js';
 import type { CustodyStore } from './custody/store.js';
 import {
   custodySlugCandidates,
@@ -104,8 +118,12 @@ import {
   loadGrantedTools,
   resolveProjectToolsFile,
   stripRepoUrlCredentials,
+  getMachineLabel,
+  tryGetMachineId,
   writeToolGrant,
 } from '@agentbox/config';
+import { PcMcpHost } from './pc-mcp.js';
+import { MCP_PC_CLOSE_METHOD, mcpPcHandler } from './mcp-pc-route.js';
 import {
   argvIsExplicitlyAllowed,
   refuseCredentialArgv,
@@ -132,6 +150,7 @@ import {
   CREDENTIALS_UPDATED_EVENT,
   CredentialsFanout,
   registrationBoxAccount,
+  type CredentialCustodyWriter,
 } from './credentials-fanout.js';
 import {
   CREDENTIALS_ALIVE_EVENT,
@@ -143,6 +162,8 @@ import type {
   HistoryMemorySink,
   LlmProxyRecord,
   McpBoxHandler,
+  McpProxyHandler,
+  McpCallAudit,
   McpBoxScope,
   McpBoxSkills,
 } from '@agentbox/core';
@@ -168,6 +189,7 @@ import type {
   BridgeActionResultBody,
   BridgePollResponse,
   BrowserOpenRpcParams,
+  BrowserOpenRpcResult,
   CheckpointRpcParams,
   ClearNoticeBody,
   CpRpcParams,
@@ -268,6 +290,19 @@ export interface RelayServerOptions {
    */
   deviceAuth?: RelayDeviceAuth;
   /**
+   * A hub with users: `/admin/custody` files each person's agent logins in
+   * their own slot (`custody-slots.ts` in core). A device reads and writes its
+   * owner's; the shared admin token, and a device with no owner, the first
+   * owner's (the person the old shared login was given to). Absent: paths are
+   * stored as named.
+   */
+  custodySlots?: { firstOwner(): Promise<string | null> };
+  /**
+   * A box marked to lose an agent login (`login-clear.ts`) posted one, so it is
+   * running: the hub deletes it now. Absent: the mark only refuses the post.
+   */
+  onPendingLoginClear?: (boxId: string, agent: string) => void;
+  /**
    * True on a control box (the hub's password profile). Turns on the
    * `/admin/hostreach/*` surface and makes host actions that need the user's
    * own filesystem — `cp.*` — park for that machine instead of running here.
@@ -310,12 +345,29 @@ export interface RelayServerOptions {
    */
   mcp?: McpBoxHandler;
   /**
+   * The hub's upstream client for library servers in `hub` placement
+   * (docs/mcp-servers-plan.md, Phase 2). Absent ⇒ `mcp.message` for such a
+   * server answers a JSON-RPC error naming it.
+   */
+  mcpUpstream?: McpProxyHandler;
+  /**
+   * Record a `pc` server's tool call (decided and audited where it ran) where
+   * the hub keeps its MCP call log. Absent: only the box's `mcp-call` event.
+   */
+  mcpAudit?: (scope: Pick<McpBoxScope, 'boxId' | 'boxName' | 'tenant'>, rec: McpCallAudit) => void;
+  /**
    * Called with every `box-status` snapshot this relay stores (a box's direct
    * post and the cloud poller's), after it is normalized. The hub's perf store
    * folds the snapshot's `resources` sample (docs/sandbox-benchmark-plan.md,
    * Phase 2). Must not throw or block: it runs on the 15 s heartbeat path.
    */
   onBoxStatus?: (boxId: string, snapshot: BoxStatusSnapshot, tenant: TenantScope) => void;
+  /**
+   * Box-side link targets: open a box's link in its own desktop browser, and
+   * carry a login's loopback callback into the box. Injected by the hub, which
+   * owns the providers; absent, a link opens on this machine only.
+   */
+  boxLinks?: BoxLinkOps;
 }
 
 export interface RelayServerHandle {
@@ -340,6 +392,8 @@ export interface RelayServerHandle {
    * `/admin/hostreach/*`.
    */
   hostReach?: HostReachQueue;
+  /** The library MCP servers this machine runs for boxes (`pc` placement); absent on a control box. */
+  pcMcp?: PcMcpHost;
   url: string;
   /**
    * Wire a "kick the queue scheduler now" callback. Called by
@@ -372,6 +426,9 @@ export interface RelayServerHandle {
   credentialsFanout?: CredentialsFanout | null;
   close: () => Promise<void>;
 }
+
+/** How long a revoked device's unanswered request may still answer (see `closeRevoked`). */
+export const REVOKED_ANSWER_GRACE_MS = 2_000;
 
 /** Event type whose payload is a durable BoxStatus snapshot (persisted, not ringed). */
 const BOX_STATUS_EVENT = 'box-status';
@@ -572,6 +629,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ...(ctx.projectKey ? { projectKey: ctx.projectKey } : {}),
       ...(ctx.workspaceId ? { workspaceId: ctx.workspaceId } : {}),
       ...(reg.skills ? { selection: reg.skills } : {}),
+      ...(ctx.ownerUserId ? { ownerUserId: ctx.ownerUserId } : {}),
     };
   };
   // `prompts`/`subscribers` are read when a proposal is made, long after setup.
@@ -581,12 +639,64 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     boxId: reg.boxId,
     boxName: reg.name,
     ...mcpIdentity(reg),
-    approve: (req) => askMcpApproval(prompts, subscribers, reg.boxId, req),
+    approve: (req) =>
+      askMcpApproval(prompts, subscribers, reg.boxId, req, {
+        autoApproveSafe: reg.autoApproveSafeHostActions === true,
+      }),
     redact: (bytes) => (historyRelay ? historyRelay.redact(bytes) : Promise.resolve(bytes)),
     skills: mcpSkills(reg),
   });
+  const auditMcpCall = (
+    scope: Pick<McpBoxScope, 'boxId' | 'boxName' | 'tenant'>,
+    rec: McpCallAudit,
+  ): void => {
+    if (opts.mcpAudit) {
+      opts.mcpAudit(scope, rec);
+      return;
+    }
+    void store
+      .appendEvent({ boxId: scope.boxId, type: 'mcp-call', payload: rec }, scope.tenant)
+      .catch(() => undefined);
+  };
+  // `mcp.servers` / `mcp.env` are the box's share of the MCP library (custody);
+  // `mcp.message` is the hub's own server, or a library server by placement.
   const mcpRpc = (reg: BoxRegistration) => (method: string, params: unknown) =>
-    runMcpRpc(opts.mcp ?? null, mcpScope(reg), method, params);
+    isMcpLibraryMethod(method)
+      ? runMcpLibraryRpc(custody, reg.mcp, method, params, skillContextForRegistration(reg))
+      : runMcpRpc(opts.mcp ?? null, mcpScope(reg), method, params, {
+          library: custody,
+          context: skillContextForRegistration(reg),
+          ...(reg.mcp ? { selection: reg.mcp } : {}),
+          handlers: {
+            ...(opts.mcpUpstream ? { hub: opts.mcpUpstream } : {}),
+            pc: mcpPcHandler({
+              reg,
+              machineId: tryGetMachineId,
+              machineLabel: () => {
+                try {
+                  return getMachineLabel();
+                } catch {
+                  return undefined;
+                }
+              },
+              local: pcMcp,
+              localFolder: async () =>
+                (await boxWorkspacePath(reg.boxId).catch(() => undefined)) ??
+                reg.originFolder ??
+                undefined,
+              hostReach,
+              checkouts: () => listCheckouts(),
+              ...(deviceAuth?.ownerOf ? { deviceOwner: (id) => deviceAuth.ownerOf!(id) } : {}),
+              ...(deviceAuth?.labelOf ? { deviceLabel: (id) => deviceAuth.labelOf!(id) } : {}),
+              audit: auditMcpCall,
+              noteDevice: (boxId, deviceId) => {
+                const set = pcMcpDevices.get(boxId) ?? new Set<string>();
+                set.add(deviceId);
+                pcMcpDevices.set(boxId, set);
+              },
+            }),
+          },
+        });
   const events = new EventBuffer();
   const statusStore = new BoxStatusStore();
   const prompts = new PendingPrompts();
@@ -641,6 +751,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   let queuePoke: (() => void) | null = null;
   const host = opts.host ?? '0.0.0.0';
   const mode: RelayMode = opts.mode ?? 'host';
+  // The in-sandbox relay never offers a link itself (it queues the mirror for
+  // the host), so only a host relay needs box-side link targets.
+  const boxLinks: BoxLinkOps | undefined =
+    opts.boxLinks ?? (mode === 'box' ? undefined : defaultBoxLinkOps());
   // Box mode parks host-only RPCs until the host poller answers; host mode
   // executes them inline (the historical behavior).
   const hostActions = mode === 'box' ? new HostActionQueue() : null;
@@ -649,6 +763,36 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   // Host-reach confirms a serving PC raised here (see host-reach-prompts.ts):
   // hub prompt id → the action it belongs to, its poller, and the answer.
   const reachPrompts = new Map<string, ReachPrompt>();
+  // `pc` placement: a PC relay runs the servers itself; a control box routes
+  // them, and remembers which devices it routed each box's to (closed on forget).
+  const pcMcp =
+    opts.controlPlane === true
+      ? null
+      : new PcMcpHost({
+          log,
+          boxExists: async (boxId) =>
+            (await store.getBox(boxId, ALL_ORGANIZATIONS).catch(() => undefined)) !== undefined,
+        });
+  const pcMcpDevices = new Map<string, Set<string>>();
+  /** A box is gone: stop its servers here, and on every PC a control box routed them to. */
+  const closePcMcp = (boxId: string): void => {
+    void pcMcp?.closeBox(boxId);
+    const devices = pcMcpDevices.get(boxId);
+    pcMcpDevices.delete(boxId);
+    if (!hostReach || !devices) return;
+    for (const deviceId of devices) {
+      // Offline too: the queue holds it for its grace window, and a PC that
+      // stays away longer reaps the box's servers when they go idle.
+      void hostReach.request(
+        boxId,
+        MCP_PC_CLOSE_METHOD,
+        {},
+        {
+          route: { candidates: [{ deviceId }] },
+        },
+      );
+    }
+  };
   const hostReach =
     opts.controlPlane === true
       ? new HostReachQueue({
@@ -691,11 +835,30 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       ? null
       : new CredentialsFanout({
           log,
-          custody: opts.custody ?? null,
+          custody: fanoutCustody(
+            opts.custody ?? null,
+            opts.custodySlots,
+            async (boxId) => (await store.getBox(boxId, ALL_ORGANIZATIONS))?.ownerUserId,
+            log,
+          ),
           // The registration first: it exists before the box's first credential
           // post (state.json is written later on a cloud create), and it is the
           // only record a Store-only box has. Then the PC's own record.
           boxAccountFor: (boxId, agent) => registrationBoxAccount(store, boxId, agent),
+          registeredAccounts: (agent) => registeredBoxAccounts(store, agent),
+          ...(opts.custodySlots
+            ? {
+                ownerArgs: (agent, account) =>
+                  propagateOwnerArgs(store, opts.custodySlots!, account, agent),
+              }
+            : {}),
+          ...(opts.custodySlots
+            ? {
+                accountOwnership: accountOwnershipCheck(store, opts.custodySlots),
+              }
+            : {}),
+          pendingLoginClear: async (boxId, agent) => (await loginClearOf(boxId)).includes(agent),
+          ...(opts.onPendingLoginClear ? { onPendingLoginClear: opts.onPendingLoginClear } : {}),
         });
   if (mode === 'box' && (!opts.bridgeToken || opts.bridgeToken.length === 0)) {
     throw new Error("relay mode='box' requires a non-empty bridgeToken");
@@ -713,6 +876,16 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
   const custody = opts.custody ?? null;
   const custodyAdminToken = opts.adminToken ?? '';
   const deviceAuth = custodyAdminToken.length > 0 ? opts.deviceAuth : undefined;
+  /** A register body's owner stamp: a device's is its own person, whatever the body says. */
+  const registerOwnerBody = <B extends object>(
+    body: B,
+    device: ReturnType<RelayDeviceAuth['verify']>,
+  ): B => {
+    if (!device) return body;
+    const userId = device.userId ?? undefined;
+    // Nor whose tasks it was made for: only the hub's create path stamps that.
+    return { ...body, ownerUserId: userId, createdByUserId: userId, triggeredByUserId: undefined };
+  };
   /** The enrolled device this request's Bearer belongs to, if any. */
   const deviceOf = (req: IncomingMessage): ReturnType<RelayDeviceAuth['verify']> => {
     const b = bearerToken(req);
@@ -725,6 +898,19 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
    */
   const adminBearer = (req: IncomingMessage): string =>
     deviceOf(req) ? custodyAdminToken : bearerToken(req);
+  /** Whose custody slots an authenticated `/admin/custody*` request reads and writes. */
+  const custodySlotOf = async (req: IncomingMessage): Promise<CustodySlotScope | undefined> => {
+    if (!opts.custodySlots || custodyAdminToken.length === 0) return undefined;
+    if (!timingSafeEqualStr(adminBearer(req), custodyAdminToken)) return undefined;
+    const device = deviceOf(req);
+    const organizationId = device?.tenant?.organizationId ?? DEFAULT_ORGANIZATION_ID;
+    if (device?.userId) return { userId: device.userId, organizationId };
+    return {
+      userId: await opts.custodySlots.firstOwner(),
+      organizationId,
+      ...(device ? {} : { operator: true }),
+    };
+  };
   /** The store behind an admin surface: a device's own organization's, else all of it. */
   const adminStore = (req: IncomingMessage): Store => {
     const tenant = deviceOf(req)?.tenant;
@@ -793,6 +979,27 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     return pollers;
   }
 
+  /**
+   * Close a revoked device's response. A stream that has started is cut at
+   * once. One not answered yet may be the request that revoked the device (it
+   * revoking itself must still get its answer), so it closes as soon as it is
+   * answered, or after {@link REVOKED_ANSWER_GRACE_MS} (a long poll), whichever
+   * comes first. Its next request is refused either way: the token is gone.
+   */
+  const closeRevoked = (res: ServerResponse): void => {
+    if (res.headersSent || res.writableEnded) {
+      res.destroy();
+      return;
+    }
+    const timer = setTimeout(() => res.destroy(), REVOKED_ANSWER_GRACE_MS);
+    timer.unref?.();
+    res.once('finish', () => {
+      clearTimeout(timer);
+      res.destroy();
+    });
+    res.once('close', () => clearTimeout(timer));
+  };
+
   // Every response a device is holding open, by device id. Revocation destroys
   // them all, whichever route served them — the relay's own streams and every
   // Next route behind `uiHandler` alike — so a future streaming route cannot
@@ -813,7 +1020,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     const set = openByDevice.get(id);
     if (!set) return;
     openByDevice.delete(id);
-    for (const res of set) res.destroy();
+    for (const res of set) closeRevoked(res);
     log(`devices: closed ${String(set.size)} open request(s) of revoked device ${id.slice(0, 8)}`);
   });
 
@@ -938,7 +1145,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           body: req.method === 'PUT' ? req : undefined,
           maxBytes: custodyMaxBlobBytes,
         },
-        { custody, adminToken: custodyAdminToken, log },
+        {
+          custody,
+          adminToken: custodyAdminToken,
+          log,
+          slot: await custodySlotOf(req),
+          ...(opts.custodySlots
+            ? { pathProblem: namedAccountCustodyProblem(opts.custodySlots) }
+            : {}),
+        },
       );
       if (blobRes) {
         if (blobRes.stream) {
@@ -1280,7 +1495,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           bearer: adminBearer(req),
           bodyText,
         },
-        { custody, adminToken: custodyAdminToken, log },
+        {
+          custody,
+          adminToken: custodyAdminToken,
+          log,
+          slot: await custodySlotOf(req),
+          ...(opts.custodySlots
+            ? { pathProblem: namedAccountCustodyProblem(opts.custodySlots) }
+            : {}),
+        },
       );
       if (custodyRes) {
         send(res, custodyRes.status, custodyRes.body ?? null);
@@ -1578,7 +1801,9 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             hostInitiatedTokens,
             autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
             controlPlane: opts.controlPlane === true,
+            ...(boxLinks ? { boxLinks } : {}),
             originUrl: reg.originUrl,
+            ...(reg.ownerUserId ? { ownerUserId: reg.ownerUserId } : {}),
             ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
             boxAgents: registrationAgents(reg),
             history: historyRpc(reg),
@@ -1830,9 +2055,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       }
       if (
         hostReach &&
-        reg.kind === 'cloud' &&
-        isHostReachMethod(body.method) &&
-        !(await boxWorkspaceExistsHere(reg.boxId))
+        brokersToHostReach({
+          controlPlane: opts.controlPlane === true,
+          boxKind: reg.kind,
+          method: body.method,
+          workspaceHere: reg.kind === 'cloud' && (await boxWorkspaceExistsHere(reg.boxId)),
+        })
       ) {
         // A control box has neither the user's files nor a live checkout to
         // resolve them against, so it brokers instead of executing: park the
@@ -1858,6 +2086,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           body.method,
           body.params,
           body.method.startsWith('cp.') ? await listCheckouts().catch(() => []) : [],
+          deviceAuth?.ownerOf ? (id) => deviceAuth.ownerOf!(id) : undefined,
+          reg.ownerUserId && deviceAuth?.devicesOf
+            ? deviceAuth.devicesOf(reg.ownerUserId)
+            : undefined,
         );
         if (routing.kind === 'refused') {
           send(res, 500, { exitCode: 64, stdout: '', stderr: `${routing.error}\n` });
@@ -1916,7 +2148,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             exitCode: 69,
             stdout: '',
             stderr:
-              downloadUnreachableMessage(reg.name, reachReason, reg.originMachineLabel) + tried,
+              downloadUnreachableMessage(
+                reg.name,
+                reachReason,
+                reg.originMachineLabel,
+                parseDownloadKind(body.method),
+              ) + tried,
           });
           return;
         }
@@ -2120,10 +2357,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         const verdict = await askPrompt(prompts, subscribers, reg.boxId, {
           kind: 'confirm',
           message: `Allow download (${kind}) from ${reg.name}?`,
-          detail:
-            kind === 'workspace'
-              ? workspaceDownloadWarning(await boxWorkspacePath(reg.boxId))
-              : (params?.hostPath ?? '(default host location)'),
+          detail: downloadApprovalDetail(kind, await boxWorkspacePath(reg.boxId)),
           defaultAnswer: 'n',
           context: {
             command: body.method,
@@ -2161,14 +2395,18 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           });
           return;
         }
-        // The box already opened the link in its own browser; this RPC is
-        // just a notification. Record the event and answer at once — never
-        // block the box on the host user's decision.
+        // Record the event and answer at once — never block the box on the
+        // host user's decision. `routed` tells a current ctl that this relay
+        // decides where the link opens, so the box does not open it too (an
+        // older ctl opened it in the box before calling, and still does).
         await store.appendEvent(
           { boxId: reg.boxId, type: 'browser-open', payload: { url } },
           await tenantOfBox(store, reg.boxId),
         );
-        send(res, 200, { exitCode: 0, stdout: '', stderr: '' });
+        const routed =
+          process.env.AGENTBOX_PROMPT !== 'off' && (mode !== 'box' || hostActions !== undefined);
+        const reply: BrowserOpenRpcResult = { exitCode: 0, stdout: '', stderr: '', routed };
+        send(res, 200, reply);
         // Mirror the link to the host browser. Part of the safe host-action
         // subset (`box.autoApproveSafeHostActions`), so it normally just opens
         // — `browserOpenBudget` is what keeps a looping agent from spraying
@@ -2196,6 +2434,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                 boxName: reg.name,
                 autoApproveSafe: reg.autoApproveSafeHostActions !== false,
                 controlPlane: opts.controlPlane === true,
+                ...(boxLinks ? { links: boxLinks } : {}),
                 log,
               },
               url,
@@ -2282,6 +2521,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       }
       const existingReg = await store.getBox(body.boxId, ALL_ORGANIZATIONS).catch(() => undefined);
       const skillSelection = parseSkillSelection(body.skills);
+      const mcpSelection = parseMcpSelection(body.mcp);
       const reg: BoxRegistration = {
         boxId: body.boxId,
         token: body.token,
@@ -2321,6 +2561,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // older wire body without the field stays relaxed.
         autoApproveSafeHostActions: body.autoApproveSafeHostActions !== false,
         ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(mcpSelection ? { mcp: mcpSelection } : {}),
         // Kept from the stored registration when a re-register omits it (like
         // `repoKey` in `mergeRegistrationOrigin`): the box's MCP history scope
         // and skill bindings are keyed by it.
@@ -2356,7 +2597,12 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           existingReg ? registrationAgents(existingReg) : undefined,
           sanitizeAgents(body.agents),
         ),
-        accounts: sanitizeAccounts(body.accounts),
+        // Kept from the stored registration when a re-register omits the field
+        // (a start or resume from an older record): the relay routes a box's
+        // refreshes by these, and a box on `work` must not read as `default`.
+        // A body that carries `accounts` (even with no named one) replaces them.
+        accounts:
+          body.accounts === undefined ? existingReg?.accounts : sanitizeAccounts(body.accounts),
         // Kept from the stored registration when a re-register omits it, like
         // `agent`: a relaunch from a record that predates it must not strip it.
         llmProxy: sanitizeLlmProxy(body.llmProxy) ?? existingReg?.llmProxy,
@@ -2364,7 +2610,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           typeof body.projectSlug === 'string' && body.projectSlug.length > 0
             ? body.projectSlug
             : undefined,
-        ...mergeRegistrationOrigin(body, existingReg),
+        // An enrolled PC never says whose a box is in its body: a box it
+        // registers is its own person's, owner and creator alike. A box that
+        // already has an owner keeps it (only a reassign changes one).
+        ...mergeRegistrationOrigin(registerOwnerBody(body, deviceOf(req)), existingReg),
       };
       // A PC registers for the organization it was enrolled in, whatever it says.
       await store.registerBox(reg, deviceOf(req)?.tenant ?? parseTenant(body.tenant));
@@ -2444,6 +2693,14 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
             onAction: reg.backend
               ? async (action, respond, run) => {
                   try {
+                    // The CURRENT registration, not the one this poller was
+                    // started with: an agent added to a running box
+                    // (`agentbox openclaw <box>`) is a store write, and the
+                    // box's next `agents.list` must already see it. Same for
+                    // a reassigned owner, whose GitHub login gh then uses.
+                    const current =
+                      (await store.getBox(reg.boxId, ALL_ORGANIZATIONS).catch(() => undefined)) ??
+                      reg;
                     const result = await executeCloudAction(action, {
                       run,
                       backendName: reg.backend!,
@@ -2454,16 +2711,11 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
                       hostInitiatedTokens,
                       autoApproveSafeHostActions: reg.autoApproveSafeHostActions,
                       controlPlane: opts.controlPlane === true,
+                      ...(boxLinks ? { boxLinks } : {}),
                       originUrl: reg.originUrl,
+                      ...(current.ownerUserId ? { ownerUserId: current.ownerUserId } : {}),
                       ...(reg.worktrees ? { worktrees: reg.worktrees } : {}),
-                      // The CURRENT registration, not the one this poller was
-                      // started with: an agent added to a running box
-                      // (`agentbox openclaw <box>`) is a store write, and the
-                      // box's next `agents.list` must already see it.
-                      boxAgents: registrationAgents(
-                        (await store.getBox(reg.boxId, ALL_ORGANIZATIONS).catch(() => undefined)) ??
-                          reg,
-                      ),
+                      boxAgents: registrationAgents(current),
                       history: historyRpc(reg),
                       mcp: mcpRpc(reg),
                       skills: (method, params) =>
@@ -2519,6 +2771,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       const existed = await store.forgetBox(body.boxId, ALL_ORGANIZATIONS);
       await store.deleteStatus(body.boxId, ALL_ORGANIZATIONS);
       if (pollers) await pollers.stop(body.boxId);
+      closePcMcp(body.boxId);
       log(`forgot box ${body.boxId} (existed=${String(existed)})`);
       send(res, 204, null);
       return;
@@ -2688,7 +2941,13 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         send(res, 404, { error: 'no pending prompt with that id' });
         return;
       }
-      const hit = prompts.resolve(body.id, body.answer, body.cancelled, body.openedByClient);
+      const hit = prompts.resolve(
+        body.id,
+        body.answer,
+        body.cancelled,
+        body.openedByClient,
+        body.openIn,
+      );
       if (!hit) {
         // Already answered (idempotent) or never existed.
         send(res, 404, { error: 'no pending prompt with that id' });
@@ -2866,6 +3125,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
     custody,
     hostActions: hostActions ?? undefined,
     hostReach: hostReach ?? undefined,
+    ...(pcMcp ? { pcMcp } : {}),
     url: `http://${host}:${String(opts.port)}`,
     setQueuePoke: (fn) => {
       queuePoke = fn;
@@ -2884,6 +3144,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
       // Settles every parked copy as unreachable, so an in-flight `cp` fails
       // fast on hub restart instead of hanging until the box's own timeout.
       hostReach?.stop();
+      await pcMcp?.close();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => {
           if (err) reject(err);
@@ -2907,7 +3168,7 @@ async function hostOriginUrl(
   if (!w) return reg.originUrl;
   const registered = registeredOriginUrl(reg, w);
   if (registered || !w.hostMainRepo || !existsSync(w.hostMainRepo)) return registered;
-  const r = await runHostCommand(['git', '-C', w.hostMainRepo, 'remote', 'get-url', 'origin']);
+  const r = await runHostCommand([realGit(), '-C', w.hostMainRepo, 'remote', 'get-url', 'origin']);
   const url = r.exitCode === 0 ? r.stdout.trim() : '';
   return url ? stripRepoUrlCredentials(url) : undefined;
 }
@@ -2949,7 +3210,14 @@ async function handleGitSaveToHost(
     };
   }
   const refspec = landRefspec(src, dest, params?.force);
-  const result = await runHostCommand(['git', '-C', worktree.hostMainRepo, 'fetch', '.', refspec]);
+  const result = await runHostCommand([
+    realGit(),
+    '-C',
+    worktree.hostMainRepo,
+    'fetch',
+    '.',
+    refspec,
+  ]);
   if (result.exitCode === 0) {
     return {
       exitCode: 0,
@@ -2994,16 +3262,20 @@ async function handleGitRpc(
   // refspecs — which is why the gate above vets the tail's targets before
   // letting a push bypass approval.
   const pushBranch = worktree.sanctionedBranch ?? worktree.branch;
-  const argv = ['git', '-C', worktree.hostMainRepo, op, remote, pushBranch];
+  const argv = [realGit(), '-C', worktree.hostMainRepo, op, remote, pushBranch];
   argv.push(...sanitizeGitArgs(params?.args));
   // The GitHub account is the REGISTERED origin's, whatever remote or URL the
   // args name (docs/hub-git-accounts-plan.md).
-  const result = await runHostCommand(
-    argv,
-    GIT_RPC_TIMEOUT_MS,
-    undefined,
-    gitAccountEnv(process.env, (await hostOriginUrl(reg, worktree)) ?? ''),
-  );
+  let gitEnv: NodeJS.ProcessEnv;
+  try {
+    gitEnv = await hubGitEnv(process.env, (await hostOriginUrl(reg, worktree)) ?? '');
+  } catch (err) {
+    if (isGitHubCredentialError(err)) {
+      return { exitCode: 1, stdout: '', stderr: `${err.message}\n` };
+    }
+    throw err;
+  }
+  const result = await runHostCommand(argv, GIT_RPC_TIMEOUT_MS, undefined, gitEnv);
   // After a successful push, mirror what `git push -u` would have left behind:
   // make the branch track `origin/<branch>` so the in-box `git status` /
   // Claude Code's PR badge see an upstream. Skip per-box scratch branches
@@ -3012,7 +3284,7 @@ async function handleGitRpc(
   // during the push; only the upstream config is missing.
   if (method === 'git.push' && result.exitCode === 0 && !isScratchBranch(pushBranch)) {
     await runHostCommand([
-      'git',
+      realGit(),
       '-C',
       worktree.hostMainRepo,
       'branch',
@@ -3165,7 +3437,11 @@ async function handleGhExecRpc(
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(worktree.hostMainRepo, ghOrigin, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
+  return runHostGh(run.args, run.cwd, {
+    host: ghTarget.host,
+    accountFor: ghOrigin ?? '',
+    ...(reg.ownerUserId ? { ownerUserId: reg.ownerUserId } : {}),
+  });
 }
 
 /**
@@ -3404,16 +3680,38 @@ async function boxWorkspaceExistsHere(boxId: string): Promise<boolean> {
  * Methods a control box brokers to the machine that owns the box, rather than
  * running itself: the ones whose meaning is "do this where the user's project
  * lives". `cp` needs the files; `tool.*` needs the grants (a per-project file on
- * that machine) and the binaries they name.
+ * that machine) and the binaries they name; every `download.*` writes onto that
+ * machine (the project, or its `~/.claude`), never onto the control box.
  */
-function isHostReachMethod(method: string): boolean {
+export function isHostReachMethod(method: string): boolean {
   return (
     method === 'cp.toHost' ||
     method === 'cp.fromHost' ||
     method.startsWith('tool.') ||
-    // Only the kind a cloud box supports: env/config/claude still fail at once
-    // as unsupported rather than waiting on a PC that would refuse them too.
-    method === 'download.workspace'
+    method === 'download.workspace' ||
+    method === 'download.env' ||
+    method === 'download.config' ||
+    method === 'download.claude'
+  );
+}
+
+/**
+ * Whether this relay hands a box's request to a PC over host-reach instead of
+ * running it itself. Only a control box brokers (a local hub IS the PC), only
+ * for a cloud box, only for {@link isHostReachMethod}, and only when the box's
+ * workspace is not on this disk (`agentbox hub expose` serves from its own).
+ */
+export function brokersToHostReach(input: {
+  controlPlane: boolean;
+  boxKind: string | undefined;
+  method: string;
+  workspaceHere: boolean;
+}): boolean {
+  return (
+    input.controlPlane &&
+    input.boxKind === 'cloud' &&
+    isHostReachMethod(input.method) &&
+    !input.workspaceHere
   );
 }
 
@@ -3422,6 +3720,7 @@ export function downloadUnreachableMessage(
   boxName: string,
   reason: HostReachUnreachable,
   originLabel?: string,
+  kind: DownloadKind = 'workspace',
 ): string {
   const who = originLabel
     ? `the computer it was created from (${originLabel})`
@@ -3432,13 +3731,31 @@ export function downloadUnreachableMessage(
       : reason === 'declined'
         ? `${who} could not take it (see below)`
         : `${who} is not connected to this hub`;
+  const why =
+    kind === 'claude'
+      ? [
+          "A Claude download adds the box's extensions to ~/.claude on the computer it was",
+          'created from, so only that computer takes it; nothing is written on this hub.',
+        ]
+      : [
+          'A download writes this box into the project it was created from, so only that',
+          'computer takes it: another computer with the same repo would have its own working',
+          'tree overwritten, and there is no cached copy to fall back to.',
+        ];
+  // The PC CLI's own `download env` / `download config` read a docker box only,
+  // so for those there is no command to offer: retrying is the way.
+  const there =
+    kind === 'workspace'
+      ? `agentbox download ${boxName}`
+      : kind === 'claude'
+        ? `agentbox download claude ${boxName}`
+        : undefined;
+  const start = 'Start AgentBox there (`agentbox relay start`) and retry';
   return [
     `download could not run: ${lead}.`,
     '',
-    'A download writes this box into the project it was created from, so only that',
-    'computer takes it: another computer with the same repo would have its own working',
-    'tree overwritten, and there is no cached copy to fall back to.',
-    `Start AgentBox there (\`agentbox relay start\`) and retry, or run it there: agentbox download ${boxName}`,
+    ...why,
+    there ? `${start}, or run it there: ${there}` : `${start}.`,
     '',
   ].join('\n');
 }
@@ -3848,4 +4165,134 @@ function mergeAgents(
 ): string[] | undefined {
   const out = [...new Set([...(stored ?? []), ...(incoming ?? [])])];
   return out.length > 0 ? out : undefined;
+}
+
+/**
+ * The custody writer the credential fan-out mirrors into. On a hub with users a
+ * default login lands in the first owner's slot: the host backup it was just
+ * accepted into is theirs too. A refresh from a box of anyone else is not
+ * mirrored at all, so it never lands in another person's slot; filing it under
+ * its own owner belongs with subscriptions by owner (multi-user phase 6). Named
+ * accounts are shared and mirror as before.
+ */
+export function fanoutCustody(
+  custody: CustodyStore | null,
+  slots: RelayServerOptions['custodySlots'],
+  ownerOfBox: (boxId: string) => Promise<string | undefined>,
+  log: (line: string) => void,
+): CredentialCustodyWriter | null {
+  if (!custody) return null;
+  if (!slots) return custody;
+  return {
+    put: async (path, data, sourceBoxId) => {
+      const firstOwner = await slots.firstOwner();
+      const scope = { userId: firstOwner, organizationId: DEFAULT_ORGANIZATION_ID };
+      const stored = custodyStoragePath(path, scope);
+      if (stored !== path && sourceBoxId) {
+        const owner = await ownerOfBox(sourceBoxId);
+        if (owner && owner !== firstOwner) {
+          log(
+            `credentials: not recording box ${sourceBoxId}'s login in custody (its owner is not the hub's first owner)`,
+          );
+          return null;
+        }
+      }
+      return custody.put(stored, data);
+    },
+  };
+}
+
+/**
+ * On a hub with users: whether an account belongs to a box's owner. A box with
+ * no owner (older than owners) and a row with no owner are the first owner's.
+ */
+function accountOwnershipCheck(
+  store: Store,
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+): (boxId: string, agent: string, account: string) => Promise<'owned' | 'foreign' | 'unknown'> {
+  return async (boxId, agent, account) => {
+    const firstOwner = await slots.firstOwner();
+    if (!firstOwner) return 'owned';
+    const owner = (await store.getBox(boxId, ALL_ORGANIZATIONS))?.ownerUserId ?? firstOwner;
+    const row = findAccount(await readAccounts(), agent, account);
+    if (!row) {
+      if (!isDefaultAccount(account)) return 'unknown';
+      return owner === firstOwner ? 'owned' : 'foreign';
+    }
+    return accountOwnedBy(row, owner, firstOwner) ? 'owned' : 'foreign';
+  };
+}
+
+/** The account each registered box runs `agent` on (`default` when it names none). */
+export async function registeredBoxAccounts(
+  store: Store,
+  agent: string,
+): Promise<Record<string, string>> {
+  return Object.fromEntries(
+    (await store.listBoxes(ALL_ORGANIZATIONS)).map((r) => [
+      r.boxId,
+      namedAccounts(r.accounts)?.[agent] ?? DEFAULT_ACCOUNT_ID,
+    ]),
+  );
+}
+
+/** The boxes whose registration runs `agent` on `account`. */
+export async function registeredBoxesOnAccount(
+  store: Store,
+  agent: string,
+  account: string,
+): Promise<string[]> {
+  return Object.entries(await registeredBoxAccounts(store, agent))
+    .filter(([, a]) => a === account)
+    .map(([id]) => id);
+}
+
+/**
+ * On a hub with users: the propagate flags that limit a login's targets to
+ * boxes whose owner owns the account (`--account-owner`, `--first-owner`, and
+ * each registration's owner as `--box-owner box=user`). The account's owner is
+ * read from its row; `default` and a row with no owner are the first owner's.
+ */
+export async function propagateOwnerArgs(
+  store: Store,
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+  account: string,
+  agent = 'claude',
+): Promise<string[]> {
+  const first = await slots.firstOwner();
+  if (!first) return [];
+  const row = isDefaultAccount(account)
+    ? undefined
+    : findAccount(await readAccounts(), agent, account);
+  const accountOwner = row?.ownerUserId ?? first;
+  const boxOwners = (await store.listBoxes(ALL_ORGANIZATIONS)).flatMap((r) =>
+    r.ownerUserId ? ['--box-owner', `${r.boxId}=${r.ownerUserId}`] : [],
+  );
+  return ['--first-owner', first, '--account-owner', accountOwner, ...boxOwners];
+}
+
+/**
+ * On a hub with users: a named account's custody copy
+ * (`agents/<agent>/accounts/<machine>/<id>/...`) is its owner's. An operator
+ * (the shared admin token) passes; a device reads and writes only its own
+ * person's account copies under this hub's machine id. A copy under another
+ * machine id is a PC's account of that name: nothing says whose, so only an
+ * operator touches it on this wire (admins use `/api/v1/custody`).
+ */
+export function namedAccountCustodyProblem(
+  slots: NonNullable<RelayServerOptions['custodySlots']>,
+): (path: string, slot: CustodySlotScope) => Promise<string | null> {
+  return async (path, slot) => {
+    if (slot.operator) return null;
+    const s = path.split('/');
+    if (s[0] !== 'agents' || s[2] !== 'accounts' || !s[1] || !s[3] || !s[4]) return null;
+    if (s[3] !== tryGetMachineId()) {
+      return `${s[1]} account copies of another machine need the admin token`;
+    }
+    const first = await slots.firstOwner();
+    const row = findAccount(await readAccounts(), s[1], s[4]);
+    return row && accountOwnedBy(row, slot.userId, first)
+      ? null
+      : `${s[1]}/${s[4]} is another person's account`;
+  };
 }

@@ -33,7 +33,7 @@ export const piCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
     attachDescription:
       'Attach to a Pi tmux session in a box, starting one if none is running (auto-unpause/start; never re-syncs config — use `pi start` for that)',
     startDescription:
-      'Start a Pi tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.',
+      'Start a Pi tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.',
     loginDescription:
       "Sign in to Pi for use in sandboxes. Pi has no non-interactive login: this launches Pi's own TUI in a throwaway container against the shared pi-config volume, where you run `/login`, pick a provider, then `/exit`. The captured auth.json is reused by every later box.",
     loginArgsHelp: 'extra args forwarded to `pi`; place after `--`',

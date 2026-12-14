@@ -1,7 +1,8 @@
 'use client';
 
-// Devices page — the PCs enrolled on this hub with `agentbox hub login`, and the
-// enrollment codes waiting for the owner. Calls the devices contract through the
+// Devices page — the PCs enrolled on this hub with `agentbox hub login`, whose
+// they are, and the enrollment codes waiting. Everyone approves their own
+// computers; owners rename and revoke any. Calls the devices contract through the
 // typed RPC client (lib/orpc-client.ts): approve or deny a code (the approve dialog opens filled in when the page is
 // opened from the `hub login` link), rename or revoke a device.
 //
@@ -27,7 +28,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { useDenied, useIdentity } from '@/app/(iam)/components/identity';
 import { deviceLabelInput, deviceUserCodeInput, parseForm } from '@agentbox/hub-api/forms';
 import { hubRpc } from '@/lib/orpc-client';
 import type { Device, PendingCode as Pending } from '@agentbox/hub-api';
@@ -49,23 +50,27 @@ export default function DevicesPage() {
   const [approving, setApproving] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<Device | null>(null);
   const [origin, setOrigin] = useState('');
+  const identity = useIdentity();
+  // Every device: owners. Their own: everyone (a hub without users acts as its owner).
   const denied = useDenied('manageDevices');
-  // Who waits for a code is an admin's to see.
-  const pendingDenied = useDenied('readPendingDevices');
+  const roleEnrollDenied = useDenied('enrollDevices');
+  // A device never asks for the second factor, so one is owed before enrolling.
+  const enrollDenied = identity?.setupRequired
+    ? 'Needs two-step sign-in set up first'
+    : roleEnrollDenied;
+  const me = identity?.user.id ?? null;
+  const mayTouch = (d: Device): boolean => !denied || (me !== null && d.userId === me);
 
   const load = useCallback(async () => {
     try {
-      const [d, p] = await Promise.all([
-        hubRpc.devices.list(),
-        pendingDenied ? { pending: [] } : hubRpc.devices.pending(),
-      ]);
+      const [d, p] = await Promise.all([hubRpc.devices.list(), hubRpc.devices.pending()]);
       setDevices(d.devices);
       setPending(p.pending);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [pendingDenied]);
+  }, []);
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get('code');
@@ -97,6 +102,9 @@ export default function DevicesPage() {
     act(`${verb}:${userCode}`, () =>
       hubRpc.devices[verb]({ userCode: parseForm(deviceUserCodeInput, userCode) }),
     );
+
+  const confirmOwner = (d: Device) =>
+    void act(`confirm:${d.id}`, () => hubRpc.devices.confirmOwner({ id: d.id }));
 
   const revoke = (d: Device) => {
     if (!window.confirm(`Revoke ${d.label}? Its next request to this hub will be refused.`)) return;
@@ -146,13 +154,17 @@ export default function DevicesPage() {
             <div className="mt-4 font-mono text-xs text-red-400">{actionError}</div>
           ) : null}
 
-          <DeniedNote permission="manageDevices" className="mt-4" />
-          {denied ? null : (
+          {enrollDenied ? (
+            <div className="mt-4 text-[12px] text-muted-foreground">
+              Approving a computer: {enrollDenied}
+            </div>
+          ) : (
             <>
               <SectionLabel>Approve a computer</SectionLabel>
               <Card className="flex items-center gap-4 p-4 px-5 max-sm:flex-wrap">
                 <div className="min-w-0 flex-1 text-[13px] text-muted-foreground">
-                  Enter the code `agentbox hub login` printed on the computer you want to add.
+                  Enter the code `agentbox hub login` printed on the computer you want to add. It
+                  will be yours, and act with your role.
                 </div>
                 <Button
                   size="sm"
@@ -167,61 +179,58 @@ export default function DevicesPage() {
               </Card>
             </>
           )}
-          {pendingDenied ? null : (
-            <>
-              <SectionLabel
-                right={
-                  pending.length > 0 && !denied ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy !== null}
-                      onClick={() => void act('clear', () => hubRpc.devices.clearPending())}
-                    >
-                      Deny all
-                    </Button>
-                  ) : null
-                }
-              >
-                Waiting
-              </SectionLabel>
-              {pending.length === 0 ? (
-                <EmptyBox>
-                  <div>No device is waiting.</div>
-                  <div className="mt-1.5 font-mono text-xs text-muted-foreground">
-                    Run `agentbox hub login {origin}` on the computer you want to add.
-                  </div>
-                </EmptyBox>
-              ) : (
-                <Card className="divide-y divide-border/60 overflow-hidden">
-                  {pending.map((p) => (
-                    <div
-                      key={p.userCode}
-                      className="flex items-center gap-4 p-4 px-5 max-sm:flex-wrap"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <PendingDetails p={p} />
-                      </div>
-                      {denied ? null : (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy !== null}
-                          onClick={() => void decide(p.userCode, 'deny')}
-                        >
-                          Deny
-                        </Button>
-                      )}
+          <>
+            <SectionLabel
+              right={
+                pending.length > 0 && !denied ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy !== null}
+                    onClick={() => void act('clear', () => hubRpc.devices.clearPending())}
+                  >
+                    Deny all
+                  </Button>
+                ) : null
+              }
+            >
+              Waiting
+            </SectionLabel>
+            {pending.length === 0 ? (
+              <EmptyBox>
+                <div>No device is waiting.</div>
+                <div className="mt-1.5 font-mono text-xs text-muted-foreground">
+                  Run `agentbox hub login {origin}` on the computer you want to add.
+                </div>
+              </EmptyBox>
+            ) : (
+              <Card className="divide-y divide-border/60 overflow-hidden">
+                {pending.map((p) => (
+                  <div
+                    key={p.userCode || `${p.deviceId}:${p.createdAt}`}
+                    className="flex items-center gap-4 p-4 px-5 max-sm:flex-wrap"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <PendingDetails p={p} />
                     </div>
-                  ))}
-                </Card>
-              )}
-              <div className="mt-2 text-[12px] text-muted-foreground">
-                Codes are not shown here on purpose: approve only one you can read on your own
-                screen.
-              </div>
-            </>
-          )}
+                    {enrollDenied || !p.userCode ? null : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy !== null}
+                        onClick={() => void decide(p.userCode, 'deny')}
+                      >
+                        Deny
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </Card>
+            )}
+            <div className="mt-2 text-[12px] text-muted-foreground">
+              Codes are not shown here on purpose: approve only one you can read on your own screen.
+            </div>
+          </>
 
           <SectionLabel
             right={
@@ -240,32 +249,32 @@ export default function DevicesPage() {
             <DeviceList
               devices={active}
               busy={busy}
-              {...(denied
-                ? {}
-                : {
-                    onRename: (d: Device) => {
-                      setActionError(null);
-                      setRenaming(d);
-                    },
-                    onRevoke: revoke,
-                  })}
+              me={me}
+              mayTouch={mayTouch}
+              onRename={(d: Device) => {
+                setActionError(null);
+                setRenaming(d);
+              }}
+              onRevoke={revoke}
+              {...(denied ? {} : { onConfirmOwner: confirmOwner })}
             />
           )}
 
           {revoked.length > 0 ? (
             <>
               <SectionLabel>Revoked</SectionLabel>
-              <DeviceList devices={revoked} busy={busy} />
+              <DeviceList devices={revoked} busy={busy} me={me} mayTouch={() => false} />
             </>
           ) : null}
         </>
       )}
       {/* Opened only once the waiting codes are loaded, so a `?code=` link never
           flashes "no waiting code matches" for a valid code. */}
-      {approving !== null && devices && !denied ? (
+      {approving !== null && devices && !enrollDenied ? (
         <ApproveDialog
           initial={approving}
           pending={pending}
+          seesCodes={!denied}
           busy={busy !== null}
           error={actionError}
           onClose={() => {
@@ -298,6 +307,7 @@ export default function DevicesPage() {
 function ApproveDialog({
   initial,
   pending,
+  seesCodes,
   busy,
   error,
   onClose,
@@ -305,13 +315,17 @@ function ApproveDialog({
 }: {
   initial: string;
   pending: Pending[];
+  /** An owner sees every waiting code; anyone else approves by the code alone. */
+  seesCodes: boolean;
   busy: boolean;
   error: string | null;
   onClose: () => void;
   onApprove: (userCode: string) => Promise<void>;
 }) {
   const [typed, setTyped] = useState(initial);
-  const match = pending.find((p) => p.userCode === normalizeCode(typed));
+  const code = normalizeCode(typed);
+  const match = pending.find((p) => p.userCode === code);
+  const complete = code.length === 9;
   return (
     <Dialog onClose={busy ? () => {} : onClose}>
       <DialogHeader>
@@ -327,6 +341,7 @@ function ApproveDialog({
         onSubmit={(ev) => {
           ev.preventDefault();
           if (match) void onApprove(match.userCode);
+          else if (!seesCodes && complete) void onApprove(code);
         }}
       >
         <DialogBody className="flex flex-col gap-3">
@@ -347,7 +362,11 @@ function ApproveDialog({
             <div className="rounded-lg border border-border bg-background p-3 text-[13px]">
               <PendingDetails p={match} />
             </div>
-          ) : normalizeCode(typed).length === 9 ? (
+          ) : complete && !seesCodes ? (
+            <div className="text-[12px] text-muted-foreground">
+              The computer becomes yours. Approve only a code you can read on your own screen.
+            </div>
+          ) : complete ? (
             <div className="text-[12px] text-red-400">
               No waiting code matches. It may have expired; run `hub login` again.
             </div>
@@ -362,7 +381,7 @@ function ApproveDialog({
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={busy || !match}>
+          <Button type="submit" size="sm" disabled={busy || !(match || (!seesCodes && complete))}>
             <Icons.check /> {busy ? 'Approving…' : 'Approve'}
           </Button>
         </DialogFooter>
@@ -452,13 +471,19 @@ function PendingDetails({ p }: { p: Pending }) {
 function DeviceList({
   devices,
   busy,
+  me,
+  mayTouch,
   onRename,
   onRevoke,
+  onConfirmOwner,
 }: {
   devices: Device[];
   busy: string | null;
+  me: string | null;
+  mayTouch: (d: Device) => boolean;
   onRename?: (d: Device) => void;
   onRevoke?: (d: Device) => void;
+  onConfirmOwner?: (d: Device) => void;
 }) {
   return (
     <Card className="divide-y divide-border/60 overflow-hidden">
@@ -470,6 +495,19 @@ function DeviceList({
             <div className="truncate font-mono text-[11px] text-[var(--faint)]" title={d.id}>
               {d.id}
             </div>
+          </div>
+          <div className="w-40 min-w-0 text-[12px] text-muted-foreground max-sm:w-auto">
+            <div className="truncate" title={d.userId ?? undefined}>
+              {ownerLabel(d, me)}
+            </div>
+            {d.ownerUnconfirmed && !d.revokedAt ? (
+              <Badge
+                className="mt-0.5 px-1.5 py-0 text-[10px] normal-case"
+                title="Assigned to the first owner when this hub was upgraded. Confirm it, or revoke the device so its person enrolls it again."
+              >
+                check owner
+              </Badge>
+            ) : null}
           </div>
           <div className="w-32 text-right text-[12px] text-muted-foreground">
             {d.revokedAt ? (
@@ -484,12 +522,22 @@ function DeviceList({
               'never used'
             )}
           </div>
-          {onRename ? (
+          {onConfirmOwner && d.ownerUnconfirmed && !d.revokedAt ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => onConfirmOwner(d)}
+            >
+              <Icons.check /> Confirm
+            </Button>
+          ) : null}
+          {onRename && mayTouch(d) ? (
             <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => onRename(d)}>
               <Icons.pencil /> Rename
             </Button>
           ) : null}
-          {onRevoke ? (
+          {onRevoke && mayTouch(d) ? (
             <Button
               size="sm"
               variant="destructive"
@@ -503,4 +551,11 @@ function DeviceList({
       ))}
     </Card>
   );
+}
+
+/** Whose device it is: "you", the owner's name, or why there is none. */
+function ownerLabel(d: Device, me: string | null): string {
+  if (!d.userId) return 'no owner';
+  if (d.userId === me) return 'you';
+  return d.user?.name ?? 'removed user';
 }

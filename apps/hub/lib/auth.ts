@@ -8,13 +8,16 @@
  * upgrade in place.
  *
  * Plugins: organization (with teams), two-factor (TOTP + backup codes) and
- * passkey. There is no sign-up, no email and no magic link.
+ * passkey. There is no sign-up and no email. The one link sign-in is the
+ * owner-minted, off-by-default `/sign-in-link` (lib/sign-in-links.ts), not
+ * better-auth's self-service magic link.
  *
  * NOTE: intentionally NO `import 'server-only'`. This module is imported by
  * `server.ts` and `scripts/auth-migrate.ts` under plain node/tsx (where the
  * Next-aliased `server-only` module does not resolve). Keep it out of the client
  * bundle by discipline: client code imports `auth.client.ts`, never this file.
  */
+import { eq } from 'drizzle-orm';
 import { betterAuth } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { nextCookies } from 'better-auth/next-js';
@@ -23,6 +26,7 @@ import { passkey } from '@better-auth/passkey';
 import { hubAccessControl, hubRoles } from './auth-access';
 import { assertMaySignIn, hubAuthGuards } from './auth-guards';
 import { hubScopePlugin } from './auth-scope';
+import { hubSignInLinkPlugin } from './sign-in-links';
 import { cookieSecure, hubProfile, passkeyOrigin } from './auth-config';
 import { ensureDefaultTenant, resolveMembership } from './auth-tenant';
 import { type AuthDb, getAuthDb } from './db/index';
@@ -163,7 +167,8 @@ function authOptions(authDb: AuthDb) {
       // TOTP and backup codes. The emailed-OTP factor needs a mail sender the hub
       // does not have. The plugin's own after-hook turns a password sign-in of an
       // enrolled user into a challenge; that is the only password path the hub has
-      // (no magic link, social, username or email verification).
+      // (no magic link, social, username or email verification). The owner-minted
+      // sign-in link starts the same challenge itself (lib/sign-in-links.ts).
       twoFactor({
         issuer: AUTH_APP_NAME,
         twoFactorCookieMaxAge: TWO_FACTOR_CHALLENGE_MAX_AGE_SECONDS,
@@ -182,6 +187,8 @@ function authOptions(authDb: AuthDb) {
       }),
       hubAuthGuards(authDb),
       hubScopePlugin(authDb),
+      // One-time links the owner mints on the hub's host (`hub.signInLinks`, off by default).
+      hubSignInLinkPlugin(authDb),
       nextCookies(),
     ],
   };
@@ -222,7 +229,10 @@ async function seedEnvAdmin(auth: HubAuth): Promise<string | null> {
   // this never rotates an existing admin's password — changing the env var on a
   // running hub does nothing, by design.
   const existing = await ctx.internalAdapter.findUserByEmail(normalized);
-  if (existing?.user) return existing.user.id;
+  if (existing?.user) {
+    await resetEnvAdminPassword(existing.user.id, password, ctx);
+    return existing.user.id;
+  }
 
   const hash = await ctx.password.hash(password);
   const user = await ctx.internalAdapter.createUser(
@@ -241,6 +251,30 @@ async function seedEnvAdmin(auth: HubAuth): Promise<string | null> {
     password: hash,
   });
   return user.id;
+}
+
+/**
+ * `agentbox hub update --rotate-keys --rotate-admin-password` writes a new
+ * `AGENTBOX_HUB_ADMIN_PASSWORD` with `AGENTBOX_HUB_ADMIN_PASSWORD_RESET` (a
+ * value per rotation): the env admin's stored password becomes the env one,
+ * once per value, and their sessions end. Without the flag the env password
+ * never touches an existing account, as before.
+ */
+async function resetEnvAdminPassword(
+  userId: string,
+  password: string,
+  ctx: Awaited<HubAuth['$context']>,
+): Promise<void> {
+  const reset = process.env.AGENTBOX_HUB_ADMIN_PASSWORD_RESET?.trim();
+  if (!reset) return;
+  const authDb = await getAuthDb();
+  const key = `admin-password-reset:${reset}`;
+  const { db, meta, t } = authDb;
+  const done = await db.select({ key: meta.key }).from(meta).where(eq(meta.key, key)).limit(1);
+  if (done.length > 0) return;
+  await ctx.internalAdapter.updatePassword(userId, await ctx.password.hash(password));
+  await db.delete(t.session).where(eq(t.session.userId, userId));
+  await db.insert(meta).values({ key, value: new Date().toISOString() }).onConflictDoNothing();
 }
 
 /**

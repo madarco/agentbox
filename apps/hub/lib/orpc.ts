@@ -18,6 +18,12 @@ export interface HubRpcContext {
   teamId: string | null;
   /** The caller's role in that organization (`lib/request-scope.ts` for non-users). */
   role: MemberRole;
+  /**
+   * The signed-in person, or the person the calling device belongs to. Null for
+   * the API key, the hub token, a hub without users and a device with no user.
+   * Stamped by the gate; never read from a client header.
+   */
+  userId: string | null;
   /** `{ organizationId, teamId }`, for the stores that take a `TenantScope`. */
   tenant: TenantScope;
   /** The request also presented this hub's admin token (`X-Agentbox-Admin-Token`). */
@@ -42,12 +48,13 @@ export interface HubRpcContext {
 }
 
 export function contextFromRequest(req: Request): HubRpcContext {
-  const { actor, organizationId, teamId, role } = requireOrg(req);
+  const { actor, organizationId, teamId, role, userId } = requireOrg(req);
   return {
     actor,
     organizationId,
     teamId,
     role,
+    userId,
     tenant: { organizationId, teamId },
     adminToken: adminTokenPresented(req),
     headers: req.headers,

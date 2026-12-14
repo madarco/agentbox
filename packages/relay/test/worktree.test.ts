@@ -13,6 +13,7 @@ import {
   resolveGitTarget,
   resolveProjectWorktree,
   resolveWorktree,
+  toBoxWorkspacePath,
 } from '../src/worktree.js';
 import { hashRpcParams } from '../src/host-initiated.js';
 
@@ -230,5 +231,37 @@ describe('leaseTokenResult with no origin for the repo', () => {
     const r = await leaseTokenResult(leaser, reg, undefined);
     expect(r.exitCode).toBe(64);
     expect(r.stderr).toContain('has no registered origin URL');
+  });
+});
+
+describe('a vz-macos box path', () => {
+  const reg = {
+    boxId: 'b1',
+    token: 't',
+    name: 'b1',
+    registeredAt: '',
+    worktrees: [tree(), tree({ containerPath: '/workspace/web', hostMainRepo: '/repo/web' })],
+  };
+
+  it('maps the link target of /workspace back to /workspace', () => {
+    expect(toBoxWorkspacePath('/System/Volumes/Data/workspace')).toBe('/workspace');
+    expect(toBoxWorkspacePath('/System/Volumes/Data/workspace/web/src')).toBe('/workspace/web/src');
+    expect(toBoxWorkspacePath('/System/Volumes/Data/workspaces')).toBe(
+      '/System/Volumes/Data/workspaces',
+    );
+    expect(toBoxWorkspacePath('/tmp/x')).toBe('/tmp/x');
+  });
+
+  it('resolves a push from the resolved path to the registered repo', () => {
+    const root = resolveGitTarget(reg, {
+      path: '/System/Volumes/Data/workspace',
+      toplevel: '/System/Volumes/Data/workspace',
+    });
+    expect(root.ok && root.worktree.containerPath).toBe('/workspace');
+    const web = resolveGitTarget(reg, {
+      path: '/System/Volumes/Data/workspace/web/src',
+      toplevel: '/System/Volumes/Data/workspace/web',
+    });
+    expect(web.ok && web.worktree.containerPath).toBe('/workspace/web');
   });
 });

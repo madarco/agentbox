@@ -2,7 +2,12 @@
    page or the CLI reads. `route()` returns { json } / { text } / { status }, or
    nothing when no fixture matches (scripts/fixture-hub.mjs logs those).
    Writes (POST/PATCH/DELETE) answer ok without changing anything, so a click
-   in a screenshot session never fails loudly. */
+   in a screenshot session never fails loudly.
+
+   Two hubs answer from the same data: a hub without users (the localhost
+   profile, the default) and a hub with users (`team`: a deployed hub, signed
+   in as Maya). Owners, people, teams and invitations show only on the second;
+   the first answers the people routes 404, as a localhost hub does. */
 import { NOW } from "./acme.mjs";
 import { dataFor } from "./scenarios.mjs";
 /* The usage stats run packages/usage-view's aggregation from its dist. Loaded
@@ -25,10 +30,14 @@ const usageOf = (d) => {
 const needUsage = (fn) => (m, q, d) => (usageOf(d) ? fn(m, q, d, usageOf(d)) : { __status: 503, __message: usageViewError });
 const allUsageRows = (d) => (usageOf(d) ? usageOf(d).tokenRows() : d.usageRows);
 
+/* Routes only a hub with users has: a localhost hub answers them 404. */
+const TEAM_ONLY = /^\/api\/v1\/(organization|organizations|members|teams|invitations|me|users)(\/|$)/;
+const NO_USERS = { __status: 404, __message: "This hub has no user accounts: it is a local hub." };
+
 const GET = [
   [/^\/api\/v1\/health$/, (_, q, d) => ({ ok: true, apiVersion: "v1", version: d.system.hub.version, profile: d.system.hub.profile })],
-  [/^\/api\/v1\/boxes$/, (_, q, d) => ({ boxes: d.boxes })],
-  [/^\/api\/v1\/boxes\/([^/]+)$/, ([id], q, d) => box(d, id)],
+  [/^\/api\/v1\/boxes$/, (_, q, d, t) => ({ boxes: ownerViews(d, d.boxes, t) })],
+  [/^\/api\/v1\/boxes\/([^/]+)$/, ([id], q, d, t) => withBox(d, id, (b) => ownerViews(d, [b], t)[0])],
   [/^\/api\/v1\/boxes\/([^/]+)\/git$/, ([id], q, d) => withBox(d, id, d.boxGit)],
   [/^\/api\/v1\/boxes\/([^/]+)\/services$/, ([id], q, d) => withBox(d, id, d.boxServices)],
   [/^\/api\/v1\/boxes\/([^/]+)\/skills$/, ([id], q, d) => withBox(d, id, d.boxSkills)],
@@ -36,10 +45,15 @@ const GET = [
   [/^\/api\/v1\/projects$/, (_, q, d) => ({ projects: d.hubState.projects })],
   [/^\/api\/v1\/projects\/([^/]+)\/seed$/, ([id], q, d) => ({ custodyAvailable: true, seed: d.seeds[decodeURIComponent(id)] ?? null })],
   [/^\/api\/v1\/projects\/([^/]+)\/bots$/, ([id], q, d) => ({ bots: d.bots[decodeURIComponent(id)] ?? [] })],
+  /* The create-box base-branch picker: main, and the branches of the project's boxes. */
+  [/^\/api\/v1\/projects\/([^/]+)\/branches$/, ([id], q, d) => ({
+    current: "main",
+    branches: ["main", ...new Set(d.boxes.filter((b) => b.projectId === decodeURIComponent(id) && b.branch).map((b) => b.branch))],
+  })],
   [/^\/api\/v1\/workspaces$/, (_, q, d) => ({ workspaces: d.workspaces })],
   [/^\/api\/v1\/approvals$/, (_, q, d) => ({ approvals: d.approvals })],
   [/^\/api\/v1\/providers$/, (_, q, d) => ({ providers: d.providers })],
-  [/^\/api\/v1\/accounts$/, (_, q, d) => d.accounts],
+  [/^\/api\/v1\/accounts$/, (_, q, d, t) => ({ ...d.accounts, accounts: d.accounts.accounts.map(({ owner, ...a }) => (t ? { ...a, owner } : a)) })],
   [/^\/api\/v1\/accounts\/policy$/, () => ({ onLimit: "ask" })],
   [/^\/api\/v1\/agents$/, () => ({
     agents: [
@@ -66,9 +80,204 @@ const GET = [
   [/^\/api\/v1\/activity$/, needUsage((_, q, d, u) => u.activity(q))],
   [/^\/api\/v1\/skill-skips$/, (_, q, d) => ({ skipped: d.skillSkips })],
   [/^\/api\/v1\/accounts\/default$/, (_, q, d) => ({ defaults: Object.fromEntries(d.accounts.accounts.filter((a) => a.default?.global).map((a) => [a.agent, { account: a.id, source: "global", global: a.id }])) })],
-  [/^\/api\/v1\/devices$/, (_, q, d) => d.devices],
+  [/^\/api\/v1\/devices$/, (_, q, d, t) => devicesOf(d, t)],
   [/^\/api\/v1\/devices\/pending$/, (_, q, d) => d.pendingDevices],
+  [/^\/api\/v1\/settings\/box-instructions$/, (_, q, d, t) => ({ text: BOX_INSTRUCTIONS, scope: t ? "user" : "hub", maxBytes: 16384 })],
+  [/^\/api\/v1\/settings\/git-access$/, (_, q, d, t) => (t ? { mode: "gh", host: "github.com", login: "acme-bot", tokenPresent: true } : { mode: "local", host: "github.com", login: "maya-acme" })],
+  [/^\/api\/v1\/settings\/git-identity$/, () => ({ identity: { name: "Acme Agents", email: "agents@example.com" } })],
+  [/^\/api\/v1\/settings\/git-accounts$/, () => ({ available: true, accounts: [] })],
+  [/^\/api\/v1\/tasks$/, (_, q, d) => ({ tasks: tasksOf(d).filter((t) => ["workspaceId", "boxId", "managerId", "assigneeUserId", "status"].every((k) => !q.get(k) || t[k] === q.get(k))) })],
+  [/^\/api\/v1\/history\/sessions$/, (_, q, d, t) => ({ sessions: historyOf(d, t).filter((s) => !q.get("user") || s.user?.id === q.get("user")).slice(0, Number(q.get("limit") || 50)) })],
+  /* ---- a hub with users ---- */
+  [/^\/api\/v1\/organization$/, (_, q, d) => ({ organization: organization(d) })],
+  [/^\/api\/v1\/organizations$/, (_, q, d) => ({ organizations: [organization(d)] })],
+  [/^\/api\/v1\/members$/, (_, q, d) => ({ members: members(d), assignableRoles: ["owner", "admin", "member"], removals: [] })],
+  [/^\/api\/v1\/teams$/, (_, q, d) => ({ teams: teams(d) })],
+  [/^\/api\/v1\/invitations$/, (_, q, d) => ({ invitations: invitations(d).filter((i) => (q.get("status") ?? "pending") === "all" || i.status === (q.get("status") ?? "pending")) })],
+  [/^\/api\/v1\/me$/, (_, q, d) => me(d)],
+  [/^\/api\/v1\/me\/security$/, () => ({ twoFactorEnabled: true, backupCodes: { state: "counted", remaining: 8 }, passkeys: [], passkeysAvailable: false, organizationRequiresTwoFactor: false, setupRequired: false })],
+  [/^\/api\/v1\/me\/github$/, (_, q, d) => ({ configured: true, linked: true, login: d.ME.github, githubId: 4_100_217 })],
+  [/^\/api\/v1\/me\/git-identity$/, (_, q, d) => ({ identity: { name: d.ME.name, email: d.ME.email }, effective: { name: d.ME.name, email: d.ME.email, source: "profile" } })],
+  [/^\/api\/v1\/users\/([^/]+)\/profile$/, ([id], q, d) => profile(d, decodeURIComponent(id))],
 ];
+
+const BOX_INSTRUCTIONS = "Run `pnpm test` before every push. Open pull requests as drafts; a person marks them ready.";
+
+/* ---- people (a hub with users) ---- */
+const iso = (m) => new Date(NOW - m * 60_000).toISOString();
+const ref = (p) => ({ id: p.id, name: p.name });
+const byId = (d, id) => d.PEOPLE.find((p) => p.id === id);
+const teamName = (d, id) => d.TEAMS.find((t) => t.id === id)?.name ?? null;
+
+/* A box row as the hub answers it: the raw owner ids become the people, and
+   on a hub with users the caller's `access` (Maya is an owner: she may do
+   anything, and attach to her own boxes and to unowned ones). */
+function ownerViews(d, rows, team) {
+  return rows.map(({ ownerUserId, createdByUserId, ...r }) => {
+    if (!team) return r;
+    const owner = ownerUserId && byId(d, ownerUserId);
+    const createdBy = createdByUserId && byId(d, createdByUserId);
+    const access = { attach: !owner || owner.id === d.ME.id, reassign: true, manage: true, push: true, destroy: true };
+    return { ...r, ...(owner ? { owner: ref(owner) } : {}), ...(createdBy ? { createdBy: ref(createdBy) } : {}), access };
+  });
+}
+
+function devicesOf(d, team) {
+  const { owners, ...rest } = d.devices;
+  return {
+    ...rest,
+    devices: rest.devices.map((x) => {
+      const p = team && owners[x.id] && d.personOf(owners[x.id]);
+      return p ? { ...x, userId: p.id, user: ref(p) } : x;
+    }),
+  };
+}
+
+const organization = (d) => ({ id: d.ORG.id, name: d.ORG.name, slug: d.ORG.slug, requireTwoFactor: false, role: d.ME.role, active: true });
+
+const members = (d) =>
+  d.PEOPLE.map((p) => ({
+    id: `member_${d.ORG.id}_${p.id}`,
+    userId: p.id,
+    name: p.name,
+    email: p.email,
+    role: p.role,
+    createdAt: iso(p.joined),
+    teams: p.teams.map((id) => ({ id, name: teamName(d, id) })),
+    hasSecondFactor: p.secondFactor,
+    isSelf: p.id === d.ME.id,
+    canManage: p.id !== d.ME.id,
+  }));
+
+const teams = (d) =>
+  d.TEAMS.map((t) => ({
+    id: t.id,
+    name: t.name,
+    createdAt: iso(t.age),
+    isDefault: t.isDefault,
+    members: d.PEOPLE.filter((p) => p.teams.includes(t.id)).map((p) => ({ userId: p.id, name: p.name, email: p.email })),
+  }));
+
+const invitations = (d) =>
+  d.INVITATIONS.map((i) => ({
+    id: i.id,
+    email: i.email,
+    role: i.role,
+    status: i.status,
+    teamId: i.teamId,
+    teamName: teamName(d, i.teamId),
+    inviterName: d.personOf(i.inviter).name,
+    createdAt: iso(i.created),
+    expiresAt: iso(i.created - i.days * 24 * 60),
+    canManage: true,
+  }));
+
+const me = (d) => ({
+  user: { id: d.ME.id, name: d.ME.name, email: d.ME.email, image: null, createdAt: iso(d.ME.joined) },
+  organization: { id: d.ORG.id, name: d.ORG.name },
+  role: d.ME.role,
+  teamIds: d.ME.teams,
+  teamId: d.ME.teams[0],
+  twoFactorEnabled: true,
+  setupRequired: false,
+});
+
+function profile(d, id) {
+  const p = byId(d, id);
+  if (!p) return { __status: 404 };
+  return {
+    user: { id: p.id, name: p.name, email: p.email, image: null },
+    role: p.role,
+    memberSince: iso(p.joined),
+    gitIdentity: { name: p.name, email: p.email, source: "profile" },
+    github: { configured: true, linked: Boolean(p.github), ...(p.github ? { login: p.github } : {}) },
+  };
+}
+
+/* The workspace tasks the boxes work on, each on its box owner's list. */
+function tasksOf(d) {
+  const list = [];
+  let order = 0;
+  for (const b of d.boxes) {
+    if (!b.tasks?.current) continue;
+    const p = b.ownerUserId && byId(d, b.ownerUserId);
+    list.push({
+      id: b.tasks.current.id,
+      workspaceId: d.projects.find((x) => x.id === b.projectId)?.workspaceId ?? "fx-commerce",
+      projectId: b.projectId,
+      title: b.tasks.current.title,
+      status: b[`${b.agent}Activity`] === "waiting" ? "blocked" : "in_progress",
+      order: order++,
+      boxId: b.id,
+      ...(b.managerId ? { managerId: b.managerId } : {}),
+      createdBy: "manager",
+      ...(p ? { assigneeUserId: p.id, assignee: ref(p), authorUserId: d.ME.id, author: ref(d.ME) } : {}),
+      createdAt: new Date(b.createdAt).toISOString(),
+      updatedAt: new Date(b.lastActivity).toISOString(),
+    });
+  }
+  return list;
+}
+
+/* Recorded sessions (GET /history/sessions), newest first; on a hub with users
+   each names the person it ran for: the subscription's owner. */
+function historyOf(d, team) {
+  const ownerOf = (account) => d.accounts.accounts.find((a) => `${a.agent}/${a.id}` === account)?.owner;
+  return d.sessions
+    .map((s) => {
+      const rows = d.usageRows.filter((r) => r.session === s.session);
+      const at = rows.map((r) => r.at);
+      const box = s.boxId && d.boxes.find((b) => b.id === s.boxId);
+      const user = team && ownerOf(s.account);
+      return {
+        id: s.session,
+        key: s.session,
+        agent: s.agent,
+        boxId: s.boxId ?? null,
+        boxName: s.box ?? null,
+        provider: box?.provider ?? (s.box ? "docker" : null),
+        hostId: rows[0]?.host ?? null,
+        projectRepoUrl: `git@github.com:${s.project}.git`,
+        account: s.account,
+        ...(user ? { user } : {}),
+        parentSessionId: null,
+        title: s.title,
+        firstTs: at.length ? new Date(Math.min(...at) - 3_600_000).toISOString() : null,
+        lastTs: at.length ? new Date(Math.max(...at)).toISOString() : null,
+        turns: rows.reduce((n, r) => n + r.messages, 0),
+        inputTokens: rows.reduce((n, r) => n + r.inputTokens, 0),
+        outputTokens: rows.reduce((n, r) => n + r.outputTokens, 0),
+        createdAt: at.length ? new Date(Math.min(...at) - 3_600_000).toISOString() : iso(60),
+        updatedAt: at.length ? new Date(Math.max(...at)).toISOString() : iso(60),
+      };
+    })
+    .sort((a, b) => (b.lastTs ?? "").localeCompare(a.lastTs ?? ""));
+}
+
+/* POSTs that answer more than ok: the invitation link a signed-out person opens, and a new invitation. */
+function post(d, path, body) {
+  let b = {};
+  try {
+    b = JSON.parse(body || "{}");
+  } catch {}
+  if (path === "/api/v1/invitations/lookup") {
+    const i = d.INVITATIONS[0];
+    if (b.token !== d.INVITE_TOKEN) return { status: 404, json: { error: { code: "not_found", message: "This invitation is not valid: it was revoked, used or has expired." } } };
+    return { json: { invitation: { email: i.email, role: i.role, organizationName: d.ORG.name, teamName: teamName(d, i.teamId), inviterName: d.personOf(i.inviter).name, expiresAt: iso(i.created - i.days * 24 * 60), accountExists: false } } };
+  }
+  /* `agentbox hub login` on build-server: its code is the one the Devices page shows waiting. */
+  if (path === "/api/v1/devices/code") {
+    const code = d.pendingDevices.pending[0];
+    return { status: 201, json: { deviceCode: "fx-device-code-build-server", userCode: code.userCode, verificationPath: `/settings/devices?code=${code.userCode}`, expiresIn: 900, interval: 5 } };
+  }
+  if (path === "/api/v1/devices/token") return { status: 400, json: { error: { code: "authorization_pending", message: "Waiting for approval." } } };
+  if (path === "/api/v1/invitations") {
+    const email = typeof b.email === "string" && b.email ? b.email : "new.hire@example.com";
+    const invitation = { id: "fx-new-invitation", email, role: b.role ?? "member", status: "pending", teamId: b.teamId ?? null, teamName: b.teamId ? teamName(d, b.teamId) : null, inviterName: d.ME.name, createdAt: iso(0), expiresAt: iso(-(b.expiresInDays ?? 7) * 24 * 60), canManage: true };
+    return { status: 201, json: { invitation, path: "/invite/fx-new-invitation-7r2k9w4m" } };
+  }
+  return null;
+}
 
 function box(d, id) {
   const b = d.boxes.find((x) => x.id === decodeURIComponent(id) || x.name === decodeURIComponent(id));
@@ -186,18 +395,22 @@ function share(d, body) {
   return { status: 201, json: { url: "https://agent-box.sh/s/Z8kP3nQa", id: "Z8kP3nQa", createdAt: new Date(NOW).toISOString() } };
 }
 
-/* `scenario`: which data set answers (fixtures/scenarios.mjs), default full. */
-export function route(method, path, query, body, scenario = "full") {
+/* `scenario`: which data set answers (fixtures/scenarios.mjs), default full.
+   `team`: the hub has users (fixture-hub --team), signed in as Maya. */
+export function route(method, path, query, body, scenario = "full", { team = false } = {}) {
   const d = dataFor(scenario);
   if (method === "POST" && path === "/api/v1/usage/share") return share(d, body);
-  if (method !== "GET") return { json: { ok: true } };
+  const answer = (json) => {
+    if (json && json.__status === 503) return { status: 503, json: { error: { code: "backend_unavailable", message: json.__message } } };
+    if (json && json.__status) return { status: json.__status, json: { error: { code: "not_found", message: json.__message ?? "not found" } } };
+    return { json };
+  };
+  if (!team && TEAM_ONLY.test(path)) return answer(NO_USERS);
+  if (method !== "GET") return post(d, path, body) ?? { json: { ok: true } };
   for (const [re, fn] of GET) {
     const m = re.exec(path);
     if (!m) continue;
-    const json = fn(m.slice(1), query, d);
-    if (json && json.__status === 503) return { status: 503, json: { error: { code: "backend_unavailable", message: json.__message } } };
-    if (json && json.__status) return { status: json.__status, json: { error: { code: "not_found", message: "not found" } } };
-    return { json };
+    return answer(fn(m.slice(1), query, d, team));
   }
   return null;
 }

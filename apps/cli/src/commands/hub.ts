@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { log, spinner } from '@clack/prompts';
 import { loadEffectiveConfig } from '@agentbox/config';
@@ -9,7 +8,7 @@ import {
   relayPort,
   stopHub,
   controlPlaneDeployPath,
-  hostOpenCommand,
+  openOnHost,
   type HubStatus,
   type ControlPlaneDeployRecord,
 } from '@agentbox/sandbox-core';
@@ -28,7 +27,7 @@ import { hubDeviceSubcommands } from './hub-devices.js';
 import { hubGitAccountCommand } from './hub-git-accounts.js';
 import { restoreTunnelIfExposed, stopTunnelIfExposed } from '../control-plane/expose.js';
 import { loadControlPlaneEnv } from '../control-plane/env-file.js';
-import { hubBearerFor } from '@agentbox/sandbox-core';
+import { deployedHubApiTarget, hubBearerFor } from '@agentbox/sandbox-core';
 import { channelOfVersion } from '../lib/channel.js';
 import { AGENTBOX_VERSION } from '../version.js';
 import { CustodyClient } from '../control-plane/custody-client.js';
@@ -50,15 +49,8 @@ async function resolvePortlessForHub(): Promise<boolean | undefined> {
   return enabled;
 }
 
-/** Best-effort: open the hub URL in the host browser (never throws). */
-function openInBrowser(url: string): void {
-  try {
-    const child = spawn(hostOpenCommand(), [url], { detached: true, stdio: 'ignore' });
-    child.unref();
-  } catch {
-    /* the caller has already printed the URL */
-  }
-}
+/** Best-effort: open the hub URL in the host browser (never throws; the caller printed it). */
+const openInBrowser = openOnHost;
 
 /**
  * The client-facing hub the CLI + tray talk to. `mode` is `remote` when a control
@@ -114,6 +106,15 @@ export async function resolveHubTarget(
   // keeps running the password profile. Falling through to local mode then
   // handed out the localhost token — which that hub does not accept — so
   // `hub target`, and the tray that follows it, pointed at the wrong credential.
+  // A child of a deployed control box's hub (a box's checkpoint RPC, the create
+  // worker, `docker exec`) reaches that same hub over loopback with the API key
+  // it inherited. Without this it fell to the local branch, found no
+  // `~/.agentbox/hub/token`, and "recovered" by restarting the hub as a plain
+  // localhost one, which locked every device out.
+  const deployed = urlFlag ? null : deployedHubApiTarget();
+  if (deployed) {
+    return { mode: 'remote', url: deployed.url, token: deployed.apiKey, onThisMachine: true };
+  }
   const loopback = urlFlag ? null : await localExposedLoopbackUrl();
   if (loopback) {
     loadControlPlaneEnv();
@@ -393,8 +394,22 @@ const targetSub = new Command('target')
     '--local',
     'the hub on THIS machine, even with a control box configured: where a manager process, and anything else that needs this filesystem, is driven',
   )
-  .action(async (opts: { url?: string; json?: boolean; local?: boolean }) => {
+  .option(
+    '--all',
+    "with --json: every hub, as [{ name, mode, url, token, onThisMachine, active, localBoxes? }]: the configured hub, plus this machine's hub when a control box elsewhere is configured",
+  )
+  .action(async (opts: { url?: string; json?: boolean; local?: boolean; all?: boolean }) => {
     try {
+      if (opts.all) {
+        if (!opts.json || opts.local) {
+          log.error('`--all` needs `--json` and cannot be combined with `--local`');
+          process.exitCode = 2;
+          return;
+        }
+        const { resolveHubTargets } = await import('../control-plane/hub-targets.js');
+        process.stdout.write(JSON.stringify(await resolveHubTargets(opts.url)) + '\n');
+        return;
+      }
       const t = await resolveHubTarget(opts.url, { preferLocal: Boolean(opts.local) });
       if (opts.json) {
         process.stdout.write(JSON.stringify(t) + '\n');

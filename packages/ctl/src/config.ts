@@ -693,6 +693,9 @@ const TOP_LEVEL_KEYS = new Set([
   'carry',
   'replacements',
   'tools',
+  // Host-side MCP server REQUESTS (docs/mcp-servers-plan.md, Phase 4), read by
+  // the apps/cli create gate via @agentbox/ctl/mcp-spec. Same deal as `tools`.
+  'mcp',
   'include',
   // Host-side (multi-repo `repos:`): read by the host before the box exists.
   'repos',
@@ -778,7 +781,7 @@ export function validateUnitGraph(tasks: TaskSpec[], services: ServiceSpec[]): v
 }
 
 /** Top-level keys an included file may set; everything else is box-wide. */
-const INCLUDED_FILE_KEYS = new Set(['services', 'tasks', 'carry', 'tools']);
+const INCLUDED_FILE_KEYS = new Set(['services', 'tasks', 'carry', 'tools', 'mcp']);
 
 function parseDoc(text: string, where: string): unknown {
   try {

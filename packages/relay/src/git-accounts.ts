@@ -41,7 +41,11 @@ export {
   remoteHostOwner,
 };
 
-export type GitAccountSource = 'device' | 'token' | 'gh-user';
+/**
+ * How the token arrived. `hub-default` is the hub's own default token
+ * (`hub setup`, `hub.gitAuth=gh`), turned into an account on a hub with users.
+ */
+export type GitAccountSource = 'device' | 'token' | 'gh-user' | 'hub-default';
 
 export interface GitAccountCheck {
   at: string;
@@ -61,6 +65,16 @@ export interface GitAccount {
   source: GitAccountSource;
   addedAt: string;
   lastCheck?: GitAccountCheck;
+  /**
+   * The person who added it, on a hub with users: their removal deletes it.
+   * Absent on an older account (hub-wide; a removal only lists it).
+   */
+  addedByUserId?: string;
+  /**
+   * Owners removed from a `hub-default` account by hand (`git-account rm
+   * --owner`): the hub never puts them back on it by itself.
+   */
+  removedOwners?: string[];
 }
 
 export interface GitAccountsFile {
@@ -120,6 +134,16 @@ function parseFile(raw: string): GitAccountsFile {
         source: row.source ?? 'token',
         addedAt: row.addedAt ?? new Date(0).toISOString(),
         ...(row.lastCheck ? { lastCheck: row.lastCheck } : {}),
+        ...(typeof row.addedByUserId === 'string' && row.addedByUserId
+          ? { addedByUserId: row.addedByUserId }
+          : {}),
+        ...(Array.isArray(row.removedOwners) && row.removedOwners.length > 0
+          ? {
+              removedOwners: row.removedOwners
+                .filter((o): o is string => typeof o === 'string')
+                .map(lc),
+            }
+          : {}),
       });
     }
   }
@@ -279,6 +303,20 @@ export async function ghAccountSpawnEnv(
   if (env === base) return { env: base, cleanup: none };
   const account = gitAccountForRemote(repoUrl, base);
   if (!account) return { env, cleanup: none };
+  return ghTokenSpawnEnv(env, account.host, account.login, account.token);
+}
+
+/**
+ * `base` for a gh spawn that uses `token` on `host` only: a throwaway `0700`
+ * `GH_CONFIG_DIR` whose `hosts.yml` names that host alone, `GH_HOST` set, and
+ * every token variable removed. `cleanup` deletes the folder.
+ */
+export async function ghTokenSpawnEnv(
+  base: NodeJS.ProcessEnv,
+  host: string,
+  login: string,
+  token: string,
+): Promise<GhAccountSpawn> {
   const dir = await mkdtemp(join(tmpdir(), 'agentbox-gh-'));
   const cleanup = (): Promise<void> =>
     rm(dir, { recursive: true, force: true }).catch(() => undefined);
@@ -286,13 +324,13 @@ export async function ghAccountSpawnEnv(
     await chmod(dir, 0o700);
     const q = (v: string): string => JSON.stringify(v);
     const yaml =
-      `${q(account.host)}:\n` +
+      `${q(host)}:\n` +
       `    users:\n` +
-      `        ${q(account.login)}:\n` +
-      `            oauth_token: ${q(account.token)}\n` +
+      `        ${q(login)}:\n` +
+      `            oauth_token: ${q(token)}\n` +
       `    git_protocol: https\n` +
-      `    oauth_token: ${q(account.token)}\n` +
-      `    user: ${q(account.login)}\n`;
+      `    oauth_token: ${q(token)}\n` +
+      `    user: ${q(login)}\n`;
     await writeFile(join(dir, 'hosts.yml'), yaml, { mode: 0o600 });
     // Keep the hub's own gh settings (prompt, pager, aliases); only the
     // credentials are swapped. Extensions live in gh's data dir, untouched.
@@ -302,7 +340,7 @@ export async function ghAccountSpawnEnv(
     await cleanup();
     throw err;
   }
-  const out: NodeJS.ProcessEnv = { ...env, GH_CONFIG_DIR: dir, GH_HOST: account.host };
+  const out: NodeJS.ProcessEnv = { ...base, GH_CONFIG_DIR: dir, GH_HOST: host };
   for (const v of GH_TOKEN_VARS) delete out[v];
   return { env: out, cleanup };
 }

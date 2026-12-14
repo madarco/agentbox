@@ -14,7 +14,25 @@ export function hubUsageStatsDeps(scope: TenantFilter): UsageStatsDeps {
     history: globalThis.__AGENTBOX_HUB_HISTORY?.repo ?? null,
     ledger: globalThis.__AGENTBOX_HUB_ACTIVITY ?? null,
     contributions: globalThis.__AGENTBOX_HUB_USAGE_CONTRIBUTIONS ?? null,
-    ...(backend ? { prDetails: () => backend.prDetails() } : {}),
+    ...(backend
+      ? {
+          prDetails: () => backend.prDetails(),
+          accountPlans: async () => {
+            const out: Record<string, string> = {};
+            for (const a of (await backend.listAccounts()).accounts) {
+              if (a.identity?.plan) out[`${a.agent}/${a.id}`] = a.identity.plan;
+            }
+            return out;
+          },
+          managerTitles: async () => {
+            const out: Record<string, string> = {};
+            for (const m of await backend.listManagers()) {
+              out[m.id] = m.title?.trim() || `${m.agent} in ${m.workspaceName}`;
+            }
+            return out;
+          },
+        }
+      : {}),
     ...(selfMachineId ? { selfMachineId } : {}),
   };
 }

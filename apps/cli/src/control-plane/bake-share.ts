@@ -33,7 +33,15 @@ import type { PushDecision } from './custody-client.js';
  * excluded the same way.
  */
 export function isShareablePreparedProvider(provider: string): boolean {
-  return provider !== 'docker' && provider !== 'remote-docker';
+  // vz, vz-macos and vz-omarchy bases are local too: disks on this Mac, which no other machine
+  // can boot (and Apple's licence forbids sharing a macOS one).
+  return (
+    provider !== 'docker' &&
+    provider !== 'remote-docker' &&
+    provider !== 'vz' &&
+    provider !== 'vz-macos' &&
+    provider !== 'vz-omarchy'
+  );
 }
 
 /**

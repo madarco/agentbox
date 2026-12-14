@@ -186,6 +186,16 @@ describe('resolveImageRef', () => {
     ).rejects.toThrow(/prepared snapshot 'agentbox-base-abc' \(id 100\) no longer exists/);
   });
 
+  it('a gone agent variant names the command that bakes that variant', async () => {
+    await expect(
+      resolveImageRef(
+        fakeClient([], ['100']),
+        { name: 'b', image: 'agentbox-base', agents: ['claude'] } as never,
+        deps,
+      ),
+    ).rejects.toThrow(/`agentbox prepare --provider digitalocean --agents claude`/);
+  });
+
   it('names the variant it actually boots in the stale-pin warning', async () => {
     const logs: string[] = [];
     await resolveImageRef(

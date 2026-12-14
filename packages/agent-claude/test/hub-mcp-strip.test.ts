@@ -71,10 +71,13 @@ describe('cloud _claude.json staging', () => {
     const text = await readFile(join(out, '_claude.json'), 'utf8');
     expect(text).not.toContain(TOKEN);
     expect(text).not.toContain('/api/mcp');
-    expect(Object.keys((JSON.parse(text) as typeof hostJson).mcpServers)).toEqual([
-      'viaStdio',
-      'other',
-    ]);
+    // No host MCP server rides along at all (docs/mcp-servers-plan.md, Phase 1):
+    // the box's servers come from the hub library through ctl.
+    const parsed = JSON.parse(text) as Record<string, unknown> & {
+      projects?: Record<string, Record<string, unknown>>;
+    };
+    expect(parsed.mcpServers).toBeUndefined();
+    for (const p of Object.values(parsed.projects ?? {})) expect(p.mcpServers).toBeUndefined();
     await staged.cleanup?.();
   });
 });
@@ -96,5 +99,21 @@ describe('docker config-volume seed filter', () => {
     const text = await readFile(join(dir, 'out.json'), 'utf8');
     expect(text).not.toContain(TOKEN);
     expect(text).not.toContain('/api/mcp');
+    expect((JSON.parse(text) as { mcpServers?: unknown }).mcpServers).toBeUndefined();
+  });
+});
+
+describe('stripHostMcpServers', () => {
+  it('drops every server at user and project scope and keeps the rest', async () => {
+    const { stripHostMcpServers } = await import('../src/hooks-filter.js');
+    const r = stripHostMcpServers({
+      theme: 'dark',
+      mcpServers: { linear: { command: 'npx', env: { LINEAR_API_KEY: 'k' } } },
+      projects: { '/w': { allowedTools: [], mcpServers: { db: { command: 'x' } } }, '/v': {} },
+    });
+    expect(r.removed).toEqual(['linear', '/w:db']);
+    expect(r.data).toEqual({ theme: 'dark', projects: { '/w': { allowedTools: [] }, '/v': {} } });
+    const none = { theme: 'dark' };
+    expect(stripHostMcpServers(none).data).toBe(none);
   });
 });

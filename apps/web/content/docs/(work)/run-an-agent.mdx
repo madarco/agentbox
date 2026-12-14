@@ -1,0 +1,273 @@
+---
+title: Run an agent
+description: Launch Claude Code, Codex, OpenCode, or Pi in a box and attach or detach sessions
+---
+
+AgentBox runs Claude Code, OpenAI Codex, OpenCode and Pi inside a box, in a tmux session you can detach from and come back to. The agent keeps working while you're away.
+
+Each agent command (`claude`, `codex`, `opencode`, `pi`) creates the box if needed, starts the agent and attaches you. They take every `agentbox create` flag. See [teleport a project](/docs/teleport-a-project) for how your project gets into the box.
+
+<Callout title="NOTE">
+`<box>` is optional almost everywhere. It defaults to the project's only box. Otherwise pass its index (`1`, `2`), name or id prefix.
+</Callout>
+
+## Launch an agent
+
+`agentbox claude` creates a box from the current directory, starts Claude Code and attaches you. `agentbox codex`, `agentbox opencode` and `agentbox pi` work the same way.
+
+<ViaSwitch web />
+
+<ViaApp>
+
+On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, add a **Prompt** under **Advanced** if you want, and click **Create Box**. The panel signs the agent in if it needs to.
+
+<Figure src="/screenshots/app/tray-new-box.webp" width={430} alt="The New Box panel of the menu-bar app" caption="The New Box panel in the menu-bar app" />
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox claude
+agentbox claude -- --model sonnet   # pass args through to claude
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+Open the [hub](/docs/hub) with `agentbox hub` and click **New box**. Pick the project, **Provider** and **Agent**, add a task if you want, and click **Create box**. The build log streams while the box starts.
+
+<Figure src="/screenshots/app/hub-create-box.webp" width={556} alt="The Create box dialog in the hub" caption="The Create box dialog in the hub" />
+
+</ViaWeb>
+
+Name a box with `-n <name>`. The first run downloads the box image (about 1 GB, once) and offers a setup wizard that installs your dependencies and dev server.
+
+```console
+$ agentbox claude
+log: ~/.agentbox/logs/claude.log
+Starting Claude in a box...
+> Run setup wizard? › Yes
+  ...box ready...
+attaching — Control+a d to detach, leaves claude running
+```
+
+<Figure
+  src="/screenshots/claude-tui.png"
+  caption="Claude Code running inside a box, attached over tmux."
+/>
+
+## Detach and reattach
+
+The tmux prefix is `Control+a`, not `Ctrl-b`. Press `Control+a` then `d` to detach, and the agent keeps running. `Control+a` also opens a menu of actions, such as `t` for a new shell in the same box and `k` to destroy the box.
+
+Reattach with `agentbox attach`.
+
+<ViaApp>
+
+In the box's submenu, open **Open In…** and pick iTerm2, cmux or Herdr. The same submenu opens the box in VS Code, Cursor, the Claude or Codex app, or Finder.
+
+<Figure src="/screenshots/app/tray-box-open-in.webp" width={865} alt="A box submenu with Open In open" caption="Open In, in a box's submenu" />
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox attach 1              # reattach to the agent on box 1
+agentbox claude start mybox    # start a new session
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+Click the box to open its page. On a Mac, the **Apps** row of the **Access** card opens the box in iTerm2, cmux or Herdr, or in Claude, Codex, VS Code, Cursor or Finder.
+
+<Figure src="/screenshots/app/hub-box-access.webp" alt="The Access card of a box page" caption="The Access card on a box's page" />
+
+</ViaWeb>
+
+`attach` never starts an agent. When nothing is running, it warns and exits.
+
+<Callout type="warn" title="HEADS UP">
+  `attach` doesn't copy your host `~/.claude` again. After you install a skill or sign in on the host, use `agentbox claude start` so the box picks it up.
+</Callout>
+
+## Switch agents
+
+```bash
+agentbox codex
+agentbox opencode
+agentbox pi
+agentbox dashboard   # switch between running boxes
+```
+
+Agents run with auto-approve on, because the box is isolated from your host. Pass `--no-dangerously-skip-permissions` to keep the agent's own prompts. Pi has no prompts at all.
+
+A box carries only the agent you launched it for, with its config and login. If you later run another agent in the same box, AgentBox installs it on first use. Claude, Codex and Pi can resume sessions. OpenCode can't yet.
+
+## First-run auth
+
+You sign in once on the host, and AgentBox reuses that login in every box. The first `agentbox claude` with no login offers to sign you in. Each agent also has its own command:
+
+```bash
+agentbox claude login
+agentbox codex login
+agentbox opencode login -- --provider anthropic
+agentbox pi login      # opens Pi; run /login, then /exit
+```
+
+```console
+$ agentbox claude
+? Sign in with your Claude subscription? (saved and reused by every box) › Yes
+✔ Signed in with your Claude subscription — saved for future boxes.
+```
+
+You can also set `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (Claude) or `OPENAI_API_KEY` (Codex) on the host, and AgentBox forwards it into the box. Your host `~/.claude` stays the source of truth: skills, plugins, MCP and login reach each new box.
+
+<Callout title="TIP">
+  To change what a box gets, install a skill or sign in on the host. The next box picks it up. See [configuration](/docs/configuration).
+</Callout>
+
+### Pi's config in a box
+
+Every Pi box gets your host `~/.pi/agent`, including settings, extensions and skills. Pin the Pi version with `agentbox config set pi.version 0.70.2`.
+
+MCP servers defined outside `~/.pi/agent` aren't copied, because those files can hold API keys. Put the servers you need in `~/.pi/agent/mcp.json`, or copy a file with [`carry:`](/docs/agentbox-yaml#carry).
+
+### Codex's browser sign-in
+
+If your ChatGPT account has device-code sign-in turned off, use Codex's browser sign-in:
+
+```bash
+agentbox codex login --browser
+```
+
+It needs a browser on the computer where you run it, and port `1455` free. On a remote machine, use the device code.
+
+## Several accounts per agent
+
+Claude and Codex can keep more than one login, such as a personal and a work subscription, a setup token for CI, or an API key. `agentbox <agent> login` signs in the default account. Run `agentbox credentials` in a terminal for a menu of every account with its status and boxes.
+
+```bash
+agentbox credentials add claude work --login         # a second subscription
+agentbox credentials add claude ci --setup-token     # paste a setup token
+agentbox credentials add claude overflow --api-key   # paste an API key
+agentbox credentials list
+```
+
+AgentBox reads setup tokens and API keys from a hidden prompt, never from the command line. Accounts are stored on this machine in `~/.agentbox/accounts.json`.
+
+Use a setup token for an account several boxes share at once. A subscription login renews itself, and each renewal signs out the other copies until AgentBox hands them the new one.
+
+When the STATUS column shows `expired`, sign in again with one command:
+
+```bash
+agentbox credentials renew claude work
+```
+
+You can also do this in the hub under **Settings → Subscriptions**. With a [remote hub](/docs/deployed-hub), the accounts belong to the hub, and every computer sees the same list. See [subscriptions on a remote hub](/docs/deployed-hub#subscriptions-on-a-remote-hub).
+
+### Choosing the account a box runs on
+
+```bash
+agentbox claude --account work                 # this box only
+agentbox credentials use claude work           # default for this project
+agentbox credentials use claude work --global  # default everywhere
+```
+
+`--account` wins over the project setting, which wins over the global one. The account is fixed when the box is created. To move an existing box, [switch it](#switching-a-box-to-another-account). `agentbox list` shows each box's account.
+
+### Switching a box to another account
+
+```bash
+agentbox credentials switch my-box claude work
+```
+
+The agent keeps its conversation. Claude switches to a login without restarting. Switching to a setup token or API key restarts the session and resumes the conversation. The box page in the hub has the same choice under **Details**.
+
+When an account hits its plan limit, the hub asks whether to move its running boxes to another account. To move them without asking:
+
+```bash
+agentbox config set accounts.onLimit switch --global
+```
+
+## Route LLM traffic through the hub
+
+With `llm.proxy: forward`, a box's model traffic leaves from the hub's IP instead of the box's. Other traffic, like package installs and git, still goes direct.
+
+```bash
+agentbox config set llm.proxy forward
+agentbox hub restart
+```
+
+Docker boxes need no other setup. Cloud boxes need `llm.proxyUrl`, the address where the hub's proxy port is reachable from the internet.
+
+<Callout type="warn" title="HEADS UP">
+  The link from a box to the hub's proxy is unencrypted. The credential on it only reaches the model hosts, and the model traffic inside stays TLS-encrypted.
+</Callout>
+
+## Share a login you already have
+
+Pi and OpenCode can run on your Codex (ChatGPT subscription) login, so you don't sign in twice:
+
+```bash
+agentbox pi --model-auth codex
+agentbox config set pi.modelAuth codex   # every Pi box
+```
+
+<Callout type="warn">
+  A box can't refresh a borrowed login on its own. When the token expires, run `agentbox credentials propagate --agent codex` to push your host's fresh login.
+</Callout>
+
+Your Claude login can't be shared this way. Use `ANTHROPIC_API_KEY` instead.
+
+## Credential sync across boxes
+
+When one box renews a login, AgentBox copies the new one to your other boxes, so they don't get signed out. It's on by default. Turn it off with `agentbox config set box.credentialSync false`.
+
+A running session may still ask you to `/login` once after a renewal. Restart the session and it picks up the new login.
+
+### Expired vs. dead
+
+An access token that lapsed overnight is fine, and AgentBox renews it for you. A login that can't be renewed anymore needs a new sign-in, and AgentBox asks:
+
+```console
+$ agentbox vercel claude
+? Your saved Claude login can no longer be renewed. Sign in again? › Yes
+```
+
+Only sign in again when you see this prompt. An extra sign-in logs your other boxes out.
+
+## Model gateways on your machine
+
+If your agent config points at a local model gateway (LiteLLM, Ollama, LM Studio) on `127.0.0.1` or `localhost`, local Docker boxes rewrite that address to `host.docker.internal` in the box's copy. Your host files don't change.
+
+On a Linux Docker engine, bind the gateway to `0.0.0.0` (for Ollama, `OLLAMA_HOST=0.0.0.0`) so the box can reach it. Cloud boxes can't reach your machine, so point them at a public URL or a tunnel.
+
+## Add an agent AgentBox does not ship
+
+An agent can also come as an npm package:
+
+```console
+$ npm i -g agentbox-agent-demo
+$ agentbox agent add agentbox-agent-demo
+registered demo from agentbox-agent-demo@0.1.0
+```
+
+`agentbox agent remove <package>` unregisters it. For a working example, see [`examples/agentbox-agent-example`](https://github.com/madarco/agentbox/tree/main/examples/agentbox-agent-example) in the repo. A package can't take the name of a built-in agent.
+
+## When a box runs out of memory
+
+If parallel builds use up a box's memory, the kernel kills a build or test, not the agent. The agent sees the build fail and can run it again with less parallelism.
+
+## Next steps
+
+- [Access your box](/docs/access-your-box): shell, VS Code or Cursor, the dashboard
+- [Web apps and tunnels](/docs/web-apps-and-tunnels): `agentbox url` for the box's dev server
+- [Background and parallel](/docs/background-and-parallel): `-i` prompts, `--no-attach` and many boxes at once
+- [Run boxes from a deployed hub](/docs/deployed-hub): keep cloud boxes working with your laptop off
+- [Checkpoints and pausing](/docs/checkpoints-and-pausing): `--snapshot`, pause and unpause
+- [Teleport a project](/docs/teleport-a-project): how the workspace and git reach the box

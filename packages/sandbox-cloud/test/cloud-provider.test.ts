@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type {
   CloudBackend,
@@ -158,6 +159,26 @@ describe('create workspace guard', () => {
         projectRoot: '/tmp/agentbox-hub-worker-does-not-exist-9f8e7d',
       }),
     ).rejects.toThrow(/does not exist/);
+    expect(provisioned).toBe(0);
+  });
+});
+
+describe('create cancel', () => {
+  it('a create cancelled before it starts provisions nothing', async () => {
+    let provisioned = 0;
+    const p = createCloudProvider(
+      makeBackend({
+        provision: async () => {
+          provisioned += 1;
+          return { sandboxId: 'sb-1' };
+        },
+      }),
+    );
+    const abort = new AbortController();
+    abort.abort();
+    await expect(
+      p.create({ workspacePath: tmpdir(), projectRoot: tmpdir(), signal: abort.signal }),
+    ).rejects.toThrow(/create cancelled/);
     expect(provisioned).toBe(0);
   });
 });

@@ -1,0 +1,367 @@
+---
+title: agentbox.yaml
+description: Reference for the in-box services and tasks configuration file
+---
+
+`agentbox.yaml` lives at your workspace root. The in-box supervisor (`agentbox-ctl`) reads it and runs its **tasks** (one-shot setup steps) and **services** (long-running processes) in dependency order. A few blocks (`carry`, `tools`, `defaults`, `ide`) are read by the host instead. For the guide, see [services and tasks](/docs/services-and-tasks).
+
+<Callout title="TIP">
+Point the file at the published schema on the first line, so your editor gives you completion and validation:
+
+```yaml
+# yaml-language-server: $schema=https://agent-box.sh/schema/agentbox.schema.json
+```
+
+</Callout>
+
+## Top-level keys
+
+Every key is optional, and unknown keys are rejected. A box works fine without an `agentbox.yaml`.
+
+| Key            | Purpose                                                                    |
+| -------------- | -------------------------------------------------------------------------- |
+| `services`     | Long-running processes                                                     |
+| `tasks`        | One-shot steps that run to completion before the units that need them      |
+| `include`      | Other `agentbox.yaml` files to merge in, see [include](#include)           |
+| `repos`        | The repos the box holds under `/workspace`, see [repos](#repos)            |
+| `defaults`     | Project-level AgentBox config, see [defaults](#defaults)                   |
+| `carry`        | Host files to copy into the box, see [carry](#carry)                       |
+| `tools`        | Host CLIs the box may run, see [tools](#tools)                             |
+| `mcp`          | MCP servers the project asks for, see [mcp](#mcp)                          |
+| `replacements` | Named text-substitution rules, see [replacements](#replacements)           |
+| `ide`          | VS Code attach settings for `agentbox code`                                |
+
+Service and task names must match `[A-Za-z0-9_-]+`. A minimal file can be one task:
+
+```yaml
+tasks:
+  install:
+    command: pnpm install
+```
+
+## Services
+
+A service is a long-running process. It needs either `command` or [`image`](#docker-image-services), not both.
+
+| Field        | Default      | Meaning                                                      |
+| ------------ | ------------ | ------------------------------------------------------------ |
+| `command`    |              | Shell string (run with `bash -c`) or an argv array           |
+| `cwd`        | `/workspace` | Working directory                                            |
+| `env`        |              | Extra env vars                                               |
+| `autostart`  | `true`       | Start when the supervisor boots                              |
+| `restart`    | `on-failure` | See [needs and restart](#needs-and-restart)                  |
+| `needs`      |              | Units that must be ready first                               |
+| `ready_when` |              | Readiness probe, see [ready_when](#ready_when)               |
+| `expose`     |              | Marks the one web service, see [expose](#expose)             |
+
+```yaml
+services:
+  web:
+    command: node server.js
+    needs: [install]
+    env:
+      PORT: '3000'
+    expose:
+      port: 3000
+      as: 80
+    ready_when:
+      port: 3000
+```
+
+Logs go to `/var/log/agentbox/<svc>.log` in the box. Manage a service from inside the box with `agentbox-ctl restart web`, `stop web` or `start web`.
+
+### Docker image services
+
+For a database or cache, set `image:` instead of `command:`. AgentBox starts the container in the box's own dockerd, and other services reach a published port at `127.0.0.1`:
+
+```yaml
+services:
+  postgres:
+    image:
+      name: postgres:17-alpine
+      ports: ['5437:5432']
+      env:
+        POSTGRES_PASSWORD: changeme
+    ready_when:
+      port: 5437
+    restart: always
+```
+
+`image:` can also be a bare ref, like `image: redis:7`. The container is reused by name across box stop and start, and a checkpoint doesn't capture its data.
+
+<Callout type="warn" title="HEADS UP">
+A change to `image`, `ports` or `env` reuses the existing container. AgentBox never removes it, since that would wipe its data. To apply the change, run `docker rm <container_name>` in the box, then `agentbox-ctl reload`.
+</Callout>
+
+## Tasks
+
+A task is a one-shot step, like installing dependencies or seeding a database. It takes only `command`, `cwd`, `env`, `needs` and `run_once`.
+
+Tasks re-run every time the supervisor starts, which happens on every box start. Use `run_once` to skip a task that's already done:
+
+```yaml
+tasks:
+  install:
+    command: pnpm install --frozen-lockfile
+    run_once: true # skip while the command is unchanged
+
+  seed:
+    command: pnpm db:seed
+    needs: [install]
+    run_once:
+      check: 'psql -tAc "select 1 from users limit 1" | grep -q 1'
+```
+
+- `run_once: true` skips the task while its command is unchanged.
+- `run_once: { check: <cmd> }` runs the probe first and skips the task when it exits 0. Use it for state a checkpoint doesn't capture, such as a containerized database.
+
+Re-run a task in the box with `agentbox-ctl run-task install --force`.
+
+<Callout type="warn" title="HEADS UP">
+  A task without `run_once` runs on every box start. Guard anything that isn't safe to repeat, such
+  as a destructive migration.
+</Callout>
+
+## ready_when
+
+A readiness probe for a service. Set exactly one of `port`, `log_match` or `http`:
+
+```yaml
+ready_when:
+  http: http://127.0.0.1:3000/health
+  expect_status: 200
+  timeout_ms: 60000
+```
+
+The short forms are `port: 3000` and `log_match: 'listening on'`. The default timeout is 60 seconds. On timeout AgentBox kills the service and applies its restart policy, or set `on_timeout: mark_unhealthy` to leave it running and flagged. Units with `needs: [api]` start only once the probe reports ready.
+
+## expose
+
+`expose` marks a service as the box's web service. At most one service may set it, and `as` must be `80`:
+
+```yaml
+expose:
+  port: 3000
+  as: 80
+```
+
+`port` is the port the service listens on in the box. A change applies with `agentbox-ctl reload`, with no box restart. See [web apps and tunnels](/docs/web-apps-and-tunnels) for the published URL and [browser and screen](/docs/browser-and-screen) for VNC.
+
+## needs and restart
+
+`needs` lists the units that must be ready before this one starts. Independent units start in parallel. A cycle or an unknown name fails validation, and `agentbox create` stops before building anything.
+
+`restart` (services only) is `on-failure` (the default), `always` or `never`. `backoff` sets the delay between restarts:
+
+```yaml
+services:
+  flaky:
+    command: ./start.sh
+    restart: on-failure
+    backoff:
+      initial_ms: 200
+      max_ms: 2000
+```
+
+After you edit the file, apply the changes without restarting the box:
+
+```console
+$ agentbox-ctl reload
+```
+
+See [background and parallel](/docs/background-and-parallel) and [services and tasks](/docs/services-and-tasks) for more.
+
+## include
+
+A box can hold several repos under `/workspace`. The supervisor reads only `/workspace/agentbox.yaml`, which can pull in each repo's own file:
+
+```yaml
+# /workspace/agentbox.yaml
+include:
+  - api/agentbox.yaml
+  - web/agentbox.yaml
+```
+
+A unit from an included file is named with its folder as a prefix: `dev` in `web/agentbox.yaml` runs as `web:dev`. Use the prefixed name in `needs:` across files (`needs: [api:migrate]`). `cwd` resolves against the included file's folder, so a repo's file behaves the same as when the repo is the whole box.
+
+`services`, `tasks`, `carry`, `tools` and `mcp` merge. Box-wide keys (`ide`, `defaults`, `replacements`, `repos`, `include`) come only from the top file. Two services on one port refuse the start and name both files.
+
+## repos
+
+`repos:` lists the repos a box holds. The host reads it at create time.
+
+```yaml
+repos:
+  - url: git@github.com:acme/api.git
+    path: api
+    primary: true
+  - url: git@github.com:acme/web.git
+    path: web
+    base: develop # the branch the box branch starts from
+```
+
+`path` defaults to the repo's name, and `primary` marks the repo `agentbox git` acts on by default. In a folder of clones, the file lists every repo. In a repo's committed file, it lists only the extras.
+
+For each entry, AgentBox uses your checkout at `path`, then your checkout of that repo elsewhere on this machine. With no checkout, a cloud box clones `url` on your machine with your git credentials, and a docker box is refused. Without `repos:`, the box takes every repo in the folder. `--repo` replaces the list for one box (see the [CLI reference](/docs/cli#several-repos---repo)).
+
+### A repo's own `repos:` needs your approval
+
+A repo's committed `repos:` would clone repos into the box with your git credentials, so AgentBox asks before using it. Every entry must be a network URL (`https://` or ssh). `--carry-yes` answers yes, but `-y` alone doesn't, and a run with no terminal is refused.
+
+On a control box, a URL that isn't already one of your projects needs an approval in the hub. The control box reads the file from your pushed branch, so commit and push an edit to `repos:` first.
+
+The top file of a folder of clones is yours, so its `repos:` is used without asking.
+
+## defaults
+
+`defaults` holds project-level AgentBox config, in the same shape as `~/.agentbox/config.yaml`. It sits between the workspace and your global config in precedence.
+
+```yaml
+defaults:
+  box:
+    provider: docker
+```
+
+<Callout title="TIP">
+  Use `defaults` to make a repo remember its provider and checkpoint, so teammates get the same box
+  without passing flags.
+</Callout>
+
+See [configuration](/docs/configuration) for every key. Pin provider-native snapshot ids in the per-provider keys (`box.defaultCheckpointDocker` and so on), not the shared one.
+
+## carry
+
+`carry` copies host files into the box, ignoring `.gitignore`. Use it for credentials and env files the agent needs:
+
+```yaml
+carry:
+  - src: ~/secrets/.env.dev
+    dest: /workspace/.env
+    mode: 0o600
+    optional: true
+  - src: ../legacy-app
+    dest: ~/legacy-app
+    exclude:
+      - '*/cache'
+```
+
+`src` starts with `/`, `~/` or `./` (the project root). `dest` starts with `/` or `~/` (the box user's home). `optional: true` skips a missing source. Directory copies drop `.git`, `node_modules` and other build folders by default, and each entry is capped by `box.cpMaxBytes` (100 MiB by default).
+
+AgentBox lists every file and asks once per project before copying. It remembers your answer until the list changes. `-y` doesn't approve carry:
+
+```bash
+agentbox claude --carry-yes   # approve every entry for this box
+agentbox claude --carry skip  # skip the carry block
+agentbox claude --carry ask   # review, or revoke, an approval
+```
+
+An approval applies to every provider, so files you approved for a docker box also go to cloud boxes.
+
+### Approving carry outside the terminal
+
+When you create a box from the hub web UI or the macOS tray, they show the same file table as a question before anything is built. A remembered approval works there too. A remote control box can't read files on your machine, so create from the CLI on the machine that holds them.
+
+<Callout type="warn" title="HEADS UP">
+  `carry` copies host files past `.gitignore` into the box. Treat the box as the untrusted side and
+  carry only what the agent needs.
+</Callout>
+
+If a source exists but its copy fails, the create fails and names the entry. See [environment](/docs/environment) for env files and [sync and git](/docs/sync-and-git) for git state.
+
+## tools
+
+Host CLIs the project's agents need, such as `terraform` or `aws`. The box gets a shim and the host runs the real binary. See [Host tools](/docs/host-tools).
+
+```yaml
+tools:
+  aws:
+    allow: ['^s3 ls', '^sts '] # run with no approval prompt
+    deny: ['^s3 rm', '^iam '] # refused outright
+    timeoutMs: 300000 # default 120000
+```
+
+A plain list (`tools: [terraform, ntn]`) works too. `bin` names the host binary when it differs from the tool name.
+
+<Callout type="warn" title="THIS BLOCK REQUESTS, IT DOES NOT GRANT">
+  A repo you cloned can't reach your host credentials by declaring a tool. AgentBox asks you once at
+  create time and records the answer on the host. If you decline, the box is still created.
+</Callout>
+
+## mcp
+
+MCP servers the project's agents need. `agentbox create` asks once per project, and a yes binds the server to this project in the hub's library. See [MCP servers](/docs/mcp-servers#project-requests).
+
+```yaml
+mcp:
+  - linear # a server already in the hub library
+  - name: playwright # a server in the .mcp.json shape
+    command: npx
+    args: [-y, '@playwright/mcp']
+```
+
+Write a credential as `${VAR}` in `env` or `headers`. Its value is set in the hub library, never read from your environment.
+
+<Callout type="warn" title="THIS BLOCK REQUESTS, IT DOES NOT GRANT">
+  A repo you cloned can't give its boxes an MCP server, or a key, by naming one. A no is remembered
+  until the request changes, and a request can't change a server someone else put in the library.
+</Callout>
+
+## replacements
+
+`replacements` declares named text-substitution rules. Each rule is `{ from, to }`, with optional `regex`, and `to` may use `{{AGENTBOX_*}}` placeholders.
+
+```yaml
+replacements:
+  box-host:
+    - from: 'optima\.localhost'
+      to: '{{AGENTBOX_BOX_HOST}}'
+      regex: true
+```
+
+You can apply them in three places:
+
+- **Carry**: a `carry:` file entry with `replaceEnvs: true` or `rules: [box-host]` is rendered on the host before the copy. Your original file isn't changed.
+- **In the box**: `agentbox-ctl render` renders a file, for example a gitignored `.env` from a committed `env.example`:
+
+  ```yaml
+  tasks:
+    env:
+      command: agentbox-ctl render env.example --out .env --env --rules box-host
+  ```
+
+- **Clone**: a rule-set named `identity` is applied by `agentbox clone` to an OpenClaw bot's identity files. See [spawning a second bot](/docs/openclaw#spawning-a-second-bot).
+
+### Placeholders
+
+`replaceEnvs` and `render --env` fill these placeholders. Any other `{{...}}` is left as is:
+
+| Placeholder                   | Value                                                         |
+| ----------------------------- | ------------------------------------------------------------- |
+| `{{AGENTBOX_BOX_NAME}}`       | The box name                                                  |
+| `{{AGENTBOX_BOX_HOST}}`       | The host the box's web app is reachable at, as `agentbox url` |
+| `{{AGENTBOX_BOX_ID}}`         | The box id                                                    |
+| `{{AGENTBOX_BOX_KIND}}`       | `docker` or `cloud`                                           |
+| `{{AGENTBOX_HOST_WORKSPACE}}` | Host workspace path                                           |
+| `{{AGENTBOX_PROJECT_ROOT}}`   | Project root                                                  |
+
+### Generated secrets
+
+`render` also generates secrets, so you don't need `openssl rand`:
+
+```bash
+# env.example
+BETTER_AUTH_SECRET="{{AGENTBOX_AUTO_SECRET:better-auth}}"
+```
+
+`{{AGENTBOX_AUTO_SECRET:<name>}}` is generated once and reused on every later render. `{{AGENTBOX_AUTO_SECRET}}` without a name is new on each render. These work only in `render`, not in `carry:`.
+
+## Validating the file
+
+The host checks the file on `agentbox create`, and the supervisor checks it again on start. To check it by hand in the box:
+
+```console
+$ agentbox-ctl validate
+OK: 1 service(s)
+```
+
+It exits with code `2` on an error or a missing file. See [CLI](/docs/cli) for `agentbox status` and `agentbox logs`.

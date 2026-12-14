@@ -762,6 +762,17 @@ function clearWarned(alias: string): void {
   for (const k of warnedUnrouted) if (k.startsWith(`${alias}:`)) warnedUnrouted.delete(k);
 }
 
+/** How long `routedPortlessUrl` waits for a just-registered route to be served. */
+const DEFAULT_ROUTE_SETTLE = { windowMs: 2_000, intervalMs: 100 };
+let routeSettle = { ...DEFAULT_ROUTE_SETTLE };
+
+/** Tests only: shorten the wait for a re-registered route (null restores it). */
+export function setPortlessRouteSettleForTests(
+  settle: { windowMs: number; intervalMs: number } | null,
+): void {
+  routeSettle = settle ?? { ...DEFAULT_ROUTE_SETTLE };
+}
+
 let reAliasFn: (name: string, port: number) => Promise<boolean> = (n, p) => portlessAlias(n, p);
 
 /** Tests only: replace the re-registration `routedPortlessUrl` does (null restores it). */
@@ -818,10 +829,19 @@ export async function routedPortlessUrl(
     }
     const target = await port();
     if (target !== undefined && (await reAliasFn(alias, target).catch(() => false))) {
-      problem = await routeProblem(await probeRoute(hostname, mode), target);
-      if (problem === null) {
-        clearWarned(alias);
-        return composePortlessUrl(alias, mode);
+      // The proxy loads `routes.json` through a file watcher, so a route just
+      // registered lands a moment AFTER the CLI returns: one immediate probe
+      // still saw no route and the first `url` of a fresh forward got loopback.
+      // Give it a short window before calling the proxy stuck.
+      const deadline = Date.now() + routeSettle.windowMs;
+      for (;;) {
+        problem = await routeProblem(await probeRoute(hostname, mode), target);
+        if (problem === null) {
+          clearWarned(alias);
+          return composePortlessUrl(alias, mode);
+        }
+        if (Date.now() >= deadline) break;
+        await new Promise((r) => setTimeout(r, routeSettle.intervalMs));
       }
     }
   } catch {

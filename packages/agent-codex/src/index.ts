@@ -18,6 +18,7 @@ import {
   type AgentSyncModule,
 } from '@agentbox/sandbox-docker';
 import { registerAgentCloudModule, type AgentCloudModule } from '@agentbox/sandbox-cloud';
+import { scrubCodexMcpAtCreate } from './mcp-scrub.js';
 import { ensureCodexAgentsOverride } from './cloud-sync.js';
 import { stageCodexCredentialsForUpload, stageCodexStaticForUpload } from './host-stage.js';
 import {
@@ -65,6 +66,9 @@ export const codexSyncModule: AgentSyncModule = {
 export const codexCloudModule: AgentCloudModule = {
   id: 'codex',
   afterSeed: (backend, handle, opts) => ensureCodexAgentsOverride(backend, handle, opts),
+  // An older base may carry this PC's MCP servers in config.toml: drop them.
+  afterDeclaredSeeds: (backend, handle, opts) =>
+    scrubCodexMcpAtCreate(backend, handle, { ...(opts.onLog ? { onLog: opts.onLog } : {}) }),
   // Codex's staging is more than a copy of its declared paths — it sanitizes
   // config.toml's host-only entries and purges orphan marketplace caches — so
   // it supplies its own rather than riding the generic stager.

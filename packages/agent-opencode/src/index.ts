@@ -13,6 +13,7 @@ import {
   type AgentSyncModule,
 } from '@agentbox/sandbox-docker';
 import { registerAgentCloudModule, type AgentCloudModule } from '@agentbox/sandbox-cloud';
+import { scrubOpencodeMcpAtCreate } from './mcp-scrub.js';
 import { seedOpencodeModelState } from './cloud-sync.js';
 import { stageOpencodeCredentialsForUpload, stageOpencodeStaticForUpload } from './host-stage.js';
 import {
@@ -51,6 +52,9 @@ export const opencodeSyncModule: AgentSyncModule = {
  * dir is ephemeral, so the host is authoritative on every create.
  */
 export const opencodeCloudModule: AgentCloudModule = {
+  // An older base may carry this PC's MCP servers in the synced config: drop them.
+  afterDeclaredSeeds: (backend, handle, opts) =>
+    scrubOpencodeMcpAtCreate(backend, handle, { ...(opts.onLog ? { onLog: opts.onLog } : {}) }),
   id: 'opencode',
   afterSeed: (backend, handle, opts) => seedOpencodeModelState(backend, handle, opts),
   // Static staging is the generic registry-driven stager (OpenCode's

@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../../packages/ctl/schema/agentbox.schema.json
+
+# Fixture for MCP project requests (docs/mcp-servers-plan.md, Phase 4): this
+# block and .mcp.json only ASK for servers; `agentbox create` asks you once.
+mcp:
+  - name: fake-yaml
+    command: node
+    args: [/workspace/server.mjs]
+    env:
+      API_KEY: ${FAKE_API_KEY}

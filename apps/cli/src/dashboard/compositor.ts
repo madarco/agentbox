@@ -1004,9 +1004,18 @@ export class Compositor {
     const b = bytes[0];
     let answer: 'y' | 'n' | null = null;
     let cancelled = false;
+    let inBox = false;
+    const linkInBox = (): boolean => {
+      const p = this.activePrompts.get(this.selectedId);
+      return p?.kind === 'open-link' && p.targets?.includes('box') === true;
+    };
     if (b === 0x79 || b === 0x59)
       answer = 'y'; // 'y'/'Y'
-    else if (b === 0x6e || b === 0x4e)
+    else if ((b === 0x62 || b === 0x42) && linkInBox()) {
+      // 'b'/'B': open the link in the box's own browser.
+      answer = 'y';
+      inBox = true;
+    } else if (b === 0x6e || b === 0x4e)
       answer = 'n'; // 'n'/'N'
     else if (b === 0x1b || b === 0x03) {
       answer = 'n';
@@ -1030,6 +1039,18 @@ export class Compositor {
       // Answer on the hub this box actually registered with — the same one the
       // prompt was streamed from, not necessarily this laptop's.
       const boxId = this.selectedId;
+      if (inBox) {
+        void (async () => {
+          const source = await this.deps.hubSourceFor?.(boxId).catch(() => null);
+          await postAnswer({
+            hubBaseUrl: source?.baseUrl ?? url,
+            hubApiKey: source?.apiKey ?? this.deps.hubApiKey,
+            body: { id: ev.id, answer: 'y', openIn: 'box' },
+          });
+          this.flash('Opening link in the box');
+        })();
+        return true;
+      }
       if (ev.kind === 'open-link' && answer === 'y' && !cancelled) {
         void this.claimAndOpenLink(boxId, ev);
         return true;

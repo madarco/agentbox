@@ -40,6 +40,9 @@ interface Registration {
   image?: string;
   webPort?: number;
   agent?: string;
+  ownerUserId?: string;
+  createdByUserId?: string;
+  triggeredByUserId?: string;
 }
 type Snapshot = Record<string, unknown>;
 type AgentState = AgentStatusEntry;
@@ -171,6 +174,9 @@ function mapBox(r: Registration, s: Snapshot | undefined): Box {
       r.agent === 'claude' || r.agent === 'codex' || r.agent === 'opencode' || r.agent === 'pi'
         ? r.agent
         : undefined,
+    ...(r.ownerUserId ? { ownerUserId: r.ownerUserId } : {}),
+    ...(r.createdByUserId ? { createdByUserId: r.createdByUserId } : {}),
+    ...(r.triggeredByUserId ? { triggeredByUserId: r.triggeredByUserId } : {}),
     topology: 'control-plane',
   };
 }

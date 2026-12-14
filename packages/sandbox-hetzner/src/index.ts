@@ -11,12 +11,13 @@
  * cleanly and the build is honest about what's missing.
  */
 
+import { hetznerPreparedBaseExists } from './base-exists.js';
 import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
 import { hetznerBackend, HETZNER_DEFAULT_BOX_IMAGE_REF } from './backend.js';
 import { checkHetznerPlacement } from './placement-check.js';
-import { prepareHetznerProvider } from './prepare.js';
+import { cleanupHetznerBakeResources, prepareHetznerProvider } from './prepare.js';
 import {
   currentHetznerBaseFingerprintLive,
   currentHetznerBaseFileHashes,
@@ -31,6 +32,7 @@ const cloudProvider = createCloudProvider(hetznerBackend, {
 export const hetznerProvider: Provider = {
   ...cloudProvider,
   prepare: prepareHetznerProvider,
+  cleanupBakeResources: (resources, opts) => cleanupHetznerBakeResources(resources, opts),
   baseFingerprint: () => currentHetznerBaseFingerprintLive(),
 };
 
@@ -40,6 +42,7 @@ export const providerModule: ProviderModule = {
   backend: hetznerBackend,
   ensureCredentials: ensureHetznerCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: hetznerPreparedBaseExists,
   setCredentials: setHetznerCredentials,
   currentBaseFingerprintLive: () => currentHetznerBaseFingerprintLive(),
   currentBaseFileHashes: () => currentHetznerBaseFileHashes(),
@@ -106,6 +109,7 @@ export {
 export {
   RUNTIME_ASSETS,
   candidatesFor,
+  findStagedCliRuntimeRoot,
   resolveRuntimeAssets,
   type ResolvedAsset,
   type RuntimeAsset,
@@ -171,3 +175,4 @@ export {
   type CreateFirewallOptions,
 } from './firewall.js';
 export { withHetznerRetry, isAttemptTimeout, isRetriable } from './retry.js';
+export { BAKED_BY_LABEL, planHetznerReap } from './bake-reap.js';

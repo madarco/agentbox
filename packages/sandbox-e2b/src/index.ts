@@ -18,6 +18,7 @@
  * on every create/resume (same as the vercel/hetzner/daytona providers).
  */
 
+import { e2bPreparedBaseExists } from './base-exists.js';
 import type { BoxRecord, Provider, ProviderCheckpoint } from '@agentbox/core';
 import {
   createCloudProvider,
@@ -168,6 +169,7 @@ export const providerModule: ProviderModule = {
   backend: e2bBackend,
   ensureCredentials: ensureE2bCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: e2bPreparedBaseExists,
   setCredentials: (fields) => Promise.resolve(setE2bCredentials(fields)),
   currentBaseFingerprintLive: () => currentE2bBaseFingerprintLive(),
   currentBaseFileHashes: () => currentE2bBaseFileHashes(),

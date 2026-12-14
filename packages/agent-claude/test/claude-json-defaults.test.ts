@@ -39,7 +39,9 @@ describe('cloud overlay with no host ~/.claude.json', () => {
     if (!tarball) throw new Error('nothing staged');
     try {
       const raw = execFileSync('tar', ['-xOzf', tarball, './_claude.json']).toString('utf8');
-      expect(JSON.parse(raw)).toEqual(defaultBoxClaudeJson('/workspace'));
+      expect(JSON.parse(raw)).toEqual(
+        defaultBoxClaudeJson('/workspace', '/System/Volumes/Data/workspace'),
+      );
     } finally {
       await staged.cleanup();
     }

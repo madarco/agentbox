@@ -216,7 +216,7 @@ const AGENT_STEPS: ReadonlySet<string> = new Set(['agent-login', 'agent-relogin'
  * (`detached-agent.ts`), the queue worker's re-login failure.
  */
 const AGENT_LOGIN_RE =
-  /please run \/login|invalid authentication credentials|claude login failed|login expired|re-?login (failed|required)|oauth token (has )?expired/;
+  /please run \/login|invalid authentication credentials|claude login failed|login expired|credentials were rejected|re-?login (failed|required)|oauth token (has )?expired/;
 
 const OOM_RE = /\boom\b|out of memory|oom-?kill|cannot allocate memory|\bkilled\b.*\bmemory\b/;
 

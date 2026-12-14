@@ -47,6 +47,7 @@ export default function FilesPage() {
   const [data, setData] = useState<CustodyResponse | null>(null);
   const [accounts, setAccounts] = useState<AccountsResponse>({});
   const [machines, setMachines] = useState<DevicesResponse['devices']>([]);
+  const [people, setPeople] = useState<{ id: string; name: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [only, setOnly] = useState<FilesGroupId | null>(null);
 
@@ -75,6 +76,13 @@ export default function FilesPage() {
         if (alive) setMachines(j.devices);
       })
       .catch(() => {});
+    // Whose login slot a row is. A hub without users has no members (it throws).
+    hubRpc.iam
+      .members()
+      .then((j) => {
+        if (alive) setPeople(j.members.map((m) => ({ id: m.userId, name: m.name || m.email })));
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
@@ -88,8 +96,9 @@ export default function FilesPage() {
         accounts: accounts.accounts,
         machine: accounts.machine,
         machines,
+        people,
       }),
-    [data, state.projects, state.boxes, accounts, machines],
+    [data, state.projects, state.boxes, accounts, machines, people],
   );
   const total = groups.reduce((n, g) => n + g.count, 0);
   // Other appears only when the hub holds something this page has no group for.

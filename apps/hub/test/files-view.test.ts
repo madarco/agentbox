@@ -182,6 +182,23 @@ describe('buildFilesView', () => {
     expect(group(groups, 'agents').sections[0]!.rows[0]!.title).toBe('work');
   });
 
+  it("shows another person's login slot under the agent, by their name", () => {
+    const groups = buildFilesView(
+      [
+        entry('agents/claude/.credentials.json'),
+        entry('users/userB/agents/claude/.credentials.json'),
+        entry('users/userC/agents/claude/.credentials.json'),
+      ],
+      { people: [{ id: 'userB', name: 'Walter' }] },
+    );
+    const agents = group(groups, 'agents');
+    expect(agents.count).toBe(3);
+    expect(group(groups, 'other').count).toBe(0);
+    const rows = agents.sections[0]!.rows;
+    expect(rows.map((r) => r.title)).toEqual(['Default', 'userC', 'Walter']);
+    expect(rows[2]!.detail).toBe('Default login of Walter');
+  });
+
   it('lists skills by name, without bookkeeping files, and links to Skills', () => {
     const groups = buildFilesView([
       entry('skills/.seeded', 25),

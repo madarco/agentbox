@@ -676,7 +676,10 @@ export const dashboardCommand = new Command('dashboard')
       // write into the alt-screen. (`open` mirrors url.ts but not
       // spawnSync/inherit, which would corrupt the TUI.)
       const detach = (cmd: string, args: string[]): void => {
-        spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+        const child = spawn(cmd, args, { detached: true, stdio: 'ignore' });
+        // A missing opener (no xdg-open) is an async 'error' that would crash the TUI.
+        child.on('error', () => {});
+        child.unref();
       };
 
       const findEndpointUrl = async (

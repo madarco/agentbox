@@ -97,6 +97,13 @@
   color: var(--green-ink);
   letter-spacing: 0;
 }
+.usage .head h1.share-name {
+  font-size: 38px;
+  letter-spacing: -0.025em;
+}
+.usage .head h1.share-name em {
+  font-size: 42px;
+}
 .usage .head p {
   margin: 6px 0 0;
   color: var(--muted);
@@ -238,56 +245,6 @@
 .usage .hero .eyebrow {
   color: var(--green-ink);
 }
-.usage .hero h2 {
-  margin: 10px 0 0;
-  font-size: 27px;
-  line-height: 1.32;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  max-width: 30ch;
-  color: var(--ink-2);
-}
-.usage .hero h2 b {
-  font-weight: 600;
-  color: var(--ink);
-  background: linear-gradient(transparent 62%, rgba(63, 174, 114, 0.28) 62%);
-  padding: 0 2px;
-}
-.usage .hero h2 em {
-  font:
-    italic 400 31px 'Instrument Serif',
-    Georgia,
-    serif;
-  color: var(--green-ink);
-}
-.usage .hero .chips {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 18px;
-  margin-top: 18px;
-}
-.usage .chip {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-  font-size: 12.5px;
-  line-height: 1.3;
-  color: var(--muted);
-}
-.usage .chip svg {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  padding: 5px;
-  border-radius: 7px;
-  background: var(--green-soft);
-  color: var(--green);
-}
-.usage .chip b {
-  color: var(--ink);
-  font-weight: 600;
-}
 .usage .hero-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -325,14 +282,6 @@
 .usage .hero-stats .n .del {
   color: var(--red);
 }
-.usage .hero-pixels {
-  z-index: 0 !important;
-  position: absolute !important;
-  right: -6px;
-  bottom: -6px;
-  opacity: 0.7;
-  pointer-events: none;
-}
 
 /* kpis */
 .usage .kpis {
@@ -345,6 +294,9 @@
   padding: 16px 18px 12px;
   position: relative;
   overflow: hidden;
+  /* The chart sits at the bottom, so a row of cards lines its charts up. */
+  display: flex;
+  flex-direction: column;
 }
 .usage .kpi .top {
   display: flex;
@@ -379,16 +331,20 @@
 }
 .usage .kpi .meta {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-size: 12.5px;
+  line-height: 1.4;
   color: var(--muted);
   margin-top: 4px;
+  margin-bottom: 10px;
 }
 .usage .delta {
   font: 500 11.5px var(--mono);
   padding: 1px 6px;
   border-radius: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .usage .delta.up {
   color: var(--green-ink);
@@ -402,7 +358,11 @@
   display: block;
   width: 100%;
   height: 38px;
-  margin-top: 10px;
+}
+.usage .kpi > svg.spark,
+.usage .kpi > .kpi-chart {
+  margin-top: auto;
+  flex-shrink: 0;
 }
 
 /* charts */
@@ -916,66 +876,6 @@
   animation: u-growxk 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-/* hero: the most used providers, as overlapping round marks */
-.usage .faces {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 18px;
-  padding-top: 16px;
-  border-top: 1px solid var(--green-line);
-}
-.usage .face-stack {
-  display: flex;
-  align-items: center;
-  flex: none;
-}
-.usage .face {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  background: var(--card);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 2px 6px rgba(20, 24, 30, 0.08);
-  position: relative;
-}
-.usage .face + .face {
-  margin-left: -10px;
-}
-.usage .face .plogo {
-  display: block;
-}
-.usage .face.more {
-  width: 34px;
-  height: 34px;
-  margin-left: -6px;
-  background: var(--line-2);
-  font: 600 11.5px var(--mono);
-  color: var(--ink-2);
-}
-.usage .face-text {
-  font-size: 13.5px;
-  color: var(--ink-2);
-  line-height: 1.4;
-  min-width: 0;
-}
-.usage .face-text b {
-  font-weight: 600;
-  color: var(--ink);
-}
-.usage .face-text b span {
-  font: 500 11.5px var(--mono);
-  color: var(--muted);
-}
-.usage .face-text small {
-  display: block;
-  font: 11.5px var(--mono);
-  color: var(--muted);
-  margin-top: 2px;
-}
 .usage .prov-row .plogo {
   display: block;
 }
@@ -1016,16 +916,208 @@
   white-space: normal;
 }
 
-/* hero right: what ran in parallel, then what it shipped */
+/* hero: the multiplier and hours saved big, what shipped beside them, boxes at once below */
+.usage .hero-big {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 44px;
+  margin-top: 14px;
+}
+.usage .hero-big .n {
+  font-size: 64px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.usage .hero-big > div:first-child .n {
+  color: var(--green-ink);
+}
+.usage .hero-big .n small {
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+  margin-left: 3px;
+}
+.usage .hero-big .l {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.usage .hero-big.quiet .n {
+  font-size: 48px;
+}
+.usage .hero-big.three {
+  column-gap: 36px;
+}
+.usage .hero-big.three .n {
+  font-size: 52px;
+}
+.usage .hero-streak {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.usage .hero-streak .lt {
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--green-ink);
+  margin-right: 6px;
+}
+.usage .faces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 32px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--green-line);
+}
+.usage .face-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  /* Two groups share a row only when each keeps ~260px; otherwise they stack. */
+  flex: 1 1 260px;
+}
+.usage .face-stack {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.usage .face {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 6px rgba(20, 24, 30, 0.08);
+  position: relative;
+}
+.usage .face + .face {
+  margin-left: -9px;
+}
+.usage .face img,
+.usage .face .plogo {
+  display: block;
+}
+.usage .face.more {
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  background: var(--line-2);
+  font: 600 11px var(--mono);
+  color: var(--ink-2);
+}
+.usage .face-text {
+  font-size: 13px;
+  color: var(--ink-2);
+  line-height: 1.4;
+  min-width: 0;
+}
+.usage .face-text .eyebrow {
+  margin-bottom: 2px;
+}
+.usage .face-text b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.usage .face-text b span {
+  font-weight: 500;
+  color: var(--muted);
+}
+.usage .face-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.usage .face-list b {
+  white-space: nowrap;
+}
+.usage .hero-line {
+  margin: 18px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.usage .hero-plot {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: -6px;
+}
+.usage .hero-plot .legend {
+  padding: 0 0 6px;
+}
+.usage .hero-plot .legend .lt {
+  font: 500 10.5px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--green-ink);
+  margin-right: 4px;
+}
+
+/* Running in parallel: step through every day with work */
+.usage .day-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--line-2);
+  border-radius: 8px;
+}
+.usage .day-picker button,
+.usage .day-picker select {
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  font: 500 12px var(--sans);
+  color: var(--ink);
+  background: var(--card);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.usage .day-picker button {
+  width: 26px;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.usage .day-picker button:disabled {
+  color: var(--faint);
+  background: transparent;
+  box-shadow: none;
+  cursor: default;
+}
+.usage .day-picker select {
+  padding: 0 6px;
+  max-width: 230px;
+  cursor: pointer;
+}
+.usage .day-picker button:focus-visible,
+.usage .day-picker select:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 1px;
+}
+
+.usage .gantt-loading {
+  height: 220px;
+  margin: 12px 20px 20px;
+  border-radius: 8px;
+  background: repeating-linear-gradient(135deg, var(--line-2) 0 6px, transparent 6px 12px);
+  opacity: 0.6;
+}
+
+/* hero right: what it shipped */
 .usage .hero-right {
   display: flex;
   flex-direction: column;
   gap: 8px;
   align-self: start;
   min-width: 0;
-}
-.usage .hero-right .hero-stats + .eyebrow {
-  margin-top: 8px;
 }
 .usage .hero-stats.shipped .n {
   font-size: 26px;
@@ -1038,9 +1130,6 @@
   background: var(--green-soft);
   padding: 1px 6px;
   border-radius: 4px;
-}
-.usage .face-text .eyebrow {
-  margin-bottom: 3px;
 }
 .usage .hero-right .hero-stats {
   align-self: stretch;
@@ -1146,17 +1235,20 @@
   .usage .hero {
     padding: 20px 18px;
   }
-  .usage .hero h2 {
-    font-size: 22px;
-  }
-  .usage .hero h2 em {
-    font-size: 25px;
-  }
-  .usage .hero .chips {
-    grid-template-columns: 1fr;
-  }
   .usage .hero-stats > div {
     padding: 12px 10px 10px;
+  }
+  .usage .hero-big {
+    gap: 14px 28px;
+  }
+  .usage .hero-big .n {
+    font-size: 48px;
+  }
+  .usage .hero-big .n small {
+    font-size: 24px;
+  }
+  .usage .hero-big.quiet .n {
+    font-size: 38px;
   }
   .usage .hero-stats .n {
     font-size: 21px;
@@ -1285,4 +1377,156 @@
 [data-theme='dark'] .usage .seg button.on {
   background: #2a2d33;
   box-shadow: none;
+}
+
+/* Gantt groups: a project, then a manager session, each a collapsible row */
+.usage .gantt-group {
+  cursor: pointer;
+  outline: none;
+}
+.usage .gantt-group:focus-visible .group-bar {
+  stroke: var(--green);
+  stroke-width: 2;
+}
+.usage .gantt-group .chev {
+  fill: var(--muted);
+}
+.usage svg text.group-label {
+  fill: var(--ink);
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.usage svg text.group-label.manager {
+  font-weight: 500;
+  fill: var(--ink-2);
+}
+.usage .group-bar {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.usage .group-bar.project {
+  stroke: var(--w3);
+}
+.usage svg text.group-tag {
+  font: 500 10.5px var(--mono);
+  fill: var(--ink);
+  pointer-events: none;
+}
+.usage svg text.group-tag.out {
+  fill: var(--muted);
+}
+.usage .seg-on {
+  fill-opacity: 0.62;
+}
+.usage .chart-wrap a .seg {
+  cursor: pointer;
+}
+.usage .chart-wrap a:hover .seg,
+.usage .chart-wrap a:focus-visible .seg {
+  filter: brightness(1.08);
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+.usage .now-cursor line {
+  stroke: var(--blue);
+  stroke-width: 1.5;
+}
+.usage .now-cursor rect {
+  fill: var(--blue);
+}
+.usage svg .now-cursor text {
+  fill: #fff;
+  font: 600 10.5px var(--mono);
+}
+.usage .tip .tip-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.usage .tip .tip-act {
+  margin-left: auto;
+  font-weight: 500;
+  font-size: 11px;
+  color: #a9d8bf;
+  white-space: nowrap;
+}
+.usage .tip .tip-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: #a4a9b0;
+  font-size: 11.5px;
+}
+.usage .tip .tip-stats b {
+  color: #eef0ee;
+  font-weight: 600;
+  margin-right: 3px;
+}
+
+/* What the tokens would cost */
+.usage .cost-big {
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  line-height: 1.1;
+}
+.usage .cost-big small {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+  margin-left: 8px;
+}
+.usage .cost-kinds {
+  padding: 4px 20px 0;
+}
+.usage .cost-kinds .legend {
+  padding: 10px 0 0;
+}
+.usage .cost-kinds .legend b {
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.usage .cost-bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  min-width: 0;
+}
+.usage .cost-bar i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 2px;
+}
+.usage .cost-bar i:last-child {
+  border-radius: 2px 4px 4px 2px;
+}
+.usage .cost-kinds .cost-bar {
+  height: 16px;
+}
+.usage table.cost-models td.bar-cell {
+  width: 38%;
+  min-width: 90px;
+}
+.usage .cost-note {
+  padding: 0 20px 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.usage .plan-rate,
+.usage .plan-x {
+  display: block;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.usage .plan-x {
+  color: var(--amber);
+}
+.usage .cost-empty {
+  padding: 16px 20px;
+  font-size: 13px;
 }

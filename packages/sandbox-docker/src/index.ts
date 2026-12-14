@@ -44,6 +44,12 @@ export {
   type DockerVolumeSyncTransportInit,
 } from './sync/sync-transport.js';
 export { stageItemsFromVolume, volumeSettingsTarget } from './sync/settings-propagate.js';
+export {
+  localDockerImages,
+  localHelperImage,
+  type HelperImageCandidate,
+  type LocalHelperImageDeps,
+} from './helper-image.js';
 export { makeDockerSync, type DockerSyncHandle } from './sync/docker-sync.js';
 
 export {

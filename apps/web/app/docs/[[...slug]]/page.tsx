@@ -7,25 +7,24 @@ import {
   DocsTitle,
   PageFooter,
 } from 'fumadocs-ui/layouts/notebook/page';
+import type { Node } from 'fumadocs-core/page-tree';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { getMDXComponents } from '@/mdx-components';
 import { SITE } from '@/lib/site';
 import { HeroField } from '@/components/pixel/hero-field';
 import { DocFoot, DocScene } from '@/components/pixel/px';
+import { PageActions } from '@/components/page-actions';
 
-// The sidebar groups are flat `---Label---` separators in meta.json, so the page
-// tree is a flat list. A page's group is the nearest separator that precedes it.
+// The sidebar groups are folders in the page tree (one `meta.json` each). A
+// page's group is the top-level folder that holds it.
 function groupForUrl(url: string): string | undefined {
-  let current: string | undefined;
-  for (const node of source.pageTree.children) {
-    if (node.type === 'separator') {
-      current = typeof node.name === 'string' ? node.name : undefined;
-    } else if (node.type === 'page' && node.url === url) {
-      return current;
-    }
-  }
-  return current;
+  const holds = (node: Node): boolean =>
+    node.type === 'page'
+      ? node.url === url
+      : node.type === 'folder' && (node.index?.url === url || node.children.some(holds));
+  const group = source.pageTree.children.find((node) => node.type === 'folder' && holds(node));
+  return typeof group?.name === 'string' ? group.name : undefined;
 }
 
 export default async function Page(props: { params: Promise<{ slug?: string[] }> }) {
@@ -56,6 +55,10 @@ export default async function Page(props: { params: Promise<{ slug?: string[] }>
           </nav>
           <DocsTitle>{page.data.title}</DocsTitle>
           <DocsDescription>{page.data.description}</DocsDescription>
+          <PageActions
+            markdownUrl={page.url === '/docs' ? '/docs.md' : `${page.url}.md`}
+            pageUrl={`${SITE.url}${page.url}`}
+          />
         </div>
         <DocScene />
       </div>

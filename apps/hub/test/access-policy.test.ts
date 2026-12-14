@@ -2,8 +2,15 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { contractRoutes, hubApiContract } from '@agentbox/hub-api';
-import { ACCESS_EXCEPTIONS, pathMatches, requiredLevel, roleAllows } from '../lib/access-policy';
-import { API_PUBLIC } from '../lib/api-surface';
+import {
+  ACCESS_EXCEPTIONS,
+  pathMatches,
+  requiredLevel,
+  roleAllows,
+  twoFactorOwedDecision,
+} from '../lib/access-policy';
+import { API_PUBLIC, OAUTH_UNGATED_PREFIXES } from '../lib/api-surface';
+import { MEMBERS_CREATE_BOXES } from '../lib/permissions';
 import { config } from '../proxy';
 
 // Every route.ts the hub serves, with the role the gate demands for each method
@@ -83,9 +90,18 @@ describe('every route is decided by the access table', () => {
     expect(text).toBe(readFileSync(FIXTURE, 'utf8'));
   });
 
-  it('only better-auth is outside the gate, and the relay half of the catch-all', () => {
+  it('only better-auth and the MCP OAuth endpoints are outside the gate, and the relay half of the catch-all', () => {
     const outside = routes.filter((r) => !gated(sample(r.pattern))).map((r) => r.pattern);
-    expect(outside).toEqual(['/api/auth/:all*']);
+    // The OAuth protocol endpoints take no cookie and no hub credential (lib/api-surface.ts).
+    const oauth = outside.filter((p) => OAUTH_UNGATED_PREFIXES.some((pre) => p.startsWith(pre)));
+    expect(outside.filter((p) => !oauth.includes(p))).toEqual(['/api/auth/:all*']);
+    expect(oauth.sort()).toEqual([
+      '/.well-known/oauth-authorization-server/:path*',
+      '/.well-known/oauth-protected-resource/:path*',
+      '/api/oauth/register',
+      '/api/oauth/revoke',
+      '/api/oauth/token',
+    ]);
     // `app/[...path]` (vercel) is the relay only for the prefixes the matcher
     // leaves out; any other path it serves is a page, and gated as one.
     expect(gated('/remote/x')).toBe(false);
@@ -112,7 +128,8 @@ describe('every route is decided by the access table', () => {
         requiredLevel(r.method, rest, { publicPath: API_PUBLIC.has(rest) }),
       );
     }
-    expect(requiredLevel('POST', '/api/rpc/devices/approve')).toBe('owner');
+    expect(requiredLevel('POST', '/api/rpc/devices/clearPending')).toBe('owner');
+    expect(requiredLevel('POST', '/api/rpc/devices/approve')).toBe('member');
     expect(requiredLevel('POST', '/api/rpc/devices/list')).toBe('member');
     expect(requiredLevel('POST', '/api/rpc/nope/nothing')).toBe('admin');
   });
@@ -134,9 +151,11 @@ describe('the rules', () => {
   it('reads need a member, writes an admin', () => {
     expect(requiredLevel('GET', '/api/v1/boxes')).toBe('member');
     expect(requiredLevel('HEAD', '/api/v1/boxes')).toBe('member');
-    for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    // POST /boxes is a create, which members may make (MEMBERS_CREATE_BOXES).
+    for (const m of ['PUT', 'PATCH', 'DELETE']) {
       expect(requiredLevel(m, '/api/v1/boxes')).toBe('admin');
     }
+    expect(requiredLevel('POST', '/api/v1/settings/git-identity')).toBe('admin');
     expect(requiredLevel('GET', '/api/events')).toBe('member');
     expect(requiredLevel('GET', '/api/jobs/j1/logs')).toBe('member');
     // A server action posts to the page's own path.
@@ -144,17 +163,49 @@ describe('the rules', () => {
     expect(requiredLevel('GET', '/boxes/b1')).toBe('member');
   });
 
-  it('keeps members off approvals, devices, secrets and VNC', () => {
-    expect(requiredLevel('POST', '/api/v1/approvals/a1/answer')).toBe('admin');
-    expect(requiredLevel('POST', '/api/v1/devices/approve')).toBe('owner');
+  it('keeps members off secrets; everyone enrolls their own computers', () => {
+    // Everyone enrolls their own computers; every device is an owner's.
+    expect(requiredLevel('POST', '/api/v1/devices/approve')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/devices/d1/revoke')).toBe('member');
     expect(requiredLevel('DELETE', '/api/v1/devices/pending')).toBe('owner');
-    expect(requiredLevel('GET', '/api/v1/devices/pending')).toBe('admin');
-    expect(requiredLevel('GET', '/api/v1/custody')).toBe('admin');
-    expect(requiredLevel('GET', '/api/v1/custody/agents/claude/creds')).toBe('admin');
-    expect(requiredLevel('GET', '/api/v1/custody/blob/skills/x')).toBe('admin');
-    expect(requiredLevel('GET', '/api/v1/boxes/b1/vnc')).toBe('admin');
-    expect(requiredLevel('GET', '/boxes/b1/vnc')).toBe('admin');
+    expect(requiredLevel('POST', '/api/v1/devices/d1/confirm-owner')).toBe('owner');
+    expect(requiredLevel('GET', '/api/v1/devices/pending')).toBe('member');
+    // Custody is member level; the routes decide per path (custody-slots.ts).
+    expect(requiredLevel('GET', '/api/v1/custody')).toBe('member');
+    expect(requiredLevel('PUT', '/api/v1/custody/agents/claude/creds')).toBe('member');
+    expect(requiredLevel('DELETE', '/api/v1/custody/agents/claude/creds')).toBe('member');
+    expect(requiredLevel('PUT', '/api/v1/custody/blob/projects/x/seed/y')).toBe('member');
+    expect(twoFactorOwedDecision('GET', '/api/v1/custody')).toBe('refuse');
+    expect(twoFactorOwedDecision('GET', '/api/v1/custody/blob/skills/x')).toBe('refuse');
     expect(requiredLevel('GET', '/api/v1/boxes/b1/web')).toBe('member');
+  });
+
+  it('lets a member work on any box, answer approvals and VNC, but not create', () => {
+    for (const [m, p] of [
+      ['POST', '/api/v1/boxes/b1/stop'],
+      ['POST', '/api/v1/boxes/b1/assign'],
+      ['POST', '/api/v1/boxes/b1/attach'],
+      ['POST', '/api/v1/boxes/b1/git/push'],
+      ['POST', '/api/v1/boxes/b1/services/restart'],
+      ['GET', '/api/v1/boxes/b1/vnc'],
+      ['GET', '/boxes/b1/vnc'],
+      ['POST', '/api/v1/approvals/a1/answer'],
+      ['POST', '/api/v1/managers/m1/stop'],
+      ['POST', '/api/v1/workspaces/w1/managers/start'],
+    ] as const) {
+      expect([m, p, requiredLevel(m, p)]).toEqual([m, p, 'member']);
+    }
+    // A box runs on its owner's subscription and git identity, so members create
+    // boxes (MEMBERS_CREATE_BOXES) and move a box between its owner's accounts.
+    expect(MEMBERS_CREATE_BOXES).toBe(true);
+    expect(requiredLevel('POST', '/api/v1/boxes')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/boxes/b1/clone')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/projects/p1/restore')).toBe('member');
+    expect(requiredLevel('POST', '/api/v1/boxes/b1/account')).toBe('member');
+    // A member's computer reports its own checkouts, or host-reach never routes to it.
+    expect(requiredLevel('PUT', '/api/v1/checkouts')).toBe('member');
+    expect(requiredLevel('PUT', '/api/v1/accounts/policy')).toBe('admin');
+    expect(requiredLevel('POST', '/api/v1/jobs/j1/login-code')).toBe('admin');
   });
 
   it('lets a member make the read-only POSTs and use MCP', () => {

@@ -27,6 +27,7 @@ import {
   type ResourceTaskState,
   type WorkScore,
 } from '@agentbox/core';
+import { darwinProcReader } from './darwin-stats.js';
 
 /** Reads a file as text, or null when it is missing or unreadable. */
 export type FileReader = (path: string) => string | null;
@@ -349,7 +350,7 @@ export class ResourceSampler {
 
   constructor(opts: ResourceSamplerOptions = {}) {
     this.readOnce = opts.read ?? readText;
-    const read = opts.read ?? procReader();
+    const read = opts.read ?? (process.platform === 'darwin' ? darwinProcReader() : procReader());
     this.read = (path) => {
       if (this.missing.has(path)) return null;
       const text = read(path);

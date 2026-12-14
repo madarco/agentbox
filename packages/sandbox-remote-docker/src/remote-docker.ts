@@ -23,6 +23,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { execa } from 'execa';
 import type { Readable, Writable } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import { quoteShellArg, quoteShellArgv } from '@agentbox/sandbox-cloud';
 import {
   SshTunnelManager,
@@ -358,6 +359,9 @@ export async function pipeFileFromContainer(
   });
   child.stdout?.pipe(output);
   const res = await child;
+  // The child exiting is not the bytes being written: wait for the file to be
+  // flushed, or a caller that stats or streams it next sees a short file.
+  await finished(output).catch(() => {});
   if (res.exitCode !== 0) {
     throw new Error(
       `remote-docker: download of ${container}:${remotePath} failed (exit ${String(res.exitCode)}): ${

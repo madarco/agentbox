@@ -1,9 +1,12 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { maxOf, minOf, overlapProfile } from '../aggregate.js';
+import { maxOf, minOf, overlapAtLeast, overlapProfile } from '../aggregate.js';
+import { groupLanes, laneRows } from '../lanes.js';
+import type { LaneGroup, LaneParent } from '../lanes.js';
 import type { AgentId, ProviderId } from '../schema.js';
 import {
   AGENT_COLOR,
+  AGENT_LABEL as AGENT_LABEL_SHORT,
   DOW,
   MONTHS,
   barPath,
@@ -68,54 +71,226 @@ export function Spark({
 }
 
 // ---------------------------------------------------------------------------
+// One day's boxes at once as a step line: the Gantt's strip, card-sized
+
+export function AtOnceLine({
+  lanes,
+  color,
+}: {
+  lanes: readonly GanttLane[];
+  color: string;
+}): ReactElement {
+  const [ref, W] = useWidth<SVGSVGElement>(260);
+  const H = 38;
+  const prof = overlapProfile(laneSpans(lanes));
+  if (prof.length === 0) return <svg ref={ref} className="spark" />;
+  const t0 = prof[0]!.start;
+  const t1 = prof[prof.length - 1]!.end;
+  const peak = max0(prof.map((p) => p.n)) || 1;
+  const sx = (h: number): number => 4 + ((h - t0) / Math.max(t1 - t0, 1e-6)) * (W - 8);
+  const sy = (n: number): number => H - 3 - (n / peak) * (H - 8);
+  let d = `M${sx(t0)},${sy(0)}`;
+  let t = t0;
+  for (const p of prof) {
+    if (p.start > t) d += `L${sx(t)},${sy(0)}L${sx(p.start)},${sy(0)}`;
+    d += `L${sx(p.start)},${sy(p.n)}L${sx(p.end)},${sy(p.n)}`;
+    t = p.end;
+  }
+  d += `L${sx(t)},${sy(0)}`;
+  return (
+    <svg ref={ref} className="spark" viewBox={`0 0 ${W} ${H}`} aria-hidden>
+      <path d={d + 'Z'} style={{ fill: color }} fillOpacity={0.12} />
+      <path d={d} fill="none" style={{ stroke: color }} strokeWidth={1.6} strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// One day's boxes at once, full width: the Gantt's strip with its peak and hours
+
+export function AtOnceStrip({ lanes }: { lanes: readonly GanttLane[] }): ReactElement {
+  const [ref, W] = useWidth<HTMLDivElement>(900);
+  const H = 120;
+  const T = 24;
+  const AX = 20;
+  const L = 22;
+  const R = 8;
+  const prof = overlapProfile(laneSpans(lanes));
+  const peak = max0(prof.map((p) => p.n));
+  if (prof.length === 0 || peak === 0) return <div ref={ref} />;
+  const T0 = Math.floor(prof[0]!.start);
+  const T1 = Math.max(T0 + 1, Math.ceil(prof[prof.length - 1]!.end));
+  const x = (h: number): number => L + ((h - T0) / (T1 - T0)) * (W - L - R);
+  const base = H - AX;
+  const y = (n: number): number => base - (n / peak) * (base - T);
+  let d = `M${x(T0)},${y(0)}`;
+  let t = T0;
+  for (const p of prof) {
+    if (p.start > t) d += `L${x(t)},${y(0)}L${x(p.start)},${y(0)}`;
+    d += `L${x(p.start)},${y(p.n)}L${x(p.end)},${y(p.n)}`;
+    t = p.end;
+  }
+  d += `L${x(t)},${y(0)}L${x(T1)},${y(0)}`;
+  const atPeak = prof.filter((p) => p.n === peak);
+  const pa = atPeak[0]!.start;
+  const pb = atPeak[atPeak.length - 1]!.end;
+  const step = T1 - T0 > 12 ? 4 : 2;
+  const ticks: number[] = [];
+  for (let h = Math.ceil(T0 / step) * step; h <= T1; h += step) ticks.push(h);
+  return (
+    <div ref={ref} className="chart-wrap">
+      <svg
+        width="100%"
+        height={H}
+        viewBox={`0 0 ${W} ${H}`}
+        role="img"
+        aria-label={`${peak} boxes at once at ${hm(pa)}`}
+      >
+        <rect
+          x={x(pa)}
+          y={T - 4}
+          width={Math.max(2, x(pb) - x(pa))}
+          height={base - T + 4}
+          style={{ fill: 'var(--green-soft)' }}
+        />
+        <path d={d + 'Z'} style={{ fill: 'var(--w3)' }} fillOpacity={0.14} />
+        <path
+          d={d}
+          fill="none"
+          style={{ stroke: 'var(--w4)' }}
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+        <line x1={L} x2={W - R} y1={base} y2={base} className="axis-line" />
+        <text x={L - 8} y={y(peak) + 4} textAnchor="end">
+          {peak}
+        </text>
+        <text x={L - 8} y={base + 4} textAnchor="end">
+          0
+        </text>
+        <text x={(x(pa) + x(pb)) / 2} y={T - 8} textAnchor="middle" className="peak-label">
+          {peak} at once · {hm(pa)}
+        </text>
+        {ticks.map((h) => (
+          <text key={h} x={x(h)} y={H - 4} textAnchor="middle">
+            {String(h % 24).padStart(2, '0')}:00
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Gantt: one day's boxes as lanes, with the boxes-at-once strip on top
 
 export interface GanttLane {
   agent: AgentId;
   provider: ProviderId;
   intervals: readonly (readonly [number, number])[];
+  /** When the box was running, covering `intervals`; null when unknown (a share, a host session). */
+  on: readonly (readonly [number, number])[] | null;
   /** The box name; null on a public share, where the lane is "agent on provider". */
   label: string | null;
   /** `repo#n` of the merged PR; null on a share even when `merged`. */
   pr: string | null;
   merged: boolean;
+  /** The project the box belongs to ("Project 2" on a share); null when unknown. */
+  project: LaneParent | null;
+  /** The manager session that made the box ("Session 1" on a share). */
+  manager: LaneParent | null;
+  /** The hub's box id, for the hover card's link; null on a share. */
+  boxId: string | null;
+  /** Tokens the box used that day; null when the payload has none (a share). */
+  tokens: number | null;
 }
 
 export function laneName(l: GanttLane): string {
   return l.label ?? `${l.agent} on ${l.provider}`;
 }
 
+const laneSpans = (lanes: readonly GanttLane[]): { start: number; end: number }[] =>
+  lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end })));
+
 export function ganttSummary(lanes: readonly GanttLane[]): {
   peak: number;
   hours: number;
   busy: number;
   prs: number;
+  /** Agent-hours over clock hours while 2+ boxes ran; 0 when none overlapped. */
+  speedup: number;
 } {
-  const spans = lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end })));
+  const spans = laneSpans(lanes);
   const prof = overlapProfile(spans);
+  const par = overlapAtLeast(spans, 2);
   return {
     peak: max0(prof.map((p) => p.n)),
     hours: spans.reduce((a, s) => a + s.end - s.start, 0),
     busy: prof.reduce((a, p) => a + p.end - p.start, 0),
     prs: lanes.filter((l) => l.merged).length,
+    speedup: par.wallMs > 0 ? par.agentMs / par.wallMs : 0,
   };
 }
 
-export function Gantt({ lanes }: { lanes: readonly GanttLane[] }): ReactElement {
+const laneStart = (l: GanttLane): number => l.intervals[0]?.[0] ?? 0;
+const laneEnd = (l: GanttLane): number => l.intervals[l.intervals.length - 1]?.[1] ?? 0;
+const dur = (h: number): string =>
+  h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${h.toFixed(1)} h`;
+
+/**
+ * One day's boxes as lanes, grouped by project and then manager session, with the
+ * boxes-at-once strip on top. A group row draws a hatched bar over the time its boxes
+ * ran and collapses on click; `now` (local clock hours) draws a cursor.
+ */
+export function Gantt({
+  lanes,
+  now = null,
+  boxHref,
+}: {
+  lanes: readonly GanttLane[];
+  now?: number | null;
+  boxHref?: (boxId: string) => string;
+}): ReactElement {
   const [ref, W] = useWidth<HTMLDivElement>(900);
   const tip = useTip();
+  const hatchId = useId().replace(/:/g, '');
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (key: string): void =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const tree = useMemo(
+    () =>
+      groupLanes(lanes, {
+        project: (l) => l.project,
+        manager: (l) => l.manager,
+        start: laneStart,
+      }),
+    [lanes],
+  );
+  const rows = laneRows(tree, collapsed);
   const narrow = W < 560;
-  const LBL = narrow ? 104 : 168;
+  const LBL = narrow ? 118 : 200;
   const R = 12;
   const STRIP = 64;
   const LANE = 24;
+  const GROUP = 28;
   const AX = 22;
-  const H = STRIP + 16 + lanes.length * LANE + AX;
-  const spans = lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end })));
+  const TOP = STRIP + 16;
+  const rowY: number[] = [];
+  let acc = TOP;
+  for (const r of rows) {
+    rowY.push(acc);
+    acc += r.type === 'group' ? GROUP : LANE;
+  }
+  const H = acc + AX;
+  const spans = laneSpans(lanes);
   const minStart = spans.length ? minOf(spans.map((s) => s.start)) : 8;
   const maxEnd = spans.length ? maxOf(spans.map((s) => s.end)) : 20;
-  const T0 = Math.max(0, Math.floor(minStart / 2) * 2);
-  const T1 = Math.max(T0 + 6, Math.ceil(maxEnd / 2) * 2);
+  const T0 = Math.max(0, Math.floor(Math.min(minStart, now ?? minStart) / 2) * 2);
+  const T1 = Math.min(48, Math.max(T0 + 6, Math.ceil(Math.max(maxEnd, now ?? 0) / 2) * 2));
   const x = (h: number): number => LBL + ((h - T0) / (T1 - T0)) * (W - LBL - R);
   const prof = overlapProfile(spans);
   const peak = max0(prof.map((p) => p.n));
@@ -124,8 +299,11 @@ export function Gantt({ lanes }: { lanes: readonly GanttLane[] }): ReactElement 
   const pb = atPeak[atPeak.length - 1]?.end ?? T0;
   const sy = (n: number): number => STRIP - (n / Math.max(peak, 1)) * (STRIP - 14);
   const tickStep = narrow ? 4 : 2;
-  const maxChars = Math.floor((LBL - 30) / 6.7);
-  const cut = (s: string): string => (s.length > maxChars ? s.slice(0, maxChars - 1) + '…' : s);
+  const indent = narrow ? 10 : 14;
+  const cut = (s: string, room: number): string => {
+    const max = Math.floor(room / 6.7);
+    return s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s;
+  };
 
   // The strip as a step line over [T0, T1], zero where nothing ran.
   let d = `M${x(T0)},${sy(0)}`;
@@ -142,6 +320,128 @@ export function Gantt({ lanes }: { lanes: readonly GanttLane[] }): ReactElement 
   const ticks: number[] = [];
   for (let h = T0; h <= T1; h += tickStep) ticks.push(h);
 
+  const centre = (i: number): number => rowY[i]! + (rows[i]!.type === 'group' ? GROUP : LANE) / 2;
+
+  const groupTip = (g: LaneGroup<GanttLane>, ev: React.MouseEvent): void => {
+    const s = ganttSummary(g.lanes);
+    const a = minOf(g.lanes.map(laneStart));
+    const b = maxOf(g.lanes.map(laneEnd));
+    tip.show(
+      <>
+        <div className="t">
+          {g.label}
+          <span className="muted"> {g.kind === 'project' ? 'project' : 'manager session'}</span>
+        </div>
+        <div className="r muted">
+          {hm(a)} – {hm(b)}
+        </div>
+        <div className="hr" />
+        <div className="tip-stats">
+          <span>
+            <b>{g.lanes.length}</b> {g.lanes.length === 1 ? 'box' : 'boxes'}
+          </span>
+          <span>
+            <b>{s.peak}</b> at once
+          </span>
+          <span>
+            <b>{dur(s.hours)}</b> of work
+          </span>
+          {s.prs > 0 && (
+            <span>
+              <b>{s.prs}</b> merged
+            </span>
+          )}
+        </div>
+      </>,
+      ev,
+    );
+  };
+
+  const segTip = (
+    l: GanttLane,
+    a: number,
+    b: number,
+    last: boolean,
+    ev: React.MouseEvent,
+  ): void => {
+    const where = [l.project?.label, l.manager?.label].filter(Boolean).join(' · ');
+    const total = l.intervals.reduce((s, [p, q]) => s + q - p, 0);
+    tip.show(
+      <>
+        <div className="t tip-head">
+          <span>{laneName(l)}</span>
+          {boxHref && l.boxId ? <span className="tip-act">Open box ↗</span> : null}
+        </div>
+        <div className="r muted">
+          {AGENT_LABEL_SHORT[l.agent] ?? l.agent} on {l.provider}
+          {where ? ` · ${where}` : ''}
+        </div>
+        <div className="r muted">
+          {hm(a)} – {hm(b)}
+          {l.intervals.length > 1 ? `, one of ${l.intervals.length} stretches` : ''}
+        </div>
+        {l.merged && last && (
+          <div className="r">
+            Merged<b>{l.pr ?? 'a pull request'}</b>
+          </div>
+        )}
+        <div className="hr" />
+        <div className="tip-stats">
+          <span>
+            <b>{dur(b - a)}</b>
+          </span>
+          <span>
+            <b>{dur(total)}</b> that day
+          </span>
+          {l.tokens !== null && (
+            <span>
+              <b>{fmt(l.tokens)}</b> tokens
+            </span>
+          )}
+        </div>
+      </>,
+      ev,
+    );
+  };
+
+  const onTip = (l: GanttLane, a: number, b: number, ev: React.MouseEvent): void => {
+    const where = [l.project?.label, l.manager?.label].filter(Boolean).join(' · ');
+    const working = l.intervals.reduce(
+      (s, [p, q]) => s + Math.max(0, Math.min(q, b) - Math.max(p, a)),
+      0,
+    );
+    tip.show(
+      <>
+        <div className="t tip-head">
+          <span>{laneName(l)}</span>
+          {boxHref && l.boxId ? <span className="tip-act">Open box ↗</span> : null}
+        </div>
+        <div className="r muted">
+          {AGENT_LABEL_SHORT[l.agent] ?? l.agent} on {l.provider}
+          {where ? ` · ${where}` : ''}
+        </div>
+        <div className="r muted">
+          On {hm(a)} – {hm(b)}
+        </div>
+        <div className="hr" />
+        <div className="tip-stats">
+          <span>
+            <b>{dur(b - a)}</b> on
+          </span>
+          <span>
+            <b>{dur(working)}</b> working
+          </span>
+          {l.tokens !== null && (
+            <span>
+              <b>{fmt(l.tokens)}</b> tokens
+            </span>
+          )}
+        </div>
+      </>,
+      ev,
+    );
+  };
+
   return (
     <div ref={ref} className="chart-wrap">
       <svg
@@ -151,6 +451,28 @@ export function Gantt({ lanes }: { lanes: readonly GanttLane[] }): ReactElement 
         role="img"
         aria-label={`${peak} boxes at once`}
       >
+        <defs>
+          <pattern
+            id={hatchId}
+            width={6}
+            height={6}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width={6} height={6} style={{ fill: 'var(--line-2)' }} />
+            <rect width={2} height={6} style={{ fill: 'var(--faint)' }} fillOpacity={0.55} />
+          </pattern>
+          <pattern
+            id={`${hatchId}p`}
+            width={6}
+            height={6}
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width={6} height={6} style={{ fill: 'var(--w1)' }} />
+            <rect width={2.5} height={6} style={{ fill: 'var(--w3)' }} />
+          </pattern>
+        </defs>
         {peak > 0 && (
           <rect
             x={x(pa)}
@@ -220,63 +542,140 @@ export function Gantt({ lanes }: { lanes: readonly GanttLane[] }): ReactElement 
           }}
           onMouseLeave={tip.hide}
         />
-        {lanes.map((l, i) => {
-          const cy = STRIP + 16 + i * LANE + LANE / 2;
+        {rows.map((r, i) => {
+          const cy = centre(i);
+          const pad = r.depth * indent;
+          if (r.type === 'group') {
+            const g = r.group;
+            const a = minOf(g.lanes.map(laneStart));
+            const b = maxOf(g.lanes.map(laneEnd));
+            const s = ganttSummary(g.lanes);
+            const bw = Math.max(4, x(b) - x(a));
+            const tag = `${s.peak} at once`;
+            return (
+              <g
+                key={g.key}
+                className="gantt-group"
+                role="button"
+                tabIndex={0}
+                aria-expanded={!r.collapsed}
+                aria-label={`${g.label}, ${g.lanes.length} boxes, ${tag}`}
+                onClick={() => toggle(g.key)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    toggle(g.key);
+                  }
+                }}
+              >
+                <rect x={0} y={rowY[i]!} width={W} height={GROUP} fill="transparent" />
+                <path
+                  d={
+                    r.collapsed
+                      ? `M${pad + 3},${cy - 4}l5,4l-5,4z`
+                      : `M${pad + 1},${cy - 3}l4,5l4,-5z`
+                  }
+                  className="chev"
+                />
+                <text x={pad + 14} y={cy + 4} className={`group-label ${g.kind}`}>
+                  <title>{g.label}</title>
+                  {cut(g.label, LBL - pad - 22)}
+                </text>
+                <rect
+                  x={x(a)}
+                  y={cy - 9}
+                  width={bw}
+                  height={18}
+                  rx={5}
+                  fill={`url(#${g.kind === 'project' ? `${hatchId}p` : hatchId})`}
+                  className={`group-bar ${g.kind}`}
+                  onMouseMove={(ev) => groupTip(g, ev)}
+                  onMouseLeave={tip.hide}
+                />
+                {bw > tag.length * 6.4 + 14 ? (
+                  <text x={x(a) + 7} y={cy + 4} className="group-tag">
+                    {tag}
+                  </text>
+                ) : (
+                  <text x={x(a) + bw + 6} y={cy + 4} className="group-tag out">
+                    {tag}
+                  </text>
+                )}
+              </g>
+            );
+          }
+          const l = r.lane;
           const color = AGENT_COLOR[l.agent];
           const segs = l.intervals;
-          const end = segs[segs.length - 1]?.[1] ?? T0;
-          return (
-            <g key={i}>
-              <AgentGlyph agent={l.agent} x={0} y={cy - 8} size={16} />
-              <text x={24} y={cy + 4} className="lane-label">
-                <title>{laneName(l)}</title>
-                {cut(laneName(l))}
-              </text>
-              {segs.length > 1 && (
-                <line
-                  x1={x(segs[0]![0])}
-                  x2={x(end)}
-                  y1={cy}
-                  y2={cy}
-                  style={{ stroke: 'var(--line)' }}
-                  strokeWidth={2}
-                  strokeDasharray="2 3"
-                />
+          const end = laneEnd(l);
+          const href = boxHref && l.boxId ? boxHref(l.boxId) : null;
+          // The box's running time as a lighter pill (cut to the chart's hours, which follow
+          // the work), and the agent's turns over it with smaller corners, clipped to it.
+          const on = (l.on ?? [])
+            .map(([a, b]) => [Math.max(a, T0), Math.min(b, T1)] as const)
+            .filter(([a, b]) => b > a);
+          const clipId = `${hatchId}c${i}`;
+          const onRect = (a: number, b: number) => ({
+            x: x(a),
+            y: cy - 7,
+            width: Math.max(3, x(b) - x(a)),
+            height: 14,
+            rx: 7,
+          });
+          const body = (
+            <g className="u-grow-x" style={{ animationDelay: `${i * 30}ms` }}>
+              {on.length > 0 && (
+                <clipPath id={clipId}>
+                  {on.map(([a, b], oi) => (
+                    <rect key={oi} {...onRect(a, b)} />
+                  ))}
+                </clipPath>
               )}
-              {segs.map(([a, b], si) => (
+              {on.map(([a, b], oi) => (
                 <rect
-                  key={si}
-                  x={x(a)}
-                  y={cy - 7}
-                  width={Math.max(3, x(b) - x(a))}
-                  height={14}
-                  rx={4}
-                  className="u-grow-x"
-                  style={{ fill: color, animationDelay: `${i * 40}ms` }}
-                  onMouseMove={(ev) =>
-                    tip.show(
-                      <>
-                        <div className="t">{laneName(l)}</div>
-                        <TipRow color={color} label={l.agent} value={l.provider} />
-                        <div className="r muted">
-                          {hm(a)} – {hm(b)}
-                          <b>{(b - a).toFixed(1)} h</b>
-                        </div>
-                        {l.merged && si === segs.length - 1 && (
-                          <>
-                            <div className="hr" />
-                            <div className="r">
-                              Merged<b>{l.pr ?? 'a pull request'}</b>
-                            </div>
-                          </>
-                        )}
-                      </>,
-                      ev,
-                    )
-                  }
+                  key={`on${oi}`}
+                  {...onRect(a, b)}
+                  className="seg seg-on"
+                  style={{ fill: color }}
+                  onMouseMove={(ev) => onTip(l, a, b, ev)}
                   onMouseLeave={tip.hide}
                 />
               ))}
+              <g clipPath={on.length > 0 ? `url(#${clipId})` : undefined}>
+                {segs.map(([a, b], si) => {
+                  const w = Math.max(3, x(b) - x(a));
+                  return (
+                    <rect
+                      key={si}
+                      x={x(a)}
+                      y={cy - 7}
+                      width={w}
+                      height={14}
+                      rx={on.length > 0 ? Math.min(3.5, w / 2) : 7}
+                      className="seg"
+                      style={{ fill: color }}
+                      onMouseMove={(ev) => segTip(l, a, b, si === segs.length - 1, ev)}
+                      onMouseLeave={tip.hide}
+                    />
+                  );
+                })}
+              </g>
+            </g>
+          );
+          return (
+            <g key={`l${i}`}>
+              <AgentGlyph agent={l.agent} x={pad} y={cy - 8} size={16} />
+              <text x={pad + 24} y={cy + 4} className="lane-label">
+                <title>{laneName(l)}</title>
+                {cut(laneName(l), LBL - pad - 30)}
+              </text>
+              {href ? (
+                <a href={href} aria-label={`Open ${laneName(l)}`}>
+                  {body}
+                </a>
+              ) : (
+                body
+              )}
               {l.merged && (
                 <g
                   onMouseMove={(ev) =>
@@ -312,6 +711,15 @@ export function Gantt({ lanes }: { lanes: readonly GanttLane[] }): ReactElement 
             </g>
           );
         })}
+        {now !== null && now >= T0 && now <= T1 && (
+          <g className="now-cursor" pointerEvents="none">
+            <line x1={x(now)} x2={x(now)} y1={STRIP + 4} y2={H - AX} />
+            <rect x={x(now) - 22} y={H - AX - 18} width={44} height={16} rx={4} />
+            <text x={x(now)} y={H - AX - 6} textAnchor="middle">
+              {hm(now)}
+            </text>
+          </g>
+        )}
       </svg>
     </div>
   );
@@ -440,7 +848,6 @@ export function ConcChart({ rows }: { rows: readonly ConcRow[] }): ReactElement 
   );
 }
 
-/** Which x labels to print: day 1 and every 5th in a month, sparser for longer windows. */
 export function dayTick(date: string, i: number, n: number): string | null {
   const d = dayNum(date);
   if (n <= 8) return `${DOW[dow(date)]} ${d}`;
@@ -754,42 +1161,6 @@ export function Wall({
         })}
       </svg>
     </div>
-  );
-}
-
-export function HeroPixels({ values }: { values: readonly number[] }): ReactElement {
-  const cell = 9;
-  const gap = 3;
-  const weeks = 30;
-  const recent = values.slice(-weeks * 7);
-  const max = max0(recent) || 1;
-  const tones = [
-    'var(--px0)',
-    'var(--px1)',
-    'var(--px2)',
-    'var(--px3)',
-    'var(--px4)',
-    'var(--px5)',
-  ];
-  return (
-    <svg className="hero-pixels" width={weeks * (cell + gap)} height={7 * (cell + gap)} aria-hidden>
-      {recent.map((v, i) => {
-        const w = Math.floor(i / 7);
-        const lv = v ? Math.min(5, 1 + Math.floor((v / max) * 5)) : 0;
-        return (
-          <rect
-            key={i}
-            x={w * (cell + gap)}
-            y={(i % 7) * (cell + gap)}
-            width={cell}
-            height={cell}
-            rx={2}
-            style={{ fill: tones[lv] }}
-            opacity={0.25 + (w / weeks) * 0.75}
-          />
-        );
-      })}
-    </svg>
   );
 }
 

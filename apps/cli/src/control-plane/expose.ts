@@ -29,7 +29,7 @@ import {
 } from '@agentbox/sandbox-core';
 import { detectEgressIp } from '@agentbox/sandbox-hetzner';
 import { AGENTBOX_VERSION } from '../version.js';
-import { readControlPlaneEnvMap, setControlPlaneEnvKey } from './env-file.js';
+import { readControlPlaneEnvMap, recordHubKeyIssuer, setControlPlaneEnvKey } from './env-file.js';
 import { persistDeployRecord, purgeLocalControlPlaneState } from './deploy-hetzner.js';
 import { startTunnel, stopTunnel, type TunnelKind } from './tunnel.js';
 import { installAutostart, removeAutostart, type AutostartResult } from '../lib/autostart.js';
@@ -195,6 +195,7 @@ export async function runExpose(opts: ExposeOptions): Promise<ExposeResult> {
   // on (relay.controlPlaneUrl keeps its box-facing meaning); the CLI reaches the
   // hub via the loopback local shortcut.
   await setConfigValue('global', 'relay.controlPlaneUrl', publicUrl, homedir());
+  recordHubKeyIssuer(publicUrl);
   log('wrote exposed control-box record');
 
   // Restart cleanly into exposed mode: stop any localhost hub, then ensureHub
@@ -258,6 +259,7 @@ export async function ensureTunnelForRecord(
     const updated: ControlPlaneDeployRecord = { ...record, publicUrl: fresh, url: fresh };
     await persistDeployRecord(updated);
     await setConfigValue('global', 'relay.controlPlaneUrl', fresh, homedir());
+    recordHubKeyIssuer(fresh);
     return updated;
   }
   return record;

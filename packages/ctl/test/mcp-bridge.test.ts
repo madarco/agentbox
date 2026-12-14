@@ -84,17 +84,26 @@ describe('registerBoxMcp', () => {
       },
     ] as const;
     const first = await registerBoxMcp(targets, { home });
-    expect(first.map((r) => r.outcome)).toEqual(['added', 'added']);
+    // Two entries per agent: the hub's server and the box's library servers.
+    expect(first.map((r) => `${r.agent} ${r.entry} ${r.outcome}`)).toEqual([
+      'claude agentbox added',
+      'claude servers added',
+      'codex agentbox added',
+      'codex servers added',
+    ]);
     const claude = JSON.parse(await readFile(join(home, '.claude', '_claude.json'), 'utf8'));
     expect(claude).toEqual({
       theme: 'dark',
-      mcpServers: { agentbox: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp'] } },
+      mcpServers: {
+        agentbox: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp'] },
+        servers: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp', 'servers'] },
+      },
     });
-    expect(await readFile(join(home, '.codex', 'config.toml'), 'utf8')).toContain(
-      '[mcp_servers.agentbox]',
-    );
+    const toml = await readFile(join(home, '.codex', 'config.toml'), 'utf8');
+    expect(toml).toContain('[mcp_servers.agentbox]');
+    expect(toml).toContain('[mcp_servers.servers]');
     const second = await registerBoxMcp(targets, { home });
-    expect(second.map((r) => r.outcome)).toEqual(['present', 'present']);
+    expect(second.map((r) => r.outcome)).toEqual(['present', 'present', 'present', 'present']);
   });
 
   it('leaves a file it cannot parse alone', async () => {

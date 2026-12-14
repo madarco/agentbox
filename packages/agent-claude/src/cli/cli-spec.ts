@@ -87,7 +87,7 @@ export const claudeCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
     attachDescription:
       'Attach to a Claude Code tmux session in a box, starting one if none is running (auto-unpause/start; never re-syncs ~/.claude — use `claude start` for that)',
     startDescription:
-      'Start a Claude Code tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.',
+      'Start a Claude Code tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.',
     loginDescription:
       'Sign in to Claude for use in sandboxes (forwards args to `claude auth login`, e.g. --sso, --console). Runs in a throwaway container against the shared claude-config volume — usable before the first `agentbox claude`. In a terminal it prints the auth URL and prompts for the code. Non-interactive (no TTY) or `--headless`: prints the auth URL, then finish with `--code <CODE>`.',
     loginArgsHelp:

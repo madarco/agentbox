@@ -29,6 +29,9 @@ import { AgentLabel } from './box-table';
 import { DRow } from '@/components/d-row';
 import { EmptyBox } from '@/components/empty-box';
 import { GitActions } from './git-actions';
+import { McpPanel } from './mcp-panel';
+import { OwnerCard } from './owner-card';
+import { OwnerChip, useMeId } from './owners';
 import { RepoBranchChips, RepoBranchRows } from './repo-branches';
 import { SectionLabel } from '@/components/section-label';
 import { ServicesPanel } from './services-panel';
@@ -40,6 +43,7 @@ export default function BoxDetailPage() {
   const id = safeDecode(useParams<{ id: string }>().id);
   const { box: getBox, project } = useStore();
   const box = getBox(id);
+  const meId = useMeId();
 
   if (!box) {
     return (
@@ -73,6 +77,7 @@ export default function BoxDetailPage() {
               <StatusBadge status={box.status} />
             </h1>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              {box.owner ? <OwnerChip user={box.owner} meId={meId} full /> : null}
               <span className="font-mono text-[13px]">{box.name || box.id}</span>
               {proj ? (
                 <Link
@@ -148,12 +153,15 @@ export default function BoxDetailPage() {
             </>
           )}
 
-          <ServicesPanel id={box.id} running={box.status === 'running'} />
+          <ServicesPanel id={box.id} running={box.status === 'running'} box={box} />
 
           <SkillsPanel id={box.id} running={box.status === 'running'} />
+
+          <McpPanel id={box.id} running={box.status === 'running'} />
         </div>
 
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-6">
+          <OwnerCard box={box} />
           <Card className="overflow-hidden">
             <div className="px-5 pb-3 pt-5 text-sm font-semibold">Details</div>
             <div className="divide-y divide-border border-t border-border">
@@ -175,6 +183,7 @@ export default function BoxDetailPage() {
               )}
               <DRow k="Agent" v={<AgentLabel agent={box.agent} />} />
               <DRow k="Host" v={box.host} mono />
+              {box.memory ? <MemoryRow memory={box.memory} /> : null}
               {box.status === 'creating' || box.status === 'error' ? null : (
                 <AccountRows box={box} />
               )}
@@ -184,6 +193,57 @@ export default function BoxDetailPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+const gib = (mib: number): string => {
+  const t = (mib / 1024).toFixed(1);
+  return t.endsWith('.0') ? t.slice(0, -2) : t;
+};
+
+/**
+ * A running vz box's memory: what the guest uses against its size, over what the
+ * hub's Mac holds for it (lighter). A box holding its whole size is normal (after
+ * a build, or a macOS guest from boot): nothing is given back until it stops.
+ */
+function MemoryRow({ memory }: { memory: NonNullable<Box['memory']> }) {
+  const held = `${gib(memory.usedMiB)} / ${gib(memory.sizeMiB)} GB`;
+  const guest = memory.guestUsedMiB;
+  const pctOf = (mib: number): number => Math.min(100, Math.max(0, (mib / memory.sizeMiB) * 100));
+  const value = guest === undefined ? held : `${gib(guest)} / ${gib(memory.sizeMiB)} GB in use`;
+  const label =
+    guest === undefined ? `Memory: ${held}` : `Memory: ${value}, ${gib(memory.usedMiB)} GB held`;
+  return (
+    <DRow
+      k="Memory"
+      v={
+        <div className="ml-auto w-full max-w-[200px] max-sm:ml-0">
+          <div className="whitespace-nowrap font-mono text-xs">{value}</div>
+          <div
+            className="relative mt-1.5 h-1.5 overflow-hidden rounded-full bg-secondary"
+            role="img"
+            aria-label={label}
+          >
+            {/* What the Mac holds, lighter: VZ does not take it back until the box stops. */}
+            {guest !== undefined ? (
+              <div
+                className="absolute inset-y-0 left-0 rounded-full bg-primary/25"
+                style={{ width: `${String(pctOf(memory.usedMiB))}%` }}
+              />
+            ) : null}
+            <div
+              className="relative h-full rounded-full bg-primary"
+              style={{ width: `${String(pctOf(guest ?? memory.usedMiB))}%` }}
+            />
+          </div>
+          {guest !== undefined ? (
+            <div className="mt-1 whitespace-nowrap text-xs text-muted-foreground">
+              {gib(memory.usedMiB)} GB held on the Mac
+            </div>
+          ) : null}
+        </div>
+      }
+    />
   );
 }
 

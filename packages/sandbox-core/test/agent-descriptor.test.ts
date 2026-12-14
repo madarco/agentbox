@@ -1,5 +1,5 @@
-import { homedir } from 'node:os';
-import { describe, expect, it } from 'vitest';
+import { join, sep } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { buildAgentDescriptors } from '../src/sync/agent-descriptor.js';
 import { AGENT_SYNC_SPECS } from '../src/sync/registry.js';
 
@@ -102,16 +102,40 @@ describe('buildAgentDescriptors', () => {
     }
   });
 
-  it('never ships a host path into the box', () => {
-    // `credential.hostBackup` is an absolute HOST path baked at module load. In
-    // a box it is meaningless, and sending it leaks the host's home layout.
-    const json = JSON.stringify(buildAgentDescriptors());
-    for (const spec of AGENT_SYNC_SPECS) {
-      if (!spec.credential) continue;
-      expect(json, spec.id).not.toContain(spec.credential.hostBackup);
+  it('never ships a host path into the box', async () => {
+    // `credential.hostBackup` is an absolute HOST path baked at module load
+    // (`$HOME/.agentbox/...`). In a box it is meaningless, and sending it leaks
+    // the host's home layout. The host home is faked: checking for the real
+    // `homedir()` fails on unmodified code inside a box, whose home is the
+    // in-box home the descriptors legitimately name.
+    const hostHome = join(sep, 'fake-host-home', 'someone');
+    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    process.env.HOME = hostHome;
+    process.env.USERPROFILE = hostHome;
+    let json: string;
+    let specs: typeof AGENT_SYNC_SPECS;
+    try {
+      vi.resetModules();
+      const registry = await import('../src/sync/registry.js');
+      const descriptors = await import('../src/sync/agent-descriptor.js');
+      specs = registry.AGENT_SYNC_SPECS;
+      json = JSON.stringify(descriptors.buildAgentDescriptors());
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      vi.resetModules();
     }
+    // The fake home really is what the modules computed their host paths from,
+    // so the checks below look for an actual host path.
+    const backups = specs.flatMap((s) => (s.credential ? [s.credential.hostBackup] : []));
+    expect(backups.length).toBeGreaterThan(0);
+    for (const b of backups) expect(b.startsWith(hostHome)).toBe(true);
+
+    for (const b of backups) expect(json).not.toContain(b);
+    expect(json).not.toContain(JSON.stringify(hostHome).slice(1, -1));
     expect(json).not.toContain('/Users/');
-    expect(json).not.toContain(homedir());
     // An ABSOLUTE `/.agentbox` is the cross-platform tell for a host path, since
     // the host backup lives under `$HOME/.agentbox`. It is not banned outright:
     // openclaw's box-context task names `/workspace/.agentbox/AGENTS.md`, a path

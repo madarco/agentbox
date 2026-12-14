@@ -116,6 +116,8 @@ export const STORE_DB_PATH = join(STATE_DIR, 'hub', 'store.db');
  * handle with {@link STORE_DB_PATH}. Created only on a password profile.
  */
 export const DEVICES_DB_PATH = join(STATE_DIR, 'hub', 'devices.db');
+/** MCP client registrations and OAuth grants (app/(mcp-clients)/). */
+export const MCP_GRANTS_DB_PATH = join(STATE_DIR, 'hub', 'mcp-clients.db');
 
 /** Session history rows (`history.db`) and raw transcript chunks (`history/`). */
 export const HISTORY_DB_PATH = join(STATE_DIR, 'hub', 'history.db');

@@ -28,6 +28,12 @@ export const historySessionSchema = z.object({
   hostId: z.string().nullable(),
   projectRepoUrl: z.string().nullable(),
   account: z.string().nullable().describe(ACCOUNT),
+  user: z
+    .object({ id: z.string(), name: z.string() })
+    .optional()
+    .describe(
+      "The person the session ran for: its box's owner when the hub first saw it, or the owner of the PC that ran a host session. Absent on a hub without user accounts.",
+    ),
   parentSessionId: z.string().nullable(),
   title: z.string().nullable(),
   firstTs: z.string().nullable(),
@@ -64,6 +70,12 @@ export const memoryFileSchema = z.object({
     boxName: z.string().nullable(),
     provider: z.string().nullable(),
     hostId: z.string().nullable(),
+    user: z
+      .object({ id: z.string(), name: z.string() })
+      .optional()
+      .describe(
+        "Who wrote this version: the writing box's owner, or the PC's for a copy imported from a PC. Absent on a hub without user accounts and on versions from before.",
+      ),
   }),
 });
 export type MemoryFile = z.infer<typeof memoryFileSchema>;
@@ -160,6 +172,9 @@ export const historyContract = {
         box: optionalQuery.describe('Only this box: its id or name.'),
         project: optionalQuery.describe("Substring of the project's repo URL."),
         host: optionalQuery.describe('Only sessions shipped by this machine id.'),
+        user: optionalQuery.describe(
+          'Only the sessions of this person (a user id): the ones `user` names. Matches nothing on a hub without user accounts.',
+        ),
         since: optionalQuery.describe('Last activity at or after this ISO-8601 time.'),
         q: optionalQuery.describe('Words that must all appear in one of the session turns.'),
         limit: optionalQuery.describe('Default 50, max 500.'),

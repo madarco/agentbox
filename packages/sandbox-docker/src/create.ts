@@ -6,6 +6,7 @@ import { ConfigError, loadConfig } from '@agentbox/ctl';
 import { skipWebProxyAlias } from './direct-web-url.js';
 import {
   AGENT_SYNC_SPECS,
+  applyOwnerBoxInstructions,
   borrowedCredentialCarry,
   findAgentSpec,
   makeSyncContext,
@@ -40,6 +41,7 @@ import {
   dockerInfo,
   dockerStorageDriver,
   ensureVolume,
+  execInBox,
   publishedHostPort,
   runBox,
 } from './docker.js';
@@ -105,6 +107,7 @@ import {
   accountSecretPath,
   isDefaultAccount,
   namedAccounts,
+  ownerStampOf,
   primaryGitWorktree,
   providerWarning,
   type BoxRepoSource,
@@ -153,8 +156,14 @@ export interface CreateBoxOptions {
    * `--no-skills`). Absent = all. Recorded on the box and its relay registration.
    */
   skills?: SkillSelection;
+  /** Which of the hub's library MCP servers this box gets. Absent = its bindings alone. */
+  mcp?: SkillSelection;
   /** See `CreateBoxRequest.tenant` in @agentbox/core. */
   tenant?: TenantScope;
+  /** See `CreateBoxRequest.ownerUserId` in @agentbox/core. */
+  ownerUserId?: string;
+  createdByUserId?: string;
+  triggeredByUserId?: string;
   workspacePath: string;
   name?: string;
   /**
@@ -1057,7 +1066,9 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
         autoApproveHostActions,
         autoApproveSafeHostActions,
         ...(opts.skills ? { skills: opts.skills } : {}),
+        ...(opts.mcp ? { mcp: opts.mcp } : {}),
         ...(opts.tenant ? { tenant: opts.tenant } : {}),
+        ...ownerStampOf(opts),
         originUrl,
         workspacePath: originRepo,
         agent: opts.agents?.[0],
@@ -1189,7 +1200,9 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     // `!== false` read); an absent field on an older record stays relaxed.
     autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
     ...(opts.skills ? { skills: opts.skills } : {}),
+    ...(opts.mcp ? { mcp: opts.mcp } : {}),
     ...(opts.tenant ? { tenant: opts.tenant } : {}),
+    ...ownerStampOf(opts),
     persistent: persistent ? true : undefined,
     vncEnabled: vncEnabled ? true : undefined,
     vncContainerPort: vncEnabled ? VNC_CONTAINER_PORT : undefined,
@@ -1439,6 +1452,15 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     // the whole `carry:` block exists to deliver.
     if (result.errors.length > 0) throw new CarryCopyError(result.errors);
   }
+
+  // The owner's own box instructions, after the provider's facts and before
+  // the supervisor starts (openclaw copies the file on its first boot). Run on
+  // every create: an empty text strips a block a checkpoint image carried in.
+  await applyOwnerBoxInstructions({
+    exec: (argv) => execInBox(containerName, argv),
+    ownerUserId: opts.ownerUserId ?? null,
+    log,
+  });
 
   step('bootstrap');
   // dockerd: always-on, mirrors launchVncDaemon. Launched (and awaited ready)

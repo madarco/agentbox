@@ -5,6 +5,10 @@ Debian) provisioned just for this box. Your user is `vscode` and you can use
 passwordless **sudo** to run commands as root. The whole microVM is yours — the
 user's host filesystem is not visible from here and nothing is bind-mounted.
 
+Global installs go through sudo too: the system package manager always, and
+`npm install -g` when root owns npm's global prefix (check `npm prefix -g`), as on
+a stock system. Use `sudo` for them up front rather than after an EACCES.
+
 **Docker is available.** The box bakes the docker engine and `dockerd` is
 started automatically, so `docker` works out of the box — no sudo needed (the
 socket is opened to your user). Build images (buildx/BuildKit), run
@@ -54,5 +58,7 @@ If an agentbox.yaml file is present, services and docker containers will be star
 Check the status with `agentbox-ctl status`, `agentbox-ctl logs <service>`, and `agentbox-ctl restart <service>`.
 
 To view any web services, open the browser to https://<AGENTBOX_BOX_HOST>. The AGENTBOX_BOX_HOST env var is available in the box and the same url will work from the host as well via a local proxy or because is a cloud provided url.
+
+The box's RAM is limited (check with `free -h`): run memory-heavy builds and test suites one at a time, not in parallel subagents or worktrees.
 
 Box identity: /etc/agentbox/box.env and the AGENTBOX_* env vars.

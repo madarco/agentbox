@@ -143,3 +143,15 @@ export {
   type TableKey,
   type CursorState,
 } from './table-select.js';
+export {
+  LOOPBACK_LOGIN_APPROVAL_TIMEOUT_MS,
+  LOOPBACK_LOGIN_URL_TIMEOUT_MS,
+  loginContainerName,
+  outputTail,
+  runLoopbackLogin,
+  spawnDockerLogin,
+  type LoopbackLoginFailure,
+  type LoopbackLoginOptions,
+  type LoopbackLoginProcess,
+  type LoopbackLoginResult,
+} from './loopback-login.js';

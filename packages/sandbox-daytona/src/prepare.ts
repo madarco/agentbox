@@ -20,11 +20,18 @@
  * https://www.daytona.io/docs/en/snapshots/
  */
 
+import { reapDaytonaSuperseded } from './bake-reap.js';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Image } from '@daytona/sdk';
-import type { PrepareOptions, PrepareResult } from '@agentbox/core';
+import type {
+  BakeCleanupResult,
+  BakeResource,
+  BakeResourceEvent,
+  PrepareOptions,
+  PrepareResult,
+} from '@agentbox/core';
 import { providerWarning } from '@agentbox/core';
 import { DAYTONA_VM_REGION, type DaytonaSandboxClass } from '@agentbox/config';
 import {
@@ -200,6 +207,12 @@ export function buildDaytonaAgentCommands(
 export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResult> {
   ensureDaytonaEnvLoaded();
   const log = opts.onLog ?? (() => {});
+  // Every daytona resource is addressed through a per-region client, so the
+  // ledger carries the region the bake's client pointed at.
+  const reportIn =
+    (region: string) =>
+    (event: BakeResourceEvent): void =>
+      opts.onResource?.({ ...event, resource: { ...event.resource, region } });
 
   // Fingerprint the build context first so we can (a) name the snapshot
   // deterministically and (b) detect cache hits against the recorded
@@ -364,6 +377,7 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
       agents,
       agentSettings,
       onLog: log,
+      onResource: reportIn(opts.location ?? DAYTONA_VM_REGION),
     });
     if (fingerprint) {
       writePreparedDaytonaState({
@@ -382,13 +396,22 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
         `recorded daytona-prepared.json (${variantKey}, fingerprint ${fingerprint.contextSha256.slice(0, 12)})`,
       );
     }
+    reportIn(opts.location ?? DAYTONA_VM_REGION)({
+      type: 'released',
+      resource: { kind: 'snapshot', id: baked.snapshotName },
+    });
     // Reap only THIS variant's predecessor, and only after the replacement is
     // recorded — a failed bake must never leave the user with no snapshot.
-    const superseded = preparedEntryFor(prepared, variantKey)?.imageRef;
-    if (superseded && superseded !== baked.snapshotName) {
-      log(`removing superseded ${variantKey} snapshot '${superseded}'`);
-      await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
-    }
+    const supersededEntry = preparedEntryFor(prepared, variantKey);
+    const superseded = supersededEntry?.imageRef;
+    await reapDaytonaSuperseded({
+      deleteSnapshot: (name) =>
+        deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), name),
+      entry: supersededEntry,
+      superseded,
+      replacement: baked.snapshotName,
+      log,
+    });
     return { snapshotName: baked.snapshotName };
   }
 
@@ -421,6 +444,7 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
         hostWorkspace: opts.hostWorkspace,
         claudeMdOverlay: daytonaClaudeMd,
         onLog: log,
+        onResource: reportIn(opts.location ?? DAYTONA_VM_REGION),
       });
       if (fingerprint) {
         writePreparedDaytonaState({
@@ -439,18 +463,25 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
           `recorded daytona-prepared.json (fingerprint ${fingerprint.contextSha256.slice(0, 12)})`,
         );
       }
+      reportIn(opts.location ?? DAYTONA_VM_REGION)({
+        type: 'released',
+        resource: { kind: 'snapshot', id: baked.snapshotName },
+      });
       // Reap the snapshot this bake replaces. Only after the new one is recorded
       // — a failed bake must never leave the user with no base at all. Never the
       // one we just made, and never a container snapshot (a user who flips the
       // class back would want it).
-      const superseded = preparedEntryFor(prepared, '')?.imageRef;
-      if (
-        superseded &&
-        superseded !== baked.snapshotName &&
-        prepared?.extras?.class === 'linux-vm'
-      ) {
-        log(`removing superseded snapshot '${superseded}'`);
-        await deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), superseded);
+      const supersededEntry = preparedEntryFor(prepared, '');
+      const superseded = supersededEntry?.imageRef;
+      if (prepared?.extras?.class === 'linux-vm') {
+        await reapDaytonaSuperseded({
+          deleteSnapshot: (name) =>
+            deleteSnapshotQuietly(getClient(opts.location ?? DAYTONA_VM_REGION), name),
+          entry: supersededEntry,
+          superseded,
+          replacement: baked.snapshotName,
+          log,
+        });
       }
       return { snapshotName: baked.snapshotName };
     } catch (err) {
@@ -540,6 +571,11 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
     const bakeResources = sizeResources ?? { ...DAYTONA_DEFAULT_RESOURCES };
     const bakeSizeKey = sizeKey ?? formatDaytonaSize(DAYTONA_DEFAULT_RESOURCES);
     log(`creating Daytona snapshot '${snapshotName}' (${bakeSizeKey})…`);
+    const report = reportIn(opts.location ?? '');
+    // Only a name this bake minted (nonce'd above) goes on the ledger before
+    // the create: a `--name` the user chose may already exist, and then the
+    // create fails on the collision and cleanup would delete THEIR snapshot.
+    if (!opts.name) report({ type: 'created', resource: { kind: 'snapshot', id: snapshotName } });
     const snapshot = await createSnapshotOrExplainQuota(bakeResources, () =>
       client.snapshot.create(
         {
@@ -577,11 +613,17 @@ export async function prepareDaytona(opts: PrepareOptions): Promise<PrepareResul
       const supersededEntry = preparedEntryFor(prepared, variantKey);
       const superseded = supersededEntry?.imageRef;
       const created = snapshot.name ?? snapshotName;
-      if (superseded && superseded !== created && supersededEntry?.extras?.class === 'container') {
-        log(`removing superseded ${variantKey || 'base'} snapshot '${superseded}'`);
-        await deleteSnapshotQuietly(getClient(opts.location ?? ''), superseded);
+      if (supersededEntry?.extras?.class === 'container') {
+        await reapDaytonaSuperseded({
+          deleteSnapshot: (name) => deleteSnapshotQuietly(getClient(opts.location ?? ''), name),
+          entry: supersededEntry,
+          superseded,
+          replacement: created,
+          log,
+        });
       }
     }
+    report({ type: 'released', resource: { kind: 'snapshot', id: snapshotName } });
     return { snapshotName: snapshot.name ?? snapshotName };
   } finally {
     await Promise.all(stages.map((s) => s.staged.cleanup()));
@@ -620,4 +662,51 @@ function snapshotResourceKey(snapshot: unknown): string | undefined {
   if (!r || typeof r.cpu !== 'number' || typeof r.memory !== 'number' || typeof r.disk !== 'number')
     return undefined;
   return formatDaytonaSize({ cpu: r.cpu, memory: r.memory, disk: r.disk });
+}
+
+/**
+ * Delete what an interrupted bake left on Daytona: the throwaway bake sandbox
+ * (it bills by the hour) and any snapshot still being built or never recorded
+ * in daytona-prepared.json. Sandboxes first, so a snapshot is not held by one.
+ */
+export async function cleanupDaytonaBakeResources(
+  resources: BakeResource[],
+  opts: { onLog?: (line: string) => void } = {},
+): Promise<BakeCleanupResult> {
+  const log = opts.onLog ?? (() => {});
+  const sorted = [...resources].sort(
+    (a, b) => Number(a.kind !== 'sandbox') - Number(b.kind !== 'sandbox'),
+  );
+  const result: BakeCleanupResult = { deleted: [], failed: [] };
+  const notFound = (err: unknown): boolean =>
+    /not.?found|404/i.test(err instanceof Error ? err.message : String(err));
+  for (const r of sorted) {
+    try {
+      const client = getClient(r.region ?? '');
+      if (r.kind === 'sandbox') {
+        try {
+          const sb = await client.get(r.id);
+          await sb.delete(120);
+        } catch (err) {
+          if (!notFound(err)) throw err;
+        }
+      } else if (r.kind === 'snapshot') {
+        try {
+          const snap = await client.snapshot.get(r.id);
+          await client.snapshot.delete(snap);
+        } catch (err) {
+          if (!notFound(err)) throw err;
+        }
+      } else {
+        throw new Error(`unknown Daytona bake resource kind '${r.kind}'`);
+      }
+      log(`prepare-daytona: deleted ${r.kind} ${r.id}`);
+      result.deleted.push(r);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log(`prepare-daytona: could not delete ${r.kind} ${r.id}: ${error}`);
+      result.failed.push({ resource: r, error });
+    }
+  }
+  return result;
 }

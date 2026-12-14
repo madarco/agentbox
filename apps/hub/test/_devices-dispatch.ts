@@ -8,6 +8,7 @@ import * as pending from '../app/(devices)/api/v1/devices/pending/route';
 import * as token from '../app/(devices)/api/v1/devices/token/route';
 import * as one from '../app/(devices)/api/v1/devices/[id]/route';
 import * as revoke from '../app/(devices)/api/v1/devices/[id]/revoke/route';
+import * as confirmOwner from '../app/(devices)/api/v1/devices/[id]/confirm-owner/route';
 
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => unknown;
 
@@ -24,9 +25,9 @@ export async function dispatchDevices(req: Request): Promise<Response> {
   const path = new URL(req.url).pathname;
   let mod = STATIC[path];
   let params: Record<string, string> = {};
-  const m = /^\/api\/v1\/devices\/([^/]+)(\/revoke)?$/.exec(path);
+  const m = /^\/api\/v1\/devices\/([^/]+)(\/revoke|\/confirm-owner)?$/.exec(path);
   if (!mod && m) {
-    mod = m[2] ? revoke : one;
+    mod = m[2] === '/revoke' ? revoke : m[2] ? confirmOwner : one;
     params = { id: decodeURIComponent(m[1]) };
   }
   const handler = mod?.[req.method] as Handler | undefined;

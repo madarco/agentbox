@@ -20,5 +20,9 @@ export interface ApprovalsBackend {
     cancelled?: boolean,
     openedByClient?: boolean,
     filter?: TenantFilter,
+    /** The person answering, recorded on the ledger (`approval.answered`). */
+    answeredBy?: string | null,
+    /** `open-link` only: `box` opens it in the box's own browser instead. */
+    openIn?: 'host' | 'box',
   ): Promise<ActionResult>;
 }

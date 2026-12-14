@@ -62,7 +62,7 @@ describe('the local create path', () => {
 
   it('keeps the task preflight loud, so a bad id still fails the create', () => {
     expect(source).toContain(
-      'withHubClient(workspaceHub(), (client) => preflightOrExit(client, projectRoot, taskIds)',
+      'withHubClient(workspaceHub(), (client) => preflightOrExit(client, projectRoot, taskIds, opts.owner?.trim() || undefined)',
     );
   });
 });

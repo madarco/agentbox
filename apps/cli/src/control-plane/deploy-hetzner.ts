@@ -39,6 +39,8 @@ export interface HetznerDeployOptions {
   location?: string;
   /** Hetzner server type (default cx23). */
   serverType?: string;
+  /** Hub config keys for the control box's own config (`--sign-in-links`). */
+  hubConfig?: Record<string, unknown>;
   log: (line: string) => void;
   /**
    * Fired once the VPS exists, before the build + healthz poll. Lets the caller
@@ -85,6 +87,7 @@ export async function runHetznerDeploy(opts: HetznerDeployOptions): Promise<{ ur
     location: placement.location,
     serverType: placement.size,
     onLog: opts.log,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
     onProvisioned: async (info) => {
       const record: ControlPlaneDeployRecord = {
         provider: 'hetzner',
@@ -156,6 +159,8 @@ export interface HetznerUpdateOptions {
   envPath: string;
   /** The build to move to. */
   source: HubDeploySource;
+  /** Hub config keys for the control box's own config (`--sign-in-links`). */
+  hubConfig?: Record<string, unknown>;
   log: (line: string) => void;
 }
 
@@ -184,6 +189,7 @@ export async function runHetznerUpdate(opts: HetznerUpdateOptions): Promise<{ ur
     source: opts.source,
     envContent,
     onLog: opts.log,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
   await persistDeployRecord({ ...record, source: opts.source });
   return { url: record.url };

@@ -21,8 +21,13 @@
  * is unit-testable with a plain box object + a fake custody client + a temp HOME.
  */
 import { execa } from 'execa';
-import type { BoxRecord } from '@agentbox/core';
-import { readState, repoKeyAtEdge } from '@agentbox/sandbox-core';
+import {
+  aliasesHeldByOthers,
+  boxLinksResolveOnThisMachine,
+  withAdoptedLinkFields,
+  type BoxRecord,
+} from '@agentbox/core';
+import { agentsRejectProxyHeaders, readState, repoKeyAtEdge } from '@agentbox/sandbox-core';
 import { generateRelayToken, recordBox } from '@agentbox/sandbox-docker';
 import { allocateProjectIndex } from '@agentbox/sandbox-core';
 import { registrationToBoxRecord } from '@agentbox/relay';
@@ -175,6 +180,49 @@ function payloadWorktrees(box: HubApiBox): BoxRegistration['worktrees'] {
 }
 
 /**
+ * The link fields an SSH-forward box (hetzner, DO) needs on this machine, whose
+ * hub opens its web and VNC URLs over its own forward: the Portless aliases a
+ * create registers and the payload's `vncEnabled`. The VNC password is not in
+ * the payload; this machine's hub reads it off the control box's viewer URL on
+ * the first desktop click (`prepareAdoptedLinks`). Any other box is returned as is.
+ */
+export function adoptedLinkFields(
+  record: BoxRecord,
+  box: Pick<HubApiBox, 'vncEnabled'>,
+  existing?: BoxRecord,
+  others: readonly BoxRecord[] = [],
+): BoxRecord {
+  if (!boxLinksResolveOnThisMachine(record)) return record;
+  // A refresh keeps what this machine already settled: its routes, and the VNC
+  // password its hub learned (the registration rebuild carries none of them).
+  const kept: BoxRecord = {
+    ...record,
+    ...pickDefined(existing, [
+      'portlessAlias',
+      'portlessVncAlias',
+      'vncEnabled',
+      'vncContainerPort',
+      'vncPassword',
+    ]),
+  };
+  return withAdoptedLinkFields(kept, {
+    ...(box.vncEnabled === undefined ? {} : { vncEnabled: box.vncEnabled }),
+    rejectsProxyHeaders: agentsRejectProxyHeaders(record.agents),
+    takenAliases: aliasesHeldByOthers(others, record.id),
+  });
+}
+
+function pickDefined<K extends keyof BoxRecord>(
+  from: BoxRecord | undefined,
+  keys: readonly K[],
+): Partial<Pick<BoxRecord, K>> {
+  const out: Partial<Pick<BoxRecord, K>> = {};
+  if (!from) return out;
+  for (const k of keys) if (from[k] !== undefined) out[k] = from[k];
+  return out;
+}
+
+/**
  * Rebuild a local `BoxRecord` from a resolved hub box, download its SSH key
  * material from custody, and persist it to `state.json`.
  *
@@ -219,7 +267,7 @@ export async function adoptHubBox(args: HubAdoptArgs): Promise<HubAdoptResult> {
     freshToken: generateRelayToken,
   });
   // The payload carries no per-repo origin; a record that has one keeps it.
-  const record: BoxRecord = rebuilt.gitWorktrees
+  const withOrigins: BoxRecord = rebuilt.gitWorktrees
     ? {
         ...rebuilt,
         gitWorktrees: rebuilt.gitWorktrees.map((w) => {
@@ -228,6 +276,7 @@ export async function adoptHubBox(args: HubAdoptArgs): Promise<HubAdoptResult> {
         }),
       }
     : rebuilt;
+  const record = adoptedLinkFields(withOrigins, box, existing, state.boxes);
 
   // Key material: only providers that mint a keypair (hetzner/DO) have any.
   // Detected by what's actually in custody rather than by provider name, so a

@@ -1,0 +1,102 @@
+---
+title: Herdr
+description: AgentBox in Herdr. Boxes show up as normal agents, AgentBox approvals get a notification, and boxes open as Herdr splits, tabs or workspaces
+---
+
+[Herdr](https://herdr.dev) is a terminal multiplexer. Inside Herdr, a box behaves like a normal agent pane:
+
+- the box's agent shows Herdr's usual working, blocked and idle states
+- Herdr's own needs-input handling fires when the agent asks a question
+- AgentBox approval prompts (git push, PR, checkpoint) get a Herdr notification
+- attached sessions open as Herdr splits, tabs or workspaces
+
+<Figure
+  src="/screenshots/herdr-permission-prompt.png"
+  caption="Boxes across several projects running in Herdr — each shows up as a normal agent in Herdr's sidebar (left). The focused box's Claude has just run `gh pr create`, so AgentBox's host relay blocks on an approval band in the footer — you approve it on the host."
+/>
+
+## A box looks like a normal agent
+
+While you're attached to a box in Herdr, AgentBox reports the agent's state to its pane, so Herdr treats it like a local agent:
+
+| Agent state                 | Herdr agent state |
+| --------------------------- | ----------------- |
+| Working / compacting        | `working`         |
+| Asking a question / waiting | `blocked`         |
+| Plan ready                  | `blocked`         |
+| Error                       | `blocked`         |
+| Idle                        | `idle`            |
+
+Herdr shows its usual needs-input badge from the `blocked` state. Set [`attach.herdrStatus`](/docs/configuration) to `false` to turn this off.
+
+## A highlight for AgentBox's own prompts
+
+Some prompts come from AgentBox, not the agent: approving a `git push`, a PR, a checkpoint or a file copy. Herdr can't see these, so AgentBox sends a Herdr notification, with a sound, titled with the box name.
+
+## Boxes as splits, tabs, or workspaces
+
+[`attach.openIn`](/docs/configuration) (flag `--attach-in`) decides where an attached session opens. Under Herdr the default is a new tab:
+
+| Mode              | What happens                                              |
+| ----------------- | --------------------------------------------------------- |
+| `tab` _(default)_ | New tab in the current workspace (`tab.create`)           |
+| `split`           | New split beside the current pane (`pane.split`)          |
+| `window`          | Separate Herdr workspace (`workspace.create`)             |
+| `same`            | Inline in the current pane (no spawn), same as `--inline` |
+
+```bash
+# force a split for this run, even under Herdr
+agentbox claude mybox --attach-in split
+
+# change the default everywhere
+agentbox config set attach.openIn window
+```
+
+Background `-i` runs open in Herdr too when you set [`queue.openIn`](/docs/configuration).
+
+## How it talks to Herdr
+
+AgentBox detects Herdr from the environment variables Herdr sets in its panes and talks to its [socket API](https://herdr.dev/docs/socket-api). There's nothing extra to install. If Herdr is unreachable, the attach still works.
+
+## The Herdr plugin
+
+The [Herdr plugin](https://herdr.dev/docs/plugins) adds a boxes overlay, two shortcuts and a Ctrl+click handler. Install it from Herdr:
+
+```bash
+herdr plugin install madarco/agentbox
+```
+
+Or from the AgentBox CLI:
+
+```bash
+agentbox install herdr            # write + link the plugin, add the shortcuts
+agentbox install herdr --dry-run  # print everything it would write, change nothing
+```
+
+Both install the same plugin and add the shortcuts to `~/.config/herdr/config.toml`. Remove them with `herdr config reset-keys`.
+
+### Boxes overlay + shortcuts
+
+Under Herdr's prefix (default `Ctrl+b`):
+
+| Keys             | What it does                                                         |
+| ---------------- | -------------------------------------------------------------------- |
+| `prefix a`       | Open the **boxes overlay**, a live list of all your boxes by project |
+| `prefix shift a` | **New box**: open `agentbox` in a new tab for the current project    |
+
+The overlay lists every box, including paused ones, from any workspace.
+
+<Figure
+  src="/screenshots/herdr-overlay.png"
+  caption="The boxes overlay (centre) lists every box grouped by project with its agent's live status; Herdr's sidebar agent panel (left, scope “all”) shows the same boxes as normal agents."
+/>
+
+### Ctrl+click a box → its web app
+
+In the overlay, Ctrl+click a box name to open its web app (the service you `expose:` in `agentbox.yaml`) in your browser.
+
+### Boxes in the native sidebar (no plugin needed)
+
+Set Herdr's sidebar agent panel scope to **all** (`agent_panel_scope = "all"` in `~/.config/herdr/config.toml`). Every box you're attached to then shows there, across all workspaces.
+
+See [Access your box](/docs/access-your-box) for other ways to reach a box.

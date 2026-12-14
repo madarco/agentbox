@@ -45,6 +45,11 @@ export interface GateInput {
    * has no server.ts to stamp it).
    */
   deviceId?: string;
+  /**
+   * Any profile, `/api/mcp` only: the Bearer is an MCP client grant's access
+   * token, verified and stamped by server.ts (lib/peer.ts MCP_GRANT_HEADER).
+   */
+  mcpGrantId?: string;
   /** token profile: the bearer, the `?token=` query or the token cookie matched `AGENTBOX_HUB_TOKEN`. */
   hubTokenOk: boolean;
   /** token profile: the match came from the URL, so the cookie still has to be set. */
@@ -91,6 +96,9 @@ export function gateOutcome(i: GateInput): GateOutcome {
   // arrives here as `off` above.
   if (i.mode === 'locked') return { kind: 'misconfigured' };
   if (i.publicPath && i.surface === 'api') return { kind: 'allow' };
+  // An OAuth-approved MCP client: per person and revocable like a device token,
+  // and on a token-profile hub too (its operator approved it with the hub cookie).
+  if (i.surface === 'api' && i.mcpGrantId) return { kind: 'allow' };
 
   if (i.mode === 'token') {
     // The `?token=` handshake is a page-only flow (an API client sends a Bearer).
@@ -134,6 +142,7 @@ export type GateCredential = 'none' | 'bearer' | 'query' | 'cookie';
 
 /** The credential {@link gateOutcome} allowed `i` on. Same precedence as the gate. */
 export function gateCredential(i: GateInput): GateCredential {
+  if (i.surface === 'api' && i.mcpGrantId) return 'bearer';
   if (i.mode === 'off') return 'none';
   if (i.mode === 'token') return i.hubTokenOk ? (i.hubTokenVia ?? 'cookie') : 'none';
   if (i.surface === 'api' && (i.bearerApiKeyOk || i.deviceId)) return 'bearer';
@@ -248,6 +257,7 @@ export function sessionProbeOrigin(a: {
  */
 export type GateActor =
   | `device:${string}`
+  | `mcp:${string}`
   | 'api-key'
   | 'session'
   | 'hub-token'
@@ -256,6 +266,8 @@ export type GateActor =
 
 /** The actor for a request {@link gateOutcome} allowed. Same precedence as the gate. */
 export function gateActor(i: GateInput): GateActor {
+  // Before auth-off: a grant's scopes still limit its tools there.
+  if (i.surface === 'api' && i.mcpGrantId) return `mcp:${i.mcpGrantId}`;
   if (i.mode === 'off') return 'open';
   if (i.mode === 'token') return i.hubTokenOk ? 'hub-token' : 'anonymous';
   if (i.surface === 'api' && i.bearerApiKeyOk) return 'api-key';

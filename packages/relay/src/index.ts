@@ -15,6 +15,7 @@ export type {
   BridgeActionResultBody,
   BridgePollResponse,
   BrowserOpenRpcParams,
+  BrowserOpenRpcResult,
   CheckpointRpcParams,
   ClearNoticeBody,
   CpRpcParams,
@@ -29,6 +30,8 @@ export type {
   PostRpcBody,
   PromptAnswerBody,
   PromptAskEvent,
+  OpenLinkTarget,
+  OpenLinkCallback,
   PromptContext,
   PromptKind,
   RegisterBoxBody,
@@ -64,6 +67,24 @@ export {
   type PcSkillsInstallParams,
   type PcSkillsMethod,
 } from './pc-skills.js';
+export {
+  executePcMcpSyncAction,
+  isPcMcpSyncMethod,
+  PC_MCP_SYNC_METHODS,
+  type PcMcpExport,
+  type PcMcpInstallResult,
+  type PcMcpSyncDeps,
+  type PcMcpSyncInventory,
+  type PcMcpSyncMethod,
+} from './pc-mcp-sync.js';
+export {
+  PcMcpError,
+  PcMcpHost,
+  pcGrantToolGate,
+  type PcMcpCall,
+  type PcMcpHostOptions,
+} from './pc-mcp.js';
+export { isMcpPcMethod, MCP_PC_CLOSE_METHOD, MCP_PC_METHOD } from './mcp-pc-route.js';
 export { SseFrameReader, type SseFrame } from './sse-read.js';
 export {
   cpCacheKey,
@@ -90,10 +111,31 @@ export {
   handleCredentialsDead,
   parseCredentialsDead,
 } from './credentials-dead.js';
-export { type Store, type PromptRow } from './store/store.js';
+export { type Store, type PromptRow, type UnownedAssigned } from './store/store.js';
 export { MemoryStore, type MemoryStoreParts } from './store/memory-store.js';
 export { gateApproval, type ApprovalGate, type GateDeps, type PromptMode } from './permission.js';
-export { resolveWorktree } from './worktree.js';
+export { resolveWorktree, toBoxWorkspacePath } from './worktree.js';
+export {
+  activeGitHubCredentials,
+  ensureRepoTokenHelper,
+  GIT_REPO_TOKENS_ENV,
+  GitHubCredentialError,
+  GitHubCredentials,
+  hubGitEnv,
+  installGitHubCredentials,
+  isGitHubCredentialError,
+  openedForLine,
+  repoRef,
+  repoTokenGitEnv,
+  withOpenedFor,
+  type GhCredentialSource,
+  type GhSpawnCredential,
+  type GitCredentialSource,
+  type GitHubCredentialDeps,
+  type GitHubUserLink,
+  type GitOwnerAdoption,
+  type GitSpawnCredential,
+} from './github-credentials.js';
 export { leaseTokenResult } from './lease.js';
 export {
   drainOneCreateJob,
@@ -144,6 +186,7 @@ export {
   gitAccountView,
   githubApiBase,
   ghAccountSpawnEnv,
+  ghTokenSpawnEnv,
   ghForeignHost,
   maskTokens,
   normalizeGitHost,
@@ -235,7 +278,11 @@ export { BoxNotices } from './notices.js';
 export { hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 export {
   appJwt,
+  GITHUB_APP_FILE_ENV,
+  githubAppFilePath,
+  githubAppHost,
   GitHubAppLeaser,
+  INSTALLATION_TOKEN_PERMISSIONS,
   loadGitHubAppConfig,
   type GitHubAppConfig,
   type GitHubAppLeaserOptions,
@@ -294,6 +341,8 @@ export {
 } from './status-store.js';
 export {
   createRelayServer,
+  registeredBoxAccounts,
+  registeredBoxesOnAccount,
   startRelayServer,
   type RelayMode,
   type RelayServerHandle,
@@ -353,6 +402,8 @@ export {
   deleteJob,
   enqueueQueueJob,
   enqueuePrepareJob,
+  cancelQueueJob,
+  CANCEL_GRACE_MS,
   loadQueue,
   loadQueueConfig,
   occupiesWorkingSlot,
@@ -463,5 +514,37 @@ export {
   skillContextForRegistration,
 } from './skills-rpc.js';
 export type { BoxSkill, BoxSkillContext, BoxSkillsRecord, SkillsGetResult } from './skills-rpc.js';
+export {
+  boxMcpRecordPath,
+  isMcpLibraryMethod,
+  parseMcpSelection,
+  resolveBoxMcp,
+  runMcpLibraryRpc,
+} from './mcp-servers-rpc.js';
+export type {
+  BoxMcpRecord,
+  BoxMcpServer,
+  McpEnvResult,
+  McpServersResult,
+} from './mcp-servers-rpc.js';
 export { isLocalRequest, isLoopbackAddress } from './admin-gate.js';
 export { tenantOfBox } from './box-tenant.js';
+export {
+  dropLoginClear,
+  loginClearMarks,
+  loginClearOf,
+  loginClearPath,
+  markLoginClear,
+} from './login-clear.js';
+export { offerBrowserOpen, type BoxLinkOps, type OpenLinksIn } from './open-link.js';
+// Moved to @agentbox/sandbox-core so a CLI login can carry its callback too;
+// re-exported here for the relay's existing callers.
+export {
+  childProcessStream,
+  detectLoopbackCallback,
+  openCallbackForward,
+  type BoxPortDial,
+  type CallbackForward,
+  type LoopbackCallback,
+} from '@agentbox/sandbox-core';
+export { boxHasDisplay, defaultBoxLinkOps } from './box-link-ops.js';

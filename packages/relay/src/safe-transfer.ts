@@ -13,6 +13,7 @@
  */
 
 import { isContainedInWorkspace, looksLikeSecret, realpathSafe } from '@agentbox/core';
+import type { DownloadKind } from '@agentbox/core';
 
 export interface TransferApproveInput {
   /** `box.autoApproveSafeHostActions` (false → always prompt). */
@@ -59,4 +60,26 @@ export function workspaceDownloadWarning(projectPath: string | undefined): strin
     `OVERWRITES files in ${where} with the box's copies; nothing is backed up. ` +
     `Files only the host has are left alone, and .git is never touched.`
   );
+}
+
+/**
+ * The approval detail for a box's `download.<kind>`, saying what is written and
+ * where: the workspace and the env/config files overwrite the project's copies,
+ * the claude download only adds to `~/.claude`.
+ */
+export function downloadApprovalDetail(
+  kind: DownloadKind,
+  projectPath: string | undefined,
+): string {
+  if (kind === 'workspace') return workspaceDownloadWarning(projectPath);
+  if (kind === 'claude') {
+    return (
+      "Adds the box's new Claude skills, plugins, agents and commands to ~/.claude on this " +
+      'computer; items already there are never overwritten.'
+    );
+  }
+  const where = projectPath && projectPath.length > 0 ? projectPath : '(the host project)';
+  const what =
+    kind === 'env' ? 'env/config files (.env*, secrets, agentbox.yaml, ...)' : 'agentbox.yaml';
+  return `OVERWRITES ${what} in ${where} with the box's copies; nothing is backed up.`;
 }

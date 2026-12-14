@@ -23,6 +23,10 @@ export const ACTIVITY_TYPES = [
   'pr.ready',
   'pr.merged',
   'pr.closed',
+  /** A box moved to another owner; `fromUserId`, `toUserId`, and `actorUserId` who did it. */
+  'box.assigned',
+  /** A host-action approval answered; `actorUserId` is who answered. */
+  'approval.answered',
 ] as const;
 
 export type ActivityType = (typeof ACTIVITY_TYPES)[number];
@@ -57,6 +61,12 @@ export interface ActivityEvent {
   /** ISO-8601. */
   at: string;
   actor?: ActivityActor;
+  /** The signed-in person whose request caused the row. Absent for the API key, the hub token, a box or the hub itself. */
+  actorUserId?: string;
+  /** `box.assigned`: the previous owner (absent: the box had none). */
+  fromUserId?: string;
+  /** `box.assigned`: the new owner. */
+  toUserId?: string;
   boxId?: string;
   boxName?: string;
   provider?: string;

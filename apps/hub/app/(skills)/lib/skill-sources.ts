@@ -32,6 +32,7 @@ import {
   type SkillOrigin,
   type SkillsStore,
   type SkillUpdatePolicy,
+  type SkillWriter,
 } from './skills';
 
 /** Default per-skill cap on the hub (the PC enforces `skills.maxSkillBytes`). */
@@ -415,6 +416,8 @@ export interface SourceDeps {
   /** Allow `file:///` URLs (a loopback caller on a local hub). */
   allowFile?: boolean;
   now?: () => Date;
+  /** Who adds: a new skill becomes theirs, and another person's skill is refused. */
+  writer?: SkillWriter;
 }
 
 /** A found skill as the add flow reports it, importable or not. */
@@ -485,6 +488,7 @@ async function importLocal(
     ...(opts.apply ? { apply: true } : {}),
     ...(deps.maxTarballBytes !== undefined ? { maxBytes: deps.maxTarballBytes } : {}),
     ...(deps.now ? { now: deps.now() } : {}),
+    ...(deps.writer ? { writer: deps.writer } : {}),
   });
 }
 

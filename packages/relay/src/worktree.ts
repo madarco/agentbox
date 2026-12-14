@@ -121,6 +121,21 @@ export function noWorktreeMessage(boxId: string, containerPath: string): string 
   return `no worktree registered for box ${boxId} matching ${containerPath}`;
 }
 
+/** A vz-macos box's `/workspace` is a synthetic.conf link to this folder. */
+export const MACOS_WORKSPACE_REALPATH = '/System/Volumes/Data/workspace';
+
+/**
+ * A box path as the box's registration spells it. On a vz-macos box `getcwd` and
+ * `git rev-parse --show-toplevel` answer the link's target, which no registration
+ * lists, so a push from `/workspace` would read as a foreign repo.
+ */
+export function toBoxWorkspacePath(p: string): string {
+  if (p === MACOS_WORKSPACE_REALPATH) return '/workspace';
+  if (p.startsWith(`${MACOS_WORKSPACE_REALPATH}/`))
+    return `/workspace${p.slice(MACOS_WORKSPACE_REALPATH.length)}`;
+  return p;
+}
+
 /**
  * The refusal for a repo the box was not created with (a clone two levels
  * down, a `git init` in the box). Shared by the docker relay and the cloud
@@ -157,9 +172,9 @@ export function resolveGitTarget(
   reg: BoxRegistration,
   params: { path?: string; toplevel?: string } | undefined,
 ): GitTarget {
-  const path = params?.path ?? '/workspace';
+  const path = toBoxWorkspacePath(params?.path ?? '/workspace');
   const byPath = resolveWorktree(reg, path);
-  const toplevel = params?.toplevel;
+  const toplevel = params?.toplevel === undefined ? undefined : toBoxWorkspacePath(params.toplevel);
   if (toplevel === undefined) {
     return byPath
       ? { ok: true, worktree: byPath }

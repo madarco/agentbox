@@ -1,5 +1,7 @@
 import {
   ALL_ORGANIZATIONS,
+  ownerStampOf,
+  type BoxOwnerStamp,
   type TenantScope,
   classifyLifecycleError,
   createStepClock,
@@ -51,6 +53,8 @@ export type CreateBoxFn = (
   onStep?: (step: LifecycleStep) => void,
   /** The organization and team the job was enqueued for; the box registers there. */
   tenant?: TenantScope,
+  /** Whose box it is and who asked (the job's stamp); the box registers with it. */
+  owner?: BoxOwnerStamp,
 ) => Promise<{ boxId: string; agentStartError?: string; warnings?: string[] }>;
 
 /**
@@ -68,7 +72,10 @@ export interface CreateBoxDeps {
    * returns reaches {@link CreateBoxDeps.createBox} as `preflight`, so the work
    * is done once.
    */
-  preflight?(request: CreateJobRequest): Promise<unknown>;
+  preflight?(
+    request: CreateJobRequest,
+    job?: { tenant?: TenantScope; owner?: BoxOwnerStamp },
+  ): Promise<unknown>;
   /** Mint an authed HTTPS remote URL for the repo (App lease → x-access-token URL). */
   leaseRemoteUrl(repoUrl: string): Promise<string>;
   /**
@@ -125,6 +132,8 @@ export interface CreateBoxDeps {
     opts?: CreateJobRequest['opts'];
     /** The organization and team the box registers under. */
     tenant?: TenantScope;
+    /** Whose box it is and who asked (`BoxOwnerStamp`); recorded and registered. */
+    owner?: BoxOwnerStamp;
     onLog?: (line: string) => void;
     /** Pass to `provider.create` as `onStep`, and mark the agent start with it. */
     onStep?: (step: LifecycleStep) => void;
@@ -149,6 +158,8 @@ export interface CreateBoxDeps {
     repoKey?: string,
     /** Where approved `carry:` entries are staged (default `${dest}.carry`): never inside the workspace. */
     carryStageDir?: string,
+    /** The job's organization: its project seeds are filed under it (default organization: unprefixed). */
+    tenant?: TenantScope,
   ): Promise<{
     files: number;
     capturedAt?: string;
@@ -482,14 +493,19 @@ async function committedExtras(
  * token, clone the repo locally, provision the box from that checkout, clean up.
  */
 export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
-  return async (request, jobId, onStep, tenant) => {
+  return async (request, jobId, onStep, tenant, owner) => {
     const log = deps.logFor?.(jobId) ?? deps.log ?? (() => {});
     const step = onStep ?? (() => {});
     const dir = deps.tmpDir(jobId);
     try {
       // The account preflight is a few file reads; it times with the clone.
       step('clone-repo');
-      const preflight = deps.preflight ? await deps.preflight(request) : undefined;
+      const preflight = deps.preflight
+        ? await deps.preflight(request, {
+            ...(tenant ? { tenant } : {}),
+            ...(owner ? { owner } : {}),
+          })
+        : undefined;
       const plan = clonePlan(request, dir);
       const several = Boolean(request.repos?.length);
       const cloneEach = async (entries: readonly ClonePlanEntry[], named: boolean) => {
@@ -548,6 +564,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
               // other repo the hub keys itself.
               c.path ? undefined : request.repoKey,
               c.carryStageDir,
+              tenant,
             );
             if (seed?.carry?.length) {
               carry = [...(carry ?? []), ...seed.carry.map((e) => carryIntoRepo(e, c.path))];
@@ -613,6 +630,7 @@ export function makeControlPlaneCreateBox(deps: CreateBoxDeps): CreateBoxFn {
         // with defaults where the user asked for a snapshot / image / env / etc.
         opts: request.opts,
         ...(tenant ? { tenant } : {}),
+        ...(owner && (owner.ownerUserId || owner.createdByUserId) ? { owner } : {}),
         onLog: log,
         onStep: step,
       });
@@ -656,6 +674,7 @@ export async function drainOneCreateJob(
       job.id,
       (s) => clock.begin(s),
       job.tenant,
+      ownerStampOf(job),
     );
     const warned = warnings?.length ? { warnings } : {};
     if (agentStartError) {

@@ -71,6 +71,13 @@ async function adoptPreparedBase(args: {
   provider: Provider;
   providerName: string;
   log: (line: string) => void;
+  /**
+   * Refuse a record whose base is gone at the provider. Only where this
+   * machine's credentials are the ones that boot it (the hub's own bake
+   * worker): a PC's token may be for another project, and a miss there is no
+   * proof the hub's base is gone.
+   */
+  checkBaseExists?: boolean;
 }): Promise<boolean> {
   if (!isShareablePreparedProvider(args.providerName)) return false;
   try {
@@ -84,10 +91,16 @@ async function adoptPreparedBase(args: {
       base?: { contextSha256?: string };
     } | null;
     if (localBakeBlocksAdoption(local, fingerprint)) return false;
+    // A record naming a base the provider no longer has is not adopted: the
+    // caller bakes instead of skipping to a snapshot every create would miss.
+    const baseExists = args.checkBaseExists
+      ? (await loadProviderModule(args.providerName).catch(() => null))?.preparedBaseExists
+      : undefined;
     const res = await pullPreparedFromCustody(args.providerName, fingerprint, {
       controlPlaneUrl: target.url,
       adminToken: target.adminToken,
       log: args.log,
+      ...(baseExists ? { baseExists } : {}),
     });
     if (res.adopted) await pinAdoptedBase(args.providerName, res.record, args.log);
     return res.adopted;
@@ -106,7 +119,8 @@ export async function tryAdoptPreparedBase(args: {
   providerName: string;
   log: (line: string) => void;
 }): Promise<boolean> {
-  return adoptPreparedBase(args);
+  // The bake worker runs on the hub that boots the base, with its credentials.
+  return adoptPreparedBase({ ...args, checkBaseExists: true });
 }
 
 /** Per-provider outcome of a bulk adoption sweep. */

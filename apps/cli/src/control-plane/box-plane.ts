@@ -10,7 +10,7 @@
  */
 import type { BoxRecord } from '@agentbox/core';
 import { HubApiClient } from './hub-api-client.js';
-import { boxOwningHubIsLocal } from './with-hub.js';
+import { boxOwningHubIsLocal } from '@agentbox/core';
 
 /**
  * - a target      — the control box this box registered with, plus its bearer.

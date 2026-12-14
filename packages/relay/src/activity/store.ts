@@ -66,6 +66,9 @@ const COLUMNS = [
   'error_category',
   'op',
   'steps',
+  'actor_user_id',
+  'from_user_id',
+  'to_user_id',
 ] as const;
 
 /**
@@ -80,6 +83,9 @@ const ADDED_COLUMNS: ReadonlyArray<readonly [string, 'TEXT' | 'INTEGER']> = [
   ['error_category', 'TEXT'],
   ['op', 'TEXT'],
   ['steps', 'TEXT'],
+  ['actor_user_id', 'TEXT'],
+  ['from_user_id', 'TEXT'],
+  ['to_user_id', 'TEXT'],
 ];
 
 const TENANT_TABLES = ['activity_events', 'activity_meta'] as const;
@@ -111,7 +117,9 @@ CREATE TABLE IF NOT EXISTS activity_events (
   pr_repo TEXT, pr_number INTEGER, pr_url TEXT,
   source TEXT NOT NULL,
   size TEXT, location TEXT, landed_location TEXT,
-  duration_ms ${ms}, error_category TEXT, op TEXT, steps TEXT
+  duration_ms ${ms}, error_category TEXT, op TEXT, steps TEXT,
+  actor_user_id TEXT,
+  from_user_id TEXT, to_user_id TEXT
 );
 CREATE INDEX IF NOT EXISTS activity_events_at ON activity_events(at);
 CREATE INDEX IF NOT EXISTS activity_events_box ON activity_events(box_id, at);
@@ -159,6 +167,9 @@ function toRow(ev: ActivityEvent): Cell[] {
     v(ev.errorCategory),
     v(ev.op),
     ev.steps && ev.steps.length > 0 ? JSON.stringify(ev.steps) : null,
+    v(ev.actorUserId),
+    v(ev.fromUserId),
+    v(ev.toUserId),
   ];
 }
 
@@ -201,6 +212,9 @@ function fromRow(r: Record<string, unknown>): ActivityEvent | null {
     if (val !== undefined) out[k] = val;
   };
   set('actor', str('actor') as ActivityEvent['actor']);
+  set('actorUserId', str('actor_user_id'));
+  set('fromUserId', str('from_user_id'));
+  set('toUserId', str('to_user_id'));
   set('boxId', str('box_id'));
   set('boxName', str('box_name'));
   set('provider', str('provider'));

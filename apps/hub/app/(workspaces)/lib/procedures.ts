@@ -5,11 +5,21 @@
 // The store is files under ~/.agentbox (workspaces, tasks.json, managers.json,
 // timeline.jsonl): machine state, hub-wide, so nothing here reads the tenant.
 import { apiError, MANAGER_AGENT_NAMES, setManagerAgents } from '@agentbox/hub-api';
-import { timelineMeta } from '@/lib/timeline-actor';
+import { SESSION_HEADER, SESSION_TURN_HEADER, timelineMeta } from '@/lib/timeline-actor';
 import type { HubBackend, TaskFilter } from '@/lib/boxes/backend-types';
 import { redactWorkspaceForRole, redactWorkspacesForRole } from '@/lib/box-redaction';
 import { DEVICE_ID_HEADER } from '@/lib/peer';
-import { hub } from '@/lib/orpc';
+import { hub, type HubRpcContext } from '@/lib/orpc';
+import { withOwnerViews } from '../../(boxes)/lib/box-owner';
+import { isRoleHigherOrEqual } from '@/lib/permissions';
+import {
+  assigneeForNewTask,
+  resolveAssignee,
+  withAuthors,
+  withPeople,
+  withPeopleOne,
+} from './task-people';
+import { taskAssigned } from './task-notify';
 import { MANAGER_CARRIER_MISSING, PTY_CARRIER_MISSING, TMUX_MISSING } from './errors';
 
 // The live registry when this hub has one (plugin agents included), minus the
@@ -102,6 +112,17 @@ const isForce = (force: string | undefined): boolean => force === '1' || force =
 const w = hub.workspaces;
 const m = hub.managers;
 
+/** Managers as the caller sees them: owners named, the caller's access added. */
+const managerViews = <T extends { ownerUserId?: string; createdByUserId?: string }>(
+  managers: readonly T[],
+  context: HubRpcContext,
+) => withOwnerViews(managers, context, { access: true });
+
+const managerView = async <T extends { ownerUserId?: string; createdByUserId?: string }>(
+  manager: T,
+  context: HubRpcContext,
+) => (await managerViews([manager], context))[0]!;
+
 export const workspacesRouter = hub.workspaces.router({
   // Workspaces are host-machine state; the hosted path holds none, and an empty
   // list is the honest answer there rather than a 503.
@@ -170,16 +191,32 @@ export const workspacesRouter = hub.workspaces.router({
         ...(query.projectId ? { projectId: query.projectId } : {}),
         ...(query.boxId ? { boxId: query.boxId } : {}),
         ...(query.managerId ? { managerId: query.managerId } : {}),
+        ...assigneeFilter(query.assigneeUserId, context.userId),
       };
       const tasks = await context.backend.listTasks(params.id, filter);
       if (tasks === null) throw apiError('not_found', `unknown workspace ${params.id}`);
-      return { tasks };
+      return { tasks: await withPeople(tasks) };
     }),
 
   addTask: w.addTask
     .use(withBackend)
     .use(jsonBody)
     .handler(async ({ context, input: { params, body } }) => {
+      // Any member may put a task on someone's list; pointing it at a box or a
+      // manager session acts on those, which stays an admin's.
+      const admin = isRoleHigherOrEqual(context.role, 'admin');
+      if (
+        !admin &&
+        (body.boxId || body.boxJobId || body.managerId || body.createdBy === 'manager')
+      ) {
+        throw apiError(
+          'forbidden',
+          'a member can add a task but not assign it to a box or a manager session; ask an admin',
+        );
+      }
+      const assigneeUserId = await assigneeForNewTask(context, body);
+      // Nor may a member's request speak for a manager session on the timeline.
+      const metaSource = admin ? context : { headers: withoutSession(context.headers) };
       const res = await context.backend.addTask(
         params.id,
         {
@@ -192,13 +229,16 @@ export const workspacesRouter = hub.workspaces.router({
           ...(body.boxId ? { boxId: body.boxId } : {}),
           ...(body.boxJobId ? { boxJobId: body.boxJobId } : {}),
           ...(body.managerId ? { managerId: body.managerId } : {}),
+          ...(assigneeUserId ? { assigneeUserId } : {}),
+          ...(context.userId ? { authorUserId: context.userId } : {}),
         },
-        await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
+        await timelineMeta(metaSource, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) {
         throw res.invalid ? apiError('invalid_request', res.error) : actionError(res.error);
       }
-      return res.task;
+      taskAssigned(res.task, context.userId);
+      return withPeopleOne(res.task);
     }),
 
   // `ids` must be an exact permutation: this order IS the priority the manager reads.
@@ -212,7 +252,7 @@ export const workspacesRouter = hub.workspaces.router({
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) throw actionError(res.error);
-      return { tasks: res.tasks };
+      return { tasks: await withPeople(res.tasks) };
     }),
 
   assignTasks: w.assignTasks
@@ -226,19 +266,30 @@ export const workspacesRouter = hub.workspaces.router({
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) throw actionError(res.error);
-      return { tasks: res.tasks };
+      return { tasks: await withPeople(res.tasks) };
     }),
 
   getTask: w.getTask.use(backendOr404('task')).handler(async ({ context, input: { params } }) => {
     const task = await context.backend.getTask(params.id, params.taskId);
     if (!task) throw apiError('not_found', `unknown task ${params.taskId}`);
-    return task;
+    return withPeopleOne(task);
   }),
 
   updateTask: w.updateTask
     .use(withBackend)
     .use(jsonBody)
     .handler(async ({ context, input: { params, body } }) => {
+      const assigneeUserId =
+        body.assigneeUserId === null
+          ? null
+          : await resolveAssignee(context, {
+              ...(body.assigneeUserId ? { assigneeUserId: body.assigneeUserId } : {}),
+              ...(body.assigneeEmail ? { assigneeEmail: body.assigneeEmail } : {}),
+            });
+      const before =
+        assigneeUserId !== undefined
+          ? await context.backend.getTask(params.id, params.taskId)
+          : null;
       const res = await context.backend.updateTask(
         params.id,
         params.taskId,
@@ -250,13 +301,17 @@ export const workspacesRouter = hub.workspaces.router({
           ...(body.dependsOn !== undefined ? { dependsOn: body.dependsOn } : {}),
           ...(body.externalRef ? { externalRef: externalRef(body.externalRef) } : {}),
           ...(body.managerId !== undefined ? { managerId: body.managerId } : {}),
+          ...(assigneeUserId !== undefined ? { assigneeUserId } : {}),
         },
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) {
         throw res.invalid ? apiError('invalid_request', res.error) : actionError(res.error);
       }
-      return res.task;
+      if (assigneeUserId && before?.assigneeUserId !== assigneeUserId) {
+        taskAssigned(res.task, context.userId);
+      }
+      return withPeopleOne(res.task);
     }),
 
   // Also drops the task from every other task's `dependsOn`.
@@ -277,7 +332,7 @@ export const workspacesRouter = hub.workspaces.router({
       await timelineMeta(context, context.backend, { wsId: params.id }),
     );
     if (!res.ok) throw actionError(res.error);
-    return res.task;
+    return withPeopleOne(res.task);
   }),
 
   assignTask: w.assignTask
@@ -291,7 +346,7 @@ export const workspacesRouter = hub.workspaces.router({
         await timelineMeta(context, context.backend, { wsId: params.id, note: body.note }),
       );
       if (!res.ok) throw actionError(res.error);
-      return res.tasks[0]!;
+      return withPeopleOne(res.tasks[0]!);
     }),
 
   // Finished work is left finished; only an in-progress task reverts to todo.
@@ -302,7 +357,7 @@ export const workspacesRouter = hub.workspaces.router({
       await timelineMeta(context, context.backend, { wsId: params.id }),
     );
     if (!res.ok) throw actionError(res.error);
-    return res.tasks[0]!;
+    return withPeopleOne(res.tasks[0]!);
   }),
 
   // A GitHub PR sync starts in the background when the last one is over a
@@ -318,7 +373,7 @@ export const workspacesRouter = hub.workspaces.router({
         ...(query.limit !== undefined ? { limit: query.limit } : {}),
       });
       if (!timeline) throw apiError('not_found', `unknown workspace ${params.id}`);
-      return timeline;
+      return { ...timeline, items: await withAuthors(timeline.items) };
     }),
 
   // An event a hub that does NOT hold the store produced. 201 on append, 200
@@ -366,7 +421,7 @@ export const workspacesRouter = hub.workspaces.router({
     .handler(async ({ context, input: { params } }) => {
       const managers = await context.backend.listWorkspaceManagers(params.id);
       if (!managers) throw apiError('not_found', `unknown workspace ${params.id}`);
-      return { managers };
+      return { managers: await managerViews(managers, context) };
     }),
 
   // Runs the agent LOCALLY, in a session the hub owns. A `sessionId` some
@@ -381,11 +436,12 @@ export const workspacesRouter = hub.workspaces.router({
           agent: body.agent,
           ...(body.sessionId ? { sessionId: body.sessionId } : {}),
           ...(body.restart !== undefined ? { restart: body.restart } : {}),
+          ...(context.userId ? { ownerUserId: context.userId } : {}),
         },
         await timelineMeta(context, context.backend, { wsId: params.id }),
       );
       if (!res.ok) throw carrierError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   // A session another machine just opened. With heartbeat, the only manager
@@ -416,11 +472,15 @@ export const workspacesRouter = hub.workspaces.router({
             : {}),
           ...(body.sessionId ? { sessionId: body.sessionId } : {}),
           ...(body.argv ? { argv: body.argv } : {}),
+          // From the caller, never the body: a new record is the caller's.
+          ...(context.userId
+            ? { ownerUserId: context.userId, createdByUserId: context.userId }
+            : {}),
         },
         await timelineMeta(context, context.backend, { wsId: params.id }),
       );
       if (!res.ok) throw managerError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   // `supported: false` means this agent's session format is not one we can resume.
@@ -444,10 +504,13 @@ export const managersRouter = hub.managers.router({
       return next({ context: { backend: backend as HubBackend | null } });
     })
     .handler(async ({ context, input: { query } }) => ({
-      managers: await context.backend!.listManagers({
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
-      }),
+      managers: await managerViews(
+        await context.backend!.listManagers({
+          ...(query.status ? { status: query.status } : {}),
+          ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+        }),
+        context,
+      ),
     })),
 
   // Matched by (agent, sessionId). When no workspace contains `cwd`, one is
@@ -457,6 +520,7 @@ export const managersRouter = hub.managers.router({
     .use(jsonBody)
     .handler(async ({ context, input: { body } }) => {
       const res = await context.backend.detectManager({
+        ...(context.userId ? { ownerUserId: context.userId } : {}),
         agent: body.agent,
         sessionId: body.sessionId,
         cwd: body.cwd,
@@ -485,14 +549,14 @@ export const managersRouter = hub.managers.router({
       }
       return {
         status: res.created ? (201 as const) : (200 as const),
-        body: { manager: res.manager, workspace: res.workspace },
+        body: { manager: await managerView(res.manager, context), workspace: res.workspace },
       };
     }),
 
   get: m.get.use(backendOr404('manager')).handler(async ({ context, input: { params } }) => {
     const manager = await context.backend.getManager(params.id);
     if (!manager) throw apiError('not_found', `unknown manager ${params.id}`);
-    return manager;
+    return managerView(manager, context);
   }),
 
   // Refused (409) while it runs: the record is the only handle on that session
@@ -518,7 +582,7 @@ export const managersRouter = hub.managers.router({
     .handler(async ({ context, input: { params, body } }) => {
       const res = await context.backend.pinManager(params.id, body.pinned);
       if (!res.ok) throw managerError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   resume: m.resume.use(withBackend).handler(async ({ context, input: { params } }) => {
@@ -527,7 +591,7 @@ export const managersRouter = hub.managers.router({
       await timelineMeta(context, context.backend),
     );
     if (!res.ok) throw carrierError(res);
-    return res.manager;
+    return managerView(res.manager, context);
   }),
 
   attach: m.attach.use(withBackend).handler(async ({ context, input: { params } }) => {
@@ -536,7 +600,7 @@ export const managersRouter = hub.managers.router({
       if (res.error === TMUX_MISSING) throw apiError('backend_unavailable', res.error);
       throw managerError(res);
     }
-    return res.manager;
+    return managerView(res.manager, context);
   }),
 
   notes: m.notes
@@ -572,7 +636,7 @@ export const managersRouter = hub.managers.router({
         ...(body.ptyAttach ? { ptyAttach: body.ptyAttach } : {}),
       });
       if (!res.ok) throw managerError(res);
-      return res.manager;
+      return managerView(res.manager, context);
     }),
 
   // Appends one id and can neither move nor remove anything, which is why it is
@@ -604,7 +668,11 @@ export const managersRouter = hub.managers.router({
         await timelineMeta(context, context.backend),
       );
       if (!res.ok) throw carrierError(res);
-      return { delivered: res.delivered, manager: res.manager, event: res.event };
+      return {
+        delivered: res.delivered,
+        manager: await managerView(res.manager, context),
+        event: res.event,
+      };
     }),
 });
 
@@ -618,15 +686,38 @@ export const tasksRouter = hub.tasks.router({
       return next({ context: { backend: backend as HubBackend | null } });
     })
     .handler(async ({ context, input: { query } }) => ({
-      tasks: await context.backend!.listAllTasks({
-        ...(query.status ? { status: query.status } : {}),
-        ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
-        ...(query.projectId ? { projectId: query.projectId } : {}),
-        ...(query.boxId ? { boxId: query.boxId } : {}),
-        ...(query.managerId ? { managerId: query.managerId } : {}),
-      }),
+      tasks: await withPeople(
+        await context.backend!.listAllTasks({
+          ...(query.status ? { status: query.status } : {}),
+          ...(query.workspaceId ? { workspaceId: query.workspaceId } : {}),
+          ...(query.projectId ? { projectId: query.projectId } : {}),
+          ...(query.boxId ? { boxId: query.boxId } : {}),
+          ...(query.managerId ? { managerId: query.managerId } : {}),
+          ...assigneeFilter(query.assigneeUserId, context.userId),
+        }),
+      ),
     })),
 });
+
+/**
+ * `?assigneeUserId=` as a filter. `me` is the caller's own list; a caller that
+ * is no person (a hub without users, the API key) has every task, so no filter.
+ */
+function assigneeFilter(
+  raw: string | undefined,
+  userId: string | null,
+): { assigneeUserId?: string } {
+  if (!raw) return {};
+  if (raw === 'me') return userId ? { assigneeUserId: userId } : {};
+  return { assigneeUserId: raw };
+}
+
+function withoutSession(headers: Headers): Headers {
+  const h = new Headers(headers);
+  h.delete(SESSION_HEADER);
+  h.delete(SESSION_TURN_HEADER);
+  return h;
+}
 
 function externalRef(ref: { kind: string; id: string; url?: string }) {
   return { kind: ref.kind, id: ref.id, ...(ref.url ? { url: ref.url } : {}) };

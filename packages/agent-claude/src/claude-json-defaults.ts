@@ -9,12 +9,12 @@
  * install-integrity warning, and a trusted workspace skips the trust dialog (an
  * untrusted one also yields `400 role 'system' is not supported`).
  */
-export function defaultBoxClaudeJson(workspace: string): Record<string, unknown> {
+export function defaultBoxClaudeJson(...workspaces: string[]): Record<string, unknown> {
   return {
     installMethod: 'native',
     autoUpdates: false,
     autoUpdatesProtectedForNative: true,
     hasCompletedOnboarding: true,
-    projects: { [workspace]: { hasTrustDialogAccepted: true } },
+    projects: Object.fromEntries(workspaces.map((w) => [w, { hasTrustDialogAccepted: true }])),
   };
 }

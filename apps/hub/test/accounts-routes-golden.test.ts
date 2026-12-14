@@ -53,8 +53,8 @@ const FIXTURE = join(
 const NOW = Date.parse('2026-12-01T12:00:00.000Z');
 const DAY = 24 * 60 * 60_000;
 const LOGIN = JSON.stringify({ claudeAiOauth: { refreshToken: 'r', expiresAt: 1 } });
-const SETUP = 'sk-ant-oat01-' + 'q'.repeat(24);
-const API_KEY = 'sk-ant-api03-' + 'k'.repeat(24);
+const SETUP = 'sk-ant-oat01-' + 'q'.repeat(80);
+const API_KEY = 'sk-ant-api03-' + 'k'.repeat(48);
 
 const STATE = join(HOME, 'golden-state');
 const STORE = { path: join(STATE, 'accounts.json'), stateDir: STATE, specs: AGENT_SYNC_SPECS };

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxRecord } from '@agentbox/core';
-import { CLONE_CLOUD_POLICY, CLONE_RECORD_POLICY, cloneCarryOpts } from '../app/(boxes)/lib/clone-carry';
+import {
+  CLONE_CLOUD_POLICY,
+  CLONE_RECORD_POLICY,
+  cloneCarryOpts,
+} from '../app/(boxes)/lib/clone-carry';
 
 // A clone used to inherit only `persistent`, borrowed logins and accounts: a
 // `--no-skills` box's clone got the whole library, and a proxied box's clone
@@ -16,6 +20,7 @@ const base = {
   workspacePath: '/w',
   createdAt: '2026-01-01T00:00:00Z',
   skills: { none: true, include: ['a'], exclude: ['b'] },
+  mcp: { none: true, include: ['linear'], exclude: ['db'] },
   persistent: true,
   withPlaywright: true,
   vncEnabled: true,

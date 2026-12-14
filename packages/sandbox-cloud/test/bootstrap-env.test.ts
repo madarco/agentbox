@@ -106,3 +106,17 @@ describe('kickCloudBootstrap stale dockerd runtime wipe', () => {
     expect(await scriptFor(false)).not.toContain('runtime-runc');
   });
 });
+
+describe('kickCloudBootstrap time limit', () => {
+  it('fails a hung bootstrap with the end of the boot console', async () => {
+    const backend = {
+      exec: () => new Promise(() => undefined),
+      bootDiagnostics: () => Promise.resolve('--- console.log ---\nlogin:'),
+    } as unknown as KickCloudBootstrapArgs['backend'];
+    const err = await kickCloudBootstrap({ ...base, backend, timeoutMs: 20 }).catch(
+      (e: unknown) => e,
+    );
+    expect(String(err)).toMatch(/did not finish within 0 min.*Destroy it and create it again/s);
+    expect(String(err)).toContain('--- console.log ---\nlogin:');
+  });
+});

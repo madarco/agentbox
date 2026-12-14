@@ -3,7 +3,8 @@ import { contractRoutes, hubApiContract } from '@agentbox/hub-api';
 import { API_PUBLIC, isApiSurface } from '../lib/api-surface';
 
 // Paths the gate opens without credentials that are not contract procedures.
-const NOT_IN_CONTRACT = ['/api/v1/openapi.json', '/api/v1/docs'];
+// The OAuth callback is the HTML page an MCP server's redirect lands on.
+const NOT_IN_CONTRACT = ['/api/v1/openapi.json', '/api/v1/docs', '/api/v1/mcp/oauth/callback'];
 
 describe('the gate and the contract agree on what is public', () => {
   const routes = contractRoutes(hubApiContract);

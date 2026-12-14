@@ -21,8 +21,14 @@ import { setupPortlessHost } from './portless-prompt.js';
  * The providers that use a `<box>.localhost` alias without Docker Desktop: their
  * box web URL is an SSH-forwarded loopback port. Named in the optional prompt.
  */
-const ALIAS_CLOUDS = 'hetzner, DigitalOcean or remote-docker';
-const ALIAS_CLOUD_PROVIDERS = new Set(['hetzner', 'digitalocean', 'remote-docker']);
+const ALIAS_CLOUDS = 'hetzner, DigitalOcean, remote-docker or vz';
+const ALIAS_CLOUD_PROVIDERS = new Set([
+  'hetzner',
+  'digitalocean',
+  'remote-docker',
+  'vz',
+  'vz-omarchy',
+]);
 
 /**
  * `ask`: default-yes prompt. `ask-optional`: default-no prompt, because this
@@ -33,7 +39,7 @@ export type PortlessStepDecision = 'skip' | 'ask' | 'ask-optional' | 'setup';
 export interface PortlessStepInput {
   /** `--provider`, when the user named one: then only that provider matters. */
   provider?: string;
-  /** Local docker is offered on this host (false under a control box / `hub.mode=thin`). */
+  /** A docker engine is present on this host (a docker CLI on PATH). */
   dockerOffered: boolean;
   platform: NodeJS.Platform;
   engine: DockerEngine;

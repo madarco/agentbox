@@ -25,17 +25,25 @@ import {
   allAgentSettings,
 } from '@agentbox/config';
 import { readJob, writeJob, type QueueJob } from '@agentbox/relay';
+import { applyBakeResourceEvent } from '@agentbox/sandbox-core';
 import { openCommandLog } from '@agentbox/cli-kit';
 import { getProvider, isKnownProvider } from '../provider/registry.js';
 import { parseProviderSpec } from '../provider/spec.js';
 import { sharePreparedBase, tryAdoptPreparedBase } from '../control-plane/prepared-custody.js';
 import { failText } from './_fail-text.js';
+import { describeReapOutcome, reapBakeLedger } from '../lib/bake-reap.js';
 
 export const runQueuedPrepareCommand = new Command('_run-queued-prepare')
   .description('internal: run a queued provider image-bake job (do not invoke directly)')
   .argument('<id>', 'queue job id (from ~/.agentbox/queue/<id>.json)')
-  .action(async (id: string) => {
+  .option('--reap', 'delete the cloud resources an interrupted bake of this job left behind')
+  .action(async (id: string, opts: { reap?: boolean }) => {
     const log = openCommandLog(`queue-${id}`);
+    if (opts.reap) {
+      await reapInterruptedBake(id, log);
+      log.close();
+      process.exit(0);
+    }
     log.write(`prepare worker pid=${String(process.pid)} starting for job ${id}`);
     let job: QueueJob | null = null;
     try {
@@ -45,7 +53,13 @@ export const runQueuedPrepareCommand = new Command('_run-queued-prepare')
         log.close();
         process.exit(64);
       }
-      await runPrepareJob(job, log);
+      try {
+        await runPrepareJob(job, log);
+      } finally {
+        // The provider's own failure path deletes what it can; whatever it
+        // could not (or a provider with no failure cleanup at all) goes now.
+        await cleanupLeftovers(id, log);
+      }
 
       const done: QueueJob = {
         ...job,
@@ -78,7 +92,52 @@ export const runQueuedPrepareCommand = new Command('_run-queued-prepare')
     }
   });
 
-async function runPrepareJob(job: QueueJob, log: ReturnType<typeof openCommandLog>): Promise<void> {
+type JobLog = ReturnType<typeof openCommandLog>;
+
+async function cleanupLeftovers(id: string, log: JobLog): Promise<void> {
+  try {
+    const outcome = await reapBakeLedger({
+      jobId: id,
+      loadProvider: (name) => getProvider(name),
+      log: (l) => log.write(l),
+    });
+    if (outcome.deleted.length + outcome.failed.length + outcome.unsupported.length > 0) {
+      log.write(`bake cleanup: ${describeReapOutcome(outcome)}`);
+    }
+  } catch (err) {
+    log.write(`bake cleanup failed (the next hub start retries): ${failText(err)}`);
+  }
+}
+
+/**
+ * `--reap`: the relay found this bake's worker gone (a hub restart killed it)
+ * and already marked the job failed. Delete what its ledger lists and say so
+ * on the job.
+ */
+async function reapInterruptedBake(id: string, log: JobLog): Promise<void> {
+  log.write(`bake cleanup pid=${String(process.pid)} for interrupted job ${id}`);
+  let summary: string;
+  try {
+    const outcome = await reapBakeLedger({
+      jobId: id,
+      loadProvider: (name) => getProvider(name),
+      log: (l) => log.write(l),
+    });
+    summary = describeReapOutcome(outcome);
+  } catch (err) {
+    summary = `cleanup failed (the next hub start retries): ${failText(err)}`;
+  }
+  log.write(`bake cleanup: ${summary}`);
+  const job = await readJob(id).catch(() => null);
+  if (job && job.status === 'failed') {
+    await writeJob({
+      ...job,
+      reason: `${(job.reason ?? 'interrupted').replace(/ Cleanup: .*$/su, '')} Cleanup: ${summary}.`,
+    }).catch(() => {});
+  }
+}
+
+async function runPrepareJob(job: QueueJob, log: JobLog): Promise<void> {
   const providerName = job.providerName;
   if (!isKnownProvider(providerName)) {
     throw new Error(`unknown provider '${providerName}'`);
@@ -86,10 +145,13 @@ async function runPrepareJob(job: QueueJob, log: ReturnType<typeof openCommandLo
   const cwd = job.createOpts?.workspace || process.cwd();
   const cfg = await loadEffectiveConfig(cwd).catch(() => null);
   const eff = cfg?.effective;
-  // Base-image registry override. Docker pulls from it; daytona's linux-vm bake
-  // MUST have it (a VM snapshot can only boot from a published image).
+  // Base-image registry override. Docker and vz pull from it (empty forces a local
+  // build or bake); daytona's linux-vm bake MUST have it (a VM snapshot can only
+  // boot from a published image).
   const registry =
-    providerName === 'docker' || providerName === 'daytona' ? eff?.box.imageRegistry : undefined;
+    providerName === 'docker' || providerName === 'daytona' || providerName === 'vz'
+      ? eff?.box.imageRegistry
+      : undefined;
   const agentSettings = job.prepare?.agentSettings ?? (eff ? allAgentSettings(eff) : {});
   // Bake INPUTS: the CLI's per-invocation flags (on job.prepare) win; when a flag
   // is absent they fall back to the hub's effective config, so a `box.sizeDaytona`
@@ -149,6 +211,17 @@ async function runPrepareJob(job: QueueJob, log: ReturnType<typeof openCommandLo
     vmBaseImage,
     ...(remoteHost ? { host: remoteHost } : {}),
     onLog: (line) => log.write(line),
+    // On disk before the API call returns to us, so a kill at any point leaves
+    // the next hub start a list of what to delete.
+    onResource: (event) => {
+      try {
+        applyBakeResourceEvent(job.id, providerName, event);
+      } catch (err) {
+        log.write(
+          `warning: could not record bake resource ${event.resource.kind}: ${failText(err)}`,
+        );
+      }
+    },
   });
   log.write(
     result.snapshotName !== undefined

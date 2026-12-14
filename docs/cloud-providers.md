@@ -610,6 +610,12 @@ the host workspace into the sandbox:
    the root repo and every nested git repo (1.4). Default cap: last 200
    commits, redo at 100 if the resulting tar exceeds 20 MB. Override via
    `box.bundleDepth` / `--bundle-depth <n>` (0 = full history) (1.3).
+   The clone names the host's LOCAL branches `origin/*`; each is then
+   repointed at the host's own `refs/remotes/origin/<b>` (fetched at the same
+   depth when the clone lacks it) or dropped when the host has none, so a
+   new box does not report the host's unpushed commits as on the remote;
+   `origin/HEAD` then names the host's `origin/HEAD`, its branch brought in
+   the same way (`alignCloneOriginRefs`).
 2. `git stash create` + `git ls-files --others` on the host capture the
    user's uncommitted changes; the stash SHA is fetched into the shallow
    clone under `refs/remotes/origin/agentbox-carryover/stash`, untracked
@@ -718,6 +724,43 @@ supported" error so the in-box RPC unblocks):
   shallow boundary) and the host fetches the bundle's prerequisites from the
   registered origin at depth 1 before taking the bundle
   (`packages/relay/src/push-bundle.ts`).
+  `git.fetch` goes the other way: the host fetches the remote (a scratch
+  repo maps the remote's branches into `refs/remotes/<remote>/*` too), then
+  the box's `refs/remotes/<remote>/*` are made to mirror the host's: updated,
+  created and pruned to the host's view (a box ref the host's fetch refspec
+  cannot produce, e.g. on a single-branch host, is never pruned); the box's
+  `refs/heads/*` are never written, and its `refs/remotes/<remote>/HEAD` only
+  re-pointed with the host's (or removed when left pointing at a pruned
+  branch the host has no default for). Tags auto-follow: a host tag
+  whose target is reachable from a remote tip but from nothing the box holds
+  (`for-each-ref --merged/--no-merged`), so it rides the thin bundle with no
+  prerequisite of its own (a host-local tag on such a commit does ship;
+  one on a host-local branch never does); `--tags` adds the rest in a
+  separate best-effort bundle; box tags move only with `--force` and are
+  pruned only with `--prune --prune-tags`. Host-only local branches are not
+  shipped. The bundle is thin and carries objects only: the
+  box reports its remote-tracking tips, tags and HEAD, and the host bundles
+  what it lacks `--not` those (`bundle create` drops a ref whose tip is
+  excluded, so the refs travel separately, through `update-ref --stdin`). A shallow box that cannot take it, or lacks an old tip, gets
+  a second bundle of just the still-missing remote refs, without exclusions.
+  The box's fetch argv never reaches the host's git: `parseFetchFlags`
+  honours `--prune`, `--prune-tags` (box tags, with `--prune`), `--tags` /
+  `--no-tags`, `--force` (tags), `--dry-run` (the host's own `fetch
+  --dry-run`, box untouched) and the output flags, and refuses the rest
+  (exit 2). Deletes are applied in their own transaction before the
+  updates, as `git fetch --prune` does, so `feature` and `feature/x` can
+  replace each other. `refs/remotes/<remote>/HEAD` follows the host's
+  (which git >= 2.48 re-creates on every host fetch, `followRemoteHEAD`;
+  older git keeps whatever the clone set). A
+  bundle fetch that fails counts every required commit as missing (a failed
+  connectivity check has already written its objects), and a tag is created
+  only when it peels to an object the box has. The box script reports missing
+  commits by exit 3 and by a marker line on stdout; the relay goes to round 2
+  on either, so a backend that loses the exit code cannot skip the retry.
+  Round 2 ships the full history of every branch still missing, once. The box-side
+  files are named per RPC (`/tmp/agentbox-rpc-fetch-<token>.*`), and the
+  temporary object refs are dropped even when the final transaction fails
+  (`packages/relay/src/fetch-bundle.ts`).
 - `cp.toHost` / `cp.fromHost` — via `uploadToCloudBox` /
   `downloadFromCloudBox` from sandbox-cloud, gated by `askPrompt`. On a
   **control box** these are brokered instead of executed: the files are on the
@@ -978,7 +1021,12 @@ is a shell mirror of `packages/sandbox-docker/Dockerfile.box`: Node 24
 the docker provider ships, TigerVNC + noVNC + websockify + autocutsel,
 Google Chrome + agent-browser + playwright + portless, Claude Code (native
 installer) + Codex + OpenCode, sshd hardening drop-in, vscode user (UID
-1000) with passwordless sudo. Order matters: all small file-install
+1000) with passwordless sudo. It runs on amd64 and arm64 (Ubuntu 24.04
+either way): the browser is the only arch-specific step and follows
+`Dockerfile.box` — Google Chrome on amd64, and on arm64 (no linux/arm64
+Chrome exists) nothing baked, so the chromium resolver fetches Playwright's
+Chromium on first launch. Hetzner still rejects `cax*` types because its base
+snapshots are baked on x86. Order matters: all small file-install
 steps run BEFORE the long package installs — a failure late in one of
 those otherwise loses every install step that came after it.
 
@@ -1446,6 +1494,215 @@ boxes share the machine with no arbitration beyond `--size`. The engine is
 trusted — this is a "your own machine" provider, not an isolation boundary
 against that machine's owner.
 
+## 3f. The vz shape (preview)
+
+`vz` runs each box as a Linux VM on the user's own Mac (Apple Virtualization
+framework, plan: `docs/plans/apple-vz-provider-plan.md`). It is hetzner run
+locally, with the VM owned by a detached `agentbox-vz` helper per box instead of
+a cloud API:
+
+- **Kind `cloud`**, `hubRoutable: false`. The workspace is synced like any cloud
+  box (bundle + stash + untracked); creates, bakes and lifecycle always go to the
+  local hub (`resolvePrepareTargetKind`, `hubCanRunEngine`, `boxOwningHubIsLocal`),
+  and a vz base is never shared with or adopted from a control box
+  (`isShareablePreparedProvider`).
+- **Box = dir** `~/.agentbox/vz/boxes/<sandboxId>/` (`vz-<10 hex>`, short so
+  `helper.sock` fits the 103-byte socket limit): `disk.raw` (an APFS `cp -c`
+  clone of the base, truncated to 64 GB sparse), `seed.iso` (NoCloud: fresh
+  instance-id, the box's key on `vscode`, `<box>.localhost`, `box.env` minus the
+  relay/bridge secrets), `vm.json`, the helper's pid/socket/log/exit files,
+  `box.json` (name for `list`), `ssh/`. The helper mints a fresh MAC and machine
+  identifier per dir, so clones never share an address.
+- **Comms** are hetzner's: one ControlMaster per box (`SshTunnelManager('vz')`),
+  exec as `vscode` under `bash -lc`, scp, `ssh -O forward` for `previewUrl`,
+  `attachArgv` = ssh. The address comes from the helper (`ip` op).
+- **Lifecycle**: `pause`/`resume` freeze the VM (RAM kept). `stop` is a
+  **save**: resume if paused, `sudo sync` over ssh (load-bearing: a save without
+  it can cold boot from a disk that lost the guest's recent writes, sshd
+  included), then the helper's `save` op (pause, `state.vzvmsave`, exit). A failed
+  sync, `saveSupported: false` or a failed save falls back to the guest shutdown
+  (`sudo systemctl poweroff`, then VZ's stop request, then force). `start`
+  spawns the helper without `--cold`: it restores the save file, or cold boots
+  when VZ refuses (screen locked: VZErrorDomain 12; a macOS update; another
+  user), deleting the file only once a guest runs. A restored guest gets its
+  clock set from the host (`date -u -s @<epoch>`). Every save, restore and cold
+  boot is a line in `<boxDir>/lifecycle.log`; a cold boot after a refused restore
+  is also written to stderr (the hub log) and listed by `doctor`. `destroy`
+  force-stops and deletes the dir.
+- **Reconnect / recover.** Helpers are detached (`setsid`), so a hub restart
+  leaves them running and `state` finds them by pid file + socket (`probeHelper`);
+  the ControlMaster is reused or reopened. A pid file whose live pid is not
+  `agentbox-vz run <boxDir>` (checked with `ps`; a recycled pid after a reboot)
+  reads as exited, never as a wedged helper to SIGKILL. After a host reboot every
+  box reads `stopped`, and the scaffold's `reconnect` -> `start` restores it.
+- **Admission** (`admit`): before a create or start, host RAM minus the running
+  vz VMs' memory (box and bake dirs, from the helper's `state` or `vm.json`)
+  minus a reserve (20% of RAM, at least 4 GB) must hold the VM, else a
+  `UserFacingError` with the numbers. Racy across parallel creates by design.
+- **Size**: `<cpus>x<memGB>[x<diskGB>]` (`parseVzSize`); the disk rides the size
+  string, so there is no separate `box.diskVz` key.
+- **Checkpoints** (`createSnapshot`): `sudo sync`, helper `pause`, `fsync` of
+  `disk.raw`, `cp -c` into `~/.agentbox/vz/checkpoints/<snapshotName>/disk.raw`
+  with a `checkpoint.json`, `resume` (about 50 ms live). A stopped box's disk is
+  cloned as it is, without starting it (10 ms live). The scaffold keeps the
+  manifest as for every cloud. `provision({snapshot})` clones the checkpoint
+  instead of the base (never shrinking it), with the usual fresh MAC, machine
+  identifier and instance-id, then over ssh rewrites `authorized_keys` to the
+  new box's key alone and renews `/etc/machine-id` (only the base is
+  generalised). Disk only: a box from a checkpoint cold boots.
+- **Prune**: `list()` names every dir under `boxes/` (a half-made one by its id),
+  so `prune --provider vz` offers it. `doctor` adds disk usage per kind (bases,
+  boxes and save files, checkpoints, images, bake dirs; allocated bytes, which
+  count blocks a clone shares), checkpoint dirs no manifest names, boxes whose
+  last start came back cold or whose helper last exited on an error, and the NAT
+  lease count.
+- **Bake** (`prepareVz`): Ubuntu 24.04 arm64 cloud image, checked against
+  `SHA256SUMS`, converted qcow2 -> raw in-process (`qcow2.ts`; macOS has no
+  `qemu-img`), cloned into a builder VM seeded root-only so `install-box.sh` gives
+  UID 1000 to `vscode`; then `cloud-init clean --logs --machine-id`, `sync`, and
+  one ssh session that removes the bake key and runs `poweroff` (the bake fails
+  unless the guest stopped that way). The disk moves to
+  `~/.agentbox/vz/bases/vz/<fp16>/disk.raw`; `<fp>` is the same runtime-asset
+  fingerprint hetzner uses, so a re-run with nothing changed returns at once.
+  The base is agentless and holds no host agent config
+  (`seedsAgentStaticAtCreate`). A bake killed mid-way leaves a `vm` resource
+  (the bake dir) that `cleanupVzBakeResources` stops and deletes.
+- **Pull before bake** (`pullPublishedVzBase`, plan Phase 9): `prepareVz`, and a
+  create that finds no base (`ubuntuFlavor.fetchBase`), first pull the OCI
+  artifact `<box.imageRegistry>:vz-<fp16>` that `vz-base.yml` builds on an arm64
+  runner without a VM (loop mount + chroot). Parts are fetched resumably into
+  `~/.agentbox/vz/pulls/`, checked, written sparse into `<base>.pull/` and
+  renamed into place; the record carries `pulledFrom`. A miss bakes. `--build`
+  or `box.imageRegistry=""` skips the pull. Only `vz`: Omarchy and macOS bases
+  are always baked on the Mac.
+
+### vz-macos (preview)
+
+`vz-macos` is the same package and the same backend for macOS guests
+(`makeVzMacosBackend` wraps `makeVzBackend({ idPrefix: 'vzm-' })`; each backend
+owns only its own id prefix, so the Linux `list`/prune never sees a macOS box).
+What differs:
+
+- **Host gate**: macOS 27 or later (the guest provisioning API); `doctor`,
+  `prepare` and the helper (`unsupported_host`) refuse older hosts.
+- **Bake** (`prepareVzMacos`, `macos-prepare.ts`): `latestSupportedIpsw` ->
+  `downloadIpsw` into `~/.agentbox/vz/ipsw/` (kept) -> `installMacOS` -> first
+  boot with a provisioned `vscode` admin (password in a 0600 file) -> over
+  password SSH (`SSH_ASKPASS`) the bake key and passwordless sudo -> the darwin
+  scripts (`packages/sandbox-vz/scripts/macos/`, staged to `runtime/vz/macos/`)
+  run `install-macos.sh`: headless CLT, Node 24, `synthetic.conf`
+  (`/workspace`, `/home`, `/run`), `/var/lib/agentbox`, time zone, Screen
+  Sharing + legacy VNC, websockify + noVNC, `agentbox-ctl`, the
+  `sh.agent-box.seed` LaunchDaemon, and (Phase 6) tmux built from source
+  (libevent + utf8proc + tmux, pinned sha256), corepack, the Linux bases'
+  git/gh/host-tool shims and agent config files, a `vscode` group, the
+  login environment and an sshd `SetEnv PATH` (below). A reboot checks the
+  paths, Screen Sharing, ctl, tmux and the git shim, then the generalise step (SSH host keys, the bake key, logs) and
+  `shutdown -h` in one exec. `disk.raw`, `aux.img` and `hardware-model` move to
+  `~/.agentbox/vz/bases/vz-macos/<fp16>/`; the record is
+  `~/.agentbox/vz-macos-prepared.json`. Never shared with or adopted from a
+  control box (licence).
+- **Box identity**: the clone keeps `hardware-model`, gets its own `aux.img`
+  clone, and has no `machine-id`/`mac`, so the helper mints new ones. The box
+  key and host name ride a read-only `seed.iso` (volume `AGENTBOXSEED`) the
+  seed LaunchDaemon reads at boot (`authorized_keys`, `scutil` names, instance
+  id); sshd regenerates host keys at the first connection. `vm.json` has no
+  `hostname`, so the helper finds the address by the box's MAC.
+- **Slots**: every boot runs under `withMacosSlot` (mkdir lock
+  `~/.agentbox/vz/macos-slots.lock`, pid inside, stale takeover); `vzm-*` boxes
+  and macOS bakes whose helper is not exited count; a third is refused naming
+  the holders, and the helper's `vm_limit_exceeded` maps to the same message.
+- **Lifecycle**: `stop` is `sudo shutdown -h now` over SSH (VZ's stop request
+  does nothing to a macOS guest); no in-box Portless (`startInBoxPortless` is
+  absent), no DinD, no checkpoints; `listFiles` uses BSD `find`.
+- **Box runtime on darwin (Phase 6)**: agentless like the Linux bases;
+  `ensureAgentInstalled` runs the same recipes (claude's native installer has a
+  darwin-arm64 build, codex/opencode/pi from npm). The shared recipes say
+  `chown vscode:vscode` / `install -g vscode`, so the bake makes a `vscode`
+  group (the user's primary group stays `staff`). macOS's `/etc/profile` and
+  `/etc/zprofile` source `/etc/profile.d/agentbox.sh` (box.env, `~/.local/bin`
+  first on PATH), and `/etc/ssh/sshd_config.d/100-agentbox.conf` sets PATH for
+  a non-login SSH command (the attach runs under the box user's zsh, whose
+  sshd default PATH has no `/usr/local/bin`). Claude Code on macOS reads its
+  managed settings, CLAUDE.md and skills from `/Library/Application
+  Support/ClaudeCode`, which the bake points at `/etc/claude-code`. Only
+  claude, codex, opencode and pi are allowed (`assertVzMacosAgents` refuses
+  the rest at create); `launchDockerd: false`. Shared in-box commands made
+  BSD-safe: the credential place (`mv -fT` on GNU, `mv -fh` on Darwin), carry's
+  chown (`vscode:` in place of `--reference`), the workspace wipe (`find -H`,
+  `/workspace` is a symlink), the status probe's clock (`date +%s%3N` falls back
+  to seconds).
+- **Xcode** (`box.vzMacosXcode`, global config only): the create validates
+  the host path (a `.app` with `Contents/Developer/usr/bin/xcodebuild`), adds
+  a read-only virtiofs share (tag `agentbox-xcode`) to `vm.json` and records it
+  in `box.json`; every boot runs `mount_virtiofs` at `/Applications/Xcode.app`,
+  `xcode-select -s`, copies this Mac's licence keys from
+  `/Library/Preferences/com.apple.dt.Xcode.plist` (never accepts one) and runs
+  `xcodebuild -runFirstLaunch` once per Xcode version (`macos-xcode.ts`). No
+  Apple ID in the box. Without a host licence the mount stays and the create
+  says to run `sudo xcodebuild -license` on the Mac.
+- **Live (27.2.1, 26B131)**: bake 486 s with the IPSW cached (install 204 s,
+  tools 225 s), base 33 GB on disk; create 22-24 s; `agentbox-ctl bootstrap`
+  5 s (launchd job, VNC up); Screen Sharing answers VNC auth on 5900 with the
+  per-box password; noVNC answers through `previewUrl(6080)`; stop 6-7 s, start
+  7 s.
+- **Web screen**: noVNC 1.6 picks Apple's DH auth (type 30) from Screen Sharing's
+  `[30, 33, 36, 2, 35]` and stops at a credentials form, so every boot patches the
+  guest's `core/rfb.js` to take classic VNC auth (type 2) when no user name is given
+  (`macos-novnc.ts`); the hub route then works as for the other kinds.
+- **Not yet**: save/restore and checkpoints, Git LFS (not in the Command Line
+  Tools), agents other than the four above.
+
+### vz-omarchy (preview)
+
+The same backend with a different guest (`makeVzBackend({ flavor: omarchyFlavor() })`,
+`packages/sandbox-vz/src/omarchy/`): an Omarchy (Arch Linux ARM + Hyprland) desktop with
+a 1920x1080 virtio-gpu screen. A `VzFlavor` (`src/flavor.ts`) carries what differs: the
+provider name, the `vzo-` id prefix (so `vz` and `vz-omarchy` list only their own dirs in
+the shared `~/.agentbox/vz/boxes/`), the base record (`vz-omarchy-prepared.json`), the
+seed writer and the display.
+
+- **Seed**: Omarchy has no cloud-init. `seed.iso` is plain files (`instance-id`,
+  `hostname`, `box-name`, `authorized_keys`, `box.env`) on an ISO labelled `agentbox`,
+  read at boot by `agentbox-seed.service` (sysinit, before NetworkManager and sshd). On a
+  new instance-id it regenerates the SSH host keys and machine id when a previous instance
+  ran, sets the host name, installs the box key on `vscode`, writes `box.env` and the
+  `<box>.localhost` line.
+- **Bake** (`prepareVzOmarchy`), three boots of one 64 GB disk, each in its own sub-dir of
+  the bake dir so each gets fresh EFI variables: (1) the pinned 4.6.0 ISO on USB plus a
+  `cidata` drive: Omarchy's own autoinstall (`user_configuration.json`,
+  `user_credentials.json`, the bake key) with a random LUKS passphrase and a random user
+  password, neither kept. The bake logs into the live ISO's serial getty, starts sshd,
+  follows `/var/log/omarchy-install.log` to `installer child exited with status 0` and
+  stops the VM once `/mnt` is released, before the reboot reaches the LUKS prompt. (2) The
+  ISO again as the first virtio disk (the firmware boots an installed ESP before USB): a
+  64-byte keyfile in a preferred pbkdf2 slot, named in the initramfs (`FILES+=`) and on the
+  command line (`cryptkey=rootfs:`) through the same mkinitcpio / limine-entry-tool
+  drop-ins Omarchy's deferred provisioning uses, then `limine-update`. (3) The installed
+  disk alone, which must unlock unattended; `scripts/omarchy/install-box-arch.sh` runs as
+  root with hetzner's runtime assets (minus `install-box.sh` and the Xvnc launcher), then
+  the guest is generalised and powered off. The fingerprint is the asset context plus the
+  ISO hash plus `OMARCHY_BAKE_RECIPE`. About 70 s on an M3 Max once the ISO is cached.
+- **Screen**: `wayvnc` on 0.0.0.0:5900 (ufw: from `192.168.64.1` only) behind websockify +
+  noVNC on 127.0.0.1:6080; `agentbox-vnc-start` is the Omarchy one. noVNC and websockify
+  are not packaged for Arch Linux ARM, so they come from pinned releases. In the native
+  window VZ sends Command as HID Left GUI, which Hyprland reads as Super; no helper change.
+- **No lock**: Omarchy 4.6's own shell locks after 5 idle minutes (separately from
+  hypridle); `VzFlavor.bootCommand` sets its `stay-awake` state file on every boot and
+  restore.
+
+### The screen, every vz kind
+
+`nativeScreen` (a provider capability and a Box payload fact) marks the kinds with a
+native window: vz-macos and vz-omarchy (a `vz` Linux box has no `display`). `POST
+/api/v1/boxes/:id/display` (`show`/`hide`) and `GET /api/v1/boxes/:id/screenshot` drive the
+helper through `packages/sandbox-vz/src/display.ts`; `agentbox screen --native` and the tray's
+Show Screen call the route. Web VNC is the generic `/boxes/:id/vnc`; from another device the
+hub serves it through its screen proxy (`app/(boxes)/lib/screen-proxy.ts`: a ticket naming
+the box and the minting organization, the box's noVNC loopback port resolved again on each
+request, HTTP and the WebSocket spliced to it with the box's headers cut to an allowlist, the
+page CSP-sandboxed so it never shares the hub's origin). See the apple-vz plan, Phase 4.
+
 ## 4. Authentication
 
 `agentbox daytona login` is the supported path. There is **no browser sign-in** —
@@ -1517,6 +1774,19 @@ With a control box configured, cloud-box **management** runs on the control box
   (e2b/vercel/daytona) or flags `sshKeysMissing` for an SSH provider rather than
   failing opaquely later. This is why **`secrets.env` stays on the laptop too**: the
   provider credential is needed for that direct SDK IO.
+- **Web and VNC links of an adopted SSH-forward box (hetzner/DigitalOcean).** The
+  control box answers `/boxes/:id/web` and `/vnc` with a forward on its own
+  loopback, so the laptop resolves them itself (`boxLinksResolveOnThisMachine` in
+  `@agentbox/core`): `url`, `screen` and the `ls` links ask the laptop's hub, which
+  runs the cloud provider's own `resolveUrl` (an `ssh -O forward` over the box's
+  ControlMaster, re-aliased onto `<box>.localhost` / `vnc-<box>.localhost`).
+  Adoption gives the record the two Portless aliases and the payload's
+  `vncEnabled`. The box state and the VNC password still come from the control box
+  (`apps/hub/app/(boxes)/lib/adopted-links.ts`): the laptop may hold no token for
+  the box's cloud project, and the password exists only in the box and in the
+  control box's record, which hands it out in its own viewer URL. The laptop's hub
+  keeps it on the adopted record after the first click. The Box payload's
+  `sshForwardLinks` tells a client (the tray) to ask the hub on its own machine.
 
 ## 5. Known caveats
 
@@ -1534,9 +1804,20 @@ With a control box configured, cloud-box **management** runs on the control box
   every metric.
 - **Daytona dashboard lag**: `sb.delete()` returns immediately but the
   UI lags ~30s. Cosmetic. (6.2)
-- **`download.env|config|claude`** for cloud isn't implemented — those
-  source paths live in per-agent volumes that need a separate route.
-  `download.workspace` works.
+- **A box's `agentbox-ctl download env|config|claude`** works for cloud:
+  the host executor pulls the env/config files by name into the project
+  (`pullCloudFilesByName`) and claude through its registered agent pull
+  into `~/.claude`. On a control box every kind is brokered to the box's
+  origin PC over host-reach. The host CLI's own `agentbox download env|config
+  <box>` still reads a docker box only (`download <box> --with-env` is the
+  cloud equivalent).
+- **Login shells change a `set -e` script's exit code**: hetzner, vercel
+  and e2b run box commands with `bash -lc`. There `exit N` first sources
+  `~/.bash_logout`, and Debian's runs `clear_console`, which fails without a
+  console; under `set -e` the script then exits 1, whatever N was (`exit 0`
+  included). A script that signals with a specific exit code must `set +e`
+  before its `exit`, as the fetch apply script does. The other `set -e`
+  scripts the relay and sandbox-cloud send were not audited for this.
 
 ## 6. CLI surface reference (cloud-routed)
 

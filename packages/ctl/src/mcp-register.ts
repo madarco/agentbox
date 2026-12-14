@@ -7,11 +7,19 @@
 import { randomBytes } from 'node:crypto';
 import { chown, lstat, mkdir, readFile, readlink, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, resolve } from 'node:path';
-import { applyMcpRegistration, BOX_HOME } from '@agentbox/core';
+import {
+  AGENTBOX_MCP_ENTRIES,
+  AGENTBOX_MCP_ENTRY,
+  applyMcpRegistration,
+  BOX_HOME,
+  type McpCtlEntry,
+} from '@agentbox/core';
 import type { AgentMcpTarget } from './agent-registry.js';
 
 export interface McpRegisterResult {
   agent: string;
+  /** The entry: `agentbox` (the hub's server) or `servers` (the box's library servers). */
+  entry: string;
   file: string;
   outcome: 'added' | 'present' | 'skipped';
   reason?: string;
@@ -50,16 +58,17 @@ async function ownerFor(path: string): Promise<{ uid: number; gid: number } | nu
 export async function registerMcpTarget(
   target: AgentMcpTarget,
   home: string = BOX_HOME,
+  entry: McpCtlEntry = AGENTBOX_MCP_ENTRY,
 ): Promise<McpRegisterResult> {
   const file = expandHome(target.file, home);
-  const base = { agent: target.agent, file };
+  const base = { agent: target.agent, entry: entry.name, file };
   try {
     const path = await resolveTarget(file);
     const current = await readFile(path, 'utf8').catch((err: NodeJS.ErrnoException) => {
       if (err.code === 'ENOENT') return null;
       throw err;
     });
-    const r = applyMcpRegistration(current, target);
+    const r = applyMcpRegistration(current, target, entry);
     if (!r.ok) return { ...base, outcome: 'skipped', reason: r.reason };
     if (!r.changed) return { ...base, outcome: 'present' };
     const owner = await ownerFor(path);
@@ -80,19 +89,26 @@ export async function registerMcpTarget(
   }
 }
 
-/** Register every target, one at a time (two agents may share a file). */
+/**
+ * Register every entry (`agentbox`, `servers`) for every target, one write at a
+ * time (two agents may share a file).
+ */
 export async function registerBoxMcp(
   targets: readonly AgentMcpTarget[],
   opts: { home?: string; log?: (line: string) => void } = {},
 ): Promise<McpRegisterResult[]> {
   const out: McpRegisterResult[] = [];
   for (const t of targets) {
-    const r = await registerMcpTarget(t, opts.home);
-    if (r.outcome === 'added') opts.log?.(`mcp: registered the agentbox server for ${r.agent}`);
-    if (r.outcome === 'skipped') {
-      opts.log?.(`mcp: could not register for ${r.agent} in ${r.file}: ${r.reason ?? ''}`);
+    for (const entry of AGENTBOX_MCP_ENTRIES) {
+      const r = await registerMcpTarget(t, opts.home, entry);
+      if (r.outcome === 'added') opts.log?.(`mcp: registered the ${r.entry} entry for ${r.agent}`);
+      if (r.outcome === 'skipped') {
+        opts.log?.(
+          `mcp: could not register ${r.entry} for ${r.agent} in ${r.file}: ${r.reason ?? ''}`,
+        );
+      }
+      out.push(r);
     }
-    out.push(r);
   }
   return out;
 }

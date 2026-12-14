@@ -20,7 +20,10 @@
                 "vercel",
                 "e2b",
                 "digitalocean",
-                "remote-docker"
+                "remote-docker",
+                "vz",
+                "vz-macos",
+                "vz-omarchy"
               ]
             },
             {
@@ -66,6 +69,18 @@
           "type": "string",
           "minLength": 1
         },
+        "defaultCheckpointVz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "defaultCheckpointVzMacos": {
+          "type": "string",
+          "minLength": 1
+        },
+        "defaultCheckpointVzOmarchy": {
+          "type": "string",
+          "minLength": 1
+        },
         "size": {
           "type": "string",
           "minLength": 1
@@ -98,6 +113,18 @@
           "type": "string",
           "minLength": 1
         },
+        "sizeVz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sizeVzMacos": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sizeVzOmarchy": {
+          "type": "string",
+          "minLength": 1
+        },
         "withPlaywright": {
           "type": "boolean"
         },
@@ -121,6 +148,9 @@
         },
         "autoApproveSafeHostActions": {
           "type": "boolean"
+        },
+        "openLinksIn": {
+          "enum": ["host", "box", "ask"]
         },
         "isolateClaudeConfig": {
           "type": "boolean"
@@ -166,6 +196,18 @@
           "minLength": 1
         },
         "imageRemoteDocker": {
+          "type": "string",
+          "minLength": 1
+        },
+        "imageVz": {
+          "type": "string",
+          "minLength": 1
+        },
+        "imageVzMacos": {
+          "type": "string",
+          "minLength": 1
+        },
+        "imageVzOmarchy": {
           "type": "string",
           "minLength": 1
         },
@@ -220,6 +262,12 @@
         "hetznerLocation": {
           "type": "string",
           "minLength": 1
+        },
+        "vzMacosXcode": {
+          "type": "string"
+        },
+        "vzMacosClean": {
+          "type": "boolean"
         },
         "digitaloceanRegion": {
           "type": "string",
@@ -517,8 +565,12 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "name": { "type": "string" },
-            "email": { "type": "string" }
+            "name": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            }
           }
         }
       }
@@ -554,8 +606,8 @@
         "gitAuth": {
           "enum": ["gh", "app"]
         },
-        "mode": {
-          "enum": ["auto", "thin", "local"]
+        "signInLinks": {
+          "type": "boolean"
         }
       }
     },

@@ -387,7 +387,7 @@ describe('the importer (store + custody effects)', () => {
   it('carries a setup token (static, safe for many holders) into the store', async () => {
     const secret = core.encodePastedSecret({
       kind: 'setup-token',
-      token: 'sk-ant-oat01-' + 'z'.repeat(30),
+      token: 'sk-ant-oat01-' + 'z'.repeat(80),
     });
     const [r] = await importer.importItems([
       { agent: 'claude', id: 'ci', kind: 'setup-token', secret, machine: PC_A },
@@ -495,7 +495,7 @@ describe('the importer (store + custody effects)', () => {
 
   it('a shared key is replaced only by the machine that set it (#528 review)', async () => {
     const tok = (t: string) =>
-      core.encodePastedSecret({ kind: 'setup-token', token: 'sk-ant-oat01-' + t.repeat(30) });
+      core.encodePastedSecret({ kind: 'setup-token', token: 'sk-ant-oat01-' + t.repeat(80) });
     const pasted = (machine: string, t: string) => ({
       agent: 'claude',
       id: 'ci',
@@ -520,7 +520,7 @@ describe('the importer (store + custody effects)', () => {
 
   it('a key imported before the setter rule is still replaced by the machine it maps from', async () => {
     const tok = (t: string) =>
-      core.encodePastedSecret({ kind: 'api-key', token: 'sk-ant-api03-' + t.repeat(30) });
+      core.encodePastedSecret({ kind: 'api-key', token: 'sk-ant-api03-' + t.repeat(48) });
     const pasted = (machine: string, t: string) => ({
       agent: 'claude',
       id: 'key',
@@ -546,7 +546,7 @@ describe('the importer (store + custody effects)', () => {
 
   it('a hub-side replace runs in the import chain: an import queued behind it sees the marker', async () => {
     const tok = (t: string) =>
-      core.encodePastedSecret({ kind: 'setup-token', token: 'sk-ant-oat01-' + t.repeat(30) });
+      core.encodePastedSecret({ kind: 'setup-token', token: 'sk-ant-oat01-' + t.repeat(80) });
     await importer.importItems([
       { agent: 'claude', id: 'ci', kind: 'setup-token', secret: tok('a'), machine: PC_A },
     ]);

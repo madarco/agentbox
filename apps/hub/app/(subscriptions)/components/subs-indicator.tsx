@@ -24,16 +24,18 @@ import {
   useAccounts,
   type Account,
 } from '@/app/(subscriptions)/lib/accounts-client';
+import { useIdentity } from '@/app/(iam)/components/identity';
 import { subscriptionKey } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
 
-function say(a: Account): string {
-  if (!a.limits) return `${subName(a)}: no limit data`;
-  return `${subName(a)}: ${a.limits.atLimit ? 'at limit' : `${String(Math.round(topPct(a)))}% used`}`;
+function say(a: Account, meId: string | undefined): string {
+  if (!a.limits) return `${subName(a, meId)}: no limit data`;
+  return `${subName(a, meId)}: ${a.limits.atLimit ? 'at limit' : `${String(Math.round(topPct(a)))}% used`}`;
 }
 
 export function SubsIndicator() {
   const { accounts } = useAccounts();
+  const meId = useIdentity()?.user.id;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const closeT = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -74,7 +76,7 @@ export function SubsIndicator() {
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Subscriptions: ${shown.length ? shown.map(say).join('; ') : 'none in use'}`}
+        aria-label={`Subscriptions: ${shown.length ? shown.map((a) => say(a, meId)).join('; ') : 'none in use'}`}
         className={cn(
           'inline-flex h-9 cursor-pointer items-center gap-3.5 rounded-lg max-sm:px-1.5 border border-transparent bg-transparent px-2.5 transition-colors hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
           open && 'bg-secondary',
@@ -168,7 +170,7 @@ export function SubsIndicator() {
               >
                 <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium">
                   <SubMark account={a} className="size-6 rounded-md [&_svg]:size-3.5" />
-                  <span className="truncate">{subName(a)}</span>
+                  <span className="truncate">{subName(a, meId)}</span>
                   <TierBadge account={a} />
                   <span className="ml-auto flex-none font-mono text-[11px] font-normal text-muted-foreground">
                     {n} {n === 1 ? 'box' : 'boxes'}

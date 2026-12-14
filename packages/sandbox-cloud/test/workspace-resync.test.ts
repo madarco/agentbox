@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CloudBackend, CloudHandle, ResyncWorktree } from '@agentbox/core';
+import {
+  BOX_REAL_GIT,
+  type CloudBackend,
+  type CloudHandle,
+  type ResyncWorktree,
+} from '@agentbox/core';
 
 // Host git runs via execa; route by argv so the pre-fetch is deterministic.
 const { execaMock } = vi.hoisted(() => ({ execaMock: vi.fn() }));
@@ -72,12 +77,12 @@ describe('resyncCloudWorkspace pre-fetch', () => {
     expect(bundle).toContain('refs/agentbox-resync/target');
     expect(bundle).toContain(`^${BASE}`);
 
-    // The box fetches the private refs from the uploaded bundle.
-    expect(
-      boxExec.some(
-        (c) => c.includes('fetch --no-tags') && c.includes('refs/agentbox-resync/target'),
-      ),
-    ).toBe(true);
+    // The box fetches the private refs from the uploaded bundle, with the real
+    // git: the box's git shim (first on PATH) refuses a positional bundle path.
+    const fetch = boxExec.find(
+      (c) => c.includes('fetch --no-tags') && c.includes('refs/agentbox-resync/target'),
+    );
+    expect(fetch).toContain(`${BOX_REAL_GIT} -C `);
 
     // DATA-LOSS GUARD: the live-box resync must NEVER reset --hard / checkout -f
     // (that would drop in-box commits). Merge-only.

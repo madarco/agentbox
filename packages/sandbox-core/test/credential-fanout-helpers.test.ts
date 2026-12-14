@@ -160,8 +160,10 @@ describe('pushCredentialToBox', () => {
       .filter((o) => o.op === 'exec')
       .map((e) => (e.args['cmd'] as string[]).join(' '))
       .find((c) => c.includes('chmod 600'));
+    // GNU `mv -fT` on Linux, BSD `mv -fh` on a macOS box: both replace the link itself.
+    expect(place).toContain('echo -fh || echo -fT');
     expect(place).toMatch(
-      /mv -fT '\/home\/vscode\/\.local\/share\/opencode\/auth\.json\.agentbox-push-[0-9a-f]{8}' '\/home\/vscode\/\.local\/share\/opencode\/auth\.json'/,
+      /mv \$\(.*\) '\/home\/vscode\/\.local\/share\/opencode\/auth\.json\.agentbox-push-[0-9a-f]{8}' '\/home\/vscode\/\.local\/share\/opencode\/auth\.json'/,
     );
   });
 });

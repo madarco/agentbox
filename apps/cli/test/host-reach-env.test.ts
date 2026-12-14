@@ -96,6 +96,29 @@ describe('applyHostReachEnvAtStartup', () => {
     // Only the token is asserted: `@agentbox/config` resolves HOME at import
     // time, so the URL half reads this developer's real config and is not
     // something a unit test can pin without isolating the whole loader.
+    process.env.AGENTBOX_CONTROL_PLANE_URL = 'https://cp.example';
+    await applyHostReachEnvAtStartup();
+    expect(process.env.AGENTBOX_RELAY_ADMIN_TOKEN).toBe('admin-secret');
+  });
+
+  it('withholds the admin token from a hub it was not issued for', async () => {
+    await writeFile(
+      join(home, '.agentbox', 'control-plane', 'control-plane.env'),
+      'AGENTBOX_RELAY_ADMIN_TOKEN=admin-secret\nAGENTBOX_HUB_KEY_ISSUER=https://cp.example\n',
+      'utf8',
+    );
+    process.env.AGENTBOX_CONTROL_PLANE_URL = 'https://other.example';
+    await applyHostReachEnvAtStartup();
+    expect(process.env.AGENTBOX_RELAY_ADMIN_TOKEN).toBeUndefined();
+  });
+
+  it('exports the admin token to the hub recorded as its issuer', async () => {
+    await writeFile(
+      join(home, '.agentbox', 'control-plane', 'control-plane.env'),
+      'AGENTBOX_RELAY_ADMIN_TOKEN=admin-secret\nAGENTBOX_HUB_KEY_ISSUER=https://cp.example/\n',
+      'utf8',
+    );
+    process.env.AGENTBOX_CONTROL_PLANE_URL = 'https://cp.example';
     await applyHostReachEnvAtStartup();
     expect(process.env.AGENTBOX_RELAY_ADMIN_TOKEN).toBe('admin-secret');
   });

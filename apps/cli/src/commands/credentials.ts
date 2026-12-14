@@ -13,7 +13,7 @@ import {
   type AgentId,
 } from '@agentbox/sandbox-core';
 import {
-  DEFAULT_BOX_IMAGE,
+  localHelperImage,
   volumeSettingsTarget,
   writeBoxCredentialFile,
 } from '@agentbox/sandbox-docker';
@@ -43,6 +43,7 @@ import {
   type RenewOpts,
   type UseOpts,
 } from './credentials-manage.js';
+import { pairsOf, scopePropagateBoxes } from '../lib/propagate-scope.js';
 
 interface PropagateOpts {
   json?: boolean;
@@ -50,6 +51,11 @@ interface PropagateOpts {
   sourceBox?: string;
   account?: string;
   box?: string;
+  onAccount?: string[];
+  registered?: string[];
+  firstOwner?: string;
+  accountOwner?: string;
+  boxOwner?: string[];
 }
 
 /**
@@ -74,6 +80,23 @@ const propagateCommand = new Command('propagate')
     "the LLM account whose login to fan out (default: the agent's default login); only boxes on that account are targets",
   )
   .option('--box <id>', 'push to this box only (it must be on the account)')
+  .option(
+    '--on-account <id>',
+    'treat this box as on the account even when its local record does not say so (the hub passes the boxes its registrations put there); repeatable',
+    (v: string, acc: string[] = []) => [...acc, v],
+  )
+  .option('--first-owner <user>', "the hub's first owner (whose an unowned box or account is)")
+  .option('--account-owner <user>', "the account's owner; only that person's boxes are targets")
+  .option(
+    '--box-owner <box=user>',
+    "a box's owner from its registration (repeatable)",
+    (v: string, acc: string[] = []) => [...acc, v],
+  )
+  .option(
+    '--registered <box=account>',
+    "the account a box's registration runs this agent on; it wins over this machine's record, either way (repeatable)",
+    (v: string, acc: string[] = []) => [...acc, v],
+  )
   .option('--json', 'end with a `{"pushed","failed"}` JSON line')
   .action(async (opts: PropagateOpts) => {
     try {
@@ -98,7 +121,27 @@ const propagateCommand = new Command('propagate')
         throw new Error(`no usable ${agent} credential at ${backupPath}; nothing to propagate`);
       }
 
-      const state = await readState();
+      const recorded = await readState();
+      // The hub routes a refresh by a box's registration; a box it built may
+      // not name the account in this machine's record, and would otherwise be
+      // treated as on `default` and skipped.
+      const registered = pairsOf(opts.registered);
+      for (const id of opts.onAccount ?? []) registered.set(id, account);
+      const onAccount = new Set([...registered].filter(([, a]) => a === account).map(([id]) => id));
+      // A registration's account wins in both directions (a box it puts on
+      // another account is never a target of this one), and on a hub with users
+      // a login only goes to boxes whose owner owns the account.
+      const state = {
+        ...recorded,
+        boxes: scopePropagateBoxes(recorded.boxes, {
+          agent,
+          account,
+          registered,
+          boxOwners: pairsOf(opts.boxOwner),
+          ...(opts.firstOwner ? { firstOwner: opts.firstOwner } : {}),
+          ...(opts.accountOwner ? { accountOwner: opts.accountOwner } : {}),
+        }),
+      };
       const sourceBox = state.boxes.find((b) => b.id === opts.sourceBox);
       // The source box's own store already holds the fresh blob: its docker
       // volume IS the file the watcher saw change; a cloud source box wrote it
@@ -132,9 +175,24 @@ const propagateCommand = new Command('propagate')
         throw new Error(`box ${opts.box} is not on ${agent} account '${account}'`);
       }
 
+      for (const id of onAccount) {
+        if (!recorded.boxes.some((b) => b.id === id) && id !== opts.sourceBox) {
+          process.stdout.write(`${id}: on account '${account}' but no box record here; skipped\n`);
+        }
+      }
+
       let pushed = 0;
       let failed = 0;
-      const image = sourceBox?.image || DEFAULT_BOX_IMAGE;
+      // A cloud source box's image is a snapshot name: prefer the target boxes'.
+      const targetNames = new Set(plan.dockerVolumes.flatMap((v) => v.boxNames));
+      const image =
+        plan.dockerVolumes.length > 0
+          ? await localHelperImage([
+              sourceBox,
+              ...boxes.filter((b) => targetNames.has(b.name)),
+              ...state.boxes,
+            ])
+          : '';
       for (const vol of plan.dockerVolumes) {
         try {
           await volumeSettingsTarget(vol.volume, image, vol.volume).writeText(
@@ -352,11 +410,20 @@ export const credentialsCommand = new Command('credentials')
       .description(
         'add a named account: sign a login in here, or store a setup token / API key (read from a hidden prompt or stdin, never argv)',
       )
+      .argument('<agent>', 'e.g. claude')
       .argument(
-        '<agent/name>',
-        "e.g. claude/work; a new name is lowercased, spaces and '-' become '_' ('claude/Work Max' is claude/work_max)",
+        '[name]',
+        "e.g. work; a new name is lowercased, spaces and '-' become '_' (claude \"Work Max\" is claude work_max)",
       )
-      .option('--login', 'sign in with the browser (the OAuth login)')
+      .usage('[options] <agent> <name>')
+      .option(
+        '--login',
+        "sign a login in here (the agent's own OAuth sign-in; codex: a device code)",
+      )
+      .option(
+        '--browser',
+        "codex: sign the login in with codex's own browser login on this computer instead of a device code (implies --login)",
+      )
       .option(
         '--setup-token',
         'store a long-lived setup token (never refreshes; fine for many boxes at once)',
@@ -364,40 +431,73 @@ export const credentialsCommand = new Command('credentials')
       .option('--api-key', 'store an API key')
       .option(
         '--replace',
-        'paste a new token over an existing setup token or API key (boxes on it keep it)',
+        "paste a new token over an existing setup token or API key (running boxes on it get it at their agent's next start)",
       )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code')
-      .action(withRef((ref: string, opts: AddOpts) => addCommand(ref, opts))),
+      .action(
+        withRef((agent: string, name: string | undefined, opts: AddOpts) =>
+          addCommand(agent, name, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('renew')
       .description(
-        "sign a login in again, then push it to every box on the account (a box showing 'Login expired' works again); for a setup token or API key, paste its new token",
+        "sign a login in again, then push it to every box on the account (a box showing 'Login expired' works again); for a setup token or API key, paste its new token: every running box on it gets it at its agent's next start",
       )
-      .argument('<agent/account>', 'e.g. claude/default, claude/work')
-      .option('--skip-sign-in', 'push the stored login as it is (only a box lost it)')
+      .argument('<agent>', 'e.g. claude')
+      .argument('[account]', 'e.g. default, work')
+      .usage('[options] <agent> <account>')
+      .option(
+        '--skip-sign-in',
+        'push the stored login (or setup token / API key) as it is (only a box lost it)',
+      )
+      .option(
+        '--box <box>',
+        'push only to this box (id or name; repeatable); the box must be on the account. For a setup token or API key, its agent restarts on it',
+        (v: string, acc: string[] = []) => [...acc, v],
+      )
+      .option(
+        '--browser',
+        "codex: sign in again with codex's own browser login on this computer instead of a device code",
+      )
       .option('--headless', 'login without a terminal: print the URL, then finish with --code')
       .option('--code <code>', 'finish a --headless login with the OAuth code, then push it')
-      .action(withRef((ref: string, opts: RenewOpts) => renewCommand(ref, opts))),
+      .action(
+        withRef((agent: string, account: string | undefined, opts: RenewOpts) =>
+          renewCommand(agent, account, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('use')
       .description(
-        'which account new boxes get: no argument shows it per agent for this project; <agent/account> sets it for this project (--global: everywhere)',
+        'which account new boxes get: no argument shows it per agent for this project; <agent> <account> sets it for this project (--global: everywhere)',
       )
-      .argument('[agent/account]', 'e.g. claude/work; with --clear, the agent alone')
+      .argument('[agent]', 'e.g. claude; with --clear, the agent alone')
+      .argument('[account]', 'e.g. work')
       .option('--global', 'the global default instead of this project')
       .option('--clear', 'remove the setting (this project, or with --global the global one)')
       .option('--json', 'with no argument: machine-readable output')
-      .action(withRef((ref: string | undefined, opts: UseOpts) => useCommand(ref, opts))),
+      .action(
+        withRef((agent: string | undefined, account: string | undefined, opts: UseOpts) =>
+          useCommand(agent, account, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('rm')
       .description('remove a named account: its stored login and its docker volume')
-      .argument('<agent/account>', 'e.g. claude/work')
+      .argument('<agent>', 'e.g. claude')
+      .argument('[account]', 'e.g. work')
+      .usage('[options] <agent> <account>')
       .option('-y, --yes', 'do not ask for confirmation')
-      .action(withRef((ref: string, opts: { yes?: boolean }) => removeCommand(ref, opts))),
+      .action(
+        withRef((agent: string, account: string | undefined, opts: { yes?: boolean }) =>
+          removeCommand(agent, account, opts),
+        ),
+      ),
   )
   .addCommand(
     new Command('switch')
@@ -405,7 +505,13 @@ export const credentialsCommand = new Command('credentials')
         "move a box's agent to another account: a login is written into the box and the agent keeps running, a setup token or API key restarts the agent with it; the conversation carries on",
       )
       .argument('<box>', 'box id or name')
-      .argument('<agent/account>', 'e.g. claude/work, or claude/default')
-      .action(withRef((box: string, ref: string) => switchCommand(box, ref))),
+      .argument('<agent>', 'e.g. claude')
+      .argument('[account]', 'e.g. work, or default')
+      .usage('<box> <agent> <account>')
+      .action(
+        withRef((box: string, agent: string, account: string | undefined) =>
+          switchCommand(box, agent, account),
+        ),
+      ),
   )
   .addCommand(propagateCommand, { hidden: true });

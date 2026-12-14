@@ -37,6 +37,7 @@ import {
   SkillsError,
   type SkillsStore,
   type SkillSummary,
+  type SkillWriter,
 } from './skills';
 
 export interface AddSkillsInput extends AddOpts {
@@ -46,7 +47,10 @@ export interface AddSkillsInput extends AddOpts {
 
 export interface SkillsBackend {
   /** Fetch a git repo or a marketplace plugin and import its skills. Throws `SkillsError`. */
-  addSkills(input: AddSkillsInput, opts?: { allowFile?: boolean }): Promise<AddResult>;
+  addSkills(
+    input: AddSkillsInput,
+    opts?: { allowFile?: boolean; writer?: SkillWriter },
+  ): Promise<AddResult>;
   /** Re-fetch git/marketplace skills (all of them when `names` is absent). */
   refreshSkills(names?: string[], opts?: { allowFindings?: boolean }): Promise<RefreshOutcome[]>;
   /** Apply pending versions and sync the boxes that hold them. */
@@ -119,7 +123,10 @@ export function createSkillsBackend(deps: SkillsBackendDeps): SkillsBackend {
   };
   return {
     async addSkills(input, opts = {}) {
-      const d = sourceDeps({ allowFile: opts.allowFile === true });
+      const d = sourceDeps({
+        allowFile: opts.allowFile === true,
+        ...(opts.writer ? { writer: opts.writer } : {}),
+      });
       const addOpts: AddOpts = {
         ...(input.skills ? { skills: input.skills } : {}),
         ...(input.policy ? { policy: input.policy } : {}),

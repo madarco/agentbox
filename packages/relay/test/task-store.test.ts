@@ -346,3 +346,21 @@ describe('the task-id counter survives a rescan', () => {
     expect(new Set((await readTasks(ws)).map((t) => t.id)).size).toBe(3);
   });
 });
+
+describe('assignee and author', () => {
+  it('stores both, filters by assignee, and clears the assignee with null', async () => {
+    const ws = await makeWorkspace();
+    const mine = await addTask(ws, { title: 'a', assigneeUserId: 'u_a', authorUserId: 'u_a' });
+    const theirs = await addTask(ws, { title: 'b', assigneeUserId: 'u_b', authorUserId: 'u_a' });
+    const nobody = await addTask(ws, { title: 'c' });
+    expect(theirs).toMatchObject({ assigneeUserId: 'u_b', authorUserId: 'u_a' });
+    // A hub without users writes neither field.
+    expect('assigneeUserId' in nobody || 'authorUserId' in nobody).toBe(false);
+    const all = await readTasks(ws);
+    expect(filterTasks(all, { assigneeUserId: 'u_b' }).map((t) => t.id)).toEqual([theirs.id]);
+    expect((await patchTask(ws, mine.id, { assigneeUserId: 'u_b' }))?.assigneeUserId).toBe('u_b');
+    const cleared = await patchTask(ws, theirs.id, { assigneeUserId: null });
+    expect(cleared?.assigneeUserId).toBeUndefined();
+    expect(cleared?.authorUserId).toBe('u_a');
+  });
+});

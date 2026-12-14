@@ -10,19 +10,27 @@
 //   node scripts/check-plugin-skill-sync.mjs        # verify (exit 1 on drift) — run in CI
 //   node scripts/check-plugin-skill-sync.mjs --fix  # copy canonical -> bundle
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// canonical source -> bundle copy
-const PAIRS = [
-  {
-    canonical: 'apps/cli/share/host-skills/agentbox-info/SKILL.md',
-    bundle: 'plugins/agentbox/skills/agentbox-info/SKILL.md',
-  },
-];
+const CANONICAL_DIR = 'apps/cli/share/host-skills/agentbox-info';
+const BUNDLE_DIR = 'plugins/agentbox/skills/agentbox-info';
+const listDocs = (dir) =>
+  existsSync(join(repoRoot, dir, 'docs')) ? readdirSync(join(repoRoot, dir, 'docs')) : [];
+
+// canonical source -> bundle copy: SKILL.md plus its docs pages.
+const canonicalDocs = listDocs(CANONICAL_DIR);
+const PAIRS = ['SKILL.md', ...canonicalDocs.map((f) => `docs/${f}`)].map((rel) => ({
+  canonical: `${CANONICAL_DIR}/${rel}`,
+  bundle: `${BUNDLE_DIR}/${rel}`,
+}));
+// Pages the bundle still holds but the docs no longer have.
+const STALE = listDocs(BUNDLE_DIR)
+  .filter((f) => !canonicalDocs.includes(f))
+  .map((f) => `${BUNDLE_DIR}/docs/${f}`);
 
 const fix = process.argv.includes('--fix');
 let drifted = 0;
@@ -47,6 +55,18 @@ for (const { canonical, bundle } of PAIRS) {
     console.error(
       `✗ ${bundle} is out of sync with ${canonical}\n` +
         `  Run: node scripts/check-plugin-skill-sync.mjs --fix`,
+    );
+  }
+}
+
+for (const stale of STALE) {
+  if (fix) {
+    rmSync(join(repoRoot, stale));
+    console.log(`removed ${stale} (no such page in ${CANONICAL_DIR}/docs)`);
+  } else {
+    drifted++;
+    console.error(
+      `✗ ${stale} has no canonical page\n  Run: node scripts/check-plugin-skill-sync.mjs --fix`,
     );
   }
 }

@@ -41,6 +41,11 @@ export interface SkillsDrift {
   hubOnly: string[];
   /** On the PC, not in sync, and not uploadable as is: never in `outOfSync`. */
   unuploadable: string[];
+  /**
+   * Which skills are out of sync and at which content on each side: the notice
+   * is printed once per value, not on every command.
+   */
+  state?: string;
 }
 
 /** The `--json` shape. */
@@ -279,7 +284,8 @@ export function driftFromRows(
   rows: readonly {
     name: string;
     status: string;
-    local?: Pick<LocalSkill, 'problems' | 'findings'>;
+    local?: Pick<LocalSkill, 'problems' | 'findings'> & { treeSha?: string };
+    hub?: { current?: string };
   }[],
 ): SkillsDrift {
   const out = rows.filter((r) => isOutOfSync(r.status));
@@ -302,6 +308,14 @@ export function driftFromRows(
       .filter(blocked)
       .map((r) => r.name)
       .sort(),
+    state: createHash('sha256')
+      .update(
+        counted
+          .map((r) => `${r.status} ${r.name} ${r.local?.treeSha ?? ''} ${r.hub?.current ?? ''}`)
+          .sort()
+          .join('\n'),
+      )
+      .digest('hex'),
   };
 }
 
@@ -354,7 +368,7 @@ export function driftJson(d: SkillsDrift | null): SkillsDriftJson | null {
   return d ? { outOfSync: d.outOfSync, names: d.names, unuploadable: d.unuploadable } : null;
 }
 
-/** The unuploadable names last announced. */
+/** The unuploadable names and the drift state last announced. */
 function announcedPath(): string {
   return join(STATE_DIR, 'skills-notice-announced.json');
 }
@@ -365,35 +379,67 @@ function announcedPath(): string {
  * fixed and later broken again is named again.
  */
 export function takeNewUnuploadable(current: readonly string[]): string[] {
-  let seen: string[] = [];
-  try {
-    const doc = JSON.parse(readFileSync(announcedPath(), 'utf8')) as { unuploadable?: unknown };
-    if (Array.isArray(doc.unuploadable)) {
-      seen = doc.unuploadable.filter((n): n is string => typeof n === 'string');
-    }
-  } catch {
-    /* nothing announced yet */
-  }
+  const doc = readAnnounced();
+  const seen = Array.isArray(doc.unuploadable)
+    ? doc.unuploadable.filter((n): n is string => typeof n === 'string')
+    : [];
   const fresh = current.filter((n) => !seen.includes(n));
   if (fresh.length > 0 || seen.length !== current.length) {
-    try {
-      mkdirSync(STATE_DIR, { recursive: true });
-      writeFileSync(announcedPath(), JSON.stringify({ unuploadable: [...current] }) + '\n');
-    } catch {
-      /* best-effort: worst case a name is announced again */
-    }
+    writeAnnounced({ ...doc, unuploadable: [...current] });
   }
   return fresh;
 }
 
 /**
- * Print the notice: the CLI's warning style on a terminal, one plain stderr line
- * otherwise, so a script parsing stdout is untouched while an orchestrating
+ * Whether the drift line is due: true the first time a drift state is seen,
+ * false while it stays the same. Back in sync clears it, so the same drift
+ * arising again is announced again.
+ */
+export function takeNewDriftState(d: Pick<SkillsDrift, 'outOfSync' | 'state'>): boolean {
+  const doc = readAnnounced();
+  if (d.outOfSync === 0) {
+    if (doc.drift !== undefined) writeAnnounced({ ...doc, drift: undefined });
+    return false;
+  }
+  // No state (an answer cached by an older CLI): print, as before.
+  if (!d.state) return true;
+  if (doc.drift === d.state) return false;
+  writeAnnounced({ ...doc, drift: d.state });
+  return true;
+}
+
+interface AnnouncedDoc {
+  unuploadable?: unknown;
+  drift?: unknown;
+}
+
+function readAnnounced(): AnnouncedDoc {
+  try {
+    const doc = JSON.parse(readFileSync(announcedPath(), 'utf8')) as unknown;
+    return doc && typeof doc === 'object' ? (doc as AnnouncedDoc) : {};
+  } catch {
+    return {}; // nothing announced yet
+  }
+}
+
+function writeAnnounced(doc: AnnouncedDoc): void {
+  try {
+    mkdirSync(STATE_DIR, { recursive: true });
+    writeFileSync(announcedPath(), JSON.stringify(doc) + '\n');
+  } catch {
+    /* best-effort: worst case a notice is printed again */
+  }
+}
+
+/**
+ * Print the notice, once per drift state (see {@link takeNewDriftState}): the
+ * CLI's warning style on a terminal, one plain stderr line otherwise, so a script parsing stdout is untouched while an orchestrating
  * agent (which reads both) still sees it.
  */
 export function printSkillsNotice(d: SkillsDrift | null): void {
   if (!d) return;
-  const line = describeDrift(d, takeNewUnuploadable(d.unuploadable));
+  const due = takeNewDriftState(d);
+  const line = describeDrift(due ? d : { ...d, outOfSync: 0 }, takeNewUnuploadable(d.unuploadable));
   if (!line) return;
   if (process.stdout.isTTY) log.warn(line);
   else process.stderr.write(line + '\n');

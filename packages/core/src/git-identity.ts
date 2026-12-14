@@ -14,7 +14,7 @@ export interface GitIdentity {
  * `git config` (`request`), or the hub's `git.identity*` setting for creates
  * with no PC behind them (`hub-default`).
  */
-export type GitIdentitySource = 'request' | 'hub-default';
+export type GitIdentitySource = 'request' | 'hub-default' | 'owner-profile' | 'owner-github';
 
 export interface ResolvedGitIdentity extends GitIdentity {
   source: GitIdentitySource;
@@ -78,9 +78,61 @@ export function resolveCreateGitIdentity(
   return undefined;
 }
 
+/** What the hub knows about a box owner, for their commit identity. */
+export interface OwnerGitFacts {
+  /** The person's own `git.name`/`git.email` from their profile, both set. */
+  profile?: GitIdentity;
+  /** Their hub display name. */
+  name?: string;
+  /** The id-form noreply address of their linked GitHub account. */
+  noreply?: string;
+}
+
+export type OwnerGitIdentityResult =
+  | { ok: true; identity: ResolvedGitIdentity }
+  | { ok: false; error: string };
+
+/**
+ * The identity a box with an owner commits as, on a hub with users. Author and
+ * committer are both the owner: the request's identity only when the person
+ * asking IS the owner, then the owner's profile, then their name with the
+ * GitHub noreply address. Never the hub default, the hub machine's git config
+ * or the generic fallback: nothing resolving fails the create, naming the owner.
+ */
+export function resolveOwnerGitIdentity(input: {
+  ownerUserId: string;
+  /** Who asked; the request identity counts only when this is the owner. */
+  createdByUserId?: string;
+  request?: GitIdentity;
+  owner: OwnerGitFacts;
+  /** How the error names the owner. */
+  ownerLabel?: string;
+}): OwnerGitIdentityResult {
+  const { owner } = input;
+  if (input.request && input.createdByUserId === input.ownerUserId) {
+    return { ok: true, identity: { ...input.request, source: 'request' } };
+  }
+  if (owner.profile) return { ok: true, identity: { ...owner.profile, source: 'owner-profile' } };
+  const name = owner.name?.trim();
+  if (name && owner.noreply && !gitIdentityFieldProblem(name, 'name')) {
+    return { ok: true, identity: { name, email: owner.noreply, source: 'owner-github' } };
+  }
+  const who = input.ownerLabel ?? input.ownerUserId;
+  return {
+    ok: false,
+    error:
+      `no git identity for ${who}, the box's owner: set git.name and git.email on their profile, ` +
+      'or link their GitHub account (profile page, GitHub)',
+  };
+}
+
 /** How the create log names where a box's identity came from. */
 export function gitIdentitySourceLabel(source: GitIdentitySource | 'host' | 'fallback'): string {
   switch (source) {
+    case 'owner-profile':
+      return "the box owner's profile (git.name / git.email)";
+    case 'owner-github':
+      return "the box owner's name and GitHub noreply address";
     case 'request':
       return 'the requesting machine';
     case 'hub-default':

@@ -49,6 +49,12 @@ export interface KickCloudBootstrapArgs {
    */
   clone?: { authedUrl: string; originUrl: string; branch?: string; depth?: number };
   /**
+   * How long the bootstrap may take before the create fails. Default
+   * {@link BOOTSTRAP_TIMEOUT_MS}, or {@link BOOTSTRAP_CLONE_TIMEOUT_MS} when it
+   * clones the workspace in the box.
+   */
+  timeoutMs?: number;
+  /**
    * Hosted control-plane base URL when this box's live relay is the plane. When
    * set, the kick exports `AGENTBOX_CONTROL_PLANE_URL` (daemon → forwarder
    * upstream) and writes `AGENTBOX_GIT_LEASE=1` into box.env (login-shell
@@ -171,6 +177,15 @@ export function buildBootstrapEnv(args: KickCloudBootstrapArgs): {
   return { env, boxEnvFile };
 }
 
+/**
+ * A bootstrap normally takes seconds. Past this, the box is hung (a guest
+ * whose sshd accepted the connection and never sent its banner waited 13
+ * minutes), and failing names it instead of leaving the create in `creating`.
+ */
+export const BOOTSTRAP_TIMEOUT_MS = 4 * 60_000;
+/** With the in-box clone, which on a big repo can take minutes by itself. */
+export const BOOTSTRAP_CLONE_TIMEOUT_MS = 20 * 60_000;
+
 export async function kickCloudBootstrap(args: KickCloudBootstrapArgs): Promise<void> {
   const { env, boxEnvFile } = buildBootstrapEnv(args);
 
@@ -195,7 +210,26 @@ export async function kickCloudBootstrap(args: KickCloudBootstrapArgs): Promise<
     `/usr/local/bin/agentbox-ctl bootstrap`,
   ].join('\n');
 
-  const r = await args.backend.exec(args.handle, bashScript(script));
+  const limitMs =
+    args.timeoutMs ?? (args.clone ? BOOTSTRAP_CLONE_TIMEOUT_MS : BOOTSTRAP_TIMEOUT_MS);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<'late'>((resolve) => {
+    timer = setTimeout(() => resolve('late'), limitMs);
+    timer.unref();
+  });
+  const exec = args.backend.exec(args.handle, bashScript(script));
+  // A late exec is abandoned, not awaited: the create's rollback destroys the
+  // box, which ends it.
+  exec.catch(() => undefined);
+  const r = await Promise.race([exec, late]).finally(() => clearTimeout(timer));
+  if (r === 'late') {
+    const console = await args.backend.bootDiagnostics?.(args.handle).catch(() => undefined);
+    throw new Error(
+      `the in-box bootstrap of box ${args.boxName} did not finish within ${String(Math.round(limitMs / 60_000))} min: ` +
+        'the box stopped answering (its SSH or the guest is hung). Destroy it and create it again.' +
+        (console ? `\n${console}` : ''),
+    );
+  }
   if (r.stdout && args.onLog) {
     for (const line of r.stdout.split('\n')) if (line.trim()) args.onLog(line);
   }

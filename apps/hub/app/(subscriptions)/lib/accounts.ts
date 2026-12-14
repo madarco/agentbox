@@ -18,8 +18,10 @@ import {
 import { homedir } from 'node:os';
 import {
   accountConfigVolume,
+  accountOwnedBy,
   accountIdProblem,
   accountSecretPath,
+  accountTokenProblem,
   modelAuthSourceId,
   agentAccountKinds,
   findAccount,
@@ -30,6 +32,7 @@ import {
   type BoxRecord,
   type BoxRuntimeState,
   type LlmAccount,
+  type LlmAccountKind,
 } from '@agentbox/core';
 import type {
   AccountAuthView,
@@ -40,7 +43,9 @@ import type {
   AccountView,
 } from './types';
 import type { LimitsSource } from './account-limits';
+import type { TokenApplyRequest } from './token-apply';
 import { createAccountImporter, type AccountImporter, type ImportCustody } from './account-import';
+import { idForOwner } from './account-owners';
 import type { HistoryAccountAuth } from '@/app/(history)/lib/history';
 import {
   accountDefaults,
@@ -129,11 +134,26 @@ export interface AccountBackendDeps {
    * `credentials propagate` (the relay's fan-out, run on demand).
    */
   runPropagate?: (agent: string, id: string) => Promise<{ exitCode: number; output: string }>;
+  /**
+   * Push the account's login into the named boxes only (`renew --box`).
+   * Default: one `credentials propagate --box` per box.
+   */
+  runPropagateTo?: (
+    agent: string,
+    id: string,
+    boxIds: readonly string[],
+  ) => Promise<{ exitCode: number; output: string }>;
   now?: () => number;
   /** The hub's custody store (imports mirror logins there; `rm` cleans it). Null: none. */
   custody?: () => ImportCustody | null;
   /** The importer (tests); default one over `store`, `custody` and `machineId`. */
   importer?: AccountImporter;
+  /**
+   * A pasted account's stored token into the boxes on it (`token-apply.ts`).
+   * Absent: a replaced token reaches a box only at its next wake, and a renew
+   * of a pasted kind is refused.
+   */
+  applyToken?: (req: TokenApplyRequest) => Promise<AccountRenewView | { error: string }>;
 }
 
 /** A setup token from `claude setup-token` lives one year. */
@@ -299,6 +319,18 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
   const store = deps.store;
   const now = deps.now ?? Date.now;
   const runPropagate = deps.runPropagate ?? cliPropagate;
+  const renewBoxes =
+    deps.runPropagateTo ??
+    (async (agent: string, id: string, boxIds: readonly string[]) => {
+      let exitCode = 0;
+      let output = '';
+      for (const boxId of boxIds) {
+        const r = await cliPropagate(agent, id, ['--box', boxId]);
+        if (r.exitCode !== 0) exitCode = r.exitCode;
+        output += r.output;
+      }
+      return { exitCode, output };
+    });
   const machineIdOf = (): string | undefined =>
     deps.machineId ? deps.machineId() : tryGetMachineId();
   const importer =
@@ -353,6 +385,9 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       ...(limits ? { limits } : {}),
       auth: accountAuthState(account, ev, written, now()),
       ...(Object.keys(isDefault).length > 0 ? { default: isDefault } : {}),
+      ...(account.ownerUserId ? { ownerUserId: account.ownerUserId } : {}),
+      ...(account.name ? { name: account.name } : {}),
+      ...(account.personalDefault ? { personalDefault: true as const } : {}),
       ...(() => {
         const from = (imported?.imports ?? [])
           .filter((m) => m.agent === account.agent && m.hubId === account.id)
@@ -567,19 +602,31 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       }
     },
 
-    async renewAccount(agent, id) {
+    async renewAccount(agent, id, opts = {}) {
       const spec = specOf(agent);
       if (!spec) return { ok: false, code: 'not_found', error: 'unknown agent' };
       const row = findAccount(await readAccounts(store), spec.id, id);
       if (!row) return { ok: false, code: 'not_found', error: `no ${spec.id} account '${id}'` };
       if (row.kind !== 'login') {
-        return {
-          ok: false,
-          code: 'invalid_request',
-          error: `${spec.id}/${id} is a ${row.kind}: remove it and add the new one (\`agentbox credentials add\`)`,
-        };
+        if (!deps.applyToken) {
+          return {
+            ok: false,
+            code: 'invalid_request',
+            error: `${spec.id} ${id} is a ${row.kind}: remove it and add the new one (\`agentbox credentials add\`)`,
+          };
+        }
+        // Its stored token into every box on it; the named boxes restart on it.
+        const applied = await deps.applyToken({
+          agent: spec.id,
+          account: row.id,
+          ...(opts.boxIds?.length ? { boxIds: opts.boxIds, restart: true } : {}),
+        });
+        if ('error' in applied) return { ok: false, code: 'invalid_request', error: applied.error };
+        return { ok: true, value: applied };
       }
-      const r = await runPropagate(spec.id, row.id);
+      const r = opts.boxIds?.length
+        ? await renewBoxes(spec.id, row.id, opts.boxIds)
+        : await runPropagate(spec.id, row.id);
       const value = parsePropagateOutput(r.output, r.exitCode);
       if (r.exitCode !== 0 && value.pushed === 0 && value.failed === 0) {
         return {
@@ -591,7 +638,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       return { ok: true, value };
     },
 
-    async addPastedAccount(input) {
+    async addPastedAccount(input, owner) {
       const b = (input ?? {}) as Record<string, unknown>;
       const spec = specOf(b.agent);
       if (!spec) return { ok: false, code: 'invalid_request', error: 'unknown agent' };
@@ -599,7 +646,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
         return {
           ok: false,
           code: 'invalid_request',
-          error: `kind must be api-key or setup-token; sign a login in with \`agentbox credentials add ${spec.id}/<name> --login\``,
+          error: `kind must be api-key or setup-token; sign a login in with \`agentbox credentials add ${spec.id} <name> --login\``,
         };
       }
       const token = typeof b.token === 'string' ? b.token.trim() : '';
@@ -613,6 +660,36 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
           return { ok: false, code: 'invalid_request', error: n.problem };
         id = n.name;
       }
+      // On a hub with users the row is its owner's: an id another person holds
+      // becomes a suffixed one (`work_2`) that keeps the asked-for name.
+      let askedName: string | undefined;
+      // A replace names an existing row (the procedure resolved which): it keeps
+      // that row and its owner, whoever (an admin) replaces the token.
+      const replacing =
+        b.replace === true && Boolean(findAccount(await readAccounts(store), spec.id, id));
+      // Defence in depth behind the route's check: on a hub with users a
+      // replace reaches only the caller's own row, unless an admin asks.
+      if (replacing && owner?.userId && !owner.admin) {
+        const row = findAccount(await readAccounts(store), spec.id, id)!;
+        if (!accountOwnedBy(row, owner.userId, owner.firstOwner)) {
+          return {
+            ok: false,
+            code: 'forbidden',
+            error: `${spec.id} ${id} belongs to another person; only its owner or an admin can change it`,
+          };
+        }
+      }
+      if (owner?.userId && id && !replacing) {
+        const placed = idForOwner(
+          await readAccounts(store),
+          spec.id,
+          id,
+          owner.userId,
+          owner.firstOwner,
+        );
+        if (placed.id !== id) askedName = id;
+        id = placed.id;
+      }
       let req: ReturnType<typeof resolveLoginAccount>;
       try {
         req = resolveLoginAccount(spec, {
@@ -624,7 +701,9 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       }
       if (!req)
         return { ok: false, code: 'invalid_request', error: 'a named account id is required' };
-      const problem = pastedSecretProblem(token);
+      const problem =
+        pastedSecretProblem(token) ??
+        accountTokenProblem(spec, req.kind as Exclude<LlmAccountKind, 'login'>, token);
       if (problem) return { ok: false, code: 'invalid_request', error: problem };
       const existing = findAccount(await readAccounts(store), spec.id, req.id);
       // `replace`: a new token for the same account (a rotated or expiring setup
@@ -655,6 +734,12 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
         id: req.id,
         kind: req.kind,
         createdAt: new Date(now()).toISOString(),
+        // An existing row keeps its owner exactly (none stays none: the first
+        // owner's); a new one is the caller's.
+        ...((existing ? existing.ownerUserId : owner?.userId)
+          ? { ownerUserId: existing ? existing.ownerUserId : owner?.userId }
+          : {}),
+        ...((existing?.name ?? askedName) ? { name: existing?.name ?? askedName } : {}),
       };
       // In the importer's chain, so an import in flight cannot land a PC's
       // token over this one; then marked set on the hub, so no PC's import
@@ -674,7 +759,27 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
           throw err;
         }
       });
-      return { ok: true, value: await view(row) };
+      // A new token for boxes already on the account: their agent env files are
+      // rewritten now, so the next agent start takes it (nothing restarts).
+      const applied =
+        replace && deps.applyToken
+          ? await deps.applyToken({ agent: spec.id, account: req.id }).catch(
+              (err: unknown): AccountRenewView => ({
+                pushed: 0,
+                failed: 1,
+                output: [
+                  `could not reach the boxes on it: ${err instanceof Error ? err.message : String(err)}`,
+                ],
+              }),
+            )
+          : undefined;
+      return {
+        ok: true,
+        value: {
+          ...(await view(row)),
+          ...(applied && !('error' in applied) ? { applied } : {}),
+        },
+      };
     },
 
     async importAccounts(input) {
@@ -688,7 +793,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       return { ok: true, value: await importer.importItems(items) };
     },
 
-    async removeAccount(agent, id) {
+    async removeAccount(agent, id, opts = {}) {
       const spec = specOf(agent);
       if (!spec) return { ok: false, code: 'not_found', error: 'unknown agent' };
       if (isDefaultAccount(id)) {
@@ -704,7 +809,7 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       // Never while a box records it (#442 review): re-adding the name for
       // another subscription would let that box's refresh overwrite it.
       const inUse = boxesOnAccount(await boxes(), spec.id, id);
-      if (inUse.length > 0) {
+      if (inUse.length > 0 && !opts.force) {
         return {
           ok: false,
           code: 'conflict',
@@ -789,10 +894,16 @@ export function subscriptionOf(
   return `${owner}/${box.accounts?.[owner] ?? 'default'}`;
 }
 
+/** What `Box.subscriptions` says for an account the hub no longer has. */
+export const NO_SUBSCRIPTION = 'none';
+
 /**
  * Every agent's subscription in a box (`Box.subscriptions`), for the agents the
  * box was created for: its own agents, else its last agent. Undefined when the
- * box names no agent. Pure apart from the default registry lookup.
+ * box names no agent. With the account store (`file`), a named account it no
+ * longer has (a removed member's, deleted by the removal) reads `none`: the
+ * record still names it, but nothing on the hub backs it. Pure apart from the
+ * default registry lookup.
  */
 export function subscriptionsOf(
   box: Pick<BoxRecord, 'accounts' | 'borrowedCredentials'> & {
@@ -800,10 +911,19 @@ export function subscriptionsOf(
     lastAgent?: string;
   },
   specOf?: Parameters<typeof subscriptionOf>[2],
+  file?: { accounts: readonly Pick<LlmAccount, 'agent' | 'id'>[] } | null,
 ): Record<string, string> | undefined {
   const agents = box.agents?.length ? box.agents : box.lastAgent ? [box.lastAgent] : [];
   if (agents.length === 0) return undefined;
-  return Object.fromEntries(agents.map((a) => [a, subscriptionOf(box, a, specOf)]));
+  const backed = (sub: string): string => {
+    if (!file) return sub;
+    const cut = sub.indexOf('/');
+    const agent = sub.slice(0, cut);
+    const id = sub.slice(cut + 1);
+    if (isDefaultAccount(id)) return sub;
+    return file.accounts.some((a) => a.agent === agent && a.id === id) ? sub : NO_SUBSCRIPTION;
+  };
+  return Object.fromEntries(agents.map((a) => [a, backed(subscriptionOf(box, a, specOf))]));
 }
 
 /**

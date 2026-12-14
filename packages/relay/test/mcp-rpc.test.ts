@@ -43,6 +43,30 @@ describe('runMcpRpc', () => {
     expect(parse(note.stdout).message).toBeNull();
   });
 
+  it('routes the agentbox server as before and refuses a library server it cannot reach', async () => {
+    const handler = async () => ({ jsonrpc: '2.0', id: 3, result: {} });
+    const own = await runMcpRpc(handler, async () => scope, 'mcp.message', {
+      server: 'agentbox',
+      message: { jsonrpc: '2.0', id: 3, method: 'ping' },
+    });
+    expect(parse(own.stdout).message).toEqual({ jsonrpc: '2.0', id: 3, result: {} });
+    let called = false;
+    const other = await runMcpRpc(
+      async () => {
+        called = true;
+        return null;
+      },
+      async () => scope,
+      'mcp.message',
+      { server: 'linear', message: { jsonrpc: '2.0', id: 4, method: 'tools/list' } },
+    );
+    expect(called).toBe(false);
+    expect(parse(other.stdout).message).toMatchObject({
+      id: 4,
+      error: { code: -32601, message: expect.stringContaining("'linear'") as string },
+    });
+  });
+
   it('turns a handler failure into an internal error and refuses other methods', async () => {
     const r = await runMcpRpc(
       async () => {
@@ -115,5 +139,50 @@ describe('box MCP identity', () => {
     ).toBe('github.com/o/r');
     expect(relay.boxIdentity(reg).repoKey).toBeNull();
     expect(gitReads).toBe(0);
+  });
+});
+
+describe('askMcpApproval', () => {
+  it('lets autoApproveSafeHostActions answer only a safe (read-only) ask, with a trail', async () => {
+    const { askMcpApproval } = await import('../src/mcp-rpc.js');
+    const prompts = new PendingPrompts();
+    const audited: string[] = [];
+    prompts.setAutoApprovePolicy({
+      shouldAutoApprove: () => false,
+      audit: (_b, p, reason) => audited.push(`${p.context?.command ?? ''} ${reason ?? ''}`),
+    });
+    const subs = new PromptSubscribers();
+    const req = { message: 'call', command: 'mcp mock.get', safe: true };
+    expect(await askMcpApproval(prompts, subs, 'b1', req, { autoApproveSafe: true })).toBe(true);
+    expect(audited).toEqual(['mcp mock.get read-only MCP tool']);
+    // Not safe: it waits for a person even with the flag.
+    const pending = askMcpApproval(
+      prompts,
+      subs,
+      'b1',
+      { ...req, safe: false },
+      { autoApproveSafe: true },
+    );
+    await new Promise((r) => setTimeout(r, 5));
+    expect(prompts.size()).toBe(1);
+    prompts.resolve(prompts.all()[0]!.id, 'n');
+    expect(await pending).toBe(false);
+  });
+
+  it('withdraws the ask as a no when the caller aborts', async () => {
+    const { askMcpApproval } = await import('../src/mcp-rpc.js');
+    const prompts = new PendingPrompts();
+    const subs = new PromptSubscribers();
+    const ctrl = new AbortController();
+    const asked = askMcpApproval(prompts, subs, 'b1', {
+      message: 'call',
+      command: 'mcp mock.rm',
+      signal: ctrl.signal,
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(prompts.size()).toBe(1);
+    ctrl.abort();
+    expect(await asked).toBe(false);
+    expect(prompts.size()).toBe(0);
   });
 });

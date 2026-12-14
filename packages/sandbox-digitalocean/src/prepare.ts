@@ -24,10 +24,18 @@
  * never end up with a forgotten paid Droplet due to a prepare error).
  */
 
+import { reapDigitalOceanSuperseded } from './bake-reap.js';
 import { join } from 'node:path';
-import type { AgentId, Provider } from '@agentbox/core';
+import type {
+  AgentId,
+  BakeCleanupResult,
+  BakeResource,
+  BakeResourceEvent,
+  Provider,
+} from '@agentbox/core';
 import { UserFacingError } from '@agentbox/core';
 import {
+  bakedByStamp,
   agentSetArg,
   computeContextManifest,
   normalizeAgentSet,
@@ -107,6 +115,8 @@ export interface PrepareDigitalOceanOptions {
   /** Repo root for the dev fallback (defaults to `process.cwd()` walk). */
   repoRoot?: string;
   onLog?: (line: string) => void;
+  /** Resource ledger hook (`PrepareOptions.onResource`). */
+  onResource?: (event: BakeResourceEvent) => void;
 }
 
 export interface PrepareDigitalOceanResult {
@@ -152,6 +162,11 @@ export async function prepareDigitalOcean(
   const client = makeDigitalOceanClient();
   const log = opts.onLog ?? (() => {});
   const progress = (step: string) => log(`prepare-digitalocean: ${step}`);
+  const report = (
+    type: BakeResourceEvent['type'],
+    kind: DigitalOceanBakeKind,
+    id: string | number,
+  ) => opts.onResource?.({ type, resource: { kind, id: String(id) } });
 
   // Skip-fast: if a base snapshot is already recorded *and* still on
   // DigitalOcean *and* the build-context fingerprint hasn't changed *and*
@@ -218,6 +233,9 @@ export async function prepareDigitalOcean(
   const key = await mintPrepareKey();
   let firewallId: string | null = null;
   let dropletId: number | null = null;
+  // The snapshot once requested (see snapshotRef) and until it is recorded in
+  // digitalocean-prepared.json: a failed bake deletes it, nothing else would.
+  let unrecordedSnapshot: string | null = null;
   // Hoisted so the failure-cleanup catch can delete the tag it minted.
   const stamp = Date.now().toString(36);
   const prepareTag = `agentbox-prepare-${stamp}`;
@@ -237,6 +255,8 @@ export async function prepareDigitalOcean(
       tag: prepareTag,
     });
     firewallId = firewall.id;
+    report('created', 'tag', prepareTag);
+    report('created', 'firewall', firewall.id);
 
     // 3. Create temp Droplet (tagged so the firewall applies at boot).
     const dropletName = `agentbox-prepare-${stamp}`;
@@ -282,6 +302,7 @@ export async function prepareDigitalOcean(
       ipv6: false,
     });
     dropletId = created.droplet.id;
+    report('created', 'droplet', dropletId);
 
     // 3b. Place the bake Droplet in the same DO Project as the boxes, so it doesn't
     // surface in the account's default project for the 5-30 min it lives. Wholly
@@ -505,6 +526,8 @@ export async function prepareDigitalOcean(
       opts.name ?? `agentbox-${derived ? variantKey.replaceAll(',', '-') : 'base'}-${stamp}`;
     progress(`creating snapshot '${description}' from droplet ${String(dropletId)}`);
     const action = await client.snapshotDroplet(dropletId, description);
+    unrecordedSnapshot = snapshotRef(dropletId, action.id, description);
+    report('created', 'snapshot', unrecordedSnapshot);
     progress(`snapshot action ${String(action.id)} requested; polling until complete`);
     await pollUntil(
       `snapshot action ${String(action.id)}`,
@@ -536,8 +559,10 @@ export async function prepareDigitalOcean(
     progress('persisting digitalocean-prepared.json');
     const state = readPreparedState();
     const cliStamp = readCliStamp();
-    const superseded = preparedEntryFor(state, variantKey)?.imageId;
+    const supersededEntry = preparedEntryFor(state, variantKey);
+    const superseded = supersededEntry?.imageId;
     const entry = {
+      ...bakedByStamp(),
       imageId: snapshotId,
       description,
       createdAt: new Date().toISOString(),
@@ -557,6 +582,8 @@ export async function prepareDigitalOcean(
     // against a codex-folded one and report a permanent false "stale".
     if (!derived) state.base = entry;
     writePreparedState(state);
+    report('released', 'snapshot', unrecordedSnapshot);
+    unrecordedSnapshot = null;
     log(`prepare-digitalocean: wrote ${preparedStatePath()}`);
 
     // Reap the snapshot this bake replaces -- ONLY after the new one is
@@ -564,23 +591,24 @@ export async function prepareDigitalOcean(
     // the entry for this exact variant, so a codex re-bake can't delete the
     // claude snapshot. Best-effort: an orphaned snapshot costs storage, a
     // failed prepare costs the user their base.
-    if (superseded !== undefined && superseded !== snapshotId) {
-      progress(`removing superseded snapshot ${String(superseded)}`);
-      await client.deleteSnapshot(String(superseded)).catch((err: unknown) => {
-        log(
-          `prepare-digitalocean: could not delete superseded snapshot ${String(superseded)} (continuing): ` +
-            `${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-    }
+    await reapDigitalOceanSuperseded({
+      client,
+      entry: supersededEntry,
+      superseded,
+      replacement: snapshotId,
+      log: (l) => log(`prepare-digitalocean: ${l}`),
+    });
 
     // 9. Cleanup: delete droplet first (cleanly detaches the firewall), then
     // the firewall.
     progress(`deleting temp Droplet ${String(dropletId)}`);
     await client.deleteDroplet(dropletId);
+    report('released', 'droplet', dropletId);
     dropletId = null;
     progress(`deleting per-prepare firewall ${firewallId}`);
     await deletePerBoxFirewall(client, firewallId, { tags: [prepareTag] });
+    report('released', 'firewall', firewallId);
+    report('released', 'tag', prepareTag);
     firewallId = null;
 
     progress(`prepare complete — base snapshot ${String(snapshotId)} (${description})`);
@@ -588,12 +616,28 @@ export async function prepareDigitalOcean(
   } catch (err) {
     // Failure cleanup — best-effort. Always try to delete the Droplet first
     // (it costs money if left running). Surface the original error.
+    if (unrecordedSnapshot !== null) {
+      const ref = unrecordedSnapshot;
+      try {
+        if ((await deleteBakeSnapshot(client, ref)) > 0) {
+          log(`prepare-digitalocean: cleanup — deleted unrecorded snapshot ${ref} after failure`);
+        }
+        report('released', 'snapshot', ref);
+      } catch (cleanupErr) {
+        log(
+          `prepare-digitalocean: WARN — failed to delete snapshot ${ref}; the next hub start retries. ${
+            cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr)
+          }`,
+        );
+      }
+    }
     if (dropletId !== null) {
       log(
         `prepare-digitalocean: cleanup — deleting temp Droplet ${String(dropletId)} after failure`,
       );
       try {
         await client.deleteDroplet(dropletId);
+        report('released', 'droplet', dropletId);
       } catch (cleanupErr) {
         log(
           `prepare-digitalocean: WARN — failed to delete temp Droplet ${String(dropletId)}; check the DigitalOcean dashboard manually. ${
@@ -608,6 +652,8 @@ export async function prepareDigitalOcean(
       );
       try {
         await deletePerBoxFirewall(client, firewallId, { tags: [prepareTag] });
+        report('released', 'firewall', firewallId);
+        report('released', 'tag', prepareTag);
       } catch (cleanupErr) {
         log(
           `prepare-digitalocean: WARN — failed to delete firewall ${firewallId}; check the DigitalOcean dashboard manually. ${
@@ -643,7 +689,88 @@ export const prepareDigitalOceanProvider: NonNullable<Provider['prepare']> = (re
     // Empty/absent bakes the agentless base; a set bakes a derived snapshot.
     ...(req.agents ? { agents: req.agents } : {}),
     onLog: req.onLog,
+    ...(req.onResource ? { onResource: req.onResource } : {}),
   });
+
+type DigitalOceanBakeKind = 'snapshot' | 'droplet' | 'firewall' | 'tag';
+
+/**
+ * A bake snapshot's ledger id: `<dropletId>/<actionId>/<name>`. A pending
+ * snapshot action is the only handle DigitalOcean gives before the snapshot
+ * exists, and names are not unique (a re-bake under the same `--name` must
+ * never touch the recorded one), so the snapshot is found by name AND the
+ * droplet it was taken from.
+ */
+export function snapshotRef(dropletId: number, actionId: number, name: string): string {
+  return `${String(dropletId)}/${String(actionId)}/${name}`;
+}
+
+const SNAPSHOT_SETTLE_MS = 20 * 60_000;
+
+/**
+ * Delete the snapshot a bake requested, waiting for its action first: a
+ * snapshot still being taken is not listed yet, and would otherwise finish
+ * after cleanup and bill forever. Returns how many were deleted.
+ */
+export async function deleteBakeSnapshot(
+  client: DigitalOceanClient,
+  ref: string,
+  opts: { settleMs?: number; intervalMs?: number } = {},
+): Promise<number> {
+  const m = /^(\d+)\/(\d+)\/(.+)$/su.exec(ref);
+  if (!m) throw new Error(`not a DigitalOcean bake snapshot ref: ${ref}`);
+  const [, dropletId, actionId, name] = m as unknown as [string, string, string, string];
+  const deadline = Date.now() + (opts.settleMs ?? SNAPSHOT_SETTLE_MS);
+  for (;;) {
+    const action = await client.getAction(Number(actionId));
+    if (!action || action.status !== 'in-progress') break;
+    if (Date.now() >= deadline) {
+      throw new Error(`snapshot action ${actionId} is still in progress; retry once it finishes`);
+    }
+    await new Promise((r) => setTimeout(r, opts.intervalMs ?? 5_000));
+  }
+  const ours = (await client.listSnapshots()).filter(
+    (s) => s.name === name && s.resource_id === dropletId,
+  );
+  for (const snap of ours) await client.deleteSnapshot(snap.id);
+  return ours.length;
+}
+
+/**
+ * Delete what an interrupted bake left on DigitalOcean: the snapshot (see deleteBakeSnapshot),
+ * the Droplet, its firewall, then the per-bake tag the firewall was bound to.
+ * Every delete is idempotent on 404.
+ */
+export async function cleanupDigitalOceanBakeResources(
+  resources: BakeResource[],
+  opts: { onLog?: (line: string) => void; client?: DigitalOceanClient } = {},
+): Promise<BakeCleanupResult> {
+  const log = opts.onLog ?? (() => {});
+  const order: Record<string, number> = { snapshot: 0, droplet: 1, firewall: 2, tag: 3 };
+  const sorted = [...resources].sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
+  const result: BakeCleanupResult = { deleted: [], failed: [] };
+  let client = opts.client;
+  for (const r of sorted) {
+    try {
+      if (!client) {
+        await ensureDigitalOceanCredentials();
+        client = makeDigitalOceanClient();
+      }
+      if (r.kind === 'snapshot') await deleteBakeSnapshot(client, r.id);
+      else if (r.kind === 'droplet') await client.deleteDroplet(Number.parseInt(r.id, 10));
+      else if (r.kind === 'firewall') await deletePerBoxFirewall(client, r.id);
+      else if (r.kind === 'tag') await client.deleteTag(r.id);
+      else throw new Error(`unknown DigitalOcean bake resource kind '${r.kind}'`);
+      log(`prepare-digitalocean: deleted ${r.kind} ${r.id}`);
+      result.deleted.push(r);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log(`prepare-digitalocean: could not delete ${r.kind} ${r.id}: ${error}`);
+      result.failed.push({ resource: r, error });
+    }
+  }
+  return result;
+}
 
 /**
  * First-use gate. If no base snapshot is recorded in

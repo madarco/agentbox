@@ -1,0 +1,92 @@
+#!/bin/bash
+# vz-macos first boot: what cloud-init's NoCloud seed does for a Linux box. The host attaches a
+# small read-only disk (volume AGENTBOXSEED) holding:
+#
+#   instance-id       new for every box; a seed already applied is skipped
+#   authorized_keys   the box's own SSH public key
+#   hostname          LocalHostName / HostName / ComputerName (a clone keeps its base's)
+#   user              the box user (default vscode)
+#
+# Run as root by the LaunchDaemon sh.agent-box.seed at every boot. No login exists in the base,
+# so until this has run nobody can SSH in; sshd makes the box's own host keys at the first
+# connection (sshd-keygen-wrapper), because the bake removed the base's.
+set -u
+
+LABEL=AGENTBOXSEED
+STATE=/var/db/agentbox
+MNT=/private/var/run/agentbox-seed
+
+log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) agentbox-seed: $*"; }
+
+seed_dev() {
+  local d
+  for d in $(diskutil list 2>/dev/null | awk '/^\/dev\/disk[0-9]+/ { print $1 }'); do
+    if diskutil info "$d" 2>/dev/null | grep -qE "Volume Name: +$LABEL\$"; then
+      echo "$d"
+      return 0
+    fi
+  done
+  return 1
+}
+
+dir=""
+for _ in $(seq 1 90); do
+  if [[ -f "/Volumes/$LABEL/instance-id" ]]; then
+    dir="/Volumes/$LABEL"
+    break
+  fi
+  # No user session yet, so nothing automounted it: mount it here.
+  if dev="$(seed_dev)"; then
+    mounted="$(diskutil info "$dev" | sed -n 's/^ *Mount Point: *//p')"
+    if [[ -n "$mounted" && -f "$mounted/instance-id" ]]; then
+      dir="$mounted"
+      break
+    fi
+    mkdir -p "$MNT"
+    if mount -t cd9660 -r "$dev" "$MNT" 2>/dev/null && [[ -f "$MNT/instance-id" ]]; then
+      dir="$MNT"
+      break
+    fi
+  fi
+  sleep 1
+done
+if [[ -z "$dir" ]]; then
+  log "no $LABEL seed disk; nothing to do"
+  exit 0
+fi
+
+id="$(tr -d '[:space:]' < "$dir/instance-id")"
+if [[ -n "$id" && "$(cat "$STATE/instance-id" 2>/dev/null)" == "$id" ]]; then
+  log "instance $id already seeded"
+  exit 0
+fi
+
+user="$(tr -d '[:space:]' < "$dir/user" 2>/dev/null)"
+user="${user:-vscode}"
+home="$(dscl . -read "/Users/$user" NFSHomeDirectory 2>/dev/null | awk '{ print $2 }')"
+if [[ -z "$home" || ! -d "$home" ]]; then
+  log "no home for $user"
+  exit 1
+fi
+
+if [[ -f "$dir/authorized_keys" ]]; then
+  install -d -m 0700 -o "$user" -g staff "$home/.ssh"
+  install -m 0600 -o "$user" -g staff "$dir/authorized_keys" "$home/.ssh/authorized_keys"
+  log "installed the box key for $user"
+fi
+
+if [[ -f "$dir/hostname" ]]; then
+  hn="$(tr -cd 'A-Za-z0-9-' < "$dir/hostname")"
+  if [[ -n "$hn" ]]; then
+    scutil --set LocalHostName "$hn"
+    scutil --set HostName "$hn"
+    scutil --set ComputerName "$hn"
+    log "host name $hn"
+  fi
+fi
+
+mkdir -p "$STATE"
+echo "$id" > "$STATE/instance-id"
+log "seeded instance $id"
+[[ "$dir" == "$MNT" ]] && umount "$MNT" 2>/dev/null
+exit 0

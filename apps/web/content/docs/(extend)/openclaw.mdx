@@ -1,0 +1,182 @@
+---
+title: OpenClaw
+description: Run the OpenClaw gateway as an always-on service in its own box, one box per tenant, with its config in your repo
+---
+
+[OpenClaw](https://docs.openclaw.ai) is an always-on AI gateway: a long-running daemon with a Control UI and live channel connections. It has no TUI to attach to, so AgentBox runs it as a **service agent**, a daemon the box runs and publishes on the box's web URL.
+
+```bash
+agentbox openclaw            # create-or-resume a box, wait for the gateway, print its URL + token
+```
+
+```console
+$ agentbox openclaw -n claw
+┌  agentbox openclaw
+│
+◇  box ready: claw
+│
+◇  openclaw ready
+│
+│  token: 5f3c…c1d2
+│
+└  openclaw on claw: http://127.0.0.1:54321
+```
+
+Open that URL and paste the token when the Control UI asks for it.
+
+<Callout type="warn" title="AN OPENCLAW BOX HAS NO FRIENDLY URL">
+  OpenClaw rejects requests that come through a proxy, so its box gets no `https://<box>.localhost`
+  URL. AgentBox publishes the port directly instead, and that port changes every time the box
+  restarts. Run `agentbox openclaw url` to get the current one rather than bookmarking it.
+</Callout>
+
+<Callout title="ONE BOX PER TENANT">
+  Two gateways sharing a state directory share an identity and its channel pairings. So every
+  OpenClaw box gets its own config volume, and you can't turn that off.
+</Callout>
+
+## The commands
+
+`agentbox openclaw` works like a hosted service: there's no `login` and no `--resume`.
+
+| Command                           | What it does                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `agentbox openclaw [box]`         | Create the box if it is missing, start it if it is down, wait for the gateway, print the URL and token  |
+| `agentbox openclaw url [box]`     | Print the URL, the gateway token, and a link that opens the Control UI signed in                        |
+| `agentbox openclaw attach [box]`  | Open OpenClaw's terminal UI against the running gateway (`Control+a d` detaches, gateway keeps running) |
+| `agentbox openclaw status [box]`  | The supervisor's view of the `openclaw` unit                                                            |
+| `agentbox openclaw logs [box]`    | Tail the gateway's log (`-f` to follow)                                                                 |
+| `agentbox openclaw restart [box]` | Restart the gateway                                                                                     |
+| `agentbox openclaw stop [box]`    | Stop the gateway; the box keeps running                                                                 |
+
+Creating takes the usual box flags (`-n`, `-p/--provider`, `-y`), plus `--model-auth` (see [Model provider](#model-provider)). Run `agentbox openclaw --help` for the rest.
+
+With a [control box](/docs/deployed-hub) configured, a cloud `agentbox openclaw` builds the box there, so the bot keeps working with your machine off.
+
+<Callout type="warn" title="Channel tokens do not travel to a control box yet">
+  A bot built on a control box starts without its channel tokens, so it stays silent on Telegram or
+  Discord. Copy the tokens in with `agentbox cp` after the box is up, or build the bot locally with
+  `--local`.
+</Callout>
+
+<Callout title="ALWAYS-ON BY DEFAULT">
+  An OpenClaw box is a [persistent box](/docs/checkpoints-and-pausing#persistent-boxes): never
+  paused on idle, skipped by `agentbox prune`, and started again after a reboot. `--no-persistent`
+  opts out. For the same reason `--provider e2b` and `--provider vercel` are refused, because their
+  session caps would stop the box.
+</Callout>
+
+`agentbox openclaw url` prints the URL, the token, and an `open:` link that opens the dashboard already signed in. In the hub and the menu-bar app, **Open Web** on a bot does the same.
+
+## What happens on create
+
+The box's supervisor runs these steps:
+
+1. **Install, on demand.** `npm i -g openclaw` runs in the box the first time (about 893 MB).
+2. **`openclaw-onboard`** writes the default config and generates the box's gateway identity and token. It runs once, so a restart keeps that identity.
+3. **`openclaw-model-auth`** imports a borrowed model login, if you seeded one.
+4. **`openclaw-render`** applies your `openclaw:` overlay (below).
+5. **`openclaw`** runs `openclaw gateway`, always restarted, published on the box's web port.
+
+The gateway listens on loopback only. AgentBox forwards the box's web port to it, so it's never exposed on all interfaces.
+
+## Model provider
+
+A fresh box has no model provider, so the first turn fails until you give OpenClaw a login. There are two ways.
+
+**Borrow your Codex login.** `--model-auth codex` seeds the box with the Codex (ChatGPT subscription) login on your host, and OpenClaw runs on it.
+
+```bash
+agentbox openclaw --model-auth codex          # this create
+agentbox config set openclaw.modelAuth codex  # every create; `none` to stop asking
+```
+
+With neither set, an interactive create asks, defaulting to **No**. The hub and the menu-bar app ask the same question. After the seed, the box refreshes the login on its own and never sends it back to your host.
+
+**An API key.** Put `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in `~/.agentbox/openclaw/<box>.env` on the host (see [Channels](#channels)), and set the model in the overlay. You can't borrow Claude's subscription login: OpenClaw's refresh would log out your host and every Claude box.
+
+## Configuring it: the `openclaw:` overlay
+
+Put gateway config in a top-level `openclaw:` block in `agentbox.yaml`. AgentBox merges it into OpenClaw's own config.
+
+```yaml
+# yaml-language-server: $schema=https://agent-box.sh/schema/agentbox.schema.json
+openclaw:
+  logging:
+    level: debug
+  channels:
+    telegram:
+      enabled: true
+      tokenEnv: TELEGRAM_BOT_TOKEN
+```
+
+To apply an edit to a running box:
+
+```bash
+agentbox shell claw -- agentbox-ctl run-task openclaw-render --force
+```
+
+<Callout title="DOCKER BOXES READ THEIR OWN WORKSPACE">
+  On docker, `/workspace` is the box's own git worktree. An uncommitted edit to `agentbox.yaml` on
+  your host isn't what the render reads. Edit it in the box, or commit and re-create.
+</Callout>
+
+Only the keys you changed are sent, and removing a key restores OpenClaw's default. A bad overlay changes nothing: the render validates it first and fails with OpenClaw's message.
+
+<Callout title="NEVER PUT A SECRET IN THE OVERLAY" type="warn">
+  `agentbox.yaml` is committed. Carry the real value into the box with a
+  [`carry:`](/docs/agentbox-yaml) entry, which writes it 0600, and have the overlay reference it by
+  name. The render warns when a value under the overlay key looks like a literal token.
+</Callout>
+
+Don't set `gateway.bind` or `gateway.auth` in the overlay. Your editor may flag the `openclaw:` key as unknown; the box accepts it.
+
+## Channels
+
+Telegram and Discord work from scripts: carry the token in, reference it from the overlay, and run `openclaw channels add --use-env` in the box. WhatsApp pairs by QR code, through the Control UI. A box with the [VNC desktop](/docs/browser-and-screen) makes that workable.
+
+## Overriding a unit
+
+Declare a service or task named `openclaw`, `openclaw-onboard` or `openclaw-render` in your `agentbox.yaml` to replace the built-in one. That's how you change the gateway's command, env or readiness check. See [services and tasks](/docs/services-and-tasks).
+
+Only one unit may `expose:`. If yours already publishes the web port, OpenClaw's is dropped with a warning.
+
+## What AgentBox adds to the box
+
+AgentBox adds two things and refreshes them on every boot:
+
+- **A skill** at `/opt/agentbox/skills/`, outside your workspace. A skill of yours with the same name wins.
+- **The box facts** at `/workspace/.agentbox/AGENTS.md`, so the gateway's agent knows it's in a sandbox. `agentbox download` and `agentbox clone` skip it, and your own `AGENTS.md` is never touched.
+
+## State, sync and clones
+
+| Path in the box               | What it is                      | Travels?                              |
+| ----------------------------- | ------------------------------- | ------------------------------------- |
+| `~/.openclaw/openclaw.json`   | Config **and gateway identity** | `--backup` / `--restore` only         |
+| `~/.openclaw/state/*.sqlite*` | Live gateway state              | `--backup` / `--restore` only         |
+| `~/.openclaw/agents/`         | Your agent definitions          | Both directions                       |
+| `~/.openclaw/.env`            | Channel tokens                  | Carried per box, never copied         |
+| `~/.codex/auth.json`          | Borrowed Codex login (seed)     | Seeded from the host, never read back |
+
+`agentbox download openclaw [box]` copies the agent definitions back to your host, without overwriting anything there.
+
+`agentbox download --backup` is the one command that keeps the bot's identity. The backup goes to `<project>/.agentbox/bots/<bot>/<timestamp>/state/`, which is gitignored and `0700`. `agentbox openclaw --restore <bot>` brings it back in a new box, with the same token, pairings and history, on any provider. It refuses while the backed-up box still runs. The hub and the menu-bar app have **Back up now** and a **Start from** row in Create box. See [back a bot up](/docs/sync-and-git#back-a-bot-up) and [bring a bot back](/docs/sync-and-git#bring-a-bot-back).
+
+### Spawning a second bot
+
+`agentbox clone <bot> -n <name>` makes another bot from the same workspace, with its own gateway identity:
+
+- `AGENTS.md` and `USER.md` aren't copied. Onboarding regenerates them.
+- `SOUL.md` and `IDENTITY.md` are copied, then renamed through the workspace's `identity` [rule-set](/docs/agentbox-yaml#replacements).
+- `~/.agentbox/openclaw/<name>.env` is carried in as the bot's channel tokens. The clone refuses until that file exists, because two bots on one token would answer as each other.
+
+## Providers
+
+OpenClaw needs a box that's always on. Use **Docker**, **Hetzner**, **DigitalOcean** or **remote-docker**. E2B and Vercel are refused because of their session caps.
+
+## Troubleshooting
+
+- **`service "openclaw" did not report ready`**: run `agentbox openclaw logs claw`. The first run installs about 893 MB from npm, so raise `--timeout` on a slow link.
+- **The unit never appears**: run `agentbox-ctl reload` in the box, and check `agentbox relay status` on the host.
+- **`config validate` failed**: fix the `openclaw:` block using the printed message, and reload.
+- **The Control UI asks for a token**: `agentbox openclaw url` prints it, and its `open:` link skips the prompt.

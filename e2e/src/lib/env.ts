@@ -52,35 +52,53 @@ function claudeToken(): Record<string, string> {
 }
 
 function readGhToken(): string {
-  if (ghToken) return ghToken;
-  // Resolved with the real HOME: gh keeps its login in ~/.config/gh + the Keychain.
-  ghToken = execFileSync('gh', ['auth', 'token'], {
-    encoding: 'utf8',
-    env: { ...process.env, HOME: REAL_HOME },
-  }).trim();
-  if (!ghToken) throw new Error('gh auth token returned nothing; run `gh auth login` first');
+  if (ghToken === undefined) {
+    // Resolved with the real HOME: gh keeps its login in ~/.config/gh + the Keychain.
+    try {
+      ghToken = execFileSync('gh', ['auth', 'token'], {
+        encoding: 'utf8',
+        env: { ...process.env, HOME: REAL_HOME },
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
+    } catch {
+      ghToken = '';
+    }
+  }
+  // Scenarios that need no GitHub (S10) run without a gh login; the ones that do
+  // fail at their first GitHub call instead.
+  if (!ghToken && !process.env['AGENTBOX_E2E_NO_GH']) {
+    throw new Error(
+      'gh auth token returned nothing; run `gh auth login` first (or set AGENTBOX_E2E_NO_GH=1 for scenarios that need no GitHub)',
+    );
+  }
   return ghToken;
 }
 
-/** The environment every e2e child process runs with. */
-export function e2eEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+/** The environment every e2e child process runs with, minus the `unset` keys. */
+export function e2eEnv(
+  extra: Record<string, string> = {},
+  unset: string[] = [],
+): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (!SESSION_ENV.test(k)) env[k] = v;
   }
-  return {
+  const gh = readGhToken();
+  const out: NodeJS.ProcessEnv = {
     ...env,
     HOME: E2E_HOME,
     AGENTBOX_HOME: join(E2E_HOME, '.agentbox'),
     AGENTBOX_RELAY_PORT: String(E2E_HUB_PORT),
     TMUX_TMPDIR: join(E2E_HOME, 'tmux'),
-    GH_TOKEN: readGhToken(),
+    ...(gh ? { GH_TOKEN: gh } : {}),
     AGENTBOX_VERCEL_CLI_DIR: join(REAL_HOME, 'Library', 'Application Support', 'com.vercel.cli'),
     PATH: `${join(E2E_PREFIX, 'bin')}:${process.env['PATH'] ?? ''}`,
     NO_COLOR: '1',
     ...claudeToken(),
     ...extra,
   };
+  for (const k of unset) delete out[k];
+  return out;
 }
 
 /**

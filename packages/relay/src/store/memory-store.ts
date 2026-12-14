@@ -10,7 +10,7 @@ import { BoxStatusStore } from '../status-store.js';
 import type { BoxStatusSnapshot } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
 import { RELAY_EVENT_RING_SIZE } from '../types.js';
-import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store, UnownedAssigned } from './store.js';
 
 export interface MemoryStoreParts {
   registry?: BoxRegistry;
@@ -119,6 +119,28 @@ export class MemoryStore implements Store {
   boxTenant(boxId: string): Promise<TenantScope | undefined> {
     if (!this.registry.get(boxId)) return Promise.resolve(undefined);
     return Promise.resolve(this.orgs.get(`boxes:${boxId}`) ?? DEFAULT_TENANT_SCOPE);
+  }
+
+  assignUnowned(userId: string): Promise<UnownedAssigned> {
+    let boxes = 0;
+    for (const reg of this.registry.list()) {
+      if (reg.ownerUserId) continue;
+      this.registry.register({ ...reg, ownerUserId: userId });
+      boxes++;
+    }
+    let jobs = 0;
+    for (const [id, job] of this.createJobs) {
+      if (job.ownerUserId) continue;
+      this.createJobs.set(id, { ...job, ownerUserId: userId });
+      jobs++;
+    }
+    let prompts = 0;
+    for (const [id, row] of this.prompts) {
+      if (row.ownerUserId) continue;
+      this.prompts.set(id, { ...row, ownerUserId: userId });
+      prompts++;
+    }
+    return Promise.resolve({ boxes, jobs, prompts });
   }
 
   countBoxes(filter: TenantFilter = DEFAULT_TENANT_SCOPE): Promise<number> {

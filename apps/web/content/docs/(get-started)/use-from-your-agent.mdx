@@ -1,0 +1,122 @@
+---
+title: Use it from your agent
+description: Ask the coding agent you already use to split work across parallel boxes. It works from Claude Code, Codex, and any agent that can run shell commands.
+---
+
+You don't have to learn the CLI. You talk to one agent session on your computer, and it starts a box for each task.
+
+## Before you start
+
+You need the two things the [Quickstart](/docs) sets up:
+
+- A provider, so there is somewhere to run boxes
+- A login for the agent in the boxes, for example `agentbox claude login`
+
+The two agents can differ. Codex on your laptop can run Claude Code boxes, and the other way round.
+
+## Connect your agent
+
+<Tabs items={['Claude Code', 'Codex', 'OpenCode, Pi and others', 'Desktop apps']}>
+  <Tab value="Claude Code">
+    Nothing to do. `agentbox install` adds the `/agentbox` skill and the `agentbox-info` reference
+    skill to `~/.claude/skills`.
+  </Tab>
+  <Tab value="Codex">
+    `agentbox install` sets Codex up when it finds it. To do it by hand:
+
+    ```bash
+    agentbox install codex
+    ```
+
+    Then `/agentbox` works in Codex.
+
+  </Tab>
+  <Tab value="OpenCode, Pi and others">
+    Any agent that can run shell commands can use the `agentbox` CLI. Add this to the instructions
+    file your agent reads, such as `AGENTS.md`:
+
+    ```text
+    The agentbox CLI is installed on this machine. Use it to run tasks in parallel,
+    one isolated box per task. Before the first use, read
+    https://agent-box.sh/docs/background-and-parallel.md
+    ```
+
+  </Tab>
+  <Tab value="Desktop apps">
+    Apps such as T3 Code and Orca run Claude Code or Codex for you. Follow the tab for that agent.
+    We haven't tested these apps yet, so tell us if something doesn't work.
+  </Tab>
+</Tabs>
+
+## Use a coordinator session
+
+The coordinator is the agent session on your computer. It doesn't write the code. It splits the work, starts one box per task, watches the boxes and reports back.
+
+Open your agent in the project folder and paste:
+
+```text
+From now on, use /agentbox to split work into parallel agentboxes. Now start a first box to configure the environment.
+```
+
+The first box writes `agentbox.yaml` and takes a checkpoint, so later boxes start with the dependencies installed. Then give the coordinator real work:
+
+```text
+Fix issues #12, #15 and #19. Use one box for each and open a pull request per fix.
+```
+
+<Figure
+  src="/screenshots/mock-setup-project.webp"
+  alt="The Project step of the setup wizard. You pick a demo project or one of your folders, choose the agent, and press Start Manager."
+  caption="The setup wizard's last step starts a coordinator session for you. The app calls it the Manager."
+/>
+
+## What you see
+
+<ViaSwitch />
+
+<ViaApp>
+
+<Figure
+  src="/screenshots/mock-tray-menu.webp"
+  alt="The AgentBox menu open from the Mac menu bar. An approval request is at the top, then the boxes of each project with their status."
+  caption="The menu-bar app lists every box, and shows approval requests at the top."
+/>
+
+<Figure
+  src="/screenshots/firstrun/app-tray-menu.webp"
+  alt="The AgentBox menu on a new Mac with one box. The box is idle, on the branch agentbox/demo-b1a0b4720."
+  caption="The same menu on a new Mac, right after the first box."
+/>
+
+</ViaApp>
+
+<ViaCli>
+
+`agentbox ls` lists the boxes of the project you're in. Add `--global` for every project.
+
+<Figure
+  src="/screenshots/firstrun/cli-ls.webp"
+  alt="A terminal with agentbox ls. One box, running on Hetzner, with Claude idle."
+  caption="One row per box, with its state, its agent and where it runs."
+/>
+
+</ViaCli>
+
+- Each box works on its own branch.
+- Your git credentials stay on your computer. When a box wants to push, you approve it in the terminal or the menu-bar app.
+- Look inside any box with `agentbox attach 1`. See [Access your box](/docs/access-your-box).
+- The coordinator can read each box's screen and answer its questions. See [Background and parallel](/docs/background-and-parallel#orchestrate-boxes-from-an-agent).
+
+## Set up your private cloud
+
+Boxes on your laptop stop when it sleeps. A control box is the AgentBox hub on an always-on server. Cloud boxes keep working with your laptop closed, and you manage them from a browser.
+
+```bash
+agentbox hub setup
+```
+
+See [Deployed hub](/docs/deployed-hub).
+
+## Set up a software factory for your team
+
+Invite your colleagues to the control box. Each person gets their own computers, subscriptions and git identity, and you can hand boxes and tasks to each other. See [Teams](/docs/teams).

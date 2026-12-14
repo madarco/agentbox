@@ -13,6 +13,7 @@ import type { AgentId } from '@agentbox/core';
 import { agentIds, findAgentSpec } from '@agentbox/sandbox-core';
 import { agentCommandEntry } from '../agents/commands.js';
 import { openServiceRepl, serviceReplArgv } from '../agents/service-repl.js';
+import { assertMayAttach } from '../lib/attach-gate.js';
 
 const AGENT_KINDS: readonly AgentId[] = agentIds();
 
@@ -296,6 +297,7 @@ export const attachCommand = new Command('attach')
     intro('Attaching to agent session...');
     try {
       const box = await resolveBoxOrExit(idOrName);
+      await assertMayAttach(box);
       const result = await attachToRunningAgent(box, opts);
       if (result === 'none') {
         log.warn(`no agent session running in ${box.name}`);

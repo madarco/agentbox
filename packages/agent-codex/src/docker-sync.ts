@@ -25,6 +25,8 @@ import {
   requireAgentCredential,
   type LoopbackEndpoint,
   agentLaunchFlags,
+  BOX_INSTRUCTIONS_BEGIN,
+  BOX_INSTRUCTIONS_END,
 } from '@agentbox/core';
 import {
   mergeCodexConfigForBox,
@@ -218,7 +220,10 @@ export function buildCodexAgentsOverrideScript(codexHome: string): string {
     'TMP="$OVR.agentbox.tmp"',
     '{',
     '  printf \'%s\\n\' "$SENTINEL"',
-    '  cat "$BOX"',
+    // The box owner's own instructions (a marked block at the end) stay out:
+    // codex gets them from its box-local `/etc/codex/config.toml`, and on
+    // docker this file lands in the config volume every box shares.
+    `  sed '/^${BOX_INSTRUCTIONS_BEGIN}$/,/^${BOX_INSTRUCTIONS_END}$/d' "$BOX"`,
     '  if [ -n "$UC" ]; then',
     "    printf '\\n\\n'",
     '    printf \'%s\\n\' "$UC"',
@@ -447,10 +452,11 @@ export function buildCodexOrphanPurgeScript(keptMarketplaces: string[]): string 
  * referenced by the *merged* config are purged (the merged set — not the
  * sanitize set — so marketplaces installed in-box keep their caches).
  *
- * Best-effort throughout: on a host-config parse failure we keep an existing
- * box config untouched (or fall back to the raw host text when the volume has
- * none — the box must never end up without a `config.toml`); on any container
- * error the volume is left as-is.
+ * Best-effort throughout: on a host-config parse failure the minimal trusted
+ * config is the base (fail closed: the raw host text could carry MCP servers
+ * and keys), merged with the box's own; on any container error the volume is
+ * left as-is. The first reconcile of a volume also drops the MCP servers an
+ * older sync copied from the host (a marker makes it once).
  */
 async function reconcileVolumeCodexConfig(
   volume: string,
@@ -459,12 +465,24 @@ async function reconcileVolumeCodexConfig(
   try {
     // Read the box's current config first — the merge input, and the fallback
     // decider when the host config doesn't parse.
+    // The first line says whether the volume had its one-time MCP scrub.
     const boxRead = await execa(
       'docker',
-      ['run', '--rm', '-v', `${volume}:/dst`, image, 'sh', '-c', 'cat /dst/config.toml'],
+      [
+        'run',
+        '--rm',
+        '-v',
+        `${volume}:/dst`,
+        image,
+        'sh',
+        '-c',
+        `if [ -e /dst/${MCP_SCRUB_MARKER} ]; then echo scrubbed; else echo fresh; fi; cat /dst/config.toml`,
+      ],
       { reject: false },
     );
-    const boxText = boxRead.exitCode === 0 ? boxRead.stdout : null;
+    const [markerLine, ...rest] = boxRead.stdout.split('\n');
+    const scrubbed = markerLine === 'scrubbed';
+    const boxText = boxRead.exitCode === 0 ? rest.join('\n') : null;
 
     const hostConfig = join(homedir(), '.codex', 'config.toml');
     // No host config: merge the minimal /workspace-pre-trust config into
@@ -485,16 +503,17 @@ async function reconcileVolumeCodexConfig(
         base = sanitized.text;
         loopbackEndpoints = sanitized.loopbackEndpoints;
       } catch {
-        // Host TOML doesn't parse. An existing box config is more trustworthy
-        // than the raw host text — keep it (and skip the purge: keep-set
-        // unknown). With an empty volume, seed the raw host text verbatim.
-        if (boxText !== null) return { reconciled: false, loopbackEndpoints: [] };
-        await writeVolumeCodexConfig(volume, image, hostText, null);
-        return { reconciled: true, loopbackEndpoints: [] };
+        // Host TOML doesn't parse, so nothing in it can be checked: fail
+        // closed. The raw host text would carry its MCP servers and keys into
+        // the volume. Use the minimal trusted config as the base; the merge
+        // below keeps the box's own settings and only ctl's MCP entries.
+        base = MINIMAL_TRUSTED_CODEX_CONFIG;
       }
     }
 
-    const merged = mergeCodexConfigForBox(base, boxText);
+    // A volume filled before boxes stopped receiving the host's MCP servers
+    // still holds them: drop them once, then never touch the box's own.
+    const merged = mergeCodexConfigForBox(base, boxText, { dropBoxMcp: !scrubbed });
     await writeVolumeCodexConfig(volume, image, merged.text, merged.marketplaces);
     return { reconciled: true, loopbackEndpoints };
   } catch {
@@ -510,6 +529,9 @@ async function reconcileVolumeCodexConfig(
  * to a temp file then `mv` so a partial/failed write never clobbers the
  * existing copy.
  */
+/** Marks a codex volume whose host-copied MCP servers were dropped (once). */
+const MCP_SCRUB_MARKER = '.agentbox-mcp-scrubbed-v1';
+
 async function writeVolumeCodexConfig(
   volume: string,
   image: string,
@@ -533,6 +555,7 @@ async function writeVolumeCodexConfig(
       '-c',
       'cat > /dst/config.toml.tmp && chown 1000:1000 /dst/config.toml.tmp && ' +
         'mv /dst/config.toml.tmp /dst/config.toml' +
+        ` && touch /dst/${MCP_SCRUB_MARKER}` +
         purge,
     ],
     { input: text },
@@ -747,6 +770,77 @@ export function buildCodexLoginRunArgv(opts: {
     'login',
     ...loginArgs,
   ];
+}
+
+/**
+ * The `docker run` argv for codex's native BROWSER login (`codex login`, no
+ * `--device-auth`) in a throwaway, named container: codex listens on
+ * `127.0.0.1:<port>` inside it and prints an authorize URL whose
+ * `redirect_uri` is that port, which the host carries in (see
+ * `runLoopbackLogin` in `@agentbox/cli-kit`). The name is how the host dials
+ * the container's loopback and removes it whatever happens.
+ *
+ * Not interactive: the flow completes in the browser, so no `-i`/`-t`.
+ * `BROWSER=true` keeps codex from handing the URL to the image's
+ * `agentbox-open` shim (`$BROWSER`/`xdg-open`); the host shows and opens it.
+ */
+export function buildCodexBrowserLoginRunArgv(opts: {
+  volume: string;
+  image: string;
+  container: string;
+}): string[] {
+  return [
+    'run',
+    '--rm',
+    '--name',
+    opts.container,
+    '-e',
+    'DISPLAY=',
+    '-e',
+    'BROWSER=true',
+    '-v',
+    `${opts.volume}:${CONTAINER_CODEX_DIR}`,
+    '--user',
+    CONTAINER_USER,
+    opts.image,
+    'codex',
+    'login',
+  ];
+}
+
+/**
+ * The codex-config volume's `auth.json` as text, or null when it has none.
+ * Held in memory only, to tell a fresh login from the one already there.
+ */
+export async function readCodexVolumeAuth(
+  volume: string,
+  image: string,
+  run: DockerRun = localDockerRun,
+): Promise<string | null> {
+  const res = await run([
+    'run',
+    '--rm',
+    '--user',
+    CONTAINER_USER,
+    '-v',
+    `${volume}:/dst`,
+    image,
+    'sh',
+    '-c',
+    'test -f /dst/auth.json && cat /dst/auth.json',
+  ]);
+  return res.exitCode === 0 ? res.stdout : null;
+}
+
+/** True when an `auth.json` holds a ChatGPT login (tokens with a refresh token), not an API key alone. */
+export function isCodexChatgptAuth(text: string): boolean {
+  try {
+    const auth = JSON.parse(text) as { tokens?: { refresh_token?: unknown } } | null;
+    const rt = auth?.tokens?.refresh_token;
+    return typeof rt === 'string' && rt.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 /**

@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
+import { writeFile } from 'node:fs/promises';
+import { resolve as resolvePath } from 'node:path';
 import { log } from '@clack/prompts';
-import type { BoxRecord } from '@agentbox/core';
+import { boxLinksResolveOnThisMachine, type BoxRecord } from '@agentbox/core';
 import { hostOpenCommand } from '@agentbox/sandbox-core';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
@@ -12,7 +14,11 @@ import {
 } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { boxUrlsResolveHere, withOwningHub } from '../control-plane/with-hub.js';
+import {
+  boxUrlsResolveHere,
+  resolveLinkOnThisMachine,
+  withOwningHub,
+} from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 
@@ -20,6 +26,9 @@ interface ScreenOptions {
   print?: boolean;
   loopback?: boolean;
   ttl?: string;
+  native?: boolean;
+  hide?: boolean;
+  screenshot?: string;
 }
 
 /** Daytona's signed-URL ceiling is 24h; mirror `agentbox url`'s clamp. */
@@ -133,8 +142,37 @@ function emitUrl(url: string, opts: ScreenOptions): void {
   process.stdout.write(`opened ${url}\n`);
 }
 
+/**
+ * The box's native window on the hub's Mac (vz-macos, vz-omarchy): open, close or
+ * capture it through the owning hub. Never the helper directly; the hub runs it.
+ */
+async function nativeScreen(box: BoxRecord, opts: ScreenOptions): Promise<void> {
+  const r = await withOwningHub(box, async (client) => {
+    if (opts.screenshot !== undefined) {
+      const out = resolvePath(opts.screenshot);
+      const png = await client.screenshot(box.id);
+      await writeFile(out, png);
+      process.stdout.write(`saved ${out} (${String(png.length)} bytes)\n`);
+      return;
+    }
+    const res = await client.display(box.id, opts.hide ? 'hide' : 'show');
+    process.stdout.write(
+      opts.hide
+        ? `closed the window of ${box.name}; the box keeps running\n`
+        : res.opened === false
+          ? `brought the window of ${box.name} to the front\n`
+          : `opened the window of ${box.name} on the hub's Mac\n`,
+    );
+  });
+  if (r === 'not-found') {
+    throw new Error(`no hub owns box ${box.name}; start the hub with \`agentbox hub start\``);
+  }
+}
+
 export const screenCommand = new Command('screen')
-  .description("Open a box's VNC (noVNC) viewer in the browser (auto-unpause/start)")
+  .description(
+    "Open a box's VNC (noVNC) viewer in the browser (auto-unpause/start), or with --native its VM window on the hub's Mac",
+  )
   .argument(
     '[box]',
     'box ref: project index, id, id prefix, name, or container (default: the only box in this project)',
@@ -142,9 +180,52 @@ export const screenCommand = new Command('screen')
   .option('--print', 'print the URL to stdout instead of launching the browser')
   .option('--loopback', 'docker only: use the 127.0.0.1 URL instead of the OrbStack .orb.local URL')
   .option('--ttl <seconds>', 'cloud only: signed-URL expiry in seconds (default 3600, max 86400)')
+  .option(
+    '--native',
+    "vz-macos / vz-omarchy: open the box's VM window on the hub's Mac instead of the web viewer",
+  )
+  .option('--hide', "with --native: close the box's VM window (the box keeps running)")
+  .option(
+    '--screenshot <file>',
+    "vz-macos / vz-omarchy: save a PNG of the box's VM window to <file>",
+  )
   .action(async (idOrName: string | undefined, opts: ScreenOptions) => {
     try {
+      if (opts.hide && !opts.native) throw new Error('--hide goes with --native');
+      if (opts.screenshot !== undefined && (opts.native || opts.print)) {
+        throw new Error('--screenshot cannot be combined with --native or --print');
+      }
       const box = await resolveBoxOrExit(idOrName);
+
+      if (opts.native || opts.screenshot !== undefined) {
+        await nativeScreen(box, opts);
+        return;
+      }
+
+      // A hetzner/DO box a control box knows: the control box would answer with
+      // an SSH forward on ITS loopback, so the hub on this machine opens its own.
+      // Its record may predate the VNC fields (an older adoption); that hub asks
+      // the control box, so the local `vncEnabled` is not the answer here.
+      if (!opts.loopback && boxLinksResolveOnThisMachine(box)) {
+        const ttl = parseTtlOrExit(opts.ttl);
+        const resolved = await resolveLinkOnThisMachine(
+          async (owner) => {
+            const b = await owner.getBox(box.id);
+            if (b.state && b.state !== 'running') {
+              process.stderr.write(
+                `box ${box.name} was ${b.state}; started it to resolve a live URL\n`,
+              );
+              await owner.lifecycle(box.id, 'start');
+            }
+            // The in-box browser, as below; it runs in the box, so the owner does it.
+            await owner.lifecycle(box.id, 'screen').catch(() => {});
+          },
+          (local) => local.vncUrl(box.id, { ttl }),
+        );
+        if (resolved === undefined) return; // hub error; already reported
+        emitUrl(resolved.url, opts);
+        return;
+      }
 
       if (!box.vncEnabled) {
         throw new Error(`VNC is disabled for box ${box.name} — recreate without \`--no-vnc\``);

@@ -92,6 +92,7 @@ export const Icons = {
   chevR: mk(['m9 6 6 6-6 6']),
   arrowL: mk(['M19 12H5', 'm12 19-7-7 7-7']),
   arrowUp: mk(['M12 19V5', 'm5 12 7-7 7 7']),
+  download: mk(['M12 3v12', 'm7 10 5 5 5-5', 'M5 21h14']),
   share: mk(['M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7', 'm16 6-4-4-4 4', 'M12 2v13']),
   ext: mk(['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'M15 3h6v6', 'M10 14 21 3']),
   copy: mk([

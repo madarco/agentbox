@@ -13,6 +13,7 @@
  * commits rather than the whole shallow window (tens of MB on a big repo).
  */
 import { open } from 'node:fs/promises';
+import { realGit } from '@agentbox/core';
 import { execa } from 'execa';
 
 /** Local helper — sandbox-cloud's `quoteShellArg` would be a cross-package import. */
@@ -112,7 +113,7 @@ export async function fillBundlePrerequisites(args: {
 }): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> {
   const missing: string[] = [];
   for (const sha of args.prerequisites) {
-    const has = await execa('git', ['-C', args.repoDir, 'cat-file', '-e', `${sha}^{commit}`], {
+    const has = await execa(realGit(), ['-C', args.repoDir, 'cat-file', '-e', `${sha}^{commit}`], {
       reject: false,
     });
     if ((has.exitCode ?? 1) !== 0) missing.push(sha);
@@ -121,12 +122,12 @@ export async function fillBundlePrerequisites(args: {
   const shallow =
     args.scratch ||
     (
-      await execa('git', ['-C', args.repoDir, 'rev-parse', '--is-shallow-repository'], {
+      await execa(realGit(), ['-C', args.repoDir, 'rev-parse', '--is-shallow-repository'], {
         reject: false,
       })
     ).stdout?.trim() === 'true';
   const fetch = await execa(
-    'git',
+    realGit(),
     [
       '-C',
       args.repoDir,

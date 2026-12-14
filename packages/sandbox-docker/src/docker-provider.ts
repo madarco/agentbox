@@ -21,6 +21,7 @@ import type {
   ResyncResult,
   SyncTransport,
 } from '@agentbox/core';
+import { ownerStampOf } from '@agentbox/core';
 import { makeSyncContext } from '@agentbox/sandbox-core';
 import { makeDockerSync } from './sync/docker-sync.js';
 import { createDockerSyncTransport } from './sync/sync-transport.js';
@@ -84,7 +85,9 @@ export const dockerProvider: Provider = {
       // The library skill selection: same lesson as `agents` above — a hub or
       // control-plane create arrives only as a CreateBoxRequest.
       ...(req.skills ? { skills: req.skills } : {}),
+      ...(req.mcp ? { mcp: req.mcp } : {}),
       ...(req.tenant ? { tenant: req.tenant } : {}),
+      ...ownerStampOf(req),
       ...(req.accounts ? { accounts: req.accounts } : {}),
       ...(req.llmProxy ? { llmProxy: req.llmProxy } : {}),
       ...(req.gitIdentity ? { gitIdentity: req.gitIdentity } : {}),

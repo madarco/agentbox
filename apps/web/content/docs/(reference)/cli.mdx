@@ -1,0 +1,752 @@
+---
+title: CLI commands
+description: The agentbox commands grouped by task, with the common flags
+---
+
+This page lists what each command does and the flags you reach for most. The linked task pages explain the concepts.
+
+<Callout title="TIP">`agentbox --help` shows the core workflow. Run `agentbox help` for every command, or `agentbox <command> --help` for every flag on a command.</Callout>
+
+## Two conventions that apply everywhere
+
+**Box references.** Most commands take an optional `[box]`: a project index (`1`, `2`, …), the box name, an id or id prefix, or the container name. Leave it out and AgentBox uses the only box in the current project. A paused or stopped box resumes when you act on it.
+
+**Provider sugar.** `agentbox <provider> <subcommand>` is the same as passing `--provider <provider>`. So `agentbox hetzner claude` and `agentbox claude --provider hetzner` do the same thing.
+
+`agentbox docker:<host> claude` runs the box on that machine's Docker engine over SSH (the [remote-docker](/docs/remote-docker) provider). `<host>` is an `~/.ssh/config` alias or `[user@]host[:port]`.
+
+## Create & run
+
+`create` makes a box with no agent. `claude`, `codex`, `opencode` and `pi` create (or reuse) a box and launch that agent in a detachable tmux session. They take every `create` flag. `fork` moves the agent session you're running on the host into a new box.
+
+```bash
+# Create a box, no agent
+agentbox create
+
+# Create a box and launch an agent (Ctrl+a d to detach)
+agentbox claude
+agentbox codex
+agentbox opencode
+agentbox pi
+
+# Create a box that hosts a daemon and print its URL
+agentbox openclaw
+```
+
+`agentbox attach [box]` reattaches to the agent running in the box. It never starts one. Each agent command also has its own subcommands:
+
+- `attach`: reattach, and start a session if none is running
+- `start`: restart a session in an existing box
+- `login`: sign in the agent's default account and push it to the boxes using it. See [first-run auth](/docs/run-an-agent#first-run-auth)
+
+`agentbox credentials` manages named accounts, setup tokens and API keys. On a terminal it opens a table of your accounts. Pick the account a new box uses with `agentbox <agent> --account <name>`. See [several accounts per agent](/docs/run-an-agent#several-accounts-per-agent) and [switching a box to another account](/docs/run-an-agent#switching-a-box-to-another-account).
+
+```bash
+# Create a box and drop into a shell once it's ready
+agentbox create --attach
+
+# Reattach to whichever agent is running on box 1
+agentbox attach 1
+
+# Per-agent: reattach (starts one if none is running) / restart a session
+agentbox claude attach 1
+agentbox claude start 1
+
+# Move + resume your most recent host Claude session into the box
+agentbox claude -c
+agentbox claude --resume <session-id>
+
+# Fork the host session you're in now into a new box (opens a new tab)
+agentbox fork
+agentbox fork hetzner
+
+# Anything after -- goes to the in-box agent
+agentbox claude -- --model sonnet
+```
+
+Common create and agent flags:
+
+- `-n, --name`, `--provider <name>`, `-y, --yes`
+- `--snapshot <ref>`: start from a checkpoint
+- `--size <spec>` and `--location <name>`: cloud VM size and datacenter, in each provider's own format
+- `--persistent`: an always-on box, never auto-paused or pruned. See [persistent boxes](/docs/checkpoints-and-pausing#persistent-boxes)
+- `--from-branch <ref>`, `-b, --use-branch <name>`
+- `--repo <source>`: add a repo, see [below](#several-repos---repo)
+- `--via-hub` / `--local`: build a cloud box on the control box, or on this machine. See [deployed hub](/docs/deployed-hub#what-the-control-box-is-told-and-what-stays-home)
+- `--inbound <spec>`: open a VPS box's firewall. See [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline)
+- `--skills`, `--no-skills`, `--mcp`, `--no-mcp`: pick which [library skills](/docs/skills#library-skills-in-boxes) and [MCP servers](/docs/mcp-servers#choosing-servers-per-box) the box gets
+- `--model-auth codex`: seed a `pi`, `opencode` or `openclaw` box with a login your host already has. See [share a login you already have](/docs/run-an-agent#share-a-login-you-already-have)
+- `--llm-proxy forward`: route the box's model traffic through the hub. See [route LLM traffic through the hub](/docs/run-an-agent#route-llm-traffic-through-the-hub)
+
+`--dangerously-with-credentials` copies a git credential into a cloud box so it can push with your PC off. The credential leaves your machine, and the flag is refused when a control box is configured. See [Independent boxes](/docs/sync-and-git#independent-boxes--dangerously-with-credentials).
+
+Agent commands add `--attach-in <split|window|tab|same>`, `-d, --no-attach` and `-i, --initial-prompt <text>` (background queue). `claude` adds `-c, --continue`, `--resume <id>` and `--plan <path>`.
+
+On a hub with user accounts, `--owner <user-id|email>` creates the box for another member, and only a box's owner can attach to it. `agentbox assign <box>` makes a box yours. See [who a box belongs to](/docs/deployed-hub#who-a-box-belongs-to).
+
+### Several repos (`--repo`)
+
+`--repo <source>[:<path>][@<base>]` adds a repo to the box. Repeat it for more. It replaces the [`repos:`](/docs/agentbox-yaml#repos) list of `agentbox.yaml` for that box.
+
+```bash
+# A repo plus an extra, found on this machine or cloned (cloud only)
+agentbox claude --repo git@github.com:acme/web.git
+
+# Its folder in the box and the branch the box branch starts from
+agentbox create --provider hetzner --repo git@github.com:acme/web.git:site@develop
+
+# A checkout on this machine
+agentbox claude --repo ../web
+```
+
+- **source**: a URL, or a folder on this machine (starting with `./`, `../`, `~/` or `/`) that has its own `.git`
+- **`:<path>`**: the folder under `/workspace`. Default: the repo's name
+- **`@<base>`**: the branch to start from
+
+`create` prints the list of repos before it builds the box. A docker box needs a checkout of each repo on this machine.
+
+<Callout type="warn" title="HEADS UP">
+  `-i` / `--initial-prompt` is AgentBox's background-queue prompt, not the agent's own `-p` print
+  mode. To run the agent headless, pass it after `--` (for example `agentbox claude -- -p "..."`).
+</Callout>
+
+<Figure
+  src="/screenshots/claude-tui.png"
+  caption="agentbox claude creates the box and drops you into a detachable Claude Code session."
+/>
+
+These commands write their progress to `~/.agentbox/logs/<command>.log`. `~/.agentbox/logs/latest.log` points at the most recent run.
+
+### Service agents
+
+`agentbox openclaw` creates or resumes a box that hosts a daemon instead of a TUI. It waits until the daemon is ready and prints its URL.
+
+```bash
+agentbox openclaw                     # create-or-resume, wait for ready, print the URL + token
+agentbox openclaw url [box]           # URL on line 1, gateway token on line 2
+agentbox openclaw status [box]
+agentbox openclaw logs [box] -f
+agentbox openclaw restart [box]
+agentbox openclaw stop [box]          # stop the daemon; the box keeps running
+```
+
+A service agent's box is [persistent](/docs/checkpoints-and-pausing#persistent-boxes) by default, so `--provider e2b` and `--provider vercel` are refused. Pass `--no-persistent` for an expendable box. See [OpenClaw](/docs/openclaw).
+
+See [Run an agent](/docs/run-an-agent), [Teleport a project](/docs/teleport-a-project), [Background & parallel](/docs/background-and-parallel), and [Sync & git](/docs/sync-and-git).
+
+## Access
+
+```bash
+# Interactive shell in box 1 (tmux session)
+agentbox shell 1
+agentbox shell 1 -n logs     # a second, named shell
+
+# One-shot command after `--`
+agentbox shell 1 -- ls /workspace
+agentbox shell 1 -- 'cd web && npm run build'
+
+# Open the box's web app / desktop / IDE
+agentbox url 2
+agentbox screen 2
+agentbox code 2
+
+# Mount /workspace and show it in Finder (needs `brew install macfuse sshfs`)
+agentbox open 2
+
+# Open the box in a host app
+agentbox open 2 --in claude   # Claude desktop's SSH connections
+agentbox open 2 --in iterm2   # new iTerm2 window running `agentbox attach`
+agentbox open --targets       # which apps are installed
+
+# Multiplexed box dashboard (TUI)
+agentbox dashboard
+```
+
+`url` opens the box's web app, `screen` opens its desktop over noVNC, and `code` opens it in VS Code or Cursor. Add `--print` to print the URL instead. A paused or stopped box starts first.
+
+`open --in` also takes `codex`, `herdr`, `cmux`, `vscode` and `finder`. For `--in cmux`, set `socketControlMode: automation` in cmux's settings.
+
+After `--`, a single quoted argument runs as a shell snippet. Several tokens run as a literal argv, like `docker exec`.
+
+<Callout title="TIP">
+  `agentbox screen` needs VNC, which is on by default. Boxes created with `--no-vnc` can't use it.
+</Callout>
+
+{/* SCREENSHOT /screenshots/dashboard.png — REPRO: drive the TUI via the PTY harness — pnpm drive start --cols 96 --rows 19 --cwd <project> -- agentbox dashboard <box> ; pnpm drive screen <id> ; strip the pnpm/tsx wrapper lines ; render via /tmp/gen-term.js and screenshot headlessly. */}
+
+<Figure
+  src="/screenshots/dashboard.png"
+  caption="agentbox dashboard — the box list plus the actions for the selected box."
+/>
+
+See [Access your box](/docs/access-your-box), [Web apps & tunnels](/docs/web-apps-and-tunnels), and [Browser & screen](/docs/browser-and-screen).
+
+## Inspect
+
+```bash
+# List boxes (this project, then all projects)
+agentbox ls
+agentbox ls -g
+
+# Service + task status from the box's supervisor
+agentbox status 1
+agentbox status 1 --inspect
+
+# Rename a box (display label only)
+agentbox status 1 --set-name auth-work
+
+# Live cpu/mem/pids/disk monitor
+agentbox top
+
+# Tail a service log
+agentbox logs 1 web -f
+
+# Wait until the box's autostart units are ready
+agentbox wait 1
+```
+
+`ls` shows what each working agent is doing. With a [control box](/docs/deployed-hub) on another machine, it lists the control box's boxes and this machine's boxes in two sections. `status --inspect` adds volumes, limits, and each agent's session title and token usage. A renamed box keeps its container, branch and URL.
+
+| Command       | Useful flags                                                   |
+| ------------- | -------------------------------------------------------------- |
+| `list` / `ls` | `-j, --json`, `-g, --global`, `--watch`, `--live`              |
+| `status`      | `-j, --json`, `--inspect`, `--set-name <name>`, `--clear-name` |
+| `top`         | `--once`, `-j, --json`, `--interval <s>`, `--live`             |
+| `logs`        | `-n, --tail <n>`, `-f, --follow`, `--daemon`                   |
+| `wait`        | `--timeout <ms>`, `--units <names...>`, `-j, --json`           |
+
+The `agent` group lets scripts read and answer an agent's state: `agent state`, `agent wait-for <state>`, `agent approvals [box]` and `agent approve <id>`. Their stdout carries only the value, so `$(agentbox agent state 1)` is safe to capture. See [Orchestration & queue boxes](/docs/background-and-parallel).
+
+See [Services & tasks](/docs/services-and-tasks) and [Background & parallel](/docs/background-and-parallel).
+
+## Performance
+
+```bash
+# Boot time and failures by placement, agent tokens/s, and each box's latest minute
+agentbox perf
+agentbox perf --since 30d
+
+# One box: its work score and its latest resource minutes
+agentbox perf --box auth-work
+```
+
+`perf` prints what the hub measured: boot time and create failures per provider, size and location, agent tokens/s, and each box's CPU, memory and stalls. It reads the same data as the hub's [Benchmarks page](/docs/hub#benchmarks).
+
+| Command | Useful flags                                                       |
+| ------- | ------------------------------------------------------------------ |
+| `perf`  | `--box <ref>`, `--since <when>`, `--rows <n>`, `--local`, `--json` |
+
+## Session history
+
+```bash
+# Recorded agent sessions, newest activity first
+agentbox sessions ls
+agentbox sessions ls --box auth-work -q "migration"
+
+# One session: box, files, tools and a short transcript
+agentbox sessions show 3e383de9
+
+# Full-text search across every recorded turn
+agentbox sessions search flaky test retry
+
+# Download the transcript files (main + subagents)
+agentbox sessions download 3e383de9 -o ./transcripts
+
+# Record the claude sessions you run on this PC too (opt-in)
+agentbox sessions host on
+agentbox sessions host deny ~/code/private-thing
+```
+
+The hub records the transcript of every agent session your boxes run and keeps it after the box is destroyed. See [`history.*`](/docs/configuration#history--session-history) for the opt-out and retention. Name a session by its id or an id prefix of at least 8 characters. Known secrets are masked before they leave the box.
+
+| Command             | Useful flags                                                                     |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `sessions ls`       | `--agent <id>`, `--box <ref>`, `--since <iso>`, `-q, --query <words>`, `--json`  |
+| `sessions show`     | `--turns <n>`, `--all`, `--json`                                                 |
+| `sessions search`   | `-n, --limit <n>`, `--json`                                                      |
+| `sessions download` | `-o, --out <dir>`, `--json`                                                      |
+| `sessions host`     | `[status\|on\|off\|allow\|deny\|inherit] [dir]`, `--json`                        |
+
+**Host sessions.** `sessions host on` sends the claude sessions you run outside a box to the hub, from the CLI and the Claude desktop app. It reads only project folders AgentBox knows on this PC. `deny [dir]` keeps one project out, and `allow [dir]` adds one. The setting is [`history.hostSessions`](/docs/configuration#history--session-history).
+
+## Usage
+
+```bash
+# The last 30 days: agent-hours, agents at once, what shipped
+agentbox usage
+
+# The last year, in another time zone; one subscription only
+agentbox usage --since 365d --tz America/New_York
+agentbox usage --subscription "claude work"
+```
+
+`usage` prints what your agents did in a window, for every box, provider and PC that sends to the hub:
+
+- **Agent-hours**: the time agents were busy. Time spent waiting for your next prompt never counts
+- **Speed-up** and **hours saved**: how much parallel boxes shortened the same work
+- **PRs merged**, **commits** and **lines** added and removed
+- **Box-hours**: how long boxes ran
+
+With a remote hub, this PC's hub sends the control box usage metrics every 5 minutes. It sends no transcript text, box names, projects or branches. Turn it off with [`history.contributeUsage: false`](/docs/configuration#history--session-history).
+
+| Flag                            | Meaning                                                                        |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| `--since <when>`                | first day, `YYYY-MM-DD`, or a number of days or weeks (`7d`, `2w`); default `30d` |
+| `--until <day>`                 | last day; default today                                                        |
+| `--tz <zone>`                   | IANA time zone, like `Europe/Rome`; default this machine's                     |
+| `--subscription <subscription>` | only this subscription, as `"<agent> <account>"`                               |
+| `--local`, `--json`             | read this machine's hub; print JSON                                            |
+
+### Usage share
+
+```bash
+# Publish the last 30 days on agent-box.sh, print the URL
+agentbox usage share --name "Marco D'Alia"
+
+# See exactly what would be sent, post nothing
+agentbox usage share --since 7d --dry-run
+
+# The shares this hub made, and deleting one
+agentbox usage share list
+agentbox usage share rm <id>
+```
+
+`usage share` publishes a window's usage as a public page at `agent-box.sh/s/<id>` and prints its URL. Only metrics leave the hub, with the optional name: never a box, project, branch, pull request or session name. It asks before publishing; `-y` skips that. `rm` deletes the page. See [Sharing your usage](/docs/hub#sharing-your-usage-on-agent-boxsh).
+
+### Usage tokens
+
+```bash
+# Tokens per agent over the last 7 days (the default window)
+agentbox usage tokens
+
+# Per day and agent this month
+agentbox usage tokens --by day,agent --since 30d
+
+# One box by model, over all time
+agentbox usage tokens --by model --box auth-work --since all
+```
+
+`usage tokens` sums the input, output and cache tokens your recorded sessions spent. `--by` groups by up to two of `day`, `agent`, `account`, `box`, `project`, `host`, `model` and `session`. Filter with `--agent`, `--account`, `--box`, `--project`, `--host` or `--model`. The hub's **Usage** page shows the same numbers.
+
+## Agent memory
+
+```bash
+# This repo's memory files on the hub (latest version of each)
+agentbox memory ls
+
+# One file, and its history
+agentbox memory show MEMORY.md
+agentbox memory versions MEMORY.md
+
+# Bring the hub's latest into this PC's ~/.claude/projects/<project>/memory/
+agentbox memory pull --dry-run
+agentbox memory pull
+```
+
+The hub keeps claude's auto-memory per repo, with every version. Each box starts with the hub's latest set for its repo and sends its changes back. So memory written in one box is in the next box of the same repo, on any provider.
+
+`memory pull` shows its plan and asks before it changes anything. It backs up the files it overwrites or deletes to `~/.agentbox/memory-backups/`. The files come from box agents and your PC's claude reads them, so review the plan.
+
+| Command           | Useful flags                                                       |
+| ----------------- | ------------------------------------------------------------------ |
+| `memory ls`       | `--all-repos`, `--repo <url>`, `--json`                            |
+| `memory versions` | `<path>`, `--repo <url>`, `--json`                                 |
+| `memory show`     | `<path>`, `--version <n>`, `--repo <url>`, `--json`                |
+| `memory pull`     | `--dir <folder>`, `--prune`, `--dry-run`, `-y, --yes`, `--repo <url>` |
+
+## Past sessions for agents (MCP)
+
+Agents in a box can read the same record. Every box registers an `agentbox` MCP server for its agents (pi has no MCP client). Its tools:
+
+| Tool              | What it does                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `sessions_list`   | Recorded sessions, newest first                                                      |
+| `sessions_search` | Full-text over prompts and replies                                                   |
+| `session_get`     | One session                                                                          |
+| `memory_list`     | The repo's agent memory files                                                        |
+| `memory_get`      | One memory file                                                                      |
+| `memory_propose`  | New content for a memory file. Nothing is written until you approve it               |
+
+The same server serves the skills library; see [skills](/docs/skills#library-skills-for-agents-mcp). In a box, every tool sees only the box's own repository, and the box never holds the hub token.
+
+For an agent on your PC, register `agentbox mcp`:
+
+```bash
+claude mcp add agentbox -- agentbox mcp
+codex mcp add agentbox -- agentbox mcp
+```
+
+### Boxes for agents on your PC (MCP)
+
+An agent connected through `agentbox mcp` also gets tools to launch and drive boxes on that hub: `boxes_list`, `box_get`, `projects_list`, `box_create`, `job_get`, `box_start`, `box_stop`, `box_pause`, `box_resume` and `approvals_list`. Each tool can do exactly what your credential can do over REST. There is no destroy tool, and agents in a box never get these tools.
+
+An agent on another computer or claude.ai connects over OAuth instead; see [Connect agents to the hub](/docs/mcp-clients).
+
+### Library servers the hub calls (`mcp login`, `mcp test`)
+
+For an MCP server in the hub's library with placement `hub` (see [MCP servers](/docs/mcp-servers)):
+
+```bash
+agentbox mcp login linear          # log the hub in over OAuth; the token stays on the hub
+agentbox mcp test linear           # initialize + tools/list from the hub
+```
+
+### A box's library servers (`mcp sync`)
+
+```bash
+agentbox mcp sync my-box           # the box re-reads its servers; running agents refresh their tools
+```
+
+A box that isn't running syncs when it starts. See [a box's servers](/docs/mcp-servers#a-boxs-servers).
+
+### MCP servers on this PC (`mcp grant`, `mcp revoke`, `mcp grants`)
+
+`agentbox mcp grant` lets a library server in `pc` placement run on this PC for your boxes ([MCP servers](/docs/mcp-servers#servers-on-your-pc-pc-placement)). It shows what will run and asks first.
+
+```bash
+agentbox mcp grant <name>                      # this project's boxes
+agentbox mcp grant <name> --global             # every project's boxes
+agentbox mcp grant <name> --env 'KEY=$KEY'     # a PC-side env value
+agentbox mcp grants                            # grants that apply here
+agentbox mcp revoke <name>
+```
+
+### Project MCP requests (`mcp requests`, `mcp secret`)
+
+AgentBox asks about the MCP servers a project requests at create. A create with `-y` or no terminal approves nothing and points here ([MCP servers](/docs/mcp-servers#project-requests)).
+
+```bash
+agentbox mcp requests                          # pending requests
+agentbox mcp requests approve docs
+agentbox mcp requests decline docs
+agentbox mcp secret docs DOCS_TOKEN            # set a key the server reads (hidden prompt)
+```
+
+Boxes don't get the MCP servers from your agents' configs on the PC. Your servers reach a box through the hub's [MCP server library](/docs/mcp-servers).
+
+## Lifecycle
+
+```bash
+# Cheap freeze / resume
+agentbox pause 1
+agentbox unpause 1
+
+# Full stop / start (volumes kept)
+agentbox stop 1
+agentbox start 1
+
+# Reconnect to a running box and resume its agent
+agentbox recover 1
+
+# Destroy the box (alias rm)
+agentbox destroy 1
+
+# Reach a VPS box from a phone with the laptop off (hetzner/DO)
+agentbox inbound 1 open
+agentbox connect 1 --add-key @phone.pub
+```
+
+`pause` is the cheap context switch: it frees CPU and RAM, and resumes in under a second on docker. `stop` turns the box off and keeps its volumes, including `node_modules`.
+
+`destroy` deletes the box and its writable layer. It can't be undone. On a [persistent box](/docs/checkpoints-and-pausing#persistent-boxes), `-y` alone isn't enough: confirm interactively or pass `--force`.
+
+`recover` reconnects a box after a host reboot or relay restart, without restarting the box. `--all` recovers every box.
+
+`inbound` sets a Hetzner or DigitalOcean box's firewall, and `connect` prints its SSH details. See [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline).
+
+See [Checkpoints & pausing](/docs/checkpoints-and-pausing) and the provider pages for cloud pause/stop semantics.
+
+## Git & sync
+
+```bash
+# Pull the box's /workspace back to the host (gitignore-aware)
+agentbox download 1
+agentbox download 1 --dry-run
+
+# Push the host workspace into a live box (the box wins every conflict)
+agentbox upload 1
+
+# New box from another box's workspace files, with a fresh agent identity
+agentbox clone 1 --name svc2
+
+# Copy files (direction from the box: prefix)
+agentbox cp mybox:/workspace/.env
+agentbox cp ./local.txt mybox:/workspace/
+
+# Git/gh through the host relay (your credentials stay on the host)
+agentbox git push 1
+agentbox git push 1 --host-only            # land the branch in your local repo, don't publish
+agentbox git pull 1 main --ff-only
+agentbox git branch 1 login-refactor       # create + switch to agentbox/login-refactor
+agentbox git pr create 1
+
+# Services declared in agentbox.yaml
+agentbox services 1
+agentbox services restart 1 web
+```
+
+- `download` copies `/workspace` to your host workspace, following `.gitignore`. `download claude` (or another agent) copies the agent's state
+- `upload` pushes your workspace into a running box. A file the box changed is left alone and reported
+- `clone` makes a new box from a box's files. It doesn't copy the agent's login or config
+- `cp` copies files either way, like `docker cp`. It skips `.git`, `node_modules` and other heavy folders, and blocks an upload over `box.cpMaxBytes` (100 MB)
+- `download --backup` saves a bot's workspace and identity, and `agentbox openclaw --restore <bot>` brings it back in a new box. See [back a bot up](/docs/sync-and-git#back-a-bot-up)
+
+On a box with several repos, `git` and `download` act on every repo. Add `--repo <name>` for one. `git checkout` always needs `--repo`.
+
+<Callout title="TIP">
+  `agentbox git push` runs through the host relay, so your git and SSH credentials stay on your
+  machine. The host asks for approval only when a push is destructive (see [sync &
+  git](/docs/sync-and-git#git-permissions)).
+</Callout>
+
+See [Sync & git](/docs/sync-and-git) and [Environment](/docs/environment).
+
+## Checkpoints
+
+A checkpoint is saved box state that new boxes start from. `checkpoint` (alias `checkpoints`) defaults to `ls`.
+
+```bash
+# List this project's checkpoints
+agentbox checkpoint ls
+
+# Capture box 1 and pin it as the project default
+agentbox checkpoint create 1 --set-default
+
+# Capture with a name
+agentbox checkpoint create 1 --name warm
+
+# Pin / clear the default
+agentbox checkpoint set-default warm
+agentbox checkpoint set-default --clear
+
+# Delete a checkpoint
+agentbox checkpoint rm warm
+
+# Start a box from a checkpoint
+agentbox claude --snapshot warm
+```
+
+Checkpoints are per project and per provider. `set-default --provider <name>` pins one for one provider. With a control box, `ls` also lists its checkpoints for this repo. See [checkpoints on a control box](/docs/checkpoints-and-pausing#checkpoints-on-a-control-box).
+
+<Callout type="warn" title="HEADS UP">
+  On vercel, creating a checkpoint stops and reboots the box. Docker boxes can't use cloud
+  snapshots, so pin those with `--provider`.
+</Callout>
+
+See [Checkpoints & pausing](/docs/checkpoints-and-pausing).
+
+## Config
+
+`config` reads and writes layered config. Precedence is CLI flag > workspace `defaults:` > per-project > global > built-in default.
+
+```bash
+agentbox config get box.provider --all     # which layer each value comes from
+agentbox config set box.memory 2g          # this project
+agentbox config set box.memory 2g --global
+agentbox config unset box.memory
+agentbox config list
+agentbox config edit
+```
+
+```bash
+# First-run wizard (runs on first use)
+agentbox install
+agentbox install app             # the AgentBox menu-bar app (macOS)
+agentbox install portless        # keep <box>.localhost URLs working after a restart
+
+# Check system + provider readiness
+agentbox doctor
+
+# Prepare base images / snapshots, or show their status
+agentbox prepare
+agentbox prepare -p hetzner
+agentbox prepare -p hetzner --agents claude   # bake claude on top of the base
+```
+
+`install` checks your system, picks a provider, logs in, prepares its base image and installs the host skill. It also installs integrations: `cmux`, `herdr`, `codex`, `portless` and `app`. `doctor` reports what's missing or out of date, including a stale base image.
+
+`prepare` builds a provider's base image or snapshot. Leave out `--provider` to show status only. With a control box, a cloud bake runs there.
+
+```bash
+# Grant host CLIs to your boxes (the host runs them with host credentials)
+agentbox tools list
+agentbox tools add terraform
+agentbox tools add aws --global --allow '^s3 ls' --deny '^s3 rm'
+agentbox tools rm terraform
+```
+
+`tools` manages the [host-tool proxy](/docs/host-tools). A granted CLI runs on the host with your credentials, but the box never holds them. Grants are per project unless `--global`. A built-in deny list always refuses commands that would print a credential, like `gh auth token`.
+
+<Callout title="TIP">`agentbox config get <key> --all` shows which layer each value comes from. See the full key reference in [Configuration](/docs/configuration).</Callout>
+
+```bash
+# Your own box instructions: added to the system prompt of every box you own
+agentbox instructions edit
+agentbox instructions show
+agentbox instructions apply my-box      # write the current text into a running box
+```
+
+See [Your own box instructions](/docs/configuration#your-own-box-instructions).
+
+See [Configuration](/docs/configuration), [agentbox.yaml](/docs/agentbox-yaml), and [Environment](/docs/environment).
+
+## Multi-repo projects
+
+A project is usually one repo. A multi-repo project holds several: on your computer it's a folder of clones, and on the hub it's a record linked to that folder.
+
+```bash
+agentbox project link                 # link the current folder of clones
+agentbox project list                 # every project on the hub
+```
+
+A multi-repo project can keep its own `agentbox.yaml` on the hub, for boxes created from the web UI or the tray. Nothing syncs it with the folder's file, so move it yourself:
+
+```bash
+agentbox project config push          # send <project folder>/agentbox.yaml; shows a diff and asks
+agentbox project config pull          # write it to <project folder>/agentbox.yaml
+```
+
+## Workspaces & tasks
+
+A workspace groups one or more projects. It owns a task list and its managers: the coding agent sessions that read the list, group tasks into boxes and drive them. Run `agentbox create` or `agentbox tasks add` from a Claude Code or Codex session and that session becomes a manager, with a workspace created for its folder if needed.
+
+These tasks are work items. They're not the `tasks:` block in `agentbox.yaml`; see [Services & tasks](/docs/services-and-tasks) for those.
+
+```bash
+# Register a folder (its repos become projects)
+agentbox workspace add ~/code
+agentbox workspace list
+agentbox workspace rm -y              # unregisters only; the folder and its boxes stay
+```
+
+```bash
+# Plan the work. List order is the priority.
+agentbox tasks add "Retry failed charges with backoff" -p <project-id>
+agentbox tasks add "Add copy snapshot tests" --depends-on T-11
+agentbox tasks list
+agentbox tasks list --by-box
+agentbox tasks update T-11 --status blocked
+agentbox tasks reorder T-14 T-11 T-12
+agentbox tasks done T-11
+
+# Put tasks on a box, or take them back
+agentbox tasks assign T-11 T-12 --box b169ec5
+agentbox tasks assign T-11 --box none
+```
+
+`--tasks` assigns tasks while the box is created:
+
+```bash
+agentbox claude -n checkout-copy --tasks T-14,T-15
+```
+
+Destroy the box and its tasks go back to the backlog with their progress.
+
+```bash
+# Managers: the agent sessions that create and watch boxes
+agentbox manager list
+agentbox manager status
+agentbox manager start --agent claude       # a new hub-run manager
+agentbox manager attach                     # Ctrl-] d detaches
+agentbox manager resume 3f9a --attach       # reopen an ended session
+agentbox manager message 3f9a "rebase T-12 onto main"
+agentbox manager note "holding T-12 until #405 merges"
+```
+
+A manager is either external (the Claude Code or Codex session in your own terminal) or hub-run, started by AgentBox so the CLI, the tray and every `attach` reach the same agent. AgentBox never stops an external manager. Every change a manager makes through `agentbox` shows on the workspace timeline; use `--note` or `manager note` to record why.
+
+Codex's default `workspace-write` sandbox blocks the hub. Set `[sandbox_workspace_write] network_access = true` in `~/.codex/config.toml` to use a Codex manager.
+
+## Providers
+
+Each provider command is a sugar prefix and a group for logins and tools.
+
+```bash
+# Sugar prefix: same as passing --provider
+agentbox hetzner claude
+agentbox docker:buildbox claude    # a box on buildbox's docker engine, over SSH
+
+# Log in / rotate credentials (saved to ~/.agentbox/secrets.env)
+agentbox hetzner login
+agentbox hetzner login --status
+
+# Provider tools
+agentbox hetzner firewall show <box>
+agentbox remote-docker add <alias> <ssh>
+```
+
+`docker` is the default and needs no login. `remote-docker` and `vz` have no login either. Each cloud provider has a `login` subcommand.
+
+See [Local Docker](/docs/local-docker), [Remote Docker](/docs/remote-docker), [Hetzner](/docs/hetzner), [DigitalOcean](/docs/digitalocean), [Daytona](/docs/daytona), [Vercel](/docs/vercel), and [E2B](/docs/e2b), and [Apple VZ](/docs/vz).
+
+## Maintenance
+
+```bash
+# Clean orphan state records (dry run first)
+agentbox prune --dry-run
+agentbox prune --provider hetzner
+
+# Background jobs (agentbox claude -i ...)
+agentbox queue list
+agentbox queue cancel <id>
+
+# Skills library on the hub (see Skills)
+agentbox skills
+
+# MCP server library on the hub (see MCP servers)
+agentbox mcp
+
+# Host relay process
+agentbox relay restart
+
+# Web UI: the relay + a dashboard at https://agentbox.localhost
+agentbox hub
+agentbox hub status
+
+# Menu-bar app (macOS)
+agentbox app
+
+# Update agentbox
+agentbox self-update
+agentbox self-update --channel nightly
+```
+
+`prune` removes orphan state records. `--provider <cloud>` lists untracked cloud sandboxes and offers to delete them. It never touches checkpoints. See [Skills](/docs/skills) and [MCP servers](/docs/mcp-servers) for those libraries.
+
+`self-update` updates the CLI, then the host skill, [provider plugins](/docs/build-a-provider), the relay, the menu-bar app and, after asking, your control box. Once a day an interactive command checks for a newer version. Turn that off with `agentbox config set update.check false`. See [nightly channel](/docs/nightly).
+
+`agentbox hub` opens the hub, the relay plus a web UI, at `https://agentbox.localhost`. With a [control box](/docs/deployed-hub) configured, it opens that hub instead. The hub listens on all interfaces so Docker boxes can reach it; its UI and API need its token.
+
+## Deployed hub (control box)
+
+`agentbox hub` also sets up and drives a remote hub on a VPS, your always-on control box. Cloud boxes then keep pushing and opening PRs with your laptop off. See [Deployed hub](/docs/deployed-hub).
+
+```bash
+# Set up the hub's git credential, deploy it, and point the CLI at it
+agentbox hub setup
+agentbox hub deploy hetzner           # or digitalocean
+
+# Update the control box, or tear it down
+agentbox hub update
+agentbox hub destroy                  # VPS + firewall + this machine's state
+
+# Or make this machine the control box, with no VPS
+agentbox hub expose --tunnel cloudflare
+agentbox hub unexpose
+
+# Use an existing hub from another computer
+agentbox hub login https://<your-hub-url>   # approve it on the hub's Settings → Devices page
+agentbox hub logout
+agentbox hub devices revoke <id>            # a lost laptop
+
+# The hub's box-creation queue
+agentbox hub jobs list
+```
+
+`setup` needs `gh` and reuses your own `gh` token as the hub's git credential. `destroy` tears down the VPS and its firewall, and refuses while the hub still has boxes unless you pass `--force`.
+
+`login` enrolls another computer with its own revocable token. `hub sign-in-link` prints a one-time link that signs in any member, for testing. Anyone holding the admin token can become any member, see [Sign-in links for testing](/docs/deployed-hub#sign-in-links-for-testing).
+
+<Callout type="warn" title="HEADS UP">`agentbox queue cancel` stops a running create and destroys the box it had built. It covers only the local queue; use `agentbox hub jobs` for a control box. `prune --all` removes docker containers, volumes and snapshots, so run `--dry-run` first.</Callout>
+
+See [Background & parallel](/docs/background-and-parallel), [Core concepts](/docs/core-concepts), and [Configuration](/docs/configuration).

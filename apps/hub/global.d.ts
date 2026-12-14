@@ -2,6 +2,7 @@ import type { ActivityStore, Store } from '@agentbox/relay';
 import type { HubBackend } from './lib/boxes/backend-types';
 import type { DeviceService } from './app/(devices)/lib/devices';
 import type { HistoryService } from './app/(history)/lib/history';
+import type { HistoryBoxes } from './app/(history)/lib/history-boxes';
 import type { MemoryService } from './app/(history)/lib/history-memory';
 import type { PerfService } from './app/(benchmarks)/lib/perf';
 import type { PerfTurnsService } from './app/(benchmarks)/lib/perf-turns';
@@ -29,6 +30,10 @@ declare global {
   // server on `node:sqlite`; the /api/v1/history routes reach it through here.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_HISTORY: HistoryService | undefined;
+  // Whose a box is and which organization holds it, for history frames and
+  // memory writes (`app/(history)/lib/history-boxes.ts`). Set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BOX_OWNERS: HistoryBoxes | undefined;
 
   // The activity ledger (usage dashboard Phase 1), opened by the custom server;
   // `/api/v1/activity` reads it through here, since Next bundles its own copy
@@ -74,6 +79,11 @@ declare global {
   // Agent memory versions (docs/agent-history-plan.md, Phase 4), in history.db.
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_MEMORY: MemoryService | undefined;
+  // MCP clients approved over OAuth (app/(mcp-clients)/), set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MCP_GRANTS:
+    | import('./app/(mcp-clients)/lib/grants').McpGrantService
+    | undefined;
   // The MCP server for hub-credential callers (`POST /api/mcp`), set by the
   // custom server; boxes reach the same server through the relay.
   // eslint-disable-next-line no-var
@@ -81,10 +91,30 @@ declare global {
     | {
         handle(
           message: unknown,
-          opts?: { skillBytes?: boolean; tenant?: import('@agentbox/core').TenantScope },
+          opts?: {
+            skillBytes?: boolean;
+            tenant?: import('@agentbox/core').TenantScope;
+            rpc?: import('./lib/mcp-server').McpRpc;
+            grantScopes?: readonly string[];
+          },
         ): Promise<unknown>;
       }
     | undefined;
+
+  // Called after the hub resumes a paused box (lifecycle start/resume,
+  // ensureBoxRunning), set by the host backend. Fire-and-forget.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_BOX_RESUMED: ((boxId: string) => void) | undefined;
+
+  // The proxy behind `hub`-placement MCP servers and their OAuth logins
+  // (docs/mcp-servers-plan.md, Phase 2), set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MCP_PROXY: import('./app/(mcp)/lib/live').McpLive | undefined;
+
+  // The library beside one machine's agent MCP configs (docs/mcp-servers-plan.md,
+  // Phase 1b): compare, pull, send over `pcmcp.*`. Set by the custom server.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_MCP_PC: import('./app/(mcp)/lib/mcp-pc').McpPcBackend | undefined;
 
   // Skill proposals from boxes (docs/hub-skills-plan.md, Phase 7), set by the
   // custom server: it holds the relay's prompt mailbox the approval waits in.
@@ -110,6 +140,12 @@ declare global {
   // and returns an unsubscribe; `backlog` is the current pending prompts + active
   // notices, flushed to a newly-connected stream. Structural types only, so
   // @agentbox/relay never enters Next's bundle (see __AGENTBOX_HUB_CUSTODY).
+  // The agents each box holds another login for than its account's (the relay's
+  // credential fan-out keeps the marks). Set by server.ts.
+  // eslint-disable-next-line no-var
+  var __AGENTBOX_HUB_LOGIN_MISMATCHES:
+    | ((boxId: string) => { agent: string; since: string }[])
+    | undefined;
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_PROMPTS:
     | {
@@ -225,6 +261,9 @@ declare global {
         // What THIS machine hands to a box — present-only agent configs, skills
         // and identity files. Replaces the old `imageContextKeys`, which listed
         // agentbox's own baked assets and told a user nothing about their setup.
+        // Every agent id custody accepts under `agents/` (the whole registry,
+        // plugins included), so the route rejects exactly what the store does.
+        custodyAgentIds?(): string[];
         hostCarried(): {
           agent: string;
           label: string;

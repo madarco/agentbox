@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { mergeOwnerStamp, ownerStampOf } from '@agentbox/core';
 import {
   open,
   readdir,
@@ -329,6 +330,26 @@ export async function updateManagers<T>(
   );
 }
 
+/**
+ * Give every manager record on this disk with no owner to `userId`: the
+ * one-time upgrade of a hub that gained users. Returns how many changed.
+ */
+export async function assignUnownedManagers(userId: string): Promise<number> {
+  let changed = 0;
+  for (const ws of await listWorkspaces()) {
+    changed += await updateManagers(ws.id, (managers) => {
+      let n = 0;
+      const out = managers.map((m) => {
+        if (m.ownerUserId) return m;
+        n++;
+        return { ...m, ownerUserId: userId };
+      });
+      return { managers: out, result: n };
+    });
+  }
+  return changed;
+}
+
 export async function readManagers(wsId: string): Promise<ManagerRecord[]> {
   const dir = await resolveWorkspaceDir(wsId);
   if (!dir) return [];
@@ -417,6 +438,7 @@ export function registeredManager(
     ...(input.pty ? { pty: input.pty } : {}),
     ...(input.argv ? { argv: input.argv } : {}),
     ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+    ...mergeOwnerStamp(input, previous),
     startedAt: at,
     lastSeenAt: at,
   };
@@ -769,6 +791,9 @@ export interface DetectManagerInput {
    * that session from now on (`tmux`), whatever it was before.
    */
   tmuxSession?: string;
+  /** The caller, stamped by the hub on a record it creates (or one with no owner yet). */
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 /**
@@ -804,6 +829,7 @@ export async function upsertDetectedManager(
               host: input.host,
               ...(input.machineId ? { machineId: input.machineId } : {}),
               tmuxSession: input.tmuxSession,
+              ...ownerStampOf(input),
               boxIds: [],
               boxJobIds: [],
               createdAt: at,
@@ -823,6 +849,7 @@ export async function upsertDetectedManager(
                 ? { pidStartedAt: input.pidStartedAt }
                 : {}),
               ...(input.tmuxPane ? { tmuxPane: input.tmuxPane } : {}),
+              ...ownerStampOf(input),
               boxIds: [],
               boxJobIds: [],
               createdAt: at,
@@ -834,7 +861,12 @@ export async function upsertDetectedManager(
         };
       }
       const prev = managers[idx]!;
-      const next: ManagerRecord = { ...prev, sessionId: input.sessionId, lastSeenAt: at };
+      const next: ManagerRecord = {
+        ...prev,
+        ...mergeOwnerStamp(input, prev),
+        sessionId: input.sessionId,
+        lastSeenAt: at,
+      };
       // `/clear` starts a new session in the same process: the cached title named
       // the old one.
       if (prev.sessionId !== input.sessionId) delete next.title;

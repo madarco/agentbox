@@ -11,6 +11,7 @@ export { agentModule } from './module.js';
 export { codexRuntime } from './runtime.js';
 export { CODEX_LOGIN_SPEC, extractCodexUserCode } from './login.js';
 export { codexLoginBinding } from './login-binding.js';
+export { detectCodexAuthorizeUrl, runCodexBrowserLogin } from './browser-login.js';
 export { codexAuthAvailable } from './host-creds.js';
 export { resolveCodexTeleport } from './teleport.js';
 

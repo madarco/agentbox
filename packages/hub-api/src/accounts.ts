@@ -95,6 +95,24 @@ export const accountSchema = z.object({
     .describe(
       "The PC accounts imported into this hub account: each PC machine id, its label, and the PC's own name for it.",
     ),
+  owner: z
+    .object({ id: z.string(), name: z.string() })
+    .optional()
+    .describe(
+      "Whose subscription it is, on a hub with accounts. A person lists their own; an admin lists everyone's.",
+    ),
+  name: z
+    .string()
+    .optional()
+    .describe(
+      "The name its owner asked for, when the id had to differ: a second person's `work` is `work_2`, and `--account work` from them still finds it.",
+    ),
+  personalDefault: z
+    .literal(true)
+    .optional()
+    .describe(
+      "A person's own default login (every person but the hub's first owner has one per agent). Show it as \"<owner>'s default\".",
+    ),
 });
 export type Account = z.infer<typeof accountSchema>;
 
@@ -233,7 +251,7 @@ export const accountsContract = {
       tags: ['Accounts'],
       summary: 'Add a setup token or API key account',
       description:
-        'Store a pasteable account (`api-key` / `setup-token`). A `login` is interactive and runs on the machine (`agentbox credentials add <agent>/<id> --login`), so it is refused here. With `replace: true` the token goes over an existing account of the same kind (a rotated or expiring setup token); the boxes on it stay on it. `409` when the id exists and `replace` is not set, or the existing account is of another kind; `404` for `replace` on no account. The token is never echoed back.',
+        'Store a pasteable account (`api-key` / `setup-token`). A `login` is interactive and runs on the machine (`agentbox credentials add <agent>/<id> --login`), so it is refused here. With `replace: true` the token goes over an existing account of the same kind (a rotated or expiring setup token); the boxes on it stay on it, and the hub rewrites the agent env of every running one (`applied`): each agent uses the new token from its next start (`POST /accounts/{agent}/{id}/renew` with `boxIds` restarts them now). `409` when the id exists and `replace` is not set, or the existing account is of another kind; `404` for `replace` on no account. The token is never echoed back.',
       successDescription: 'The stored account (no secret)',
     })
     .errors(
@@ -263,10 +281,27 @@ export const accountsContract = {
             .describe(
               'A new token for an existing account of the same kind (backs `credentials add --replace` and renewing a pasted kind)',
             ),
+          ownerUserId: z
+            .string()
+            .optional()
+            .describe(
+              'An admin adding the account for another member. Default: the caller. Ignored for anyone else.',
+            ),
         }),
       ),
     )
-    .output(asReturned(z.object({ account: accountSchema }))),
+    .output(
+      asReturned(
+        z.object({
+          account: accountSchema,
+          applied: accountRenewSchema
+            .optional()
+            .describe(
+              '`replace` only: one line per box on the account (its agent env rewritten, or not running).',
+            ),
+        }),
+      ),
+    ),
 
   import: hubContract
     .route({
@@ -423,7 +458,7 @@ export const accountsContract = {
       tags: ['Accounts'],
       summary: "Fan an account's login out to its boxes",
       description:
-        "Pushes the account's stored login into every box on it: docker config volumes, and each running cloud box over its transport (a stopped one is reconciled on resume). Run after signing the login in again (`agentbox credentials renew`, which signs in on the machine first). A setup token or API key is refused (400): remove it and add the new one.",
+        "Pushes the account's stored login into every box on it: docker config volumes, and each running cloud box over its transport (a stopped one is reconciled on resume). Run after signing the login in again (`agentbox credentials renew`, which signs in on the machine first). A setup token or API key is an env var instead: its stored token is written into the agent env of every running box on it (or only `boxIds`), and the agent restarts on the `boxIds` ones; a box that is not running gets it when it starts.",
       successDescription: '`{ pushed, failed, output: string[] }` (one output line per target)',
     })
     .errors(
@@ -436,7 +471,17 @@ export const accountsContract = {
         'internal',
       ),
     )
-    .input(z.object(accountPath))
+    .input(
+      z.object({
+        ...accountPath,
+        boxIds: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Push only to these boxes (each must be on the account). Default: every box on it.',
+          ),
+      }),
+    )
     .output(asReturned(accountRenewSchema)),
 
   startLogin: hubContract

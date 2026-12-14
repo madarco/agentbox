@@ -177,6 +177,8 @@ async function scenario(): Promise<Recorded[]> {
   const walk = normalizer({ roots: [root, root2], machineId, host: hostname() });
   const send = async (label: string, c: Call): Promise<Record<string, unknown>> => {
     const headers = new Headers(c.headers);
+    // What proxy.ts stamps on a hub with auth off: the operator, as an owner.
+    if (!headers.has('x-agentbox-actor')) headers.set('x-agentbox-actor', 'open');
     let body: string | undefined;
     if (c.rawBody !== undefined) body = c.rawBody;
     else if (c.body !== undefined) body = JSON.stringify(c.body);

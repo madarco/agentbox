@@ -2,11 +2,13 @@ import type { BoxesBackend } from '../../app/(boxes)/lib/backend-types';
 import type { HostSessionsBackend } from '../../app/(history)/lib/history-host';
 import type { AccountBackend, AccountLoginBackend } from '../../app/(subscriptions)/lib/types';
 import type { HubSkillsBackend } from '../../app/(skills)/lib/hub-skills';
+import type { BoxMcpBackend } from '../../app/(mcp)/lib/box-mcp-backend';
 import type { ApprovalsBackend } from '../../app/(approvals)/lib/backend-types';
 import type {
   CheckoutBackend,
   MultiRepoProjectsBackend,
   ProjectsBackend,
+  RepoProjectsBackend,
 } from '../../app/(projects)/lib/backend-types';
 import type {
   ManagerBackend,
@@ -64,6 +66,7 @@ export type {
   GitAccountsBackend,
 };
 
+import type { RemovalSlice } from '../../app/(iam)/lib/removal';
 export type * from '../../app/(boxes)/lib/backend-types';
 export type * from '../../app/(projects)/lib/backend-types';
 
@@ -82,13 +85,16 @@ export interface HubBackend
     CheckoutBackend,
     ProjectsBackend,
     MultiRepoProjectsBackend,
+    RepoProjectsBackend,
     AccountBackend,
     AccountLoginBackend,
     SystemBackend,
     HubSkillsBackend,
+    BoxMcpBackend,
     ApprovalsBackend,
-    HostSessionsBackend {}
+    HostSessionsBackend,
+    RemovalSlice {}
 
 export type AccountResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: 'invalid_request' | 'not_found' | 'conflict'; error: string };
+  | { ok: false; code: 'invalid_request' | 'not_found' | 'conflict' | 'forbidden'; error: string };

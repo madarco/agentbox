@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "fake-json": {
+      "command": "node",
+      "args": ["/workspace/server.mjs"]
+    },
+    "leaky": {
+      "command": "npx",
+      "args": ["-y", "some-mcp"],
+      "env": { "API_KEY": "sk-fake-0123456789abcdef0123" }
+    }
+  }
+}

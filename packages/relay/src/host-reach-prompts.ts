@@ -9,7 +9,7 @@
  * here to the PC that executes. The local footer keeps it too; whichever
  * answer comes first wins and the other copy is withdrawn.
  */
-import type { PendingPrompts, PromptSubscribers } from './prompts.js';
+import type { PendingPrompts, PromptMirror, PromptSubscribers } from './prompts.js';
 import type { PromptAskEvent } from './types.js';
 
 /** The PC's authenticated client for the hub's prompt routes. */
@@ -49,9 +49,27 @@ export function mirrorHostReachPrompts(deps: {
   match?: (ev: PromptAskEvent) => boolean;
   log?: (line: string) => void;
 }): () => void {
-  const log = deps.log ?? ((): void => {});
+  const mirror = hostReachPromptMirror(deps);
   return deps.prompts.mirror(deps.boxId, (ev, answer, settled) => {
     if (deps.match && !deps.match(ev)) return;
+    mirror(ev, answer, settled);
+  });
+}
+
+/**
+ * The mirror of one prompt: raise it on the hub for action `actionId`, take the
+ * first answer (hub or here), withdraw the other copy. Handed to a single
+ * prompt (`askPrompt({mirror})`) when actions of one box run side by side.
+ */
+export function hostReachPromptMirror(deps: {
+  subscribers: PromptSubscribers;
+  boxId: string;
+  actionId: string;
+  client: HostReachPromptClient;
+  log?: (line: string) => void;
+}): PromptMirror {
+  const log = deps.log ?? ((): void => {});
+  return (ev, answer, settled) => {
     let localDone = false;
     void settled.then(() => {
       localDone = true;
@@ -93,5 +111,5 @@ export function mirrorHostReachPrompts(deps: {
       // Answered here first: take it down from the hub's approvals.
       await deps.client.cancel(hubId).catch(() => {});
     })();
-  });
+  };
 }

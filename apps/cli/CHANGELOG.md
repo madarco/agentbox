@@ -11,6 +11,45 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+### Added
+
+- **Agents can launch and drive boxes over MCP.** The hub's MCP server (`agentbox mcp`, `POST /api/mcp`) gains `boxes_list`, `box_get`, `projects_list`, `box_create`, `job_get`, `box_start`/`stop`/`pause`/`resume` and `approvals_list`, each running the same `/api/v1` route with your role; agents inside boxes do not get them.
+- **Connect any MCP client to the hub over OAuth.** `claude mcp add --transport http agentbox https://<hub>/api/mcp` (or Codex, OpenClaw, claude.ai) opens the hub, you sign in and allow it with chosen scopes, and it acts as you; Settings > MCP clients lists and revokes them.
+- **A team on one hub.** On a deployed hub with users, every box, job, approval, manager and device belongs to a person. `agentbox create --owner <user-id|email>` (and `agentbox <agent> --owner`) builds a box for another member; members work on any box, but only its owner attaches. `agentbox assign <box> [--to <user-id>]` moves a box to a new owner, detaching whoever was attached, and `ls` gains an OWNER column.
+- **Each owner's own context in their boxes.** A box runs on its owner's subscriptions (custody slots per person; `credentials use --global` sets your own default), commits and opens PRs as its owner (GitHub App or the owner's git identity, set with `agentbox hub git-identity`), and uses its owner's skills and history.
+- **Tasks for someone else.** `agentbox tasks add --for <member>` puts a task on another person's list. Their manager runs it as them, and the timeline names who added it.
+- **Removing a member, end to end.** Their computers and sessions stop working at once, their subscriptions leave custody and their boxes, and those boxes stop and become unassigned. Their history keeps their name.
+- **Member pages in the web UI.** Members, owners, reassign, "Running as" and a profile group with your git identity and devices.
+- **Your own box instructions.** `agentbox instructions show|edit|set|clear|apply` stores Markdown that is appended to the system prompt of every box you own, for every agent.
+- **One-time sign-in links for testing a hub with users.** `agentbox hub sign-in-link <email>`, off unless the hub sets `hub.signInLinks` (`hub update --sign-in-links`).
+- **`agentbox hub update --rebake`** queues a bake of every provider base on the hub after an update.
+- **Apple VZ provider (preview): Linux VMs on your Mac.** `agentbox prepare --provider vz` bakes an Ubuntu base once, and `agentbox vz claude` runs each box in its own VM with its own kernel and Docker, no Docker Desktop and no cloud. `stop` saves the VM's memory and `start` restores it; checkpoints are APFS clones.
+- **macOS boxes (`vz-macos`, preview).** A macOS VM per box on a macOS 27 Mac, baked from Apple's restore image, running Claude Code, Codex, OpenCode or Pi, with the Mac's Xcode shared read-only (`box.vzMacosXcode`). At most two run at once, as macOS allows.
+- **Omarchy boxes (`vz-omarchy`, preview).** An Omarchy (Arch Linux and Hyprland) desktop VM per box, installed unattended from Omarchy's pinned ISO.
+- **A vz box's screen, here and from another device.** `agentbox screen` opens any vz box's desktop over noVNC, and the hub serves that viewer to a browser on another device through a short-lived screen ticket.
+- **`agentbox screen --native`** opens a `vz-macos` or `vz-omarchy` box's own VM window on the hub's Mac (`--hide` closes it, `--screenshot <file>` saves a PNG); the menu-bar app's Show Screen does the same.
+
+### Changed
+
+- **Usage: what the tokens would cost at API prices.** The Usage page puts the window's tokens in dollars at the vendors' list prices, even on a subscription: a total, a split by token kind, a cost per day, a table by model, and each subscription beside its plan's price (Claude Pro, Max and Ultra). It is a labelled estimate from a dated price table; an agent's own reported cost wins where it gave one, and unlisted models are counted as unpriced, never guessed. `agentbox usage` prints the total, the AI usage view's model breakdown gains a cost column, and a share carries the estimate (no plan).
+- **Box lanes grouped by project and manager session.** The usage page's "Running in parallel" Gantt and the hub overview's **Your day** lanes nest each box under its project and the manager session that made it. Group rows show when their boxes ran and how many at once, and collapse on click. Each stretch has a hover card (time, duration, tokens or pushes, the merged PR), and today shows a "now" line. The overview's By project list groups a project's boxes by manager session. A public share numbers its projects and sessions instead of naming them.
+- **Usage: the multiplier counts only time with 2+ boxes running, and the hero is a chart.** The speed-up on the Usage page, `agentbox usage`, shares and their link previews is agent-hours over wall hours while two or more boxes ran (one-box time no longer pulls it towards 1x; hours saved is unchanged). The page's top card shows the multiplier and hours saved big over a chart of boxes at once per day, stacked by agent, and the "Running in parallel" Gantt reaches every day with work (arrows and a day list, the busiest by default). Shares made before this render with the new multiplier.
+- **The hub's default GitHub token becomes a git account** on a hub with users, so pushes keep working after an update without adding one by hand.
+- **Host copies go to the box owner's computers** before the cache, and only the computer that created a box auto-approves its requests.
+- **A bake deletes only a base image this machine made**, and a recorded base that is gone is noticed and baked again instead of failing the create.
+
+### Fixed
+
+- **Open Web and the desktop of a control box's hetzner or DigitalOcean box work from your machine.** `agentbox url`, `agentbox screen`, the links in `agentbox ls` and this machine's hub answered with the control box's own `http://127.0.0.1:<port>` forward, and `screen` said VNC was disabled. They now open a forward from this machine and serve it at `https://<box>.localhost` (`https://vnc-<box>.localhost`) through Portless; the box's VNC password comes from the control box on the first click. The Box payload gains `sshForwardLinks`. The first `url` or `screen` of a fresh forward also waits briefly for Portless to load the route it just registered instead of printing the loopback URL.
+- **A checkpoint from a box no longer takes a control box's hub down.** An in-box `checkpoint --set-default` restarted the hub as a plain local one and locked every device out; nothing run on a control box stops or replaces its hub now.
+- **An out-of-memory kill takes a build, not the agent**, and a box whose agent died stops showing `working`.
+- **A cloud box's `origin/*` mirrors the host's `origin`**, not the host's local branches.
+- **Propagating settings or a login from a cloud box to docker boxes works.** The local helper container that writes a docker box's volume ran the source box's recorded image, a snapshot or remote-engine name this machine's docker cannot start; it now uses a local docker box's image or the docker base image.
+- **A replaced setup token or API key reaches running boxes**, and `credentials add` names the id the account was stored under.
+- **A computer with no cloud token can attach to and start hub boxes**, and `-d` without a terminal exits 0 after a successful create.
+- **A box's `agentbox-ctl download env`, `download config` and `download claude` on a control box land on your computer.** They ran on the control box against a project folder that no longer exists there. Like `download` (the workspace), each one now goes to the computer the box was created from, which asks you first and writes into your project (or `~/.claude`); with that computer off, the box is told so. The same kinds now work for a cloud box on a local hub too, where they used to fail as unsupported.
+- **agentbox's own git calls inside a box bypass the box's git shim.**
+
 ## [0.35.0] - 2026-12-03
 
 ### Added

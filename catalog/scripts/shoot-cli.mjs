@@ -23,13 +23,21 @@
  *   --cwd <dir>             where the command runs (default the scratch HOME)
  *   --shown-cwd <path>      the folder the prompt line shows (default ~/Projects/commerce)
  *   --wait-for <text>       wait until the screen shows this (default: 2.5s)
- *   --send <keys>           keystrokes after it shows, in the harness DSL (<Down>, <Enter>, <C-c>); repeat
+ *   --send <keys>           keystrokes, in the harness DSL (<Down>, <Enter>, <C-c>); repeat.
+ *                           --wait-for and --send run in the order given, so a wizard can be
+ *                           walked: --wait-for A --send <Enter> --wait-for B --send <Down>
  *   --settle <ms>           wait after the last key (default 800)
  *   --no-prompt             no prompt line (a full-screen TUI)
  *   --first-run             no ~/.agentbox/setup-complete.json in the scratch HOME, so any
  *                           command opens the first-run setup wizard (`agentbox install`)
  *   --scenario <name>       the demo data set (fixtures/scenarios.mjs; default full): the
  *                           scratch HOME's hub token names it, and its PC skills are written
+ *   --team                  the CLI's hub is the hub with users (`pnpm fixture-hub --team`, 3127)
+ *   --hostname <name>       what the CLI reads as this computer's name (os.hostname()), so a
+ *                           command that shows it (`hub login`) never shows the Mac's own
+ *   --replace <from>=<to>   show <to> wherever the screen and the prompt line say <from>, both
+ *                           the same length so boxes keep their borders (the fixture hub's
+ *                           127.0.0.1 address as a hub's name); repeat
  *   --title <text>          the window title (default "agentbox")
  *   --scale <n>             pixel density (default 2)
  */
@@ -53,7 +61,7 @@ if (dash === -1) {
   process.exit(1);
 }
 const cmd = argv.slice(dash + 1);
-const opts = { scenario: "full", cols: 110, rows: 28, cwd: home, shownCwd: "~/Projects/commerce", send: [], settle: 800, title: "agentbox", scale: 2, prompt: true };
+const opts = { scenario: "full", cols: 110, rows: 28, cwd: home, shownCwd: "~/Projects/commerce", steps: [], settle: 800, title: "agentbox", scale: 2, prompt: true };
 const rest = [];
 const own = argv.slice(0, dash);
 for (let i = 0; i < own.length; i++) {
@@ -63,14 +71,23 @@ for (let i = 0; i < own.length; i++) {
   else if (a === "--rows") opts.rows = Number(v());
   else if (a === "--cwd") opts.cwd = resolve(v());
   else if (a === "--shown-cwd") opts.shownCwd = v();
-  else if (a === "--wait-for") opts.waitFor = v();
-  else if (a === "--send") opts.send.push(v());
+  else if (a === "--wait-for") opts.steps.push({ wait: v() });
+  else if (a === "--send") opts.steps.push({ send: v() });
   else if (a === "--settle") opts.settle = Number(v());
   else if (a === "--title") opts.title = v();
   else if (a === "--scenario") opts.scenario = v();
   else if (a === "--scale") opts.scale = Number(v());
   else if (a === "--no-prompt") opts.prompt = false;
   else if (a === "--first-run") opts.firstRun = true;
+  else if (a === "--team") opts.team = true;
+  else if (a === "--hostname") opts.hostname = v();
+  else if (a === "--replace") {
+    const kv = v();
+    const at = kv.indexOf("=");
+    const [from, to] = [kv.slice(0, at), kv.slice(at + 1)];
+    if (at < 1 || from.length !== to.length) throw new Error(`--replace wants <from>=<to> of the same length, got "${kv}"`);
+    (opts.replace ??= []).push([from, to]);
+  }
   else if (a.startsWith("--")) throw new Error(`Unknown option ${a}`);
   else rest.push(a);
 }
@@ -82,7 +99,8 @@ const data = dataFor(opts.scenario);
 /* The scratch HOME: the CLI's local hub is the fixture hub. The fixture hub
    never checks the token; it reads the scenario from it. */
 mkdirSync(join(home, ".agentbox/hub"), { recursive: true });
-writeFileSync(join(home, ".agentbox/config.yaml"), "relay:\n  port: 3126\n");
+/* update.check off: the app nudge reads the version of the tray installed on this Mac. */
+writeFileSync(join(home, ".agentbox/config.yaml"), `relay:\n  port: ${opts.team ? 3127 : 3126}\nupdate:\n  check: false\n`);
 writeFileSync(join(home, ".agentbox/hub/token"), `fixture-scenario-${opts.scenario}\n`);
 /* This PC's own skills, as the hub's comparison of studio-mac lists them, so
    `agentbox skills` has a local side to compare. A simple scenario carries the
@@ -110,21 +128,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 const script = join(root, ".cache/shoot-cli.sh");
 writeFileSync(script, `node ${[CLI, ...cmd].map(q).join(" ")}\nsleep 600\n`);
+/* os.hostname() is the Mac's real name: a preload makes it the made-up one. */
+const preload = join(root, ".cache/shoot-cli-hostname.mjs");
+if (opts.hostname)
+  writeFileSync(preload, `import os from "node:os";\nimport { syncBuiltinESMExports } from "node:module";\nos.hostname = () => ${JSON.stringify(opts.hostname)};\nsyncBuiltinESMExports();\n`);
 const id = drive(
   "start", "--name", "shoot", "--cols", String(opts.cols), "--rows", String(opts.rows), "--cwd", opts.cwd,
   "--env", `HOME=${home}`, "--env", "AGENTBOX_NO_UPDATE_CHECK=1", "--env", "TERM=xterm-256color", "--env", "COLORTERM=truecolor",
+  ...(opts.hostname ? ["--env", `NODE_OPTIONS=--import=${preload}`] : []),
   "--", "bash", script,
 );
 let screen;
 try {
-  if (opts.waitFor) drive("wait", id, "--text", opts.waitFor, "--timeout", "30000");
-  else await sleep(2500);
-  for (const keys of opts.send) {
-    drive("send", id, keys);
-    await sleep(400);
+  if (!opts.steps[0]?.wait) await sleep(2500);
+  for (const step of opts.steps) {
+    if (step.wait) drive("wait", id, "--text", step.wait, "--timeout", "30000");
+    else {
+      drive("send", id, step.send);
+      await sleep(400);
+    }
   }
   await sleep(opts.settle);
   screen = drive("screen", id, "--ansi");
+  for (const [from, to] of opts.replace ?? []) screen = screen.split(from).join(to);
 } finally {
   spawnSync("pnpm", ["-s", "-C", repo, "drive", "stop", id]);
 }
@@ -188,7 +214,8 @@ function toHtml(line) {
 let lines = screen.split("\n");
 while (lines.length && !lines.at(-1).replace(/\x1b\[[0-9;]*m/g, "").trim()) lines.pop();
 if (opts.prompt) while (lines.length && !lines[0].replace(/\x1b\[[0-9;]*m/g, "").trim()) lines.shift();
-const shown = `agentbox ${cmd.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a)).join(" ")}`;
+let shown = `agentbox ${cmd.map((a) => (/[\s"']/.test(a) ? JSON.stringify(a) : a)).join(" ")}`;
+for (const [from, to] of opts.replace ?? []) shown = shown.split(from).join(to);
 const promptLine = `<span style="color:#61afef">${esc(opts.shownCwd)}</span> <span style="color:#c678dd">❯</span> ${esc(shown)}`;
 const body = [...(opts.prompt ? [promptLine] : []), ...lines.map(toHtml)].join("\n");
 

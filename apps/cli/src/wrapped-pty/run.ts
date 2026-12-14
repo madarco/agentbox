@@ -888,7 +888,7 @@ export async function runWrappedAttach(opts: WrappedAttachOptions): Promise<numb
       // synthetic local confirms (e.g. Ctrl+a k) the relay never issued — skip
       // the POST so we don't 404 the relay with an unknown prompt id.
       if (!body.id.startsWith('local:')) {
-        if (link && body.answer === 'y' && body.cancelled !== true) {
+        if (link && body.answer === 'y' && body.cancelled !== true && body.openIn !== 'box') {
           void claimAndOpenLink(link).catch(() => {
             /* best-effort */
           });

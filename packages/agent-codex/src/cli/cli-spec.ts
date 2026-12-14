@@ -33,7 +33,7 @@ export const codexCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
     attachDescription:
       'Attach to a Codex tmux session in a box, starting one if none is running (auto-unpause/start; never re-syncs ~/.codex — use `codex start` for that)',
     startDescription:
-      'Start a Codex tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.',
+      'Start a Codex tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.',
     loginDescription:
       'Sign in to Codex for use in sandboxes. Runs `codex login` in a throwaway container against the shared codex-config volume (default: --device-auth; pass e.g. `-- --api-key`). Usable before the first `agentbox codex`.',
     loginArgsHelp:

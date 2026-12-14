@@ -53,9 +53,10 @@ export function pcSkillsDeps(
     },
     ...(hostReach
       ? {
-          async runDevice(deviceId, label, method, params): Promise<PcReach> {
+          async runDevice(deviceId, label, method, params, signal): Promise<PcReach> {
             const outcome = await hostReach.request(pcSkillsActionId(deviceId), method, params, {
               route: { candidates: [{ deviceId, label }] },
+              ...(signal ? { signal } : {}),
             });
             if (outcome.kind === 'result') return { kind: 'result', ...outcome.result };
             const t = outcome.tried?.[0];

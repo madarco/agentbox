@@ -19,16 +19,22 @@
  * The headline, crop and kind default to the entry's `social` in
  * screens/catalog.mjs. Set MARKETING_ASSETS to also copy each file there
  * (e.g. a marketing assets folder).
+ *
+ * A picture not on disk here is pulled from the blob store first
+ * (shots.manifest.json).
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { FORMATS, frame } from "./frame.mjs";
+import { pull, readManifest } from "./shots-store.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { SCREENS } = await import(join(root, "screens/catalog.mjs"));
 const pathOf = (file) => (file.startsWith("docs:") ? join(root, "../apps/web/public/screenshots", file.slice(5)) : join(root, "shots", file));
+const manifest = readManifest();
+const available = (file) => existsSync(pathOf(file)) || Boolean(manifest[file]);
 
 const argv = process.argv.slice(2);
 const flag = (name) => {
@@ -54,7 +60,7 @@ if (!s) {
 }
 for (const f of formats) if (!FORMATS[f]) throw new Error(`unknown format ${f}: ${Object.keys(FORMATS).join(", ")}`);
 const scenarioOf = (x) => x.scenario ?? "full";
-const pick = (sc) => s.files.findIndex((x) => scenarioOf(x) === sc && existsSync(pathOf(x.file)));
+const pick = (sc) => s.files.findIndex((x) => scenarioOf(x) === sc && available(x.file));
 let fileIndex;
 if (fileFlag !== null) fileIndex = Number(fileFlag);
 else if (scenario) {
@@ -62,7 +68,8 @@ else if (scenario) {
   if (fileIndex === -1) throw new Error(`${id}: no ${scenario} picture`);
 } else fileIndex = pick("simple") === -1 ? (s.cover ?? 0) : pick("simple");
 const f = s.files[fileIndex];
-if (!f || !existsSync(pathOf(f.file))) throw new Error(`${id}: no picture ${fileIndex} (run pnpm screens check)`);
+if (!f || !available(f.file)) throw new Error(`${id}: no picture ${fileIndex} (run pnpm screens check)`);
+if (!existsSync(pathOf(f.file))) await pull(f.file);
 
 const png = readFileSync(pathOf(f.file));
 const [w, h] = [png.readUInt32BE(16), png.readUInt32BE(20)];

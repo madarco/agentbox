@@ -44,10 +44,11 @@ control box exists so boxes keep working with the PC off, so the store cannot li
   `packages/relay/src/timeline-hooks.ts` (relay RPC hooks + queue worker), `managers.ts`,
   `workspaces.ts`, `github-prs.ts`.
 - The hub web UI has no workspace pages, so no proxy backend is needed on the local hub.
-- Docker is hidden under a control box unless `hub.mode=local`
-  (`apps/cli/src/control-plane/remote-hub.ts`), so docker-box forwarding is an edge path — and since
-  2026-09-19 an unsupported one: local docker alongside a control box is not supported and `hub.mode=local`
-  warns (see [`workspaces-remote-hub-backlog.md`](./workspaces-remote-hub-backlog.md) items 15 and 3).
+- A docker (or vz) box beside a control box is built by the PC's hub, which owns it. Since 2026-12-06
+  ([`plans/local-hub-exception-plan.md`](./plans/local-hub-exception-plan.md)) that is supported: no
+  gate, no `hub.mode`, listed under `This Mac`, every box op routed to the PC's hub
+  ([`workspaces-remote-hub-backlog.md`](./workspaces-remote-hub-backlog.md) items 15 and 3 fixed).
+  Docker-box forwarding is the path these boxes take.
 - Remote-aware seams to reuse: `resolveHubTarget(url,{preferLocal})` → `onThisMachine`
   (`apps/cli/src/commands/hub.ts`), `remoteHubConfigured` (`remote-hub.ts`), hub-side
   `resolveRemoteHub()` (`apps/hub/lib/remote-hub.ts`), `storeIsLocal(rec)` guards in
@@ -101,7 +102,7 @@ argument rather than being replaced.
   back on the next locked write. Tasks/managers untouched.
 - Task reconcile (`task-store.ts`): a `boxId` the hub does not know is no longer "gone". Drop the
   assignment only on an explicit destroy (the destroy route / a `box.destroyed` event) or a failed
-  job. This is what lets a `hub.mode=local` docker box keep its tasks on the control box without any
+  job. This is what lets a docker box the PC's hub built keep its tasks on the control box without any
   host inventory report.
 - Backlog doc: `docs/workspaces-remote-hub-backlog.md` (the 0.31 remote gaps, with file refs),
   linked from `CLAUDE.md`; the two remote bullets in the 0.32 plan's "Decisions taken" point here.
@@ -193,7 +194,7 @@ As landed, seven details differ:
 - The remote store's `patchManager` is a deliberate no-op and `removeManagerRecord`/
   `upsertDetectedManager` refuse: the control box takes only `register`, `detect` and `heartbeat`
   from another host. The one thing this loses is `attachBoxToManager` on a PC hub that builds a
-  docker box under `hub.mode=local` — the manager's `boxIds` does not learn about it (the task→box
+  docker box beside the control box — the manager's `boxIds` does not learn about it (the task→box
   join, which is what the UI reads, is unaffected because it goes through the task store). Noted in
   `workspaces-remote-hub-backlog.md`.
   **Those two refusals are now SURFACED** (review pass, 2026-09-18): `removeManager` returns the
@@ -372,7 +373,7 @@ box; a second `~/.agentbox` (or a box) plays the PC. Rebuild + restart the hub w
 - Phase 1: the "Verification" checklist in `workspaces-tasks-manager-plan.md` passes unchanged on a
   plain local hub; a docker box push still lands a `git.push` row.
 - Phase 2 (the matrix is `hub-testing.md` §F): `workspace add` from the "PC" shows on the exposed hub; `tasks add`; a docker create with
-  `hub.mode=local --tasks T-1` assigns on the control box and forwards `box.created/ready`; the
+  `--tasks T-1` assigns on the control box and forwards `box.created/ready`; the
   task stays assigned after the PC hub stops. With `--tunnel cloudflare`,
   `agentbox claude --provider e2b --tasks T-2` then `gh pr create` from the box lands `pr.opened`
   on the control box.

@@ -1,0 +1,208 @@
+---
+title: AgentBox Skills
+description: AgentBox installs Claude Code skills so the agent can drive boxes for you, and the hub keeps a library of your own skills for every box
+---
+
+AgentBox ships a few Claude Code skills (also as Codex prompts and OpenCode commands) so the agent can drive AgentBox. One forks your session into a new box, one teaches the agent the `agentbox` CLI, and one configures a box from the inside.
+
+<Callout title="NOTE">
+  These are AgentBox's own skills. Your own `~/.claude` skills reach every box too (see [Keeping
+  boxes in sync](#keeping-boxes-in-sync)), and the hub keeps a library of them across your PCs (see
+  [Your skills library on the hub](#your-skills-library-on-the-hub)).
+</Callout>
+
+## Install the skills
+
+The skills come with the npm package. `agentbox install` installs them as its last step.
+
+```bash
+agentbox install                  # full wizard; installs the host skills as its last step
+agentbox install --skills-only    # just (re)install the host skills
+```
+
+They go to `~/.claude/skills/agentbox/` and `~/.claude/skills/agentbox-info/`, with copies for Codex and OpenCode. The installer only replaces files it wrote. Pass `--force` to overwrite a copy you edited.
+
+## `/agentbox` — fork a session
+
+Run `/agentbox [provider]` in Claude Code or Codex to move your current conversation, plus the active plan, into a fresh box and continue it there. The provider defaults to local Docker.
+
+```text
+/agentbox            # fork this session into a local Docker box
+/agentbox hetzner    # fork into a Hetzner cloud box
+```
+
+OpenCode sessions can't be forked yet. Run `agentbox opencode` to start a fresh session in a box instead. For every flag, see `agentbox fork --help`.
+
+## `agentbox-info` — operate AgentBox from chat
+
+`agentbox-info` is a reference skill that teaches your host agent the `agentbox` CLI. Claude loads it on its own when you ask it to start boxes, queue background runs or push commits. It includes these docs as Markdown pages, so the agent can look up details when it needs them.
+
+<Callout title="TIP">
+  You never invoke `agentbox-info` directly. Ask your host agent to "start a box" or "queue three
+  runs" and it knows the commands. See [Orchestration & queue boxes](/docs/background-and-parallel).
+</Callout>
+
+## `agentbox-setup` — configure a box from the inside
+
+`agentbox-setup` runs inside a box. When the project has no [`agentbox.yaml`](/docs/agentbox-yaml), it guides the agent through finding the project's services and tasks and writing the file. It ships in the box image, not in your `~/.claude`. See [Services & tasks](/docs/services-and-tasks).
+
+## Keeping boxes in sync
+
+Your host `~/.claude` is the source of truth. Every `agentbox create` or `agentbox claude` copies your skills, plugins, MCP servers and login into the new box.
+
+<Callout type="warn" title="HEADS UP">
+  `attach` never resyncs your host `~/.claude`. After installing a skill or signing in on the host,
+  use `agentbox claude start` (or a fresh `agentbox claude`) so the box picks it up.
+</Callout>
+
+## Your skills library on the hub
+
+The hub keeps a library of your own skills, so every PC and every box gets the same set, on a local hub or a [deployed control box](/docs/deployed-hub).
+
+The first time, AgentBox fills the library from the PC you're on: at the end of `agentbox hub setup`, or on your first create against that hub. It uploads the skills in `~/.agents/skills` and each agent's skill folder, but never AgentBox's own skills. After that, new skills reach the hub only when you upload them.
+
+```bash
+agentbox skills                          # interactive: one table, local vs hub side by side
+agentbox skills --upload unslop,daytona  # upload these local skills
+agentbox skills --upload-all             # every local skill the hub lacks or has differently
+agentbox skills --download-all           # bring this PC in line with the hub
+agentbox skills --discard old-skill --yes
+```
+
+The table compares each skill by content: `same`, `differs`, `local only`, `hub only` or `skipped, not synced`. On a terminal, bare `agentbox skills` lets you pick skills and act on them.
+
+To keep a skill out of the hub and all boxes, run `agentbox skills skip <name>`. `agentbox skills unskip <name>` syncs it again. Skipping deletes nothing.
+
+A box gets only the hub's copy of a skill. When a skill on your PC is missing or different on the hub, `agentbox create` and queued runs print one line telling you to run `agentbox skills`. Turn that off with [`skills.notice: false`](/docs/configuration#skills).
+
+<Callout type="warn" title="SECRET SCAN">
+  Before a skill leaves your PC, AgentBox scans it for credentials such as API keys, tokens, private
+  keys and `.env` files. A flagged skill isn't uploaded automatically. Review the finding, then
+  upload it from `agentbox skills` or with `--allow-findings`.
+</Callout>
+
+A skill needs a `SKILL.md` whose frontmatter `name` matches its folder, with a `description`. A skill over [`skills.maxSkillBytes`](/docs/configuration#skills) (50 MB), or with a symlink pointing outside its folder, is skipped.
+
+In the hub web UI, the **Settings → Skills** page does the same comparison and moves skills both ways. See [The Skills page](#the-skills-page).
+
+### Library skills in boxes
+
+A box pulls its skills from the hub when it starts, on every provider. Each agent finds them without setup:
+
+| Agent       | How the library reaches it                                               |
+| ----------- | ------------------------------------------------------------------------ |
+| Claude Code | linked into its managed skills folder, `/etc/claude-code/.claude/skills` |
+| Codex       | linked into `/etc/codex/skills` (Codex's admin scope)                    |
+| OpenCode    | linked into `~/.opencode/skills` (your own `skills.paths` still loads)   |
+| Pi          | launched with `--skill <folder>`                                         |
+| OpenClaw    | the folder is added to `skills.load.extraDirs` at boot (picked up live)  |
+
+Pick a box's skills when you create it:
+
+```bash
+agentbox claude --skills unslop,frontend-design   # only these
+agentbox claude --skip-skills daytona             # all but these
+agentbox create --no-skills                       # none
+```
+
+Without a flag, a box gets every library skill. A restart picks up the library's newest versions. `agentbox skills update --box <box>` syncs a running box now.
+
+#### Your skills and the team library
+
+On a [hub with accounts](/docs/deployed-hub#who-a-box-belongs-to), a skill a member adds belongs to them, and only their boxes get it. Skills nobody owns form the **team library**, which every box gets. A skill an admin adds goes straight into the team library. On a local hub every skill is a team skill.
+
+To share one of your skills, ask for it to join the team library. An admin approves with the same call:
+
+```bash
+curl -X POST -H "Authorization: Bearer $KEY" https://<hub>/api/v1/skills/unslop/team
+```
+
+#### Bindings: per workspace and per project
+
+Bindings turn a library skill on or off for every box of a workspace or a project, on any PC or provider:
+
+```bash
+agentbox skills disable daytona                       # leave it out of the library set for every box
+agentbox skills enable daytona --workspace            # ...but on in the workspace of this folder
+agentbox skills disable unslop --project              # off for this folder's repo
+agentbox skills bindings                              # list every binding
+```
+
+The most specific choice wins: the box, then create flags, then the project, then the workspace, then global. A skill that also reaches the box from your own folders still arrives that way. A running box applies binding changes when it restarts.
+
+### Sources and updates
+
+The library also takes skills from a git repo or a Claude Code plugin marketplace. The hub fetches them and runs the same checks as an upload.
+
+```bash
+agentbox skills add owner/repo                         # every skill in the repo (a picker on a terminal)
+agentbox skills add owner/repo --skill alpha,beta      # only these
+agentbox skills add --marketplace claude-plugins-official --plugin some-plugin
+agentbox skills import ~/work/my-skill --link          # upload a folder and keep it in sync
+```
+
+Each skill has an update policy:
+
+- `auto` (uploads and linked folders): a new version reaches running boxes within seconds
+- `manual` (git and marketplace skills): a new version waits as **pending** until you approve it
+
+```bash
+agentbox skills refresh                 # re-fetch every git/marketplace skill
+agentbox skills diff some-skill         # what the pending version changes, file by file
+agentbox skills update some-skill       # shows the diff, asks, then applies it and syncs boxes
+agentbox skills policy some-skill auto  # or switch a skill's policy
+```
+
+Nothing third-party changes in a box without your approval. A linked folder uploads a new version each time you save, until `agentbox skills unlink <name>`.
+
+### Skills written in a box
+
+When an agent writes a new skill in a box, `agentbox download <agent> [box]` proposes it to the library:
+
+```bash
+agentbox download claude mybox
+agentbox download claude mybox --no-propose   # skip the proposal step
+```
+
+Each proposal waits in the hub's approvals, with the files and a diff of `SKILL.md`, and defaults to no. A person always answers it, even on a box that auto-approves host actions. The hub runs the secret scan first. Unanswered proposals expire after a day.
+
+### Library skills for agents (MCP)
+
+The `agentbox` MCP server in every box (see [past sessions for agents](/docs/cli#past-sessions-for-agents-mcp)) also exposes the library:
+
+| Tool                     | What it does                                                                                 |
+| ------------------------ | -------------------------------------------------------------------------------------------- |
+| `skills_list`            | The library skills this box may use (`q` filters), each with `installed`.                    |
+| `skill_get`              | One skill's `SKILL.md` and file list; `path` reads another file of it.                       |
+| `skills_propose_install` | Ask for a skill this box was created without. One approval; then `agentbox-ctl skills sync`. |
+
+A box sees only the skills its bindings allow.
+
+### The Skills page
+
+The hub's **Skills** page lists the library next to one computer's skills:
+
+- **Machine** picks the computer to compare with: the hub's own, or any computer enrolled with `agentbox hub login`
+- **Status** shows where each skill is: on both, only on one side, differing, or skipped
+- **Pull to Hub** uploads the computer's copy. **Send to** installs the library's copy on the computer
+- **Sync** unticked skips a skill for all boxes
+- **Sync all** brings both sides in line when they differ
+- **Add from git** and **Add from marketplace** import skills, showing secret-scan findings first
+- **Review update** shows a pending version's diff, and **Approve update** makes it current
+- **Edit** and **New skill** open `SKILL.md` in an editor
+- **Skill proposals from boxes** wait at the top with Approve and Deny
+- **Discard** deletes a skill and its versions after a confirm
+
+Pulling, sending and reading skill content need the owner: signed in on a deployed hub, or the web UI opened on the hub's own machine. The hub API key alone can't read skill content.
+
+Each box's page also has a **Skills** section with the box's versions, **Sync now**, and an on, off or inherit choice per skill.
+
+### Cloud bases go stale when your skills change
+
+A cloud base (Hetzner, DigitalOcean, Daytona, Vercel, E2B) holds the skills of the machine that baked it. When your skills change, that base shows as **stale**, and `agentbox prepare --provider <id>` rebakes it. Docker and remote-docker boxes get skills at each create, so they never go stale.
+
+## Next steps
+
+- [Run an agent](/docs/run-an-agent): launch and fork agent sessions
+- [Services & tasks](/docs/services-and-tasks): the `agentbox.yaml` that `agentbox-setup` writes
+- [CLI commands](/docs/cli): `agentbox install`, `agentbox skills` and every other command

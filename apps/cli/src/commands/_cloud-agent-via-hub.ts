@@ -15,6 +15,7 @@
  *     from custody first), so the whole run lives on the VPS — laptop off from
  *     submit on. No adopt/attach here; it's fire-and-forget.
  */
+import { sayJobContinuesOnInterrupt } from '../control-plane/job-interrupt.js';
 import type { BoxRecord } from '@agentbox/sandbox-docker';
 import type { HubWireCreateOpts } from '../lib/hub-create-opts.js';
 import { readGitOriginUrl, type CarrySeedSource } from '@agentbox/sandbox-cloud';
@@ -44,6 +45,7 @@ import { ReposConfigError } from '@agentbox/ctl';
 import { BoxReposError } from '../lib/box-repos.js';
 import { registerCurrentSession } from '../lib/host-session.js';
 import { readCurrentBranch } from '@agentbox/relay';
+import { ownerFields } from '../lib/box-owner-flag.js';
 
 /**
  * Run a hub create under ONE self-updating status line.
@@ -111,6 +113,10 @@ export async function withHubJobLine<T>(
 export interface CloudAgentViaHubArgs {
   /** Bare provider name (post `parseProviderSpec`). */
   providerName: string;
+  /** `--tasks`: the hub checks them against the box owner and records their author. */
+  tasks?: { workspaceId: string; ids: string[] };
+  /** `--owner <user-id|email>`: the member the box is for (default: the caller). */
+  owner?: string;
   /**
    * remote-docker only: the engine alias. The hub is sent `docker:<alias>`, not
    * the bare name — a bare `remote-docker` there would name no engine at all.
@@ -270,17 +276,19 @@ async function streamHubCreate(
     },
   });
   try {
-    return await streamJobToCompletion(client, jobId, {
-      onLine: hubLogSink(onStatus, onLog) ?? (() => {}),
-      onStatus: (s) => onStatus?.(`remote hub: ${s}`),
-      // Surface a re-login URL rather than block-prompt under the caller's
-      // spinner (a cold create runs no agent; a background `-i` run has no one
-      // at the terminal to paste the code).
-      onLoginPrompt: async (url) => {
-        onStatus?.(`Claude re-login required — open ${url}`);
-        return null;
-      },
-    });
+    return await sayJobContinuesOnInterrupt('create', jobId, () =>
+      streamJobToCompletion(client, jobId, {
+        onLine: hubLogSink(onStatus, onLog) ?? (() => {}),
+        onStatus: (s) => onStatus?.(`remote hub: ${s}`),
+        // Surface a re-login URL rather than block-prompt under the caller's
+        // spinner (a cold create runs no agent; a background `-i` run has no one
+        // at the terminal to paste the code).
+        onLoginPrompt: async (url) => {
+          onStatus?.(`Claude re-login required — open ${url}`);
+          return null;
+        },
+      }),
+    );
   } finally {
     stop();
   }
@@ -337,15 +345,25 @@ export function hubLogSink(
   };
 }
 
+/** A box the hub built for another member (`--owner`): not this caller's to adopt or attach. */
+export interface HubBoxForOther {
+  forOther: true;
+  id: string;
+  name: string;
+  owner: string;
+}
+
 /**
  * Create the box on the control box, then adopt it locally. Returns the adopted
  * `BoxRecord` ready to attach, or `null` when the control box isn't fully
  * configured for it (no admin token / no git `origin`) so the caller can fall
- * back to a local build. Throws when the enqueued create job fails.
+ * back to a local build. Throws when the enqueued create job fails. A box built
+ * for another member (`--owner`) is theirs to attach: it comes back as
+ * `HubBoxForOther`, not adopted.
  */
 export async function createCloudBoxViaHubAndAdopt(
   args: CloudAgentViaHubArgs,
-): Promise<BoxRecord | null> {
+): Promise<BoxRecord | HubBoxForOther | null> {
   const { providerName, remoteHost, projectRoot, agent, name, persistent } = args;
   const { borrowCredentials, accounts, opts: boxOpts, onStatus, onLog } = args;
   const prep = await prepareHubCreate(args);
@@ -355,6 +373,8 @@ export async function createCloudBoxViaHubAndAdopt(
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
+    ...(args.tasks ? { tasks: args.tasks } : {}),
+    ...ownerFields(args.owner),
     ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,
@@ -368,10 +388,26 @@ export async function createCloudBoxViaHubAndAdopt(
   onStatus?.('enqueued on the remote hub');
   const res = await streamHubCreate(client, jobId, args);
   if (res.status !== 'done') {
-    throw new Error(`create job failed: ${res.detail ?? res.job?.error ?? 'unknown error'}`);
+    // The hub's own message (the worker's error): a stack of this throw site
+    // says nothing about it.
+    throw new UserFacingError(
+      `create job failed: ${res.detail ?? res.job?.error ?? 'unknown error'}`,
+    );
   }
   const boxId = res.job?.boxId;
   if (!boxId) throw new Error('the control box created the box but returned no id to adopt');
+  if (args.owner?.trim()) {
+    // Never adopted or attached here, whatever `access` says (an operator key
+    // may attach anywhere): the box runs in its owner's context. The owner the
+    // hub RECORDED is what is reported, so a hub that ignored the field shows.
+    const box = (await client.resolveBox(boxId)).find((b) => b.id === boxId);
+    return {
+      forOther: true,
+      id: boxId,
+      name: box?.name ?? boxId,
+      owner: box?.owner?.name ?? 'nobody (this hub records no box owners)',
+    };
+  }
 
   return adoptCreatedHubBox({
     client,
@@ -459,6 +495,8 @@ export async function enqueueAgentJobViaHub(
   const manager = await registerCurrentSession(client);
   const { jobId } = await client.createBox({
     ...(manager ? { managerId: manager.managerId } : {}),
+    ...(args.tasks ? { tasks: args.tasks } : {}),
+    ...ownerFields(args.owner),
     ...prep.repoBody,
     provider: providerSpecFor(providerName, remoteHost),
     agent,

@@ -20,7 +20,12 @@
  *
  * Kept pure (no fs, no network) so both callers layer their own IO around it.
  */
-import type { BoxRecord, GitWorktreeRecord, SshTargetRecord } from '@agentbox/core';
+import {
+  ownerStampOf,
+  type BoxRecord,
+  type GitWorktreeRecord,
+  type SshTargetRecord,
+} from '@agentbox/core';
 import { boxSshDirForProvider } from '@agentbox/sandbox-core';
 import { dirname, join } from 'node:path';
 import type { BoxRegistration, BoxWorktree } from './types.js';
@@ -237,6 +242,8 @@ export function registrationToBoxRecord(
     // repo's scope and a project box's checkpoint is never found again.
     ...(existing?.checkpointScope ? { checkpointScope: existing.checkpointScope } : {}),
     ...(existing?.tenant ? { tenant: existing.tenant } : {}),
+    // The hub's registration says whose box it is (a reassign changes it there).
+    ...ownerStampOf(reg.ownerUserId ? reg : existing),
     gitWorktrees,
     createdAt: reg.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
     ssh: buildSshTarget(provider, sandboxId, reg.publicHost) ?? existing?.ssh,

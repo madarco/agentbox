@@ -1,7 +1,7 @@
 // The boxes domain's slice of the host backend, and the shapes its methods take
 // and answer. Types only: Next bundles this, and `@agentbox/*` runtime code must
 // stay out of it.
-import type { AgentId, TenantFilter, TenantScope } from '@agentbox/core';
+import type { AgentId, BoxOwnerStamp, TenantFilter, TenantScope } from '@agentbox/core';
 import type { SwitchRequest, SwitchResult } from '../../(subscriptions)/lib/account-switch';
 import type { TimelineMeta } from '../../(workspaces)/lib/backend-types';
 import type { HubState } from '../../../lib/boxes/types';
@@ -77,6 +77,16 @@ export interface ServicesResult {
 // Box payload — which is why its `vncUrl` is null for daytona/vercel/e2b.
 export type VncUrlResult = { ok: true; url: string; ttl?: number } | { ok: false; error: string };
 
+// The box's native window on the hub's Mac (vz-macos, vz-omarchy).
+export type BoxDisplayResult =
+  | { ok: true; windowOpen: boolean; opened?: boolean }
+  | { ok: false; error: string };
+
+// A PNG of the box's native window.
+export type BoxScreenshotResult =
+  | { ok: true; png: Buffer; width?: number; height?: number }
+  | { ok: false; error: string };
+
 /**
  * A service agent's web URL, plus the sign-in link when its UI takes an auth
  * token from the URL fragment.
@@ -133,6 +143,8 @@ export interface CreateBoxOpts {
   persistent?: boolean;
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
   skills?: { none?: boolean; include?: string[]; exclude?: string[] };
+  /** Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`). */
+  mcp?: { none?: boolean; include?: string[]; exclude?: string[] };
   /** Other agents' host logins to seed as model auth (`--model-auth`; service agents). */
   borrowCredentials?: string[];
   /**
@@ -294,6 +306,11 @@ export interface CreateRepoInput {
 }
 
 export interface CreateBoxInput {
+  // The member the box is for (default: the caller). The procedure checks it
+  // and passes the resolved stamp to `create`; the backend never reads this.
+  ownerUserId?: string;
+  // The same member named by email (`agentbox <agent> --owner a@example.com`).
+  ownerEmail?: string;
   // Exactly one of projectId / repoUrl. projectId → local workspace → file queue;
   // repoUrl (or a projectId with no local folder) → control-plane clone queue.
   projectId?: string;
@@ -385,6 +402,9 @@ export interface JobView extends JobTimingView {
   name?: string;
   agent?: string;
   createdAt?: string;
+  // Whose box the job builds and who asked; the procedures name them.
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 // One create step's timing (docs/sandbox-benchmark-plan.md, Phase 1). `step` is
@@ -420,6 +440,9 @@ export interface JobListItem extends JobTimingView {
   name?: string;
   agent?: string;
   createdAt?: string;
+  // Whose box the job builds and who asked; the procedures name them.
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 // ── checkpoints (durable project assets) ──
@@ -580,7 +603,76 @@ export type PrepareCloneResult =
     }
   | { ok: false; error: string };
 
+// ── reassign (app/(boxes)/lib/assign.ts) ──
+
+export interface AssignBoxInput {
+  /** The member who gets the box; default the caller. */
+  userId?: string;
+}
+
+export interface AssignCaller {
+  userId: string | null;
+  tenant: TenantScope;
+}
+
+export interface AssignStepView {
+  name: string;
+  ok: boolean;
+  ms: number;
+  note?: string;
+}
+
+/** A reassign as the backend keeps it: user ids, which the procedure names. */
+export interface AssignJobView {
+  jobId: string;
+  boxId: string;
+  status: 'running' | 'done' | 'failed';
+  from?: string;
+  to: string;
+  by?: string;
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  /** A failed reassign that leaves the box refusing attach until one finishes. */
+  incomplete?: boolean;
+  steps: AssignStepView[];
+}
+
+/** A reassign that did not finish every step: the box refuses attach until one does. */
+export interface AssignIncompleteView {
+  to: string;
+  from?: string;
+  /** The step that failed (`subscriptions`, `skills (check)`, ...); absent when the hub stopped mid-run. */
+  step?: string;
+  error: string;
+}
+
+export type AssignBoxResult =
+  | { ok: true; job: AssignJobView }
+  | { ok: false; code: 'invalid_request' | 'not_found' | 'reassigning'; error: string };
+
+export type BoxInstructionsApplyResult =
+  | { ok: true; boxId: string; status: 'applied' | 'not-running'; detail?: string }
+  | { ok: false; code: 'not_found' | 'conflict'; error: string };
+
 export interface BoxesBackend {
+  /** Write the box owner's own instructions into the running box (never another person's). */
+  applyBoxInstructions(id: string): Promise<BoxInstructionsApplyResult>;
+  // Make a box another member's, as a job of steps; `assignStatus` reads its
+  // latest one, `boxReassigning` holds attach off while one runs.
+  assignBox(id: string, input: AssignBoxInput, caller: AssignCaller): Promise<AssignBoxResult>;
+  assignStatus(id: string): AssignJobView | null;
+  boxReassigning(id: string): boolean;
+  /** The box's reassign that did not finish; null for a box with none (or one running now). */
+  assignIncomplete(id: string): Promise<AssignIncompleteView | null>;
+  /** Every box's unfinished reassign, in one read (a listing). */
+  assignIncompleteAll(): Promise<Map<string, AssignIncompleteView>>;
+  /**
+   * Before an attach: a box that still holds a removed person's login is
+   * started through the hub, which deletes it first (`box-removal.ts`).
+   * `ok` with nothing to do for every other box.
+   */
+  clearLoginsBeforeAttach(id: string): Promise<ActionResult>;
   // authMode is an env-derived concern layered on by source.ts, not the host
   // backend — so the backend produces everything else. `live` (opt-in, expensive
   // — mirrors providers' `?freshness=1`) refreshes each cloud box's `state` with
@@ -627,9 +719,22 @@ export interface BoxesBackend {
   // token is an exec into the box, and it is a live credential that has no
   // business on every poll of every box.
   webUrl(id: string): Promise<BoxWebUrlResult>;
+  // Open (`show`) or close (`hide`) the box's VM window on the Mac running this
+  // hub. Only a box whose provider has `nativeScreen`; refused otherwise, and
+  // when the box is not running.
+  display(id: string, action: 'show' | 'hide'): Promise<BoxDisplayResult>;
+  // Capture the box's VM window as a PNG (opening it for the capture when it is
+  // closed). Fails while the Mac's screen is locked.
+  screenshot(id: string): Promise<BoxScreenshotResult>;
   // Enqueue a background create job for a registered project; returns the jobId.
-  // `scope`: the organization and team the box registers under.
-  create(input: CreateBoxInput, meta?: TimelineMeta, scope?: TenantScope): Promise<CreateBoxResult>;
+  // `scope`: the organization and team the box registers under. `owner`: whose
+  // box it is and who asked (`box-owner.ts` resolves it from the caller).
+  create(
+    input: CreateBoxInput,
+    meta?: TimelineMeta,
+    scope?: TenantScope,
+    owner?: BoxOwnerStamp,
+  ): Promise<CreateBoxResult>;
   // What would a create for this project + agent ask the user? Runs the real
   // gates with a collecting asker, so the questions returned here are by
   // construction the questions `create` asks.
@@ -648,6 +753,16 @@ export interface BoxesBackend {
   // Deliver a pasted OAuth code to a create job that is awaiting a Claude
   // re-login (writes it onto the manifest for the worker to consume).
   submitLoginCode(id: string, code: string, filter?: TenantFilter): Promise<ActionResult>;
+  // Stop a queued or running create job (relay `cancelQueueJob`); resolves once
+  // the worker has finished tearing down. null when there is no such job.
+  cancelJob(
+    id: string,
+    filter?: TenantFilter,
+  ): Promise<
+    | { ok: true; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; boxId?: string }
+    | { ok: false; error: string; code: 'conflict' }
+    | null
+  >;
 
   // ── box git operations ──
   // `repo` (every git op) names one repo of a box with several
@@ -714,6 +829,7 @@ export interface BoxesBackend {
   createCheckpoint(
     id: string,
     opts: { name?: string; merged?: boolean; setDefault?: boolean; replace?: boolean },
+    meta?: TimelineMeta,
   ): Promise<CheckpointCreateResult>;
 
   // ── agent state ──
@@ -755,6 +871,17 @@ export interface BoxesBackend {
   // wins every conflict either way, and the skipped host paths come back so the
   // caller can surface them.
   uploadBox(id: string, opts?: UploadBoxInput): Promise<UploadBoxResult>;
+
+  // ── a docker:hub box, driven for a computer that cannot dial its engine ──
+
+  // Run one command in a remote-docker box this hub owns (`bash -lc`, as the
+  // backend's own exec). Refused for every other provider: a computer reaches
+  // those directly.
+  execInBox(id: string, input: BoxExecInput): Promise<BoxExecResult>;
+  // Write one file into such a box from `localPath` on this machine.
+  putBoxFile(id: string, remotePath: string, localPath: string): Promise<ActionResult>;
+  // Read one file out of such a box into `localPath` on this machine.
+  getBoxFile(id: string, remotePath: string, localPath: string): Promise<ActionResult>;
   // Stage a clone: export the source box's workspace files into a fresh host
   // dir and register it as a project. Returns what `create` needs to build the
   // new box; the agent's config volume and credential are deliberately NOT
@@ -771,3 +898,15 @@ export interface BoxesBackend {
   // knows what it holds rather than discovering it halfway through.
   backupBox(id: string, input?: BackupBoxInput): Promise<BackupBoxResult>;
 }
+
+export interface BoxExecInput {
+  cmd: string;
+  user?: string;
+  cwd?: string;
+  env?: Record<string, string>;
+  timeoutMs?: number;
+}
+
+export type BoxExecResult =
+  | { ok: true; exitCode: number; stdout: string; stderr: string }
+  | { ok: false; error: string };

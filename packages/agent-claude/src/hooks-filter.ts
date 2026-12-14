@@ -382,6 +382,50 @@ export function stripHubMcpServers<T = unknown>(
   return removed.length > 0 ? { data: root as T, removed } : { data, removed };
 }
 
+/**
+ * Drop every MCP server the host's `~/.claude.json` defines, at user scope and
+ * under each `projects[*]` (docs/mcp-servers-plan.md, Phase 1): a box gets its
+ * servers from the hub library through ctl's `servers` entry, with each key
+ * only in that server's process. A copied host entry would hand every box every
+ * key in the user's config. The repo's own `.mcp.json` is not touched here.
+ */
+export function stripHostMcpServers<T = unknown>(data: T): { data: T; removed: string[] } {
+  const removed: string[] = [];
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return { data, removed };
+  const names = (servers: unknown, where: string): void => {
+    if (servers !== null && typeof servers === 'object' && !Array.isArray(servers)) {
+      for (const name of Object.keys(servers)) removed.push(`${where}${name}`);
+    }
+  };
+  const root = { ...(data as Record<string, unknown>) };
+  if ('mcpServers' in root) {
+    names(root.mcpServers, '');
+    delete root.mcpServers;
+  }
+  const projects = root.projects;
+  if (projects !== null && typeof projects === 'object' && !Array.isArray(projects)) {
+    const next: Record<string, unknown> = {};
+    for (const [key, proj] of Object.entries(projects as Record<string, unknown>)) {
+      if (
+        proj !== null &&
+        typeof proj === 'object' &&
+        !Array.isArray(proj) &&
+        'mcpServers' in proj
+      ) {
+        const p = { ...(proj as Record<string, unknown>) };
+        names(p.mcpServers, `${key}:`);
+        delete p.mcpServers;
+        next[key] = p;
+      } else {
+        next[key] = proj;
+      }
+    }
+    root.projects = next;
+  }
+  const changed = removed.length > 0 || 'mcpServers' in (data as Record<string, unknown>);
+  return changed ? { data: root as T, removed } : { data, removed };
+}
+
 /** The hub credentials on this machine that must never ride a copied MCP config. */
 export function hubSecretsOnHost(hostHome: string, env: NodeJS.ProcessEnv = process.env): string[] {
   const out: string[] = [];

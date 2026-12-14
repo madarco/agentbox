@@ -7,7 +7,7 @@ import {
   setInstallMethodNative,
   stripAccountState,
   stripAuthSettings,
-  stripHubMcpServers,
+  stripHostMcpServers,
   trustWorkspace,
 } from './hooks-filter.js';
 
@@ -30,7 +30,10 @@ export async function maybeFilterTo(
     stripAccountState?: boolean;
     /** Drop auth-bearing `env.*` keys and `apiKeyHelper` from a settings file. */
     stripAuthSettings?: boolean;
-    /** Drop MCP servers carrying these hub credentials or a hub `/api/mcp` url. */
+    /**
+     * Drop every MCP server the host file defines (any value turns it on; the
+     * list of hub credentials is kept for callers that pass it).
+     */
     stripHubMcp?: readonly string[];
   } = {},
 ): Promise<{
@@ -39,9 +42,12 @@ export async function maybeFilterTo(
   aliasedProjectKey: boolean;
   workspaceTrusted: boolean;
   accountStateStripped: boolean;
+  /** The host's MCP servers were taken out (the box gets its own from the hub library). */
+  mcpServersStripped: boolean;
   loopbackEndpoints: LoopbackEndpoint[];
 }> {
   const zero = {
+    mcpServersStripped: false,
     removedHooks: 0,
     installMethodFixed: false,
     aliasedProjectKey: false,
@@ -87,11 +93,14 @@ export async function maybeFilterTo(
     working = r.data;
     accountStateStripped = r.stripped;
   }
+  // Every host MCP server stays on the host (docs/mcp-servers-plan.md, Phase 1):
+  // the box's come from the hub library. `stripHubMcp` is kept as the opt-in so
+  // a caller that does not copy into a box (none today) can still skip it.
   let hubMcpStripped = false;
   if (opts.stripHubMcp) {
-    const r = stripHubMcpServers(working, opts.stripHubMcp);
+    const r = stripHostMcpServers(working);
+    hubMcpStripped = r.data !== working;
     working = r.data;
-    hubMcpStripped = r.removed.length > 0;
   }
   const loopbackEndpoints = opts.loopback
     ? findLoopbackEndpoints(working, {
@@ -119,6 +128,7 @@ export async function maybeFilterTo(
     aliasedProjectKey: aliased,
     workspaceTrusted: trusted,
     accountStateStripped: accountStateStripped || authSettingsStripped,
+    mcpServersStripped: hubMcpStripped,
     loopbackEndpoints,
   };
 }

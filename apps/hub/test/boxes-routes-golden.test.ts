@@ -264,6 +264,11 @@ function makeBackend(w: World): HubBackend {
       if (typeof name !== 'string' || name === 'then') return undefined;
       // The organization guard (boxes-tenant.test.ts): the caller's own boxes here.
       if (name === 'boxInOrganization') return async () => true;
+      // Sync, and asked on every attach-like route: no reassign is running here.
+      if (name === 'boxReassigning') return () => false;
+      // Asked with it, by the attach gate and every listing: none here.
+      if (name === 'assignIncomplete') return async () => null;
+      if (name === 'assignIncompleteAll') return async () => new Map();
       return async (...args: unknown[]) => {
         w.log.push({ [name]: withoutScope(args) });
         if (Object.hasOwn(w.answers, name)) return w.answers[name];

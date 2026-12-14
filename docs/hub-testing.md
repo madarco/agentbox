@@ -115,6 +115,66 @@ agentbox hub devices revoke <id>                             # both curls now 40
 The device is stored in `~/.agentbox/hub/devices.db` on the hub; pending codes are in
 memory only, so a hub restart drops them (`hub login` says to re-run).
 
+### Signing in as each person (sign-in links, for agents)
+
+Testing anything with two or more people (invitations, device approvals, profile settings,
+removal) needs a browser session per person. An agent driving `agent-browser` must not type
+passwords: mint a **one-time sign-in link** on the hub's host and open it. Off by default
+(`hub.signInLinks`); the code is `apps/hub/lib/sign-in-links.ts`, the route
+`POST /api/v1/members/sign-in-link`.
+
+```sh
+# 1. Turn it on where the hub runs (read per request, no restart needed)
+agentbox config set hub.signInLinks true --global   # exposed hub (this machine)
+agentbox hub update --sign-in-links                 # a real control box (writes its config.yaml)
+
+# 2. A second person: invite through the API as the env admin, register from the link
+H=http://127.0.0.1:8787
+curl -s -c admin.jar -H 'content-type: application/json' -H "origin: $H" \
+  -d '{"email":"test@example.com","password":"<env admin password>"}' $H/api/auth/sign-in/email
+curl -s -b admin.jar -H 'content-type: application/json' -H "origin: $H" -H 'sec-fetch-site: same-origin' \
+  -d '{"email":"bob@example.com","role":"member"}' $H/api/v1/invitations      # -> {"path":"/invite/<token>"}
+curl -s -H 'content-type: application/json' -H "origin: $H" -H 'sec-fetch-site: same-origin' \
+  -d '{"token":"<token, url-decoded>","name":"bob","password":"<any>"}' $H/api/v1/invitations/register
+
+# 3. One link per person, on the machine that ran `hub setup` / `hub expose` (it holds the admin token)
+A=$(agentbox hub sign-in-link test@example.com --redirect /settings/profile)
+B=$(agentbox hub sign-in-link bob@example.com --redirect /settings/profile)
+
+# 4. One isolated browser session per person
+agent-browser --session alice open "$A"
+agent-browser --session bob open "$B"
+agent-browser --session bob get url        # .../settings/profile
+agent-browser --session bob eval "fetch('/api/auth/get-session').then(r=>r.json()).then(j=>j.user.email)"
+```
+
+Stdout is the bare URL (the expiry note goes to stderr), so `$(...)` works. The link goes only to
+the caller: the hub's log records `sign-in link <fingerprint> minted for <email>` and, on use,
+`sign-in link used for <fingerprint> for <email>`, never the token, so the log cannot be used to
+sign in. `~/.agentbox` is 0700 and `hub.log` 0600 (tightened on every hub start).
+
+What to expect, and what to assert when you change this area:
+
+- A link works once (a second open lands on `/signin?reason=link-invalid`), for 10 minutes
+  (`--ttl`, max 60). A `Sec-Purpose: prefetch` request does not spend it.
+- A member with TOTP on lands on `/signin/two-factor`: generate the code from the secret the test
+  enrolled. A removed member gets `/signin?reason=link-refused`.
+- Minting answers `403` to the API key alone, a signed-in owner's cookie and a device token (even
+  with the admin token beside it); `404` with the setting off.
+- No link outlives a change of the setting or a restart. Every `config set` / `hub update
+  --sign-in-links` write stamps `hub.signInLinksSince`, and the hub ends every pending link when
+  the stamp changes, so off-then-on kills old links even if the hub never saw the off state. A
+  restart (including the one `hub update --rotate-keys` does) deletes them all.
+- The setting is read from the GLOBAL config file only: `config set hub.signInLinks true` without
+  `--global` is refused, and a project config or `agentbox.yaml` value is ignored with a warning.
+- Unlike better-auth's own magic-link plugin, opening a link never touches the member's password
+  or passkeys (that plugin deletes them for an `emailVerified: false` user, which every hub member
+  is). `apps/hub/test/sign-in-links.test.ts` pins all of the above.
+
+Turn it off again when you are done (`agentbox config set hub.signInLinks false --global`, or
+`hub update --no-sign-in-links`): anyone holding the admin credential can become any member while
+it is on. Open items: [`hub-sign-in-links-backlog.md`](./hub-sign-in-links-backlog.md).
+
 ---
 
 ## 2. Inside an agentbox
@@ -201,8 +261,8 @@ with the current config must **fail**, not report success.
 
 ### The control box's own engine (`docker:hub`)
 
-A control box turns local docker off on your PC (a box built on the laptop dies with the laptop),
-so setup hands you the VPS's own engine instead: the deploy registers it hub-side as the
+A docker box built on your PC stops when the PC sleeps, so setup hands you the VPS's own engine
+as the always-on docker: the deploy registers it hub-side as the
 remote-docker host `hub`, the PC registers `hub` -> the `agentbox-hub` ssh alias, and a
 `box.provider` that was still plain `docker` (or unset) moves to `docker:hub` — which is stored
 as the PAIR `box.provider: remote-docker` + `box.remoteDockerHost: hub`, so that is what you
@@ -367,7 +427,7 @@ reporting `mode: remote`; read the control box's side over `ssh agentbox-hub cat
 | F1 | `agentbox workspace add .` in the test repo, then `agentbox workspace list` | the workspace is on the VPS (`ssh agentbox-hub cat /opt/agentbox/hub-data/workspaces/*/workspace.json`), with **this machine's** folder under `hosts.<hostname>.root`; nothing new under the PC's own `~/.agentbox/workspaces` |
 | F2 | `agentbox tasks add "…"` ×2, `agentbox tasks list` | both tasks listed, from the control box (`tasks.json` on the VPS) |
 | F3 | `agentbox claude --provider e2b --tasks T-1` (hub-routed create) | the task shows the box in `agentbox tasks list`; the timeline has `box.created` **and** `box.ready`, both on one lane, with `base` = the branch you were on |
-| F4 | `agentbox config set hub.mode local` + `agentbox create -y -n p2smoke --tasks T-2` | the box is built on the PC, the task is assigned on the control box, and its `box.created`/`box.ready`/`box.destroyed` rows are forwarded there |
+| F4 | `agentbox create -y -n p2smoke --provider docker --tasks T-2` | the box is built on the PC, the task is assigned on the control box, and its `box.created`/`box.ready`/`box.destroyed` rows are forwarded there |
 | F5 | in the box: `gh pr create …` (or `agentbox-ctl git push`) | `git.push` / `pr.opened` land on the control box's timeline, not on the PC |
 | F6 | stop the control box (`agentbox hub stop`, or block it), then `agentbox create -y -n p2offline` with no `--tasks` | the create still succeeds; the queue-worker log carries one `could not reach the control box` line and no timeline row. With `--tasks` it refuses up front instead |
 | F7 | `agentbox tasks add` from **inside** a manager's own claude session | the row on the control box carries `turn` + `prompt` (the PC reads its own transcript and sends `X-AgentBox-Session-Turn`) |
@@ -380,14 +440,11 @@ reporting `mode: remote`; read the control box's side over `ssh agentbox-hub cat
 | F14 | stop the PC's relay, then in an e2b box `agentbox-ctl git push` | the `git.push` row lands on the control box with `+N −M`, measured inside the box — nothing ran on the PC. A repeated push adds a second row unless the box LEASES (`AGENTBOX_GIT_LEASE=1`, i.e. an `app`-mode hub): only that path reports a row keyed on the pushed commit. A default `gh`-mode control box does not lease — backlog item 14 |
 | F15 | `agentbox git push <box>` for a box the control box built (no checkout on the PC) | same row with `+N −M`: the host half is skipped because the hub holds no folder for that repo |
 | F16 | open the control box's timeline for a workspace whose projects are repos only | `github` reads `ok` (not `unavailable`) and an existing PR is labelled; `ssh agentbox-hub` shows no `gh` process with a cwd in a job clone |
-| F17 | `agentbox config set hub.mode local` + a docker create from a manager session | the manager's row on the control box lists the create's job id (`boxJobIds`), and the `box.created` row lands there stamped with that manager and its turn. The job id is NOT yet promoted to the box id — the control box has no record of a PC-local job (backlog item 13) |
+| F17 | a docker create from a manager session | the manager's row on the control box lists the create's job id (`boxJobIds`), and the `box.created` row lands there stamped with that manager and its turn. The job id is NOT yet promoted to the box id — the control box has no record of a PC-local job (backlog item 13) |
 
-Rows **F4** and **F17** use `hub.mode=local` purely as a **test device** — it is the only way to get a
-PC-built docker box while a control box is configured, which is what those two rows are measuring
-(task assignment and manager grouping across two machines). It is not a supported shape for users:
-with a control box configured, boxes are built by the control box and local docker on that machine is
-not supported, so a real create warns and the resulting box is invisible to `agentbox list` and to
-every `agentbox git` command (backlog items 15 and 3). Unset `hub.mode` again after the row.
+Rows **F4** and **F17** need a box built on the PC while a control box is configured: a docker (or
+vz) create does that, owned by the PC's hub and listed under `This Mac` in `agentbox ls`
+(docs/plans/local-hub-exception-plan.md).
 
 The cheap loop for all of these is `agentbox hub expose` (§1) with a second `~/.agentbox` playing
 the PC; the gate for merging is the same matrix against a real deployed hub (§3).
@@ -449,6 +506,12 @@ Run from a Mac (the PC) against a real Hetzner control box built from source at
   (`baseStatus: unknown`), or a control box re-bakes something custody already holds, confirm
   with `ps eww <hub pid> | tr ' ' '\n' | grep AGENTBOX_RUNTIME_ROOT`. A dev tree masks this by
   falling back to the monorepo sources; an npm install has no such fallback.
+- **Nothing run on a deployed control box may stop or replace its hub.** Its CLI children (a box's
+  checkpoint RPC, the worker, `docker exec`) carry `AGENTBOX_HUB_WORKER=on` without
+  `AGENTBOX_HUB_EXPOSED`; `ensureHub`/`ensureRelay` then only reuse the running hub and
+  `stopHub`/`stopRelay` refuse (`packages/sandbox-core/src/deployed-hub.ts`), and `resolveHubTarget`
+  answers loopback + the inherited `AGENTBOX_HUB_API_KEY`. If `/api/v1/health` on a control box
+  ever says `profile: localhost`, a child replaced the hub: find which call bypassed those.
 - **Use a non-LFS repo** for anything the hub clones; the `agentbox-test-repo*` repos have git-LFS
   objects that break the control box's clone.
 - **You can fake the control box for the PC-side paths.** The mirror and hub-routed bakes only

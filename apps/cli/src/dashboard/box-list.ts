@@ -21,7 +21,7 @@ import { hashProjectPath } from '@agentbox/config';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import type { BoxRuntimeState, BoxState } from '@agentbox/core';
 
-import { fetchBoxListing } from '../control-plane/hub-list.js';
+import { fetchBoxListing, listingStale } from '../control-plane/hub-list.js';
 import {
   hubBoxAgentStatus,
   hubBoxProjectKey,
@@ -59,7 +59,11 @@ export interface DashboardBox extends ListedBox {
 export async function listDashboardBoxes(): Promise<DashboardBox[]> {
   const local = await listBoxes();
   const listing = await fetchBoxListing().catch(() => null);
-  return mergeApiBoxes(local, listing?.boxes ?? null, { stale: listing?.stale });
+  // Every hub's rows (this machine's own beside a control box's). Any hub served
+  // from its cache makes absence unprovable, so nothing is tagged an orphan then.
+  return mergeApiBoxes(local, listing?.boxes ?? null, {
+    stale: listing ? listingStale(listing) : undefined,
+  });
 }
 
 /**

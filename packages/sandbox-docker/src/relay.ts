@@ -1,6 +1,11 @@
 import type { TenantScope } from '@agentbox/core';
 import { spawn } from 'node:child_process';
-import { registrationFromRecord, type BoxRecord, type LlmProxyRecord } from '@agentbox/core';
+import {
+  ownerStampOf,
+  registrationFromRecord,
+  type BoxRecord,
+  type LlmProxyRecord,
+} from '@agentbox/core';
 import { randomBytes } from 'node:crypto';
 import { existsSync, openSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, rename, rm, unlink, writeFile } from 'node:fs/promises';
@@ -19,12 +24,15 @@ import {
   type SkillSelection,
 } from '@agentbox/relay';
 import {
+  adoptDeployedHubPort,
   ensureHub,
   fetchHealthz,
+  isDeployedHubProcess,
   killPid,
   pingHealthz,
   portIsOccupied,
   processAlive,
+  refuseOnDeployedHub,
   relayPort,
   resolveCliEntry,
   shouldReclaimForVersion,
@@ -109,6 +117,17 @@ export interface EnsureRelayOptions {
  */
 export async function ensureRelay(opts: EnsureRelayOptions = {}): Promise<RelayEndpoint> {
   const log = opts.onLog ?? (() => {});
+  // On a deployed control box the relay IS the container's hub: reuse it in
+  // whatever version it runs, and never reclaim it or spawn a second one.
+  if (isDeployedHubProcess()) {
+    adoptDeployedHubPort();
+    if (!(await pingHealthz(500))) {
+      log(
+        `the control box's hub is not answering on :${String(relayPort())} — not starting another`,
+      );
+    }
+    return relayEndpoint();
+  }
   await mkdir(STATE_DIR, { recursive: true });
 
   // Migration: kill the old in-docker relay if it's around. The host process
@@ -524,6 +543,7 @@ export interface StopRelayResult {
  * it back via {@link ensureRelay} (running the freshly-installed bin).
  */
 export async function stopRelay(): Promise<StopRelayResult> {
+  refuseOnDeployedHub('stop the relay');
   const pid = await readPidFile();
   if (pid === null) {
     return { stopped: false, pid: null };
@@ -684,8 +704,14 @@ export interface RegisterBoxArgs {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection from the create flags (`BoxRecord.skills`). */
   skills?: SkillSelection;
+  /** Library MCP server selection from the create flags (`BoxRecord.mcp`). */
+  mcp?: SkillSelection;
   /** See `CreateBoxRequest.tenant` in @agentbox/core. */
   tenant?: TenantScope;
+  /** Whose box it is and who asked (`BoxRecord.ownerUserId`); the relay keeps the first. */
+  ownerUserId?: string;
+  createdByUserId?: string;
+  triggeredByUserId?: string;
   /**
    * The box repo's origin remote URL. The hosted control plane resolves
    * owner/repo from this when leasing a GitHub-App push token. Absent for
@@ -781,7 +807,9 @@ export async function registerBoxWithRelay(args: RegisterBoxArgs): Promise<Regis
     autoApproveHostActions: args.autoApproveHostActions,
     autoApproveSafeHostActions: args.autoApproveSafeHostActions,
     ...(args.skills ? { skills: args.skills } : {}),
+    ...(args.mcp ? { mcp: args.mcp } : {}),
     ...(args.tenant ? { tenant: args.tenant } : {}),
+    ...ownerStampOf(args),
     originUrl: args.originUrl,
     agent: args.agent,
     ...(args.agents && args.agents.length > 0 ? { agents: args.agents } : {}),

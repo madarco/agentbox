@@ -23,9 +23,11 @@ import {
   importSkill,
   originOf,
   readSkillMeta,
+  skillForOwner,
   SKILLS_SCOPE,
   skillNameProblem,
   SkillsError,
+  type SkillMeta,
   type SkillSource,
   type SkillsStore,
 } from './skills';
@@ -47,6 +49,8 @@ export interface SkillProposalDeps {
   maxTotalBytes?: number;
   /** Cap on unpacking the library's current version for the diff (custody's blob cap). */
   libraryMaxBytes?: number;
+  /** The owner of box `boxId`: a new skill it proposes becomes theirs once approved. */
+  ownerOf?: (boxId: string) => Promise<string | null | undefined>;
 }
 
 export interface SkillProposalInput {
@@ -187,6 +191,19 @@ function refuseTracked(meta: Awaited<ReturnType<typeof readSkillMeta>>, name: st
   }
 }
 
+/**
+ * Another person's own skill is not a box's to change, nor to learn about: a
+ * proposal of that name reads as a name taken. Team skills stay proposable.
+ */
+function refuseOthers(meta: SkillMeta | null, name: string, boxOwner: string | null): void {
+  if (meta && !skillForOwner(meta, boxOwner)) {
+    throw new SkillsError(
+      'conflict',
+      `the library already has a skill named '${name}' that this box cannot use; rename yours`,
+    );
+  }
+}
+
 export function createSkillProposals(deps: SkillProposalDeps): SkillProposals {
   const maxPending = deps.maxPending ?? SKILL_PROPOSAL_LIMITS.total;
   const maxPerBox = deps.maxPendingPerBox ?? SKILL_PROPOSAL_LIMITS.perBox;
@@ -252,6 +269,8 @@ export function createSkillProposals(deps: SkillProposalDeps): SkillProposals {
     const findings = scanSkillFiles(files);
     const prev = await readSkillMeta(deps.store, name);
     refuseTracked(prev, name);
+    const boxOwner = (await deps.ownerOf?.(input.box.id).catch(() => null)) ?? null;
+    refuseOthers(prev, name, boxOwner);
     const base = { name, version, isNew: !prev, findings };
     // A version the library holds (current or older) is not new: proposing an
     // older one would roll the library back (a stale carried copy).
@@ -338,6 +357,8 @@ export function createSkillProposals(deps: SkillProposalDeps): SkillProposals {
           return;
         }
         refuseTracked(now, name);
+        refuseOthers(now, name, boxOwner);
+        const owner = now ? null : boxOwner;
         // The approval was for this exact version, so it becomes current even
         // under a `manual` policy; the skill keeps its origin (a linked folder
         // stays linked) and its policy.
@@ -353,6 +374,7 @@ export function createSkillProposals(deps: SkillProposalDeps): SkillProposals {
             source: input.source ?? { host: `box ${input.box.name}` },
           },
           body: Readable.from([tarball]),
+          ...(owner ? { owner } : {}),
         });
         deps.log?.(
           `skills: proposal ${name} from ${input.box.name} approved (${r.version.slice(0, 12)})`,

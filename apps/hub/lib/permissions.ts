@@ -1,17 +1,30 @@
 /**
  * Roles inside an organization, and what each may do.
  *
- * - owner:  everything, including members, roles and enrolled devices.
- * - admin:  every write on boxes, projects and settings; invites and removes
- *           admins and members, never an owner.
- * - member: reads. Sees the boxes, projects, approvals, usage and history,
- *           and can open a box's web UI, but changes nothing.
+ * - owner:  everything, including members, roles and everyone's devices.
+ * - admin:  every write on projects and settings, and creates boxes; invites and
+ *           removes admins and members, never an owner.
+ * - member: works on every box of the organization (start, stop, git, services,
+ *           VNC, checkpoints, reassign, approvals), enrolls and revokes their own
+ *           PCs, and reads everything else. Attaching is the box owner's
+ *           (lib/authz.ts).
  *
  * Pure: no runtime imports, safe on the client and in `proxy.ts`.
  */
 import type { RequestActor } from './request-actor';
 
 export type MemberRole = 'owner' | 'admin' | 'member';
+
+/**
+ * Whether members create boxes (and clone and restore them). On since a box
+ * runs on its owner's own subscription and git identity: a member's box never
+ * uses the hub-wide login or GitHub token.
+ */
+export const MEMBERS_CREATE_BOXES = true;
+
+const CREATORS: readonly MemberRole[] = MEMBERS_CREATE_BOXES
+  ? ['owner', 'admin', 'member']
+  : ['owner', 'admin'];
 
 export const permissions = {
   // Organization
@@ -27,13 +40,19 @@ export const permissions = {
   manageTeams: ['owner', 'admin'],
   viewTeams: ['owner', 'admin', 'member'],
 
-  // Enrolled PCs: approving one hands out a hub credential, so owners only.
+  // Enrolled PCs. Everyone enrolls their own (approve, deny a code, see the
+  // waiting ones); the device is theirs and acts with their role. Owners manage
+  // every device: revoke, rename, clear the waiting codes, confirm an owner.
+  enrollDevices: ['owner', 'admin', 'member'],
   manageDevices: ['owner'],
   viewDevices: ['owner', 'admin', 'member'],
-  readPendingDevices: ['owner', 'admin'],
 
-  // Boxes: create, start, stop, destroy, git, services, checkpoints.
-  manageBoxes: ['owner', 'admin'],
+  // Boxes: start, stop, destroy, git, services, checkpoints, VNC, reassign.
+  manageBoxes: ['owner', 'admin', 'member'],
+  // Create, clone and restore a box (MEMBERS_CREATE_BOXES).
+  createBoxes: CREATORS,
+  // Move a box onto another of its owner's subscriptions.
+  switchBoxAccounts: ['owner', 'admin', 'member'],
   viewBoxes: ['owner', 'admin', 'member'],
   openBox: ['owner', 'admin', 'member'],
 
@@ -42,16 +61,24 @@ export const permissions = {
   viewProjects: ['owner', 'admin', 'member'],
 
   // Host-action approvals a box asks for (git push, cp, host tools).
-  answerApprovals: ['owner', 'admin'],
+  answerApprovals: ['owner', 'admin', 'member'],
   viewApprovals: ['owner', 'admin', 'member'],
 
-  // LLM subscriptions and accounts: they hold credentials.
+  // LLM subscriptions and accounts: they hold credentials. Each person adds,
+  // signs in and removes their own (the procedures refuse another person's);
+  // the hub-wide on-limit policy is an admin's.
   manageSubscriptions: ['owner', 'admin'],
+  manageOwnSubscriptions: ['owner', 'admin', 'member'],
   viewSubscriptions: ['owner', 'admin', 'member'],
 
   // Skills library.
   manageSkills: ['owner', 'admin'],
+  // A person's own skills: the library refuses another person's and the team's.
+  manageOwnSkills: ['owner', 'admin', 'member'],
   viewSkills: ['owner', 'admin', 'member'],
+  // The MCP servers library: definitions and their secrets (written, never read back).
+  manageMcp: ['owner', 'admin'],
+  viewMcp: ['owner', 'admin', 'member'],
   // Comparing, pulling and sending skills with an enrolled PC: acts on the owner's machine.
   actOnMachines: ['owner'],
 
@@ -66,7 +93,7 @@ export const permissions = {
   manageSettings: ['owner', 'admin'],
   viewSettings: ['owner', 'admin', 'member'],
   // What custody holds (agent credentials, project secrets, keys), names included.
-  readCustody: ['owner', 'admin'],
+  readCustody: ['owner', 'admin', 'member'],
 } as const satisfies Record<string, readonly MemberRole[]>;
 
 export type Permission = keyof typeof permissions;
@@ -120,8 +147,8 @@ export function getRoleDisplayName(role: MemberRole): string {
 export function getRoleDescription(role: MemberRole): string {
   return {
     owner: 'Full control, including members, roles and devices',
-    admin: 'Every write except roles, owners and devices',
-    member: 'Read-only: boxes, projects, approvals and usage',
+    admin: "Every write except roles, owners and other people's devices",
+    member: 'Works on every box, answers approvals, enrolls their own computers; reads the rest',
   }[role];
 }
 
@@ -144,6 +171,8 @@ export function canManageMember(actor: MemberRole, target: MemberRole): boolean 
 export interface Caller {
   actor: RequestActor;
   role: MemberRole;
+  /** The signed-in person (or a device's owner); null or absent for none. */
+  userId?: string | null;
 }
 
 /** What the caller proved beyond its actor (the admin token, checked by the route). */
@@ -152,15 +181,29 @@ export interface OwnerProof {
 }
 
 /**
- * Whether the caller may enroll a new device (approve, deny, clear pending). A
- * signed-in owner may; so may the API key, but only together with the admin
- * token: the key alone travels to the tray and every thin client, and an
- * enrolled device's token is an elevated credential (custody byte reads), so
- * the key must not be able to mint one. Never a device: a stolen laptop must not
- * mint itself a spare token before it is revoked. (No devices exist on a hub
- * without the password profile, so other actors never reach this.)
+ * Whether the caller may approve or deny an enrollment code. Any signed-in
+ * member may: the device becomes theirs and acts with their role. So may the
+ * API key, but only together with the admin token: the key alone travels to
+ * the tray and every thin client, and an enrolled device's token is an elevated
+ * credential (custody byte reads), so the key must not be able to mint one.
+ * Never a device: a stolen laptop must not mint itself a spare token before it
+ * is revoked. (No devices exist on a hub without the password profile, so other
+ * actors never reach this.)
  */
 export function canApproveDevices(
+  caller: Caller,
+  proof: OwnerProof = { adminToken: false },
+): boolean {
+  const { actor, role } = caller;
+  if (actor.kind === 'session') return hasPermission(role, 'enrollDevices');
+  return actor.kind === 'api-key' && proof.adminToken;
+}
+
+/**
+ * Whether the caller manages every device (revoke, rename, clear codes,
+ * confirm an owner): a signed-in owner, or the API key with the admin token.
+ */
+export function canManageAllDevices(
   caller: Caller,
   proof: OwnerProof = { adminToken: false },
 ): boolean {
@@ -170,15 +213,36 @@ export function canApproveDevices(
 }
 
 /**
- * Whether the caller may revoke or rename device `id`: whoever may approve
- * devices may touch any device; a device only itself (`agentbox hub logout`).
- * A stolen laptop must not be able to lock the owner's other computers out.
+ * Whether the caller may mint a one-time sign-in link (lib/sign-in-links.ts):
+ * only the API key together with the admin token, the credential that exists
+ * on the hub's host and the machine that set it up. Never a session (an owner
+ * in a browser must not become another member from the web UI) and never a
+ * device token (a member's laptop must not be able to sign in as anyone else).
+ */
+export function canMintSignInLinks(
+  caller: Caller,
+  proof: OwnerProof = { adminToken: false },
+): boolean {
+  return caller.actor.kind === 'api-key' && proof.adminToken;
+}
+
+/**
+ * Whether the caller may revoke or rename `device`: whoever manages every
+ * device; its owner signed in; the device itself (`agentbox hub logout`). A
+ * stolen laptop must not be able to lock its owner's other computers out, so a
+ * device never reaches its siblings.
  */
 export function canManageDevice(
   caller: Caller,
-  id: string,
+  device: { id: string; userId: string | null },
   proof: OwnerProof = { adminToken: false },
 ): boolean {
-  if (canApproveDevices(caller, proof)) return true;
-  return caller.actor.kind === 'device' && caller.actor.deviceId === id;
+  if (canManageAllDevices(caller, proof)) return true;
+  if (caller.actor.kind === 'device') return caller.actor.deviceId === device.id;
+  return (
+    caller.actor.kind === 'session' &&
+    Boolean(caller.userId) &&
+    device.userId === caller.userId &&
+    hasPermission(caller.role, 'enrollDevices')
+  );
 }

@@ -9,6 +9,7 @@
  */
 import { LLM_PROXY_FLAG_HELP } from '../../lib/llm-proxy-flag.js';
 import { collectSkillNames, SKILL_FLAG_HELP } from '../../lib/skills/selection.js';
+import { collectMcpNames, MCP_FLAG_HELP } from '../../lib/mcp/selection.js';
 import { Command } from 'commander';
 import { agentAccountKinds } from '@agentbox/core';
 import { ATTACH_IN_HELP, INLINE_HELP, NO_ATTACH_HELP } from '../../commands/_attach-in.js';
@@ -16,6 +17,7 @@ import type { AgentCliSpec } from '@agentbox/cli-kit';
 import { modelAuthHelp } from '../../lib/model-auth-gate.js';
 import { LOCATION_OPTION, SIZE_OPTION } from '../../lib/cloud-sizing.js';
 import { REPO_FLAG_HELP } from '../../lib/box-repos-cli.js';
+import { OWNER_FLAG, OWNER_HELP } from '../../lib/box-owner-flag.js';
 
 /** Flags shared by the create action and both subcommands. */
 export interface AgentCreateOptions {
@@ -46,6 +48,9 @@ export interface AgentCreateOptions {
   /** `--skills <names>` (or false for `--no-skills`) and `--skip-skills <names>`. */
   skills?: string[] | false;
   skipSkills?: string[];
+  /** `--mcp <names>` (or false for `--no-mcp`) and `--skip-mcp <names>`. */
+  mcp?: string[] | false;
+  skipMcp?: string[];
   /** `--account <name>` (or `<agent>=<name>` for a borrowed lender): the named
    *  LLM account the box runs on. Only for an agent whose row declares
    *  `accountKinds`. */
@@ -67,6 +72,8 @@ export interface AgentCreateOptions {
   sessionName?: string;
   /** `--tasks T-1,T-2`: workspace tasks to assign to the box being created. */
   tasks?: string;
+  /** `--owner <user-id|email>`: create the box for another member of a hub with users. */
+  owner?: string;
   memory?: string;
   cpus?: string;
   pidsLimit?: string;
@@ -144,6 +151,7 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
       '--tasks <ids>',
       'comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)',
     )
+    .option(OWNER_FLAG, OWNER_HELP)
     .option(
       '--host-snapshot',
       'APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)',
@@ -196,6 +204,9 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
     .option('--skills <names>', SKILL_FLAG_HELP.skills, collectSkillNames)
     .option('--no-skills', SKILL_FLAG_HELP.noSkills)
     .option('--skip-skills <names>', SKILL_FLAG_HELP.skipSkills, collectSkillNames)
+    .option('--mcp <names>', MCP_FLAG_HELP.mcp, collectMcpNames)
+    .option('--no-mcp', MCP_FLAG_HELP.noMcp)
+    .option('--skip-mcp <names>', MCP_FLAG_HELP.skipMcp, collectMcpNames)
     .option(
       '--no-resync',
       "do not sync the box with the host on start (default: merge the host's current branch + overlay its uncommitted/untracked changes, keeping the box's version on conflict)",
@@ -326,6 +337,12 @@ export function buildLoginSubcommand(a: AgentCliSpec): Command {
   // (claude's headless print-URL / `--code` pair) declares those flags first,
   // which is the order `--help` has always printed them in.
   a.runtime.loginCommand?.options?.(cmd);
+  if (a.runtime.browserLogin === true) {
+    cmd.option(
+      '--browser',
+      `sign in with ${a.shortName}'s own browser login on this computer (its localhost callback is forwarded into the login container) instead of a device code`,
+    );
+  }
   cmd.option('--interactive', a.text.loginInteractiveHelp);
   return cmd;
 }

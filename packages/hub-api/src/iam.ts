@@ -58,6 +58,50 @@ export const memberSchema = z.object({
 });
 export type Member = z.infer<typeof memberSchema>;
 
+// --- removal ---
+
+export const removalItemSchema = z.object({
+  id: z.string().describe('Stable within the step: a box id, an account `agent/id`, a device id'),
+  label: z.string(),
+  status: z.enum(['pending', 'done', 'retry', 'skipped']),
+  note: z.string().optional(),
+});
+export type RemovalItem = z.infer<typeof removalItemSchema>;
+
+export const removalStepSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+  status: z
+    .enum(['pending', 'done', 'retry', 'skipped', 'notice'])
+    .describe('`notice`: listed for the remover, nothing is changed'),
+  note: z.string().optional(),
+  items: z.array(removalItemSchema),
+});
+export type RemovalStep = z.infer<typeof removalStepSchema>;
+
+export const removalSchema = z
+  .object({
+    memberId: z.string(),
+    userId: z.string(),
+    name: z.string(),
+    email: z.string(),
+    self: z.boolean().describe('The person is leaving'),
+    by: z.string().optional().describe('Who removed them (a user id)'),
+    status: z
+      .enum(['preview', 'running', 'retry', 'awaiting-rotation', 'done'])
+      .describe(
+        '`preview`: nothing ran yet. `retry`: something could not be reached; the hub retries it. `awaiting-rotation`: everything else is done; rotate the hub keys and confirm.',
+      ),
+    startedAt: isoDate.optional(),
+    updatedAt: isoDate.optional(),
+    finishedAt: isoDate.optional(),
+    steps: z.array(removalStepSchema),
+    rotateCommand: z.string().optional().describe('The command that rotates the shared hub keys'),
+    notes: z.array(z.string()),
+  })
+  .describe("A person's removal from the hub: what it does, or what it did.");
+export type Removal = z.infer<typeof removalSchema>;
+
 // --- teams ---
 
 export const teamSchema = z.object({
@@ -238,6 +282,10 @@ export const iamContract = {
       z.object({
         members: z.array(memberSchema),
         assignableRoles: z.array(memberRoleSchema),
+        removals: z
+          .array(removalSchema)
+          .optional()
+          .describe('Removals that have not finished (to a caller who may remove members)'),
       }),
     ),
 
@@ -267,12 +315,60 @@ export const iamContract = {
       tags: tag('Members'),
       summary: 'Remove a member',
       description:
-        'Owners remove anyone, admins remove admins and members. The last owner cannot be removed. Their sessions end at once.',
+        'Owners remove anyone, admins remove admins and members. The last owner cannot be removed. Their devices, sessions and invitations end at once; the rest runs as a removal job (`removal`, then GET /members/{id}/removal): their subscriptions and the logins in boxes are deleted, the GitHub link removed, their boxes and managers stopped and left unassigned, never destroyed. It ends waiting for the hub keys to be rotated.',
       successDescription: 'Removed',
     })
     .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'conflict'))
     .input(z.object({ id: z.string().min(1, 'id must be a membership id') }))
-    .output(okSchema),
+    .output(okSchema.extend({ removal: removalSchema.optional() })),
+
+  memberRemoval: hubContract
+    .route({
+      method: 'GET',
+      path: '/members/{id}/removal',
+      tags: tag('Members'),
+      summary: 'What removing a member does, or did',
+      description:
+        'Before a removal: the preview, every step with what it will touch (devices, sessions, invitations, subscriptions, the logins in boxes, the GitHub link, boxes and managers to stop and leave unassigned, open tasks, pending approvals). After: the removal job, also once the membership is gone.',
+      successDescription: 'The removal',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found'))
+    .input(z.object({ id: z.string().min(1, 'id must be a membership id') }))
+    .output(z.object({ removal: removalSchema })),
+
+  retryMemberRemoval: hubContract
+    .route({
+      method: 'POST',
+      path: '/members/{id}/removal',
+      successStatus: 202,
+      tags: tag('Members'),
+      summary: 'Retry a removal',
+      description:
+        'Runs every step that has not finished again. `wake`: start a stopped cloud box to clear the login on its disk (otherwise it is cleared when the box next starts).',
+      successDescription: 'The removal',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found', 'conflict'))
+    .input(
+      z.object({
+        id: z.string().min(1, 'id must be a membership id'),
+        wake: z.boolean().optional(),
+      }),
+    )
+    .output(z.object({ removal: removalSchema })),
+
+  confirmMemberRemovalRotation: hubContract
+    .route({
+      method: 'POST',
+      path: '/members/{id}/removal/rotated',
+      tags: tag('Members'),
+      summary: 'Confirm the hub keys were rotated',
+      description:
+        'Ends a removal waiting for the key rotation. Refused (`409`) while this hub still runs with the keys it had when the removal started.',
+      successDescription: 'The removal',
+    })
+    .errors(apiErrors('unauthorized', 'forbidden', 'not_found', 'conflict'))
+    .input(z.object({ id: z.string().min(1, 'id must be a membership id') }))
+    .output(z.object({ removal: removalSchema })),
 
   leaveOrganization: hubContract
     .route({
@@ -280,11 +376,56 @@ export const iamContract = {
       path: '/members/leave',
       tags: tag('Members'),
       summary: 'Leave the organization',
-      description: 'The last owner cannot leave. Ends every session of the caller.',
+      description:
+        'The last owner cannot leave. Ends every session of the caller, then runs the same removal as DELETE /members/{id}: their subscriptions are deleted and their boxes stopped and left unassigned. An owner confirms the key rotation.',
       successDescription: 'Left',
     })
     .errors(apiErrors('unauthorized', 'not_found', 'conflict'))
-    .output(okSchema),
+    .output(okSchema.extend({ removal: removalSchema.optional() })),
+
+  signInLink: hubContract
+    .route({
+      method: 'POST',
+      path: '/members/sign-in-link',
+      tags: tag('Members'),
+      summary: 'Mint a one-time sign-in link for a member (testing aid)',
+      description:
+        "Off unless the hub's machine sets `hub.signInLinks: true` (404 otherwise, and on a hub without users). Only the hub's admin credential mints: the API key together with `X-Agentbox-Admin-Token`. A signed-in session and a device token are refused (403). The link signs an existing, active member in once, within `ttlMinutes` (default 10, at most 60); a member with two-step sign-in on still gets the second step. A change of the setting or a hub restart ends every unused link, and the hub logs only a fingerprint of the link. Anyone holding the admin credential can become any member: keep it off on a hub real people use.",
+      successDescription: 'The link',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'not_found'))
+    .input(
+      z.object(
+        {
+          user: z
+            .string({ error: 'user must be an email or a user id' })
+            .trim()
+            .min(1, 'user must be an email or a user id'),
+          ttlMinutes: z
+            .number({ error: 'ttlMinutes must be a number' })
+            .optional()
+            .describe('Default 10, at most 60'),
+          redirect: z
+            .string({ error: 'redirect must be a path' })
+            .optional()
+            .describe('A same-origin path to land on after sign-in (default `/`)'),
+        },
+        { error: 'body must be {user, ttlMinutes?, redirect?}' },
+      ),
+    )
+    .output(
+      z.object({
+        path: z.string().describe('`/api/auth/sign-in-link?token=…`, relative to the hub address'),
+        url: z
+          .string()
+          .optional()
+          .describe(
+            'The full link, when the hub knows its own address (`BETTER_AUTH_URL`, else its public URL)',
+          ),
+        expiresAt: isoDate,
+        user: z.object({ id: z.string(), email: z.string(), name: z.string() }),
+      }),
+    ),
 
   // ---------------------------------------------------------------- teams
   teams: hubContract

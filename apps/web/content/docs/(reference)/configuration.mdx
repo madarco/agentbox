@@ -1,0 +1,338 @@
+---
+title: Configuration keys
+description: User config keys and how the layers resolve
+---
+
+Every key has a built-in default, and most have a one-off CLI flag too. Use config to make a preference stick, for one project or for every project on this machine.
+
+<Callout title="TIP">
+  Don't memorize keys. `agentbox config list` prints every key with its current value and where it
+  came from, and `agentbox config list --include-advanced` adds the advanced ones.
+</Callout>
+
+## Config layers
+
+The highest layer that sets a key wins:
+
+```text
+CLI flag > workspace defaults: > per-project > global > built-in default
+```
+
+| Layer       | Where it lives                            | Scope                            |
+| ----------- | ----------------------------------------- | -------------------------------- |
+| CLI flag    | the command you type                      | this run only                    |
+| workspace   | the `defaults:` block in `agentbox.yaml`  | committed, shared with your team |
+| per-project | `~/.agentbox/projects/<hash>/config.yaml` | this machine, not committed      |
+| global      | `~/.agentbox/config.yaml`                 | every project on this machine    |
+
+Keys that decide where your credentials, files or code go are read from the global config only, such as `relay.controlPlaneUrl`, `relay.port`, `llm.proxyUrl`, `update.registry`, `share.endpoint` and `bench.share`. A repo's `agentbox.yaml` that sets one is ignored with a warning.
+
+{/* DIAGRAM /diagrams/configuration.png — nano-banana-pro, home-diagram style ref. Recipe + prompt in apps/web/images.md → Phase D. */}
+
+<Figure
+  src="/diagrams/configuration.png"
+  caption="Config resolution order: the highest layer that sets a key wins; unset keys fall through to the built-in default."
+/>
+
+## The config command
+
+`config set`, `unset` and `edit` write the project file by default. Pass `--global` for every project. To change the committed `defaults:` block, edit `agentbox.yaml`.
+
+```bash
+agentbox config get box.provider
+agentbox config set box.withPlaywright true
+agentbox config set box.provider hetzner --global
+agentbox config unset box.image --project
+agentbox config edit --global
+```
+
+`config get --all` shows the value at every layer, which tells you why a key resolved the way it did:
+
+```console
+$ agentbox config get box.provider --all
+box.provider:
+  effective: hetzner   (global ~/.agentbox/config.yaml)
+  project:   <unset>   ~/.agentbox/projects/3f2a…/config.yaml
+  global:    hetzner   ~/.agentbox/config.yaml
+  default:   docker
+```
+
+An unknown key is an error, so `config get` also checks your spelling.
+
+<Callout type="warn" title="HEADS UP">
+  `box.snapshot` was renamed to `box.hostSnapshot`. The old name errors with a migration hint.
+</Callout>
+
+## box.\* — the box keys
+
+Many box keys have per-provider overrides named `<key><Provider>`, such as `box.sizeHetzner`. The provider-specific key wins for that provider.
+
+### Provider
+
+`box.provider` (default `docker`) is the backend new boxes go to when you don't pass `--provider`. `agentbox install` offers to set it.
+
+```bash
+agentbox config set box.provider hetzner --global   # every project
+agentbox config set box.provider docker:buildbox    # a Remote Docker host
+```
+
+`docker:<alias>` names a registered [Remote Docker](/docs/remote-docker) host. See [local Docker](/docs/local-docker), [Hetzner](/docs/hetzner), [Daytona](/docs/daytona), [Vercel](/docs/vercel) and [core concepts](/docs/core-concepts).
+
+### Resource limits (Docker)
+
+| Key          | Default         | Meaning                                    |
+| ------------ | --------------- | ------------------------------------------ |
+| `box.memory` | `0` (unlimited) | memory ceiling in MiB, or `--memory` at create |
+| `box.cpus`   | `0` (unlimited) | whole-core cap, or `--cpus` for `1.5`      |
+
+### VM size (cloud)
+
+| Key                   | Default  | Meaning                                                                             |
+| --------------------- | -------- | ----------------------------------------------------------------------------------- |
+| `box.size`            | empty    | cloud size, read by each provider: `cx33` on Hetzner, `4-8-20` on Daytona, `4x8` on vz |
+| `box.hetznerLocation` | `nbg1`   | Hetzner datacenter, or `--location` per box                                         |
+| `box.inbound`         | `locked` | SSH access to a VPS box: `locked` (your IP only), `open`, or a CIDR list. See [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline) |
+| `box.swap`            | `auto`   | swap for VPS boxes: `auto`, `off` or a size like `4G`                               |
+
+Daytona and E2B fix the size when the base is baked. Change it with `agentbox prepare --provider <name> --size <spec> --force`. Run `agentbox config list --include-advanced` for the per-provider region and timeout keys.
+
+### Box image
+
+`box.image<Provider>` keys hold the image or snapshot each provider boots from. `agentbox prepare` writes them, so you rarely set them by hand.
+
+<Callout type="warn" title="HEADS UP">
+Setting the generic `box.image` to a provider-native snapshot id breaks creates on other providers. Prefer the per-provider `box.image<Provider>` keys (which is what `prepare` writes). If a stale `box.image` blocks creates, clear it with `agentbox config unset box.image --project`.
+</Callout>
+
+### Default checkpoint per project
+
+`box.defaultCheckpoint` is the checkpoint new boxes start from when you don't pass `--snapshot`. Set it with `agentbox checkpoint set-default`, or per provider with `--provider <name>`. See [checkpoints and pausing](/docs/checkpoints-and-pausing).
+
+### Create-time toggles
+
+| Key                              | Default | Meaning                                                                                                     |
+| -------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------- |
+| `box.withEnv`                    | `false` | copy host env files (`.env*`, `secrets.toml`) into `/workspace`, ignoring `.gitignore`                       |
+| `box.withPlaywright`             | `false` | install `@playwright/cli` in the box                                                                        |
+| `box.vnc`                        | `true`  | run the box's VNC desktop                                                                                   |
+| `box.persistent`                 | `false` | keep the box always on: never auto-paused, skipped by `prune`. See [persistent boxes](/docs/checkpoints-and-pausing#persistent-boxes) |
+| `box.autoApproveSafeHostActions` | `true`  | run safe host actions (opening a PR, checkpoints, granted [host tools](/docs/host-tools)) without a prompt  |
+| `box.autoApproveHostActions`     | `false` | approve every host action, destructive ones included. Only for trusted, unattended boxes                    |
+| `box.resyncOnStart`              | `true`  | merge the host's current branch into the box when a session starts                                          |
+| `box.credentialSync`             | `true`  | share refreshed agent logins from boxes with the host and other boxes                                       |
+
+An ordinary `git push` runs without a prompt whatever these keys say. Only a destructive push asks. See [teleport a project](/docs/teleport-a-project), [environment](/docs/environment), [browser and screen](/docs/browser-and-screen), [sync and git](/docs/sync-and-git), and [Docker in Docker](/docs/docker-in-docker).
+
+### Config-volume isolation
+
+`box.isolateClaudeConfig` (and the Codex, OpenCode and Pi keys) gives the box its own agent config volume instead of the shared one. Default `false`.
+
+### Vercel only
+
+| Key                       | Default             | Meaning                                                      |
+| ------------------------- | ------------------- | ------------------------------------------------------------ |
+| `box.vercelTimeoutMs`     | `2700000` (45 min)  | session length before the box snapshots                      |
+| `box.vercelNetworkPolicy` | empty (`allow-all`) | egress: `allow-all`, `deny-all`, or a domain allowlist       |
+
+See [Vercel](/docs/vercel).
+
+## checkpoint.\*
+
+`checkpoint.maxLayers` (default `3`) is how many checkpoint layers stack before a new checkpoint is flattened. See [checkpoints and pausing](/docs/checkpoints-and-pausing).
+
+## Agent sessions — claude / codex / opencode / pi
+
+| Key                                 | Default  | Meaning                                                   |
+| ----------------------------------- | -------- | --------------------------------------------------------- |
+| `claude.sessionName`                | `claude` | tmux session name, one key per agent                      |
+| `claude.dangerouslySkipPermissions` | `true`   | launch claude with `--dangerously-skip-permissions`       |
+| `codex.dangerouslySkipPermissions`  | `true`   | launch codex with `--dangerously-bypass-approvals-and-sandbox` |
+
+### Agent settings
+
+An agent can declare its own settings, which become keys in its block:
+
+| Key                    | Default   | Meaning                                                                       |
+| ---------------------- | --------- | ----------------------------------------------------------------------------- |
+| `claude.install`       | `native`  | install Claude Code with Anthropic's installer, or `npm`                      |
+| `claude.tui`           | `default` | Claude's renderer in a box: `default`, `fullscreen` or `auto`                 |
+| `claude.account`       | `default` | the [named account](/docs/run-an-agent#choosing-the-account-a-box-runs-on) new boxes run on; `codex.account` too |
+| `pi.version`           | `latest`  | which Pi release to install                                                   |
+| `openclaw.modelAuth`   | `none`    | seed the box with your Codex login (`codex`). See [OpenClaw](/docs/openclaw#model-provider) |
+
+An agent added with [`agentbox agent add`](/docs/run-an-agent) gets its keys the same way. Run `agentbox config list` to see them.
+
+<Callout type="warn" title="Renamed">
+  These were `box.claudeInstall` and `box.claudeTui`. The old spellings are refused with a message
+  naming the new one; move them into a `claude:` block in your config.
+</Callout>
+
+<Callout title="WHY">
+  The permission-skip defaults are on because each box is a sandbox the agent can't escape. Turn
+  them off per box with `--no-dangerously-skip-permissions` if you want approval prompts. See [core
+  concepts](/docs/core-concepts) and [run an agent](/docs/run-an-agent).
+</Callout>
+
+## Your own box instructions
+
+Add your own rules for every agent, in every box you own, on every provider:
+
+```console
+$ agentbox instructions edit          # opens $EDITOR
+$ agentbox instructions show
+$ agentbox instructions clear
+```
+
+The hub has the same field under **Settings > General > Boxes**. It takes plain text or Markdown, up to 16 KiB. Each agent reads it with its own instructions. For Claude Code, AgentBox appends it to the box's `/etc/claude-code/CLAUDE.md`.
+
+New boxes get your text at create time, with no rebuild. A box that already runs gets an edit only with `agentbox instructions apply <box>`. On a hub with several people, each box gets only its owner's text.
+
+## attach
+
+| Key                  | Default | Meaning                                                                       |
+| -------------------- | ------- | ----------------------------------------------------------------------------- |
+| `attach.openIn`      | `split` | where `agentbox claude` opens the session: `split`, `window`, `tab` or `same` |
+| `attach.cmuxStatus`  | `true`  | show the agent's activity on its cmux workspace                               |
+| `attach.herdrStatus` | `true`  | report the agent's activity to its Herdr pane                                 |
+
+`attach.openIn` works under tmux, cmux, Herdr and iTerm2. Elsewhere every value acts like `same`. Under Herdr the default is a new tab. See [access your box](/docs/access-your-box) and [Herdr integration](/docs/integrations-herdr).
+
+## manager
+
+How a hub-run [manager](/docs/cli) session runs and what ends it.
+
+| Key                 | Default  | Meaning                                                                 |
+| ------------------- | -------- | ----------------------------------------------------------------------- |
+| `manager.lifetime`  | `leased` | `leased` stops a session once the client that held it goes away; `persistent` keeps it until you stop it |
+| `manager.detachKey` | `C-]`    | the chord that leaves `manager attach` without stopping the session     |
+
+Run `agentbox config list --include-advanced` for the rest of the `manager.*` keys.
+
+## code / shell
+
+| Key          | Default  | Meaning                                                  |
+| ------------ | -------- | -------------------------------------------------------- |
+| `code.ide`   | `auto`   | which IDE `agentbox code` opens: `vscode`, `cursor` or `auto` |
+| `shell.user` | `vscode` | default user for `agentbox shell`                        |
+| `shell.tmux` | `true`   | run the shell in a tmux session (Ctrl+a d to detach)     |
+
+See [access your box](/docs/access-your-box).
+
+## ssh
+
+`ssh.autoConfig` (default `true`) keeps one `Host <box-name>` entry per SSH-capable cloud box in `~/.agentbox/ssh/config`, included from your `~/.ssh/config`. Then `ssh <box-name>` and VS Code Remote-SSH work. A deployed [control box](/docs/deployed-hub) gets a `Host agentbox-hub` entry too. Set it to `false` if you manage `~/.ssh/config` yourself.
+
+## browser
+
+`browser.default` (default `agent-browser`) picks the browser stack in the box: `agent-browser`, `playwright` or `both`. See [browser and screen](/docs/browser-and-screen).
+
+## tools
+
+Policy for the [host-tool proxy](/docs/host-tools). The list of granted tools isn't config: `agentbox tools add` writes it.
+
+| Key                     | Default | Meaning                                                    |
+| ----------------------- | ------- | ---------------------------------------------------------- |
+| `tools.gh.enabled`      | `true`  | keep the built-in `gh` grant                               |
+| `tools.request.enabled` | `true`  | let a box ask for a new host CLI, with an approval prompt  |
+
+```bash
+agentbox config set tools.gh.enabled false
+```
+
+## skills
+
+`skills.maxSkillBytes` (default 50 MB) is the largest skill `agentbox skills` uploads to the hub's [skills library](/docs/skills#your-skills-library-on-the-hub). `skills.notice` (default `true`) prints a line after `create` when your skills aren't in sync with the hub.
+
+## share
+
+`share.endpoint` (default `https://agent-box.sh/api/share`) is where the hub posts a [usage share](/docs/hub#sharing-your-usage-on-agent-boxsh). Global config only.
+
+## queue & autopause
+
+`queue.*` schedules background `-i` jobs, and `autopause.*` pauses idle boxes.
+
+| Key                         | Default | Meaning                                                                 |
+| --------------------------- | ------- | ----------------------------------------------------------------------- |
+| `queue.maxConcurrent`       | `5`     | running boxes before `-i` jobs wait; `--max-running <n>` per run        |
+| `queue.openIn`              | `none`  | open a terminal on a background job's box when it's ready: `split`, `window` or `tab` |
+| `autopause.maxRunningBoxes` | `5`     | running boxes before idle ones get paused                               |
+| `autopause.idleMinutes`     | `5`     | minutes a box must be idle before it can be paused                      |
+
+```bash
+agentbox config set queue.maxConcurrent 3 --global
+agentbox config set queue.openIn split --global
+```
+
+Autopause never pauses a box whose agent is working or waiting on you, or a persistent box. `agentbox shell` and `agentbox unpause` resume a paused box.
+
+<Callout type="warn" title="cmux: allow socket control">
+  Under cmux, `queue.openIn` needs `socketControlMode` set to `automation` (or `password`) in
+  `~/.config/cmux/cmux.json`, then `cmux reload-config`. tmux and iTerm2 need no change.
+</Callout>
+
+See [background and parallel](/docs/background-and-parallel) and [checkpoints and pausing](/docs/checkpoints-and-pausing).
+
+## cloud / engine / portless / relay / vnc / maintenance
+
+The rest are infrastructure keys, mostly advanced.
+
+| Key                     | Default  | Meaning                                                                          |
+| ----------------------- | -------- | -------------------------------------------------------------------------------- |
+| `cloud.viaHub`          | `true`   | with a control box configured, build cloud boxes on it; `--local` overrides it. See [deployed hub](/docs/deployed-hub) |
+| `portless.enabled`      | prompt   | give each box web app an `https://<box-name>.localhost` URL                      |
+| `relay.port`            | `8787`   | port of the relay and hub. Global config only                                    |
+| `relay.controlPlaneUrl` | empty    | your control box's URL, set with `agentbox hub set-url`. Global config only      |
+| `git.pushMode`          | `auto`   | how a cloud box pushes: `relay` (your host pushes), `lease`, or `direct`         |
+| `accounts.onLimit`      | `ask`    | when a box's account hits its limit, `ask` or `switch` to another account. See [switching accounts](/docs/run-an-agent#switching-a-box-to-another-account) |
+| `llm.proxy`             | `off`    | `forward` sends agents' model traffic out through the hub's IP. See [route LLM traffic through the hub](/docs/run-an-agent#route-llm-traffic-through-the-hub) |
+| `update.check`          | `true`   | check once a day for a newer CLI and menu-bar app                                |
+| `update.channel`        | `auto`   | `stable` or `nightly` [builds](/docs/nightly)                                    |
+
+Changing `relay.port` breaks host actions in docker boxes created before the change. Recreate them. `git.pushMode: direct` puts a copy of your git credentials in the box. It's refused when a control box is configured.
+
+`hub.signInLinks` lets the hub's owner mint sign-in links for any member, for testing. Leave it off on a hub real people use. See [Sign-in links for testing](/docs/deployed-hub#sign-in-links-for-testing).
+
+See [web apps and tunnels](/docs/web-apps-and-tunnels), [local Docker](/docs/local-docker), [sync and git](/docs/sync-and-git), and [browser and screen](/docs/browser-and-screen).
+
+## history — session history
+
+The hub keeps the agent transcripts of your boxes, on every provider, even after a box is destroyed. Box claude sessions also show up in `claude --resume` on your PC. AgentBox masks known secrets and token formats before a transcript leaves your machine.
+
+| Key                     | Default | Meaning                                                               |
+| ----------------------- | ------- | --------------------------------------------------------------------- |
+| `history.capture`       | `true`  | send this project's box transcripts to the hub; `false` keeps them out |
+| `history.retentionDays` | `90`    | days the hub keeps a transcript after its last activity               |
+| `history.materialize`   | `true`  | write box claude sessions into `~/.claude/projects/` on this PC       |
+| `history.hostSessions`  | `false` | also send the agent sessions you run on this PC, outside any box      |
+
+To keep a project's sessions off the hub, run `agentbox config set history.capture false` inside the project.
+
+## perf — box resource history
+
+Each box samples its CPU, memory and disk use about every 15 seconds, and the hub serves the history at [`GET /api/v1/boxes/{id}/perf`](/docs/api#boxes). `perf.retentionDays` (default `7`) sets how long the hub keeps it.
+
+## bench — anonymous sandbox benchmark
+
+Off by default. When on, the hub posts daily anonymous aggregates to the public [sandbox benchmark](https://agent-box.sh/bench): boot times, failures and agent speed by provider and size, with no names, ids or paths. See [Benchmark](/docs/benchmark).
+
+```console
+$ agentbox config set --global bench.share on
+$ curl -s -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" http://127.0.0.1:8787/api/v1/perf/share/preview
+```
+
+The preview returns the exact JSON the next run would post. [`DELETE /api/v1/perf/share`](/docs/api#history) deletes everything this hub sent.
+
+## Where the files live
+
+```console
+$ agentbox config path --global
+/Users/you/.agentbox/config.yaml
+$ agentbox config path --project
+/Users/you/.agentbox/projects/3f2a8c1d9e0b4a76/config.yaml
+```
+
+- Global: `~/.agentbox/config.yaml`
+- Per-project: `~/.agentbox/projects/<hash>/config.yaml`
+- Workspace (committed): the `defaults:` block in `agentbox.yaml`
+
+See [agentbox.yaml](/docs/agentbox-yaml) for the `defaults:` block and [environment](/docs/environment) for secrets and env files. The JSON schema is at `/schema/user-config.schema.json`.

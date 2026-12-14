@@ -1,0 +1,233 @@
+---
+title: Build a provider
+description: Build a custom AgentBox provider as a plugin on @madarco/agentbox-provider-sdk and register it with agentbox plugin add
+---
+
+AgentBox ships seven built-in providers ([local-docker](/docs/local-docker), [remote-docker](/docs/remote-docker), [hetzner](/docs/hetzner), [digitalocean](/docs/digitalocean), [daytona](/docs/daytona), [vercel](/docs/vercel), [e2b](/docs/e2b)). You can add your own as a plugin, in its own npm package, and run agents on any cloud with `agentbox --provider <name>`. A plugin needs no changes to AgentBox itself.
+
+<Callout type="info" title="SHARE YOUR PROVIDER">
+  Once your provider works end to end, open a PR against
+  [madarco/agentbox](https://github.com/madarco/agentbox) to add a short page for it under
+  **Community Providers** in these docs, so other users can find and install it.
+</Callout>
+
+You build against one public package, [`@madarco/agentbox-provider-sdk`](https://www.npmjs.com/package/@madarco/agentbox-provider-sdk). It re-exports everything a provider needs, so your plugin never imports AgentBox internals.
+
+Two reference packages live in the repo:
+
+- [`examples/agentbox-provider-sample`](https://github.com/madarco/agentbox/tree/main/examples/agentbox-provider-sample): a stub backend that shows the contract
+- [`examples/agentbox-provider-example`](https://github.com/madarco/agentbox/tree/main/examples/agentbox-provider-example): a working Vercel-backed provider built only on the SDK. Copy this one
+
+## The shape of a provider
+
+Implement a `CloudBackend` (about 13 methods over your cloud's SDK), wrap it with `createCloudProvider` to get the full box lifecycle, and export a `providerModule`:
+
+```ts
+import {
+  createCloudProvider,
+  type CloudBackend,
+  type ProviderModule,
+} from '@madarco/agentbox-provider-sdk';
+
+const backend: CloudBackend = {
+  name: 'myprovider',
+  async provision(req) {
+    /* create the VM/sandbox, return { sandboxId } */
+  },
+  async get(id) {
+    /* … */
+  },
+  async start(h) {},
+  async stop(h) {},
+  async pause(h) {},
+  async resume(h) {},
+  async destroy(h) {},
+  async state(h) {
+    return 'running';
+  },
+  async exec(h, cmd, opts) {
+    /* … */
+  },
+  async uploadFile(h, local, remote) {},
+  async downloadFile(h, remote, local) {},
+  async listFiles(h, dir) {
+    return [];
+  },
+  async previewUrl(h, port) {
+    return { url: `https://…:${port}` };
+  },
+  // optional: createSnapshot/deleteSnapshot (checkpoints), list (prune),
+  // refreshPreviewUrl, signedPreviewUrl, attachArgv, renewTimeout, …
+};
+
+const provider = createCloudProvider(backend, {
+  defaultResources: { cpu: 2, memory: 4, disk: 40 },
+});
+
+export const providerModule: ProviderModule = {
+  provider,
+  doctorChecks: async () => [{ label: 'credentials', status: 'ok', detail: 'configured' }],
+  // optional: backend, ensureCredentials, readCredStatus, currentBaseFingerprintLive
+};
+```
+
+Only `provider` and `doctorChecks` are required. `createCloudProvider` adds workspace seeding, relay wiring, preview URLs, checkpoints and file copy on top of your backend.
+
+## What the package must ship
+
+- Name it `agentbox-provider-<name>` (or `@scope/agentbox-provider-<name>`)
+- Declare the contract version in `package.json`:
+  ```json
+  { "agentbox": { "providerApiVersion": 4 } }
+  ```
+- Depend on `@madarco/agentbox-provider-sdk` (`^4`)
+- Export a `providerModule` (or `providerModules` for a multi-provider package)
+
+## Describe your provider
+
+Declare a `descriptor` so AgentBox's UIs show a real name in the create pickers, the right credential form and the right controls:
+
+```ts
+import type { ProviderDescriptor } from '@madarco/agentbox-provider-sdk';
+
+const descriptor: ProviderDescriptor = {
+  name: 'myprovider',
+  kind: 'cloud',
+  label: 'MyProvider (cloud microVM)',
+  loginHint: 'paste an API token from the MyProvider console',
+  credentials: {
+    envKeys: ['MYPROVIDER_TOKEN'], // presence = "configured"
+    fields: [{ key: 'token', label: 'API token' }], // the form a UI renders
+  },
+  bake: { required: true, approxMinutes: '5-10' },
+  capabilities: {
+    checkpoints: true,
+    checkpointReboots: false,
+    ssh: false,
+    persistentSsh: false,
+    directBoxSsh: false,
+    inbound: false,
+    directGit: true,
+    resync: true,
+    prune: true,
+    vnc: true,
+    dind: true,
+    pauseSemantics: 'freeze',
+    hubRoutable: true,
+  },
+  // The size picker in the create forms. Optional: omit it and no picker appears.
+  sizes: [
+    { key: '2', label: '2 vCPU / 4 GB' },
+    { key: '4', label: '4 vCPU / 8 GB' },
+  ],
+  sizeHint: 'vCPU count, e.g. 8', // omit for a CLOSED set (no custom field)
+  sizeAppliesAt: 'create', // 'bake' if you reject per-create resources
+  // The location picker. Optional: omit it and no picker appears.
+  regions: [
+    { key: 'eu-1', label: 'eu-1 - Frankfurt (default)' },
+    { key: 'us-1', label: 'us-1 - Virginia' },
+  ],
+  regionHint: 'a region id, e.g. ap-1', // omit for a CLOSED set (no custom field)
+  blurb: 'MyProvider microVMs',
+  sizeDesc: 'Per-provider override of `box.size` for myprovider.',
+  imageDesc: 'Per-provider override of `box.image` for myprovider.',
+};
+
+export const providerModule: ProviderModule = { provider, backend, descriptor /* … */ };
+```
+
+`agentbox plugin add` saves a copy of this, so the CLI, hub and tray read it without importing your package.
+
+AgentBox doesn't infer capabilities from your code, so declare them. It cross-checks three against your backend: `prune` must equal `!!backend.list`, `inbound` must equal `!!backend.setInbound`, and `timeoutModel` must equal `backend.timeoutModel`.
+
+Three capabilities are easy to get wrong:
+
+- **`pauseSemantics`**: `'freeze'` if pause keeps the running processes, `'stop'` if it powers the box off and only the disk survives
+- **`persistentSsh`**: whether the per-box SSH identity outlives the CLI call. An expiring gateway token doesn't count
+- **`checkpointReboots`**: `true` if a snapshot stops and restarts the box, so the CLI confirms first
+
+### Sizes
+
+`--size` is an opaque string your backend parses, and the size pickers in the hub and the tray come from what you declare:
+
+- **`sizes`**: the offered choices, smallest first. Each `key` is a literal `--size` value. Omit it and no picker appears
+- **`sizeHint`**: the placeholder for a custom value. Omit it when your backend accepts only the listed sizes
+- **`sizeAppliesAt`**: `'create'` (the default), or `'bake'` when your backend fixes CPU and memory in the base image
+
+With `'bake'`, also implement `sizeIgnoredReason(size)`. It returns a sentence when `size` differs from what's baked, and `null` when it matches, so the UI only rebakes when it has to:
+
+```ts
+sizeIgnoredReason(size) {
+  const baked = readPreparedState()?.base?.size;
+  if (!baked || baked === size) return null;
+  return `myprovider fixes resources at bake time: this box will run at ${baked}, not ${size}.`;
+}
+```
+
+<Callout title="Already published a plugin?">
+  You don't have to change anything. `descriptor` is optional, and an existing plugin loads as
+  before. Declaring one gets you a real label, credential form and capability gating.
+</Callout>
+
+### Regions
+
+Locations work the same way. Declare **`regions`** (your default first) and the CLI and hub forward the chosen location as `providerOptions.location`, with `locationPinned: true` when the user picked it. Omit it and `--location` is ignored with a warning. **`regionHint`** opens a free-text field, like `sizeHint`. Return `location` in your create handle so the box records where it landed.
+
+## Cloud overrides (optional)
+
+A provider that bakes its own base image usually overrides three capabilities. The SDK exports the helpers for each:
+
+- **`prepare`**: boot a builder sandbox, run your installer and snapshot it. Bake in the host's agent config with `stageAllAgentStatic`, and save the result in `~/.agentbox/<name>-prepared.json`
+- **`buildAttach`**: for a provider with no SSH, build the tmux command with `renderInnerCommand` + `hostTermForCloud` and return your transport's argv
+- **`checkpoint`**: if your snapshots have opaque ids (like Vercel or E2B), override it and store the id with `writeCloudCheckpointManifest`. If they're addressed by name, implement `backend.createSnapshot`/`deleteSnapshot` instead
+
+A VPS-style provider gets `ctl.cjs` and the shims from the running CLI with `resolveSharedRuntimeAsset('ctl.cjs')`, so they match its version. Don't vendor your own.
+
+## Credentials
+
+Store your API token however you like. The convention is a `0600` `~/.agentbox/secrets.env` entry read on demand. Your plugin manages its own base image in `~/.agentbox/<name>-prepared.json`.
+
+## Develop & test locally
+
+From a clone of the repo, build and register the example provider:
+
+```bash
+pnpm --filter @madarco/agentbox-provider-sdk build
+cd examples/agentbox-provider-example && npm install && npm run build
+node ../../apps/cli/dist/index.js plugin add .      # register it (a path works)
+node ../../apps/cli/dist/index.js doctor            # shows the provider's group
+```
+
+For your own package, point its SDK dependency at a local build (`npm link` or a `file:` path), then run `agentbox plugin add <path>`.
+
+## Operate
+
+```bash
+npm i -g agentbox-provider-myprovider
+agentbox plugin add agentbox-provider-myprovider   # validates + records it
+agentbox plugin list                         # `!` marks one this CLI cannot load
+agentbox create --provider myprovider        # first create triggers ensureCredentials
+agentbox plugin update                       # newest compatible release of every plugin
+agentbox plugin remove myprovider            # unregister (does not uninstall the package)
+```
+
+<Callout type="warn" title="TRUST">
+  A provider plugin runs in-process with full access to the host and your credentials, like the CLI
+  itself. AgentBox doesn't sandbox it. Only add plugins you trust.
+
+Once added, `agentbox self-update` and `agentbox plugin update` install newer releases of that npm package without asking again. Remove a plugin you no longer trust with `agentbox plugin remove <name>`.
+
+</Callout>
+
+## Compatibility & publishing
+
+The CLI loads a plugin only if its `providerApiVersion` is one the CLI supports (the SDK's `SDK_API_VERSION`). An incompatible plugin is refused at `plugin add` and never crashes the CLI. Updates move each plugin to its newest release the CLI can load, which isn't always `@latest`.
+
+<Callout title="v4 is the current contract; v2 and v3 are not loaded">
+  Rebuild against `^4` and set `providerApiVersion: 4`. A v2 provider moves straight to v4.
+
+v3 replaced `stageClaudeStaticForUpload`, `stageCodexStaticForUpload` and `stageOpencodeStaticForUpload` with `stageAllAgentStatic`. v4 replaced `PrepareOptions.claudeInstall` with the `agentSettings` map, `Provider.baseFingerprint` takes no arguments, and `claudeInstallFingerprint` is gone.
+
+</Callout>
+
+Publish your package to npm as `agentbox-provider-<name>` and users install it like any other. For the full `CloudBackend` contract and the conformance tests, see [`docs/provider-plugins.md`](https://github.com/madarco/agentbox/blob/main/docs/provider-plugins.md).

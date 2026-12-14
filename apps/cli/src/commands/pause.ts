@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import { isDockerProvider } from '../control-plane/remote-hub.js';
+import { isDockerProvider } from '@agentbox/core';
 import { reportBoxNotOnAnyHub, withOwningHub } from '../control-plane/with-hub.js';
 import { handleLifecycleError } from './_errors.js';
 

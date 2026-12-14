@@ -221,13 +221,14 @@ export interface CreateBoxRequest {
   /** Override the base image / snapshot. */
   image?: string;
   /**
-   * Try the public registry before building the docker base image. Defaults
-   * to true. `--build` / `box.imageRegistry=""` set this false. Docker only.
+   * Try the public registry before building the docker base image (or, for vz
+   * with no base on the Mac, before refusing). Defaults to true. `--build` /
+   * `box.imageRegistry=""` set this false. Docker and vz.
    */
   allowPull?: boolean;
   /**
-   * Registry repo for the docker base-image pull. Defaults to
-   * `BOX_IMAGE_REGISTRY`; empty disables pulling. Docker only.
+   * Registry repo for the base pull (the docker image, the vz base disk).
+   * Defaults to `BOX_IMAGE_REGISTRY`; empty disables pulling. Docker and vz.
    */
   imageRegistry?: string;
   /** Start from this checkpoint ref instead of a cold image. */
@@ -255,10 +256,22 @@ export interface CreateBoxRequest {
    */
   skills?: SkillSelection;
   /**
+   * Which of the hub's library MCP servers this box gets (`--mcp`, `--skip-mcp`,
+   * `--no-mcp`). Absent = its bindings alone. Recorded on the box and its registration.
+   */
+  mcp?: SkillSelection;
+  /**
    * The organization and team the box registers under, when it is not the
    * default one. A box never moves: only the first registration reads it.
    */
   tenant?: TenantScope;
+  /**
+   * Whose box it is and who asked for it, on a hub with users (`BoxOwnerStamp`).
+   * Recorded on the box and its registration; only the first registration reads it.
+   */
+  ownerUserId?: string;
+  createdByUserId?: string;
+  triggeredByUserId?: string;
   withPlaywright?: boolean;
   withEnv?: boolean;
   /** Workspace-relative host file paths to seed into /workspace at create. */
@@ -365,6 +378,12 @@ export interface CreateBoxRequest {
    * as failed, so a provider marks phases and never needs a try/catch for it.
    */
   onStep?: (step: LifecycleStep) => void;
+  /**
+   * Cancels the create (`POST /jobs/{id}/cancel`). A provider that honours it
+   * tears down whatever it already provisioned and throws; one that does not
+   * runs on, and the worker is killed after a grace period.
+   */
+  signal?: AbortSignal;
 }
 
 export interface CreatedBox {
@@ -511,15 +530,16 @@ export interface PrepareOptions {
    */
   force?: boolean;
   /**
-   * Try the public registry before building. Docker only: when true (default)
-   * `prepare` pulls the fingerprint-tagged base image and retags it locally,
-   * falling back to a build on a miss. `--build` / `box.imageRegistry=""`
-   * set this false to force a local build. Ignored by cloud providers.
+   * Try the public registry before building. Docker and vz: when true (default)
+   * `prepare` pulls the fingerprint-tagged base (docker's image, vz's disk
+   * artifact), falling back to a local build on a miss. `--build` /
+   * `box.imageRegistry=""` set this false to force a local build. Ignored by
+   * the cloud providers.
    */
   allowPull?: boolean;
   /**
-   * Registry repo to pull the docker base image from. Defaults to
-   * `BOX_IMAGE_REGISTRY`; empty string disables pulling. Docker only.
+   * Registry repo to pull the base from (docker's image, vz's disk artifact).
+   * Defaults to `BOX_IMAGE_REGISTRY`; empty string disables pulling.
    */
   registry?: string;
   /**
@@ -590,6 +610,40 @@ export interface PrepareOptions {
    * Daytona's `onLogs` chunks). Wired to the CLI spinner / latest.log.
    */
   onLog?: (line: string) => void;
+  /**
+   * Billable resources the bake creates, reported as they come and go. The hub
+   * worker writes them to a ledger on disk so that a bake killed mid-flight (a
+   * hub restart, an update) can be cleaned up by the next hub start through
+   * {@link Provider.cleanupBakeResources}: a killed process never reaches the
+   * provider's own failure cleanup. Report `created` right after the API call
+   * that made the resource, and `released` once it is deleted or has become
+   * the recorded artifact (a snapshot written to prepared state).
+   */
+  onResource?: (event: BakeResourceEvent) => void;
+}
+
+/**
+ * A cloud resource a bake created, enough to find and delete it again. `kind`
+ * and `id` are the provider's own (`server` + a numeric id, `snapshot` + a
+ * name, ...); only that provider's `cleanupBakeResources` reads them.
+ */
+export interface BakeResource {
+  kind: string;
+  id: string;
+  /** Region / location the resource lives in, when the API needs it to address it. */
+  region?: string;
+}
+
+export interface BakeResourceEvent {
+  type: 'created' | 'released';
+  resource: BakeResource;
+}
+
+/** Outcome of {@link Provider.cleanupBakeResources}. */
+export interface BakeCleanupResult {
+  /** Deleted, or already gone. */
+  deleted: BakeResource[];
+  failed: Array<{ resource: BakeResource; error: string }>;
 }
 
 /** Result of `Provider.prepare`. */
@@ -779,6 +833,16 @@ export interface Provider {
    * omit it and the CLI surfaces a clear "prepare not supported" error.
    */
   prepare?(opts: PrepareOptions): Promise<PrepareResult>;
+  /**
+   * Delete what an interrupted `prepare` left behind: the resources it reported
+   * through `PrepareOptions.onResource` and never released. Idempotent; a
+   * resource that is already gone counts as deleted. Providers whose bake
+   * creates nothing billable (docker, e2b) omit it.
+   */
+  cleanupBakeResources?(
+    resources: BakeResource[],
+    opts?: { onLog?: (line: string) => void },
+  ): Promise<BakeCleanupResult>;
   /**
    * Compute the CURRENT build-context fingerprint for this provider's base
    * image / snapshot WITHOUT building anything. Side-effect-free: resolves

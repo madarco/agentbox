@@ -15,3 +15,18 @@ export const NOVNC_PORT = 6080;
 export function buildNoVncUrl(base: string, password: string): string {
   return `${base.replace(/\/+$/, '')}/vnc.html?autoconnect=1&password=${encodeURIComponent(password)}`;
 }
+
+/**
+ * The password a noVNC viewer URL carries (`?password=` as {@link buildNoVncUrl}
+ * writes it), or undefined. Lets a machine that holds an adopted copy of a box
+ * learn its VNC password from the owning hub's viewer URL, which is the only
+ * place outside the box it is handed out.
+ */
+export function noVncPasswordOf(url: string): string | undefined {
+  try {
+    const pw = new URL(url).searchParams.get('password');
+    return pw ? pw : undefined;
+  } catch {
+    return undefined;
+  }
+}

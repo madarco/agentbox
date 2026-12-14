@@ -1,0 +1,82 @@
+---
+title: Benchmark
+description: The opt-in, anonymous sandbox benchmark at agent-box.sh/bench, what it measures and what a hub sends
+---
+
+[agent-box.sh/bench](https://agent-box.sh/bench) is a live benchmark of dev sandboxes, built from how they perform in real use. It ranks the providers by performance, boot time, CPU speed, I/O speed or cost, with detail tables below: boot time, create failures, agent tokens/s, model API errors and resource pressure, by provider, size and location. The numbers come from AgentBox hubs whose owners turned sharing on. Sharing is off by default.
+
+Each provider also has its own page, such as [agent-box.sh/bench/hetzner](https://agent-box.sh/bench/hetzner), with its numbers by size and location, a capabilities table, list prices and how it bills a box. The community plugins [islo](/docs/islo), [Sprites](/docs/sprites) and [Tenki](/docs/tenki) have pages too; any other plugin is sent as `other`.
+
+## What is measured
+
+Every hub records these for its own boxes. They stay on the hub unless you opt in.
+
+- **Boot time**: the sum of the timed steps of a create, minus a browser re-login
+- **Create failures**: each failure by category (`capacity`, `quota`, `network`, `timeout`, and so on) and the step it failed at. The public rate leaves out `config` failures, which are the user's own mistakes
+- **Agent throughput**: output tokens per second for model turns of 200 or more output tokens
+- **Model API errors**: rate limits, overloads, server and connection errors per turn. A subscription's own usage limit counts as `plan-limit`, not throttling
+- **Resource pressure**: CPU steal, cgroup throttling and pressure stall information (PSI), sampled every 15 seconds and tagged as booting, agent working or idle
+- **CPU speed (work score)**: a fixed single-thread kernel timed once the box is idle, about 1000 for one modern server core
+- **I/O speed (disk probe)**: once per boot, while idle, the box writes 64 MiB to a scratch file with fsync, reads it back past the page cache and deletes it. It never writes into your repo
+- **Cost**: not measured. The page uses the providers' public list prices per hour, with no credits, free tiers or discounts. Docker and remote Docker are left out
+
+The ranking's performance score adds the work score and the disk write speed, 500 points each for one modern server core or 1 GB/s.
+
+## Turning it on
+
+In the hub, open **Benchmarks** and click **Share anonymous data**. The dialog shows exactly what would be sent and has the on/off setting. Or from a shell:
+
+```console
+$ agentbox config set --global bench.share on
+```
+
+The hub reads [`bench.share`](/docs/configuration#bench--anonymous-sandbox-benchmark) from its own machine's global config every hour, so you don't need a restart. On a [deployed hub](/docs/deployed-hub), set it on the control box. Once a day the hub posts each complete UTC day that changed since its last send, up to the last seven (within [`perf.retentionDays`](/docs/configuration#perf--box-resource-history)).
+
+To see what it would send before you turn it on:
+
+```console
+$ curl -s -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" \
+    http://127.0.0.1:8787/api/v1/perf/share/preview
+```
+
+`submissions` in the answer is the exact JSON the next run posts. To delete everything your hub has sent (the dialog offers this when you turn sharing off):
+
+```console
+$ curl -s -X DELETE -H "Authorization: Bearer $(cat ~/.agentbox/hub/token)" \
+    http://127.0.0.1:8787/api/v1/perf/share
+```
+
+The routes are in the [API reference](/docs/api#history).
+
+## What a submission contains
+
+A hub sends one JSON document per month of data, `{ v, submitter, days }`. The site refuses anything else, including unknown keys.
+
+- `submitter`: 22 random characters, new each month. A secret minted with it stays on your hub and only authorizes that id's posts and its delete
+- `days[]`: one entry per UTC day, with rows keyed by provider, size, location, agent and work-score bucket. Each day holds create counts and boot-time histograms, turn counts and tokens/s histograms, resource-pressure histograms, and a per-box work score and disk speed
+
+A docker row's size is a coarse label of the machine your engine runs on, like `apple-m3-8c-8g`. No model name, serial or host name.
+
+A submission never contains box, project, repo, branch, session, host or user names, any id other than the monthly submitter, paths, prompts or any time finer than the day. A size or location that isn't a plain catalog id is sent as unknown. A model id is cut to its public family and version (`gpt-4o-acme-prod` becomes `gpt-4o`), and a fine-tune or private model name is sent as `other`.
+
+## How the page shows it
+
+The page merges the 30 most recent closed days and rebuilds once a day, never on a hub's submission. Percentiles come from bucketed histograms, so they're approximate.
+
+- A day counts toward a row only when at least 3 distinct hubs from 3 distinct network addresses contributed to it
+- Each network address weighs at most one busy hub per row and day, so a flood of failed creates can't push a provider's failure rate to 100%
+- Each ranking bar is one size and location: the provider's default size where it has data, else its busiest
+- Only public sizes, locations and model ids are shown. Anything else is "other"
+
+The opt-in is anonymous, so the site can't tell a real hub from a made-up one. Someone with a few network addresses can still unlock or move a row. The thresholds and caps make abuse expensive, not impossible.
+
+## Lab runs
+
+AgentBox also runs its own lab runs. On a schedule, our control box creates short-lived boxes across providers, sizes and locations, measures each one like a user box (including one short claude turn) and destroys it. Lab data fills the combinations few people run, and it's kept apart from user data:
+
+- Only our hub can post it, with a shared secret
+- Lab runs carry no submitter id or network-address hash, and never count toward a user row's 3-hub threshold
+- [/bench](https://agent-box.sh/bench) shows both, [/bench/users](https://agent-box.sh/bench/users) only user data and [/bench/lab](https://agent-box.sh/bench/lab) only lab runs
+- Every bar and row says where its numbers come from (`lab`, `user data` or `lab + user data`) and how many samples each source has
+
+These are numbers from real use, not a fixed workload. Compare like with like (same model, same state) and check the sample counts beside each row.

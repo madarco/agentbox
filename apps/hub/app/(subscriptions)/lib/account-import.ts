@@ -13,6 +13,7 @@ import {
   ACCOUNTS_CUSTODY_SEGMENT,
   accountCustodyPath,
   accountIdProblem,
+  accountTokenProblem,
   accountSecretPath,
   agentAccountKinds,
   DEFAULT_ACCOUNT_ID,
@@ -527,8 +528,11 @@ export function importItemProblem(item: unknown, specs = AGENT_SYNC_SPECS): stri
   if (i.kind === 'login' && !isRealAgentCredential(spec.id, i.secret)) {
     return `not a usable ${spec.id} login`;
   }
-  if (i.kind !== 'login' && decodePastedSecret(i.secret)?.kind !== i.kind) {
-    return `a ${i.kind} secret must be its {kind, token} encoding`;
+  if (i.kind !== 'login') {
+    const pasted = decodePastedSecret(i.secret);
+    if (pasted?.kind !== i.kind) return `a ${i.kind} secret must be its {kind, token} encoding`;
+    const shape = accountTokenProblem(spec, i.kind, pasted.token);
+    if (shape) return shape;
   }
   if (typeof i.machine !== 'string' || i.machine.length === 0) return 'machine is required';
   if (i.machine.includes('/') || i.machine.includes('..')) return 'machine is not a machine id';
@@ -744,7 +748,7 @@ export function createAccountImporter(deps: AccountImporterDeps): AccountImporte
         // Another machine (or the hub itself) set the current token: this PC's
         // copy is not newer just because it differs.
         action = 'kept';
-        reason = `the hub's token was set elsewhere; to change it, replace it on the hub (\`agentbox credentials add ${spec.id}/${target.hubId} --replace\` with this hub configured, or its Subscriptions page)`;
+        reason = `the hub's token was set elsewhere; to change it, replace it on the hub (\`agentbox credentials add ${spec.id} ${target.hubId} --replace\` with this hub configured, or its Subscriptions page)`;
       }
     }
     const mapped = withMapping(

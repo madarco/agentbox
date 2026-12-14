@@ -1,0 +1,183 @@
+---
+title: Hetzner
+description: Run your agents on an inexpensive Hetzner VPS with full root and Docker-in-Docker
+---
+
+Run your agents on a real, inexpensive cloud VM you fully control, with no local Docker needed. Each box is its own Hetzner Cloud VPS, reached over plain SSH, and you have root. You drive it with the same `agentbox` commands as a local box.
+
+Pick Hetzner for a full kernel, your choice of region, a firewall locked to your IP and full [Docker-in-Docker](/docs/docker-in-docker). A box costs about €4/mo, and a stopped box still bills.
+
+Use it for one box with `--provider hetzner`, or for the whole project with `box.provider: hetzner` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see [local-docker](/docs/local-docker), [daytona](/docs/daytona), [vercel](/docs/vercel) and [e2b](/docs/e2b).
+
+## Set up
+
+Run the setup wizard and select hetzner. It signs you in and bakes the base snapshot:
+
+```bash
+agentbox install
+```
+
+Paste a Hetzner Cloud API token when asked. AgentBox saves it to `~/.agentbox/secrets.env` and never reads your project `.env` files. For CI or a script, run the two steps yourself:
+
+```bash
+agentbox hetzner login
+agentbox prepare --provider hetzner
+```
+
+<Callout title="NOTE">
+  Create the token in the Hetzner project you want boxes in, and make it **Read & Write**. A read-only token can't create servers.
+</Callout>
+
+{/* SCREENSHOT /screenshots/hetzner_api.jpg — Hetzner Cloud console → Security → API tokens, the Read & Write token + Generate button (token value masked). Captured manually from the console. */}
+
+<Figure
+  src="/screenshots/hetzner_api.jpg"
+  caption="Mint a Read & Write API token under Security → API Tokens in the Hetzner console."
+/>
+
+## Use it
+
+```bash
+agentbox hetzner claude
+```
+
+`agentbox hetzner <command>` is short for the same command with `--provider hetzner`.
+
+## Prepare snapshot
+
+Hetzner can't build from a Dockerfile, so `agentbox prepare --provider hetzner` bakes a base snapshot once. It takes about 6 minutes on a temporary VPS, and every new box then boots from it in 15 to 20 seconds.
+
+```bash
+agentbox prepare --provider hetzner
+```
+
+The base has no agent in it. Bake one on top, in 3 to 4 minutes, to skip the 30 to 60 second install on each new box:
+
+```bash
+agentbox prepare --provider hetzner --agents claude
+```
+
+When you upgrade AgentBox and the base needs a rebake, `create` offers to do it.
+
+<Callout title="If the bake fails installing Claude Code">
+Anthropic's installer sometimes refuses cloud datacenter IPs, Hetzner's included. If the bake keeps failing there, use the npm installer:
+
+```bash
+agentbox prepare --provider hetzner --agent-setting claude.install=npm
+```
+
+</Callout>
+
+<Callout type="warn" title="HEADS UP">
+  The bake costs a few minutes and a couple of euro cents, once per account.
+</Callout>
+
+## Create a box and run an agent
+
+After login and prepare, every command works as on local Docker. AgentBox copies your repo plus uncommitted and untracked changes into the box (see [teleport a project](/docs/teleport-a-project) and [sync & git](/docs/sync-and-git)).
+
+```bash
+agentbox create -y --provider hetzner
+```
+
+Or start an agent, which creates the box for you:
+
+```bash
+agentbox claude --provider hetzner
+```
+
+See [run an agent](/docs/run-an-agent), [access your box](/docs/access-your-box) and [background & parallel](/docs/background-and-parallel).
+
+## Sizes and regions
+
+The default is a `cx23` (2 vCPU, 4 GB, 40 GB, about €4/mo) in `nbg1` (Nuremberg). On Hetzner, `--size` is the server type and `--location` is the datacenter:
+
+```bash
+agentbox create -y --provider hetzner --size cx33 --location fsn1
+```
+
+Locations are `nbg1`, `fsn1`, `hel1` in the EU, `ash` and `hil` in the US, and `sin` in Singapore. The `cx` types exist only in the EU, so US and Singapore boxes get a `cpx` type by default. Pin your choice with `box.sizeHetzner` and `box.hetznerLocation` (see [configuration](/docs/configuration)).
+
+### When a location has no capacity
+
+Hetzner's EU locations sometimes run out of the small types. When that happens, AgentBox tries the same type in the other EU locations and logs each move. It never moves a box to the US or Singapore, and it never changes the type.
+
+A `--location` you type pins the box, so the create fails instead of moving. If every location is full, the error suggests a similar type that's available, like `cpx32` for `cx33`.
+
+### Preflight validation
+
+AgentBox checks your type and location against Hetzner before it creates anything, so a typo never bills you. It refuses unknown, deprecated and ARM (`cax*`) types, and types not offered in your location.
+
+<Callout type="warn" title="Dedicated (ccx) types and account limits">
+  New Hetzner accounts have a low server limit, and dedicated `ccx*` types use it up fast. If Hetzner refuses with `resource_limit_exceeded`, request a higher limit in the [Hetzner Console](https://console.hetzner.cloud/) under your project's **Limits**.
+</Callout>
+
+## Memory and swap
+
+Every Hetzner box gets a swap file at boot, so an agent running subagents on a 4 GB `cx23` doesn't run out of memory. If memory still runs out, the kernel kills a build before the agent (see [When a box runs out of memory](/docs/run-an-agent#when-a-box-runs-out-of-memory)). Change the size for new boxes with `box.swap`:
+
+```sh
+agentbox config set box.swap 4G
+agentbox config set box.swap off
+```
+
+If an agent still runs out of memory, use a bigger `--size`.
+
+## Firewall
+
+Each box gets its own Hetzner Cloud Firewall that allows only SSH, and only from the machines you use the box from. The machine that creates the box is added first. Attaching from another computer adds its IP too, without removing yours.
+
+When you change networks, your IP changes. The relay notices within 5 minutes and updates the firewall. To do it right away:
+
+```bash
+agentbox hetzner firewall sync smoke
+```
+
+<Callout title="TIP">
+If `agentbox shell` times out after you change networks, run `agentbox hetzner firewall sync <box>`. `agentbox hetzner firewall show <box>` lists which machine owns which address.
+</Callout>
+
+To reach a box from another device, like your phone with the laptop off, run `agentbox inbound <box> open` and then `agentbox connect <box> --add-key <device.pub>`. This opens SSH to the internet, but the box accepts only your keys. `agentbox inbound <box> locked` closes it again. See [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline).
+
+## Web apps, checkpoints, and Docker
+
+These work as on any provider:
+
+- **Web apps**: `agentbox url <box>` gives you a URL, and `https://<box-name>.localhost` works from your browser and inside the box. See [web apps & tunnels](/docs/web-apps-and-tunnels) and [browser & screen](/docs/browser-and-screen).
+- **Checkpoints**: a checkpoint is a Hetzner snapshot of the whole disk. See [checkpoints & pausing](/docs/checkpoints-and-pausing).
+- **Docker-in-Docker**: works unmodified. See [Docker-in-Docker](/docs/docker-in-docker).
+- **Services & tasks**: from `agentbox.yaml`, as usual. See [services & tasks](/docs/services-and-tasks).
+
+```bash
+agentbox checkpoint create smoke setup
+```
+
+<Callout title="TIP">
+  Take a checkpoint after your project's setup, so later boxes boot ready and skip workspace seeding.
+</Callout>
+
+## Specs
+
+| Spec             |                                                                    |
+| ---------------- | ------------------------------------------------------------------ |
+| Base image       | Ubuntu 24.04 snapshot                                              |
+| Build method     | Baked snapshot from `agentbox prepare`, no Dockerfile              |
+| Docker-in-Docker | Yes (full root)                                                    |
+| SSH              | Yes                                                                |
+| Arch             | x86_64 (amd64)                                                     |
+| Pause            | Powers the VPS off and on. A stopped VPS still bills about €4/mo   |
+| Preview URL      | SSH port forward, mirrored to `https://<box-name>.localhost`       |
+
+## Caveats
+
+Keep these in mind on Hetzner:
+
+- **Pause still bills**: a stopped VPS still costs about €4/mo. `agentbox destroy <box> -y` deletes the VPS, its firewall and its SSH key.
+- **No live stats**: `agentbox top` and `dashboard` show no CPU or memory numbers.
+- **Start a box where your keys are**: forwarded API keys like `ANTHROPIC_API_KEY` are read from the machine that starts the box.
+- **IPv4 only**: SSH uses the VPS's IPv4 address.
+- **No `prune` yet**: clean up leftover servers in the Hetzner dashboard.
+
+<Callout type="warn" title="HEADS UP">
+  Destroying is the only way to stop billing. A stopped box keeps costing about €4/mo.
+</Callout>

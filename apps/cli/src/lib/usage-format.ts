@@ -6,6 +6,7 @@ import type {
 } from '../control-plane/hub-api-client.js';
 import type { UsageStats } from '@agentbox/usage-view';
 import { clip, compactCount, shortId } from './sessions-format.js';
+import { subscriptionText } from './credentials-view.js';
 
 export const USAGE_DIMENSIONS: readonly HubApiUsageDimension[] = [
   'day',
@@ -47,6 +48,7 @@ export function usageKeyCell(d: HubApiUsageDimension, g: HubApiUsageGroup): stri
   if (d === 'box') return label ?? key;
   if (d === 'project') return shortRepo(key);
   if (d === 'host') return shortId(key);
+  if (d === 'account') return subscriptionText(key);
   if (d === 'session') {
     const id = shortId(key.slice(key.indexOf(':') + 1));
     return label ? `${id} ${clip(label, 40)}` : id;
@@ -105,12 +107,30 @@ function savedDelta(s: UsageStats): string {
   return ` (${d >= 0 ? '+' : '-'}${nf(Math.abs(d), 1)} h vs. the previous window)`;
 }
 
+/** The multiplier, labelled by what the hub's payload version means by it. */
+function speedupText(s: UsageStats): string {
+  const h = s.hero;
+  // A hub before payload version 2 sends agent-hours over wall hours across the window.
+  if ((s.version as number) < 2) return `${nf(h.speedup, 2)}x over the whole window`;
+  return h.speedup > 0
+    ? `${nf(h.speedup, 2)}x while 2+ boxes ran (${nf(h.parallelHours, 1)} h)`
+    : 'none, no time with 2+ boxes';
+}
+
+/** `$249.12 estimate (list prices of 2026-12-09; $31.40 reported by agents; 2.1M tokens unpriced)` */
+function costText(c: UsageStats['cost']): string {
+  const notes = [`list prices of ${c.asOf}`];
+  if (c.reported > 0) notes.push(`$${nf(c.reported, 2)} reported by agents`);
+  if (c.unpricedTokens > 0) notes.push(`${nf(c.unpricedTokens)} tokens unpriced`);
+  return `$${nf(c.total, 2)} estimate (${notes.join('; ')})`;
+}
+
 export function usageHeroLines(s: UsageStats): string[] {
   const h = s.hero;
   const rows: Array<[string, string]> = [
     ['Agent-hours', `${nf(h.agentHours, 1)} h`],
     ['Wall hours', `${nf(h.wallHours, 1)} h`],
-    ['Speed-up', `${nf(h.speedup, 2)}x`],
+    ['Speed-up', speedupText(s)],
     ['Hours saved', `${nf(s.kpis.hoursSaved.value, 1)} h vs. one agent at a time${savedDelta(s)}`],
     ['Peak at once', h.peakDate ? `${nf(h.peakAtOnce)} (${h.peakDate})` : nf(h.peakAtOnce)],
     ['PRs merged', nf(h.prsMerged)],
@@ -118,6 +138,9 @@ export function usageHeroLines(s: UsageStats): string[] {
     ['Lines', `+${nf(h.additions)} / -${nf(h.deletions)}`],
     ['Box-hours', `${nf(s.kpis.boxHours.value, 1)} h over ${nf(s.kpis.boxHours.boxes)} boxes`],
   ];
+  // An older hub sends no cost.
+  const c = (s as Partial<UsageStats>).cost;
+  if (c) rows.push(['At API prices', costText(c)]);
   const w = Math.max(...rows.map(([k]) => k.length));
   return [
     `${s.range.since} to ${s.range.until < s.range.today ? s.range.until : s.range.today} (${s.range.tz})`,

@@ -30,7 +30,8 @@ import {
 } from '@/app/(subscriptions)/lib/accounts-client';
 import { groupSubscriptions, subscriptionKey } from '@/lib/subscriptions';
 import { useStore } from '@/lib/boxes/store';
-import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { DeniedNote, useDenied, useIdentity } from '@/app/(iam)/components/identity';
+import { ownerSections } from '../lib/owner-sections';
 import { hubRpc } from '@/lib/orpc-client';
 import { cn } from '@/lib/utils';
 import { EmptyBox } from '@/components/empty-box';
@@ -58,7 +59,8 @@ export default function SubscriptionsPage() {
   const [weekTokens, setWeekTokens] = useState<Map<string, number> | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const denied = useDenied('manageSubscriptions');
+  // Each person manages their own subscriptions; the hub lists only theirs.
+  const denied = useDenied('manageOwnSubscriptions');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   // The add dialog open, and the sign-in in progress (add or renew).
   const [adding, setAdding] = useState<'login' | 'key' | null>(null);
@@ -68,6 +70,7 @@ export default function SubscriptionsPage() {
     mode: 'add' | 'renew';
   } | null>(null);
   const { state: hub } = useStore();
+  const meId = useIdentity()?.user.id;
   const onSignedIn = useCallback(() => void refreshAccounts(), []);
   /** A box's detail page from the name the evidence carries, when the hub knows it. */
   const boxHref = (name: string): string | undefined => {
@@ -128,8 +131,11 @@ export default function SubscriptionsPage() {
             Choose one when you create a box; <span className="font-mono">default</span> is the
             agent&apos;s plain login. A box that borrows another agent&apos;s login counts under
             that login.
+            {meId
+              ? " A box runs on its owner's subscriptions: you see yours, an admin everyone's."
+              : null}
           </div>
-          <DeniedNote permission="manageSubscriptions" className="mt-2" />
+          <DeniedNote permission="manageOwnSubscriptions" className="mt-2" />
         </div>
         {accounts && !denied ? (
           <div className="flex flex-none flex-wrap items-center gap-2 pt-1">
@@ -185,45 +191,63 @@ export default function SubscriptionsPage() {
               </EmptyBox>
             </>
           ) : (
-            groupSubscriptions(accounts).map((g) => (
-              <div key={g.title}>
-                <SectionLabel
-                  right={
-                    <span className="font-mono text-[11px] normal-case tracking-normal text-[var(--faint)]">
-                      {g.title === 'API keys'
-                        ? 'pay as you go'
-                        : `${String(g.accounts.length)} ${g.accounts.length === 1 ? 'account' : 'accounts'}`}
+            ownerSections(accounts, meId).map((section) => (
+              <div key={section.ownerId ?? 'all'}>
+                {section.title ? (
+                  <h2 className="mt-8 flex items-center gap-2 text-[15px] font-semibold">
+                    {section.title}
+                    <span className="font-mono text-[11px] font-normal text-[var(--faint)]">
+                      {section.accounts.length}
                     </span>
-                  }
-                >
-                  {g.title}
-                </SectionLabel>
-                <div className="flex flex-col gap-2.5">
-                  {g.accounts.map((a) => (
-                    <SubscriptionCard
-                      key={subscriptionKey(a)}
-                      account={a}
-                      weekTokens={weekTokens?.get(subscriptionKey(a))}
-                      weekLoaded={weekTokens !== null}
-                      busy={busy !== null}
-                      confirming={confirmRemove === subscriptionKey(a)}
-                      boxHref={boxHref}
-                      onRenew={
-                        a.kind === 'login' && !denied
-                          ? () => setSignIn({ agent: a.agent, account: a.id, mode: 'renew' })
-                          : undefined
+                  </h2>
+                ) : null}
+                {groupSubscriptions(section.accounts).map((g) => (
+                  <div key={g.title}>
+                    <SectionLabel
+                      right={
+                        <span className="font-mono text-[11px] normal-case tracking-normal text-[var(--faint)]">
+                          {g.title === 'API keys'
+                            ? 'pay as you go'
+                            : `${String(g.accounts.length)} ${g.accounts.length === 1 ? 'account' : 'accounts'}`}
+                        </span>
                       }
-                      onMakeDefault={
-                        !denied && agents.some((x) => x.id === a.agent)
-                          ? () => void makeDefault(a)
-                          : undefined
-                      }
-                      onAskRemove={denied ? undefined : () => setConfirmRemove(subscriptionKey(a))}
-                      onKeep={() => setConfirmRemove(null)}
-                      onRemove={() => void remove(a)}
-                    />
-                  ))}
-                </div>
+                    >
+                      {g.title}
+                    </SectionLabel>
+                    <div className="flex flex-col gap-2.5">
+                      {g.accounts.map((a) => (
+                        <SubscriptionCard
+                          key={subscriptionKey(a)}
+                          account={a}
+                          weekTokens={weekTokens?.get(subscriptionKey(a))}
+                          weekLoaded={weekTokens !== null}
+                          busy={busy !== null}
+                          confirming={confirmRemove === subscriptionKey(a)}
+                          boxHref={boxHref}
+                          onRenew={
+                            a.kind === 'login' && !denied
+                              ? () => setSignIn({ agent: a.agent, account: a.id, mode: 'renew' })
+                              : undefined
+                          }
+                          onMakeDefault={
+                            // Your default is one of your own: never someone else's subscription.
+                            !denied &&
+                            agents.some((x) => x.id === a.agent) &&
+                            (!a.owner || a.owner.id === meId)
+                              ? () => void makeDefault(a)
+                              : undefined
+                          }
+                          onAskRemove={
+                            denied ? undefined : () => setConfirmRemove(subscriptionKey(a))
+                          }
+                          onKeep={() => setConfirmRemove(null)}
+                          onRemove={() => void remove(a)}
+                          meId={meId}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </div>
             ))
           )}
@@ -268,7 +292,7 @@ export default function SubscriptionsPage() {
   );
 }
 
-function SubscriptionCard({
+export function SubscriptionCard({
   account: a,
   weekTokens,
   weekLoaded,
@@ -280,6 +304,7 @@ function SubscriptionCard({
   onAskRemove,
   onKeep,
   onRemove,
+  meId,
 }: {
   account: Account;
   weekTokens: number | undefined;
@@ -295,9 +320,11 @@ function SubscriptionCard({
   onAskRemove: (() => void) | undefined;
   onKeep: () => void;
   onRemove: () => void;
+  meId?: string;
 }) {
   const key = subscriptionKey(a);
-  const named = a.id !== 'default';
+  // A person's own default is their plain login, like `default`: never removed here.
+  const named = a.id !== 'default' && !a.personalDefault;
   const n = a.boxes.length;
   const atLimit = a.limits?.atLimit === true;
   const revoked = a.auth?.state === 'revoked';
@@ -321,7 +348,7 @@ function SubscriptionCard({
         <SubMark account={a} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold">
-            <span className="truncate">{subName(a)}</span>
+            <span className="truncate">{subName(a, meId)}</span>
             <TierBadge account={a} />
             {a.default?.global ? (
               <Badge
@@ -337,7 +364,7 @@ function SubscriptionCard({
                 className="badge-err px-1.5 py-0 text-[10.5px]"
                 title={a.auth?.detail ?? 'The login was refused; sign it in again'}
               >
-                Revoked
+                Expired
               </Badge>
             ) : a.auth?.state === 'expiring' ? (
               <Badge

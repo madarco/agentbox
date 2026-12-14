@@ -21,11 +21,13 @@ import {
   primaryAgent,
   primaryGitWorktree,
   registrationFromRecord,
+  ownerStampOf,
   resolveSyncTopology,
   RefusalError,
   UserFacingError,
 } from '@agentbox/core';
 import type {
+  LifecycleStep,
   AttachKind,
   AttachSpec,
   BoxRecord,
@@ -68,6 +70,7 @@ import {
   withPerBoxCarry,
   borrowedCredentialCarry,
   agentIds,
+  applyOwnerBoxInstructions,
   type RegistrationOrigin,
 } from '@agentbox/sandbox-core';
 import { makeCloudSync, namedAccountAgents } from './sync/cloud-sync.js';
@@ -394,6 +397,24 @@ export async function writeWakeAgentEnv(
   );
 }
 
+/**
+ * The create request a backend actually acts on. A relative `-w ../repo` is made
+ * absolute (mirroring the docker provider): the git-clone seed reads `file://../repo`
+ * as host `/repo`, and the record's workspacePath must not depend on the caller's
+ * cwd. A host-local backend (a VM on this machine) drops `controlPlaneUrl`, so it
+ * never registers on a control box that cannot reach it.
+ */
+export function normalizeCreateRequest(
+  backend: Pick<CloudBackend, 'hostLocal'>,
+  req: CreateBoxRequest,
+): CreateBoxRequest {
+  return {
+    ...req,
+    ...(req.workspacePath ? { workspacePath: resolve(req.workspacePath) } : {}),
+    ...(backend.hostLocal ? { controlPlaneUrl: undefined } : {}),
+  };
+}
+
 export function createCloudProvider(
   backend: CloudBackend,
   opts: CreateCloudProviderOptions = {},
@@ -413,6 +434,9 @@ export function createCloudProvider(
       sandboxId,
       inbound: box.cloud?.inbound,
       sandboxClass: box.cloud?.sandboxClass,
+      // A VPS backend reaches the box at it with no provider call when this
+      // host has no token for the provider (a teammate's PC on a hub box).
+      ...(box.cloud?.publicHost ? { publicHost: box.cloud.publicHost } : {}),
     };
   }
 
@@ -524,6 +548,7 @@ export function createCloudProvider(
   async function pauseWithPollerStopped(
     box: BoxRecord,
     doPause: () => Promise<void>,
+    after: () => Promise<BoxRuntimeState> = () => Promise.resolve('paused'),
   ): Promise<void> {
     await stopBoxPollerOnRelay(box.id);
     try {
@@ -536,7 +561,7 @@ export function createCloudProvider(
       }
       throw err;
     }
-    await persistLastState(box, 'paused');
+    await persistLastState(box, await after());
   }
 
   async function reEnsureCloudBox(box: BoxRecord, h: CloudHandle): Promise<BoxRecord> {
@@ -767,7 +792,9 @@ export function createCloudProvider(
             autoApproveHostActions: box.autoApproveHostActions,
             autoApproveSafeHostActions: box.autoApproveSafeHostActions,
             ...(box.skills ? { skills: box.skills } : {}),
+            ...(box.mcp ? { mcp: box.mcp } : {}),
             ...(box.tenant ? { tenant: box.tenant } : {}),
+            ...ownerStampOf(box),
             // Keep the adoption material fresh across resumes. The VM's public
             // IP can change on a stop/start, so prefer the live handle's value
             // over the persisted one.
@@ -875,17 +902,14 @@ export function createCloudProvider(
     name: providerName,
 
     async create(reqRaw: CreateBoxRequest): Promise<CreatedBox> {
-      // Resolve the host workspace path to absolute up front, mirroring the
-      // docker provider (`resolve(opts.workspacePath)` in sandbox-docker's
-      // create). A relative `-w ../repo` would otherwise flow into the
-      // git-clone seed as `git clone file://../repo` — `file://` needs an
-      // absolute path, so git reads it as host `/repo` and fails with "does
-      // not appear to be a git repository". Resolving here also keeps the
-      // box record's workspacePath stable regardless of the caller's cwd.
-      const req: CreateBoxRequest = reqRaw.workspacePath
-        ? { ...reqRaw, workspacePath: resolve(reqRaw.workspacePath) }
-        : reqRaw;
-      const step = req.onStep ?? (() => {});
+      const req = normalizeCreateRequest(backend, reqRaw);
+      const cancelled = (): UserFacingError => new UserFacingError('create cancelled');
+      // A cancel is noticed at the next step; one that lands mid-step is handled
+      // by destroying the sandbox under it (below), which fails that step.
+      const step = (s: LifecycleStep): void => {
+        if (req.signal?.aborted) throw cancelled();
+        req.onStep?.(s);
+      };
       step('preflight');
       // Refuse a workspace that isn't there BEFORE provisioning. Every downstream
       // check treats a missing directory as "not a git repo" (detectGitRepos
@@ -1095,6 +1119,8 @@ export function createCloudProvider(
           timeoutMs,
           exposePorts: exposeServicePorts,
           networkPolicy,
+          ...(req.allowPull === false ? { allowPull: false } : {}),
+          ...(req.imageRegistry !== undefined ? { imageRegistry: req.imageRegistry } : {}),
           env: provisionEnv,
           volumes: agentVolumes.mounts,
           onLog: log,
@@ -1136,6 +1162,20 @@ export function createCloudProvider(
         } else {
           throw err;
         }
+      }
+
+      // From here a sandbox exists: a cancel destroys it at once, which also ends
+      // an exec blocked on it, and the rollback below waits for that teardown.
+      let aborting: Promise<void> | undefined;
+      const provisioned = handle;
+      const onAbort = (): void => {
+        aborting ??= backend.destroy(provisioned).catch(() => {});
+      };
+      req.signal?.addEventListener('abort', onAbort, { once: true });
+      if (req.signal?.aborted) {
+        onAbort();
+        await aborting;
+        throw cancelled();
       }
 
       // Surface the real provisioned resources when the backend reports them
@@ -1276,6 +1316,15 @@ export function createCloudProvider(
         }
         await sync.seedAgentConfig(syncCtx);
         await sync.seedGitIdentity(syncCtx);
+        // The owner's own box instructions, after the provider's CLAUDE.md is in
+        // place (remote-docker uploads it just above) and before the bootstrap
+        // starts the supervisor. Every create: an empty text strips a block a
+        // snapshot carried in.
+        await applyOwnerBoxInstructions({
+          exec: (argv) => backend.exec(handle, quoteShellArgv(argv)),
+          ownerUserId: req.ownerUserId ?? null,
+          log,
+        });
 
         step('carry');
         // Copy the env/config files the setup wizard collected (`.env`,
@@ -1584,7 +1633,9 @@ export function createCloudProvider(
                 autoApproveHostActions,
                 autoApproveSafeHostActions,
                 ...(req.skills ? { skills: req.skills } : {}),
+                ...(req.mcp ? { mcp: req.mcp } : {}),
                 ...(req.tenant ? { tenant: req.tenant } : {}),
+                ...ownerStampOf(req),
                 // Adoption material: everything a PC needs to rebuild this
                 // box's BoxRecord from the registration alone (`hub adopt`).
                 publicHost: handle.publicHost,
@@ -1683,7 +1734,9 @@ export function createCloudProvider(
               autoApproveHostActions,
               autoApproveSafeHostActions,
               ...(req.skills ? { skills: req.skills } : {}),
+              ...(req.mcp ? { mcp: req.mcp } : {}),
               ...(req.tenant ? { tenant: req.tenant } : {}),
+              ...ownerStampOf(req),
               // Repo identity so a thin client can map this box to a local
               // project by origin (Step 4 adoption); best-effort.
               originUrl: registeredOriginUrl,
@@ -1750,7 +1803,9 @@ export function createCloudProvider(
           autoApproveHostActions: autoApproveHostActions ? true : undefined,
           autoApproveSafeHostActions: autoApproveSafeHostActions === false ? false : undefined,
           ...(req.skills ? { skills: req.skills } : {}),
+          ...(req.mcp ? { mcp: req.mcp } : {}),
           ...(req.tenant ? { tenant: req.tenant } : {}),
+          ...ownerStampOf(req),
           persistent: persistent ? true : undefined,
           carry: carrySummary,
           portlessAlias: portlessAliasName,
@@ -1818,18 +1873,29 @@ export function createCloudProvider(
           },
           createdAt: new Date().toISOString(),
         };
+        // Past this point the box is registered: a later cancel destroys it as
+        // a box (the cancel route does), not as a half-built sandbox.
+        req.signal?.removeEventListener('abort', onAbort);
+        if (req.signal?.aborted) throw cancelled();
         await recordBox(record);
         return { record, imageBuilt: false, resync };
       } catch (err) {
+        req.signal?.removeEventListener('abort', onAbort);
         // Best-effort teardown of the half-provisioned sandbox so a failed
         // create doesn't leave the user paying for an inert box.
-        try {
-          await backend.destroy(handle);
-        } catch {
-          // The user is going to see the original error; suppressing this
-          // secondary failure keeps the message clean.
+        if (aborting) {
+          await aborting;
+        } else {
+          try {
+            await backend.destroy(handle);
+          } catch {
+            // The user is going to see the original error; suppressing this
+            // secondary failure keeps the message clean.
+          }
         }
         await rm(repoClonesDir(id), { recursive: true, force: true }).catch(() => {});
+        // A step that failed because the cancel destroyed its sandbox reports the cancel.
+        if (req.signal?.aborted) throw cancelled();
         throw err;
       }
     },
@@ -1943,8 +2009,17 @@ export function createCloudProvider(
     },
 
     async stop(box: BoxRecord): Promise<void> {
-      // On e2b, stop IS pause, so it needs the same poller handling.
-      await pauseWithPollerStopped(box, () => backend.stop(handleFor(box)));
+      const h = handleFor(box);
+      // On e2b, stop IS pause, so it needs the same poller handling. What it
+      // records is what the backend reads after it, as `agentbox ls --live`
+      // shows: `stopped`, or `paused` where a stop is a pause (e2b; hetzner,
+      // which reports a powered-off server as paused).
+      await pauseWithPollerStopped(
+        box,
+        () => backend.stop(h),
+        async () =>
+          (await backend.state(h).catch(() => 'stopped')) === 'paused' ? 'paused' : 'stopped',
+      );
     },
 
     async destroy(box: BoxRecord): Promise<void> {

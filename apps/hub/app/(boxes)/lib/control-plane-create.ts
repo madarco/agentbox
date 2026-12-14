@@ -77,6 +77,8 @@ export interface ControlPlaneCreateInput {
     borrowCredentials?: string[];
     /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
     skills?: { none?: boolean; include?: string[]; exclude?: string[] };
+    /** Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`). */
+    mcp?: { none?: boolean; include?: string[]; exclude?: string[] };
     /** Named LLM account per agent — a selection, never a secret. */
     accounts?: Record<string, string>;
     /** `--llm-proxy`: a mode; this hub resolves the upstream. */

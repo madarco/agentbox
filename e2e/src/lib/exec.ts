@@ -13,6 +13,8 @@ export interface RunOptions {
   cwd?: string;
   timeoutMs?: number;
   env?: Record<string, string>;
+  /** Variables removed from the child's environment (after `env` is applied). */
+  unsetEnv?: string[];
   input?: string;
   /** Resolve with the non-zero result instead of throwing. */
   allowFail?: boolean;
@@ -43,7 +45,7 @@ export async function run(cmd: string, args: string[], opts: RunOptions = {}): P
   const timeout = opts.timeoutMs ?? 10 * 60_000;
   const sub = execa(cmd, args, {
     cwd: opts.cwd,
-    env: e2eEnv(opts.env),
+    env: e2eEnv(opts.env, opts.unsetEnv),
     extendEnv: false,
     timeout,
     reject: false,

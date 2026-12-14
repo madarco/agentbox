@@ -12,6 +12,8 @@ import { historyContract } from './history.js';
 import { usageContract } from './usage.js';
 import { projectsContract } from './projects.js';
 import { skillsContract } from './skills.js';
+import { mcpContract } from './mcp.js';
+import { mcpClientsContract } from './mcp-clients.js';
 import { systemContract } from './system.js';
 import { managersContract, tasksContract, workspacesContract } from './workspaces.js';
 
@@ -24,6 +26,8 @@ export const hubApiContract = {
   history: historyContract,
   usage: usageContract,
   skills: skillsContract,
+  mcp: mcpContract,
+  mcpClients: mcpClientsContract,
   projects: projectsContract,
   iam: iamContract,
   user: userContract,
@@ -39,6 +43,7 @@ export type HubApiContract = typeof hubApiContract;
 export { hubContract, NO_SECURITY, type HubApiMeta } from './base.js';
 export * from './history.js';
 export * from './usage.js';
+export * from './mcp-clients.js';
 export {
   API_ERROR_STATUS,
   apiError,
@@ -67,6 +72,9 @@ export {
   memberSchema,
   organizationSchema,
   passkeySchema,
+  removalItemSchema,
+  removalSchema,
+  removalStepSchema,
   securityOverviewSchema,
   teamSchema,
   type Invitation,
@@ -75,10 +83,23 @@ export {
   type MemberRoleName,
   type Organization,
   type Passkey,
+  type Removal,
+  type RemovalItem,
+  type RemovalStep,
   type SecurityOverview,
   type Team,
 } from './iam.js';
-export { meSchema, userContract, type Me } from './user.js';
+export {
+  githubLinkSchema,
+  memberProfileSchema,
+  meSchema,
+  userContract,
+  userGitIdentitySchema,
+  type GitHubLink,
+  type Me,
+  type MemberProfile,
+  type UserGitIdentity,
+} from './user.js';
 export {
   ACTIVITY_EVENT_TYPE_VALUES,
   activityContract,
@@ -89,6 +110,7 @@ export {
   type ApprovalView,
 } from './approvals.js';
 export * from './skills.js';
+export * from './mcp.js';
 export {
   branchListSchema,
   checkoutsContract,
@@ -100,6 +122,7 @@ export {
   checkpointsContract,
   createPreflightSchema,
   multiRepoProjectSchema,
+  repoProjectSchema,
   PROJECT_CONFIG_MAX_BYTES,
   PROJECT_NAME_RE,
   projectConfigSchema,
@@ -112,6 +135,7 @@ export {
   type Checkout,
   type CreatePreflight,
   type MultiRepoProject,
+  type RepoProject,
   type Project,
   type ProjectConfig,
   type ProjectRepo,
@@ -158,13 +182,16 @@ export {
 export { asReturned } from './as-returned.js';
 export {
   BAKEABLE_AGENTS,
+  boxInstructionsSchema,
   HOST_ALIAS_RE,
   systemCommonSchemas,
   systemContract,
   type AgentInfo,
+  type BoxInstructionsView,
   type ProviderInfo,
   type SystemInfo,
 } from './system.js';
 export * from './workspaces.js';
 export * from './boxes.js';
+export * from './owners.js';
 export { newAccountName, normalizeProjectSubdirLocal } from './helpers.js';

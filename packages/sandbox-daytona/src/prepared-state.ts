@@ -8,6 +8,7 @@
  * inputs, plus one extra entry for the daytona overlay.
  */
 
+import { tryGetMachineId } from '@agentbox/config';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -71,6 +72,10 @@ export interface DaytonaVariantRecord {
   /** See `PreparedBaseSnapshot.base.skillsDigest`. */
   skillsDigest?: string;
   skillsHost?: string;
+  /** The machine id that baked it: only that machine's bakes reap it (`mayReapSuperseded`). */
+  bakedBy?: string;
+  /** This machine pushed it to its control box, which may boot it: never reaped here. */
+  shared?: boolean;
   createdAt?: string;
   extras?: DaytonaPreparedExtras;
 }
@@ -105,6 +110,8 @@ export function preparedEntryFor(
     ...(state.base.contextSha256 !== undefined ? { contextSha256: state.base.contextSha256 } : {}),
     ...(state.base.skillsDigest !== undefined ? { skillsDigest: state.base.skillsDigest } : {}),
     ...(state.base.skillsHost !== undefined ? { skillsHost: state.base.skillsHost } : {}),
+    ...(state.base.bakedBy !== undefined ? { bakedBy: state.base.bakedBy } : {}),
+    ...(state.base.shared ? { shared: true } : {}),
     ...(state.extras ? { extras: state.extras } : {}),
   };
 }
@@ -288,6 +295,8 @@ export function writePreparedDaytonaState(opts: {
   /** The skills the bake staged (`bakeSkillsStamp`). */
   skillsDigest?: string;
   skillsHost?: string;
+  /** The machine id that baked it: only that machine's bakes reap it (`mayReapSuperseded`). */
+  bakedBy?: string;
 }): void {
   const stamp = readCliStamp();
   const extras: DaytonaPreparedExtras = {
@@ -299,9 +308,12 @@ export function writePreparedDaytonaState(opts: {
   const createdAt = new Date().toISOString();
   const variant = opts.variant ?? '';
   const prior = readPreparedDaytonaState();
+  // Who baked it (this machine, unless told): only its later bakes reap it.
+  const bakedBy = opts.bakedBy ?? tryGetMachineId();
   const skills = {
     ...(opts.skillsDigest !== undefined ? { skillsDigest: opts.skillsDigest } : {}),
     ...(opts.skillsHost !== undefined ? { skillsHost: opts.skillsHost } : {}),
+    ...(bakedBy ? { bakedBy } : {}),
   };
   const entry: DaytonaVariantRecord = {
     imageRef: opts.snapshotName,

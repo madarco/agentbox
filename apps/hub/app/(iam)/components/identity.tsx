@@ -61,7 +61,11 @@ export function useDenied(permission: Permission): string | undefined {
   const id = useIdentity();
   if (!id) return undefined;
   if (!id.setupRequired) return deniedReason(id.role, permission);
-  return deniedReason('member', permission) ? 'Needs two-step sign-in set up first' : undefined;
+  // Every write waits for the second factor (lib/access-policy.ts); reads go on as a member.
+  const read = /^view|^openBox$/.test(permission);
+  return !read || deniedReason('member', permission)
+    ? 'Needs two-step sign-in set up first'
+    : undefined;
 }
 
 /** One line that says why the controls of a page or section are missing or off. */

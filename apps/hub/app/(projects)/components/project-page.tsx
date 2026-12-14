@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button';
 import { useStore } from '@/lib/boxes/store';
 import { BackLink } from '@/components/back-link';
 import { BoxTable } from '@/app/(boxes)/components/box-table';
+import { ScopeToggle, useBoxScope, useMeId } from '@/app/(boxes)/components/owners';
+import { hubNamesOwners, inScope } from '@/app/(boxes)/lib/owner-view';
 import { CreateBoxButton } from '@/app/(boxes)/components/create-box-modal';
 import { DeleteProjectButton } from '@/app/(projects)/components/delete-project-button';
 import { EmptyBox } from '@/components/empty-box';
@@ -26,6 +28,8 @@ export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { project, boxesFor } = useStore();
   const proj = project(id);
+  const [scope, setScope] = useBoxScope();
+  const meId = useMeId();
 
   if (!proj) {
     return (
@@ -37,6 +41,8 @@ export default function ProjectDetailPage() {
   }
 
   const boxes = boxesFor(id);
+  const owned = hubNamesOwners(boxes);
+  const scoped = owned ? boxes.filter((b) => inScope(b, scope, meId)) : boxes;
   const running = boxes.filter((b) => b.status === 'running').length;
   const branch = proj.currentBranch || proj.defaultBranch;
   const origin = proj.originUrl?.trim() || null;
@@ -101,9 +107,16 @@ export default function ProjectDetailPage() {
           project holds no bots. */}
       <ProjectBots project={proj} />
 
-      <SectionLabel>Boxes</SectionLabel>
-      {boxes.length ? (
-        <BoxTable boxes={boxes} />
+      <SectionLabel right={owned ? <ScopeToggle value={scope} onChange={setScope} /> : null}>
+        Boxes
+      </SectionLabel>
+      {scoped.length ? (
+        <BoxTable boxes={scoped} showOwner={owned && scope === 'team'} />
+      ) : boxes.length ? (
+        <EmptyBox>
+          <div className="font-medium text-foreground">No boxes of yours here</div>
+          <div className="mt-1">Switch to Team to see everyone&rsquo;s.</div>
+        </EmptyBox>
       ) : (
         <EmptyBox>
           <div className="font-medium text-foreground">No boxes yet</div>

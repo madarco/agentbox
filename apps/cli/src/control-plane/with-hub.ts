@@ -18,8 +18,8 @@
  * catches it inside its own callback before it reaches the mapper here.
  */
 import { log } from '@clack/prompts';
-import type { BoxRecord } from '@agentbox/core';
-import { isDockerProvider } from './remote-hub.js';
+import { boxOwningHubIsLocal } from '@agentbox/core';
+import type { HubOwned } from '@agentbox/core';
 import { hubUnauthorizedHint } from './unauthorized-hint.js';
 import type { HubTarget } from '../commands/hub.js';
 import { HubApiClient, HubApiError, SUPPORTED_HUB_API_VERSIONS } from './hub-api-client.js';
@@ -116,7 +116,7 @@ export function hubApiTargetFrom(
 }
 
 /** Print a hub failure and set the matching exit code. Never throws. */
-function reportHubError(err: unknown, url: string): void {
+export function reportHubError(err: unknown, url: string): void {
   if (err instanceof HubApiError) {
     log.error(err.message);
     const hint = hintForApiError(err);
@@ -231,41 +231,6 @@ export async function withHubTargetQuiet<T>(
 }
 
 /**
- * Whether the hub that OWNS this box runs on THIS machine — the `preferLocal`
- * answer for any box op. **The one ownership predicate**: a lifecycle/destroy op
- * can only be served by the hub that owns the box, and getting this wrong sends
- * the op to a hub that never registered the box (→ `not_found`), or worse to one
- * that only holds an ADOPTED copy of its record and answers for it. True for the
- * provider families the LOCAL hub drives directly:
- *   - `docker` — a container on this machine.
- *   - `remote-docker` — a container on another machine's engine, but the box
- *     registers with the LOCAL relay (the local hub drives the remote engine over
- *     SSH), so its owner is still local — unless a control box BUILT it (its own
- *     engine `docker:hub`, or one shared with it). Adoption writes that box into
- *     this machine's state.json, and the local hub can often dial the same engine,
- *     so a destroy sent here removed the container and left the control box
- *     listing it as running. The recorded plane tells the two apart.
- * A plane on a box this machine seeded itself (`hostSeeded`: an inline create next
- * to a control box) is only its relay: the control box may have no way to dial
- * that engine, so the compute stays with the hub here.
- *
- * Cloud providers (e2b/vercel/hetzner/daytona/digitalocean) are owned by whichever
- * hub is configured, so they are NOT local-owned. Every caller MUST use this rather
- * than an inline `provider === 'docker'` check — five copies drift; a new provider
- * is classified here once. Pass the whole record: a narrowed object without `cloud`
- * loses the half of the answer above.
- */
-export function boxOwningHubIsLocal(box: HubOwned): boolean {
-  if (!isDockerProvider(box.provider ?? 'docker')) return false;
-  return !box.cloud?.controlPlaneUrl || box.cloud.hostSeeded === true;
-}
-
-/** The bits of a box that decide which hub owns it. */
-export type HubOwned = Pick<BoxRecord, 'provider'> & {
-  cloud?: Pick<NonNullable<BoxRecord['cloud']>, 'controlPlaneUrl' | 'hostSeeded'>;
-};
-
-/**
  * True for a remote-docker box a control box owns, whose URLs this machine must
  * resolve itself. A remote engine publishes nothing: every URL is a 127.0.0.1
  * port forward opened by whoever asks, so the owning hub could only answer with a
@@ -273,6 +238,33 @@ export type HubOwned = Pick<BoxRecord, 'provider'> & {
  */
 export function boxUrlsResolveHere(box: HubOwned): boolean {
   return box.provider === 'remote-docker' && !boxOwningHubIsLocal(box);
+}
+
+/**
+ * A link (web, VNC) for a box whose links resolve on THIS machine
+ * (`boxLinksResolveOnThisMachine`: a hetzner/DO box a control box knows). The
+ * control box keeps the lifecycle, so `onOwner` runs there (the auto-start) and
+ * ONLY there: `withOwningHub` would retry a `not_found` on this machine's hub,
+ * which holds an adopted copy and would start the server from here, behind the
+ * control box's back. The URL comes from the hub on this machine, which opens
+ * its own SSH forward and Portless route. A control box that no longer knows the
+ * box is not fatal here: this machine's hub answers for its copy and reports
+ * what it finds.
+ */
+export async function resolveLinkOnThisMachine<T>(
+  onOwner: (client: HubApiClient) => Promise<void>,
+  resolve: (client: HubApiClient) => Promise<T>,
+): Promise<T | undefined> {
+  const owned = await withHubClient({ preferLocal: false }, async (client) => {
+    try {
+      await onOwner(client);
+    } catch (err) {
+      if (!(err instanceof HubApiError && err.code === 'not_found')) throw err;
+    }
+    return true;
+  });
+  if (owned === undefined) return undefined;
+  return withHubClient({ preferLocal: true }, resolve);
 }
 
 /**

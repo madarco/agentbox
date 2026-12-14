@@ -119,6 +119,13 @@ export interface SkillMeta {
   policy?: SkillUpdatePolicy;
   /** A fetched version waiting for approval (manual policy). Never equal to `current`. */
   pending?: string;
+  /**
+   * The person whose own skill this is: only their boxes get it. Absent = the
+   * team library, which every box gets (and every skill from before owners).
+   */
+  userId?: string;
+  /** The owner asked an admin to move it into the team library. */
+  teamRequest?: { at: string };
 }
 
 /** One row of `GET /api/v1/skills`. */
@@ -138,6 +145,10 @@ export interface SkillSummary {
   pending?: { version: string; uploadedAt: string; size: number; files: number; commit?: string };
   /** The current version's stored tarball is unusable: re-upload it (see `SkillVersionMeta.broken`). */
   broken?: string;
+  /** Whose own skill it is; absent for a team skill. `name` is the id until the listing resolves it. */
+  owner?: { id: string; name: string };
+  /** The owner asked for it to join the team library. */
+  teamRequest?: { at: string };
 }
 
 export interface SkillsListing {
@@ -300,6 +311,8 @@ function summarize(meta: SkillMeta): SkillSummary | null {
     policy: policyOf(meta),
     ...pendingSummary(meta),
     ...(cur.broken ? { broken: cur.broken } : {}),
+    ...(meta.userId ? { owner: { id: meta.userId, name: meta.userId } } : {}),
+    ...(meta.userId && meta.teamRequest ? { teamRequest: meta.teamRequest } : {}),
   };
 }
 
@@ -521,6 +534,15 @@ export async function importSkill(
      * editor's optimistic concurrency.
      */
     expectCurrent?: string | null;
+    /**
+     * Who is adding the version, checked against the skill's owner under its
+     * lock. A member's new skill becomes their own, an admin's joins the team
+     * library. Absent: an internal caller acting for the library (no check, a
+     * new skill joins the team unless `owner` names one).
+     */
+    writer?: SkillWriter;
+    /** The owner of a NEW skill when there is no writer (a box's approved proposal). */
+    owner?: string;
   },
 ): Promise<ImportResult> {
   assertName(input.name);
@@ -571,9 +593,10 @@ async function importLocked(
       );
     }
   }
+  const prev = await readSkillMeta(store, name);
+  assertMayWrite(prev, name, input.writer);
   const stored = await store.put(tarballPath(name, meta.sha256), data);
 
-  const prev = await readSkillMeta(store, name);
   const known = prev?.versions.find((v) => v.sha256 === meta.sha256);
   const version: SkillVersionMeta = {
     sha256: meta.sha256,
@@ -631,6 +654,7 @@ async function importLocked(
     origin,
     ...(keptPolicy ? { policy: keptPolicy } : {}),
     ...(pending ? { pending } : {}),
+    ...ownership(prev, input.writer ? personalOwner(input.writer) : (input.owner ?? null)),
   };
   await writeMeta(store, next);
 
@@ -773,9 +797,16 @@ export async function openSkillTarball(
  * Delete a skill and every stored version. The `.seeded` marker stays, so an
  * emptied library is not re-seeded automatically.
  */
-export async function discardSkill(store: SkillsStore, name: string): Promise<{ removed: number }> {
+export async function discardSkill(
+  store: SkillsStore,
+  name: string,
+  writer?: SkillWriter,
+): Promise<{ removed: number }> {
   assertName(name);
-  return withSkillLock(name, () => discardLocked(store, name));
+  return withSkillLock(name, async () => {
+    if (writer) assertMayWrite(await readSkillMeta(store, name), name, writer);
+    return discardLocked(store, name);
+  });
 }
 
 async function discardLocked(store: SkillsStore, name: string): Promise<{ removed: number }> {
@@ -790,4 +821,147 @@ async function discardLocked(store: SkillsStore, name: string): Promise<{ remove
   let removed = 0;
   for (const e of entries) if (await store.delete(e.path)) removed++;
   return { removed };
+}
+
+// --- Ownership: a person's own skills and the team library ----------------
+
+/**
+ * Who writes to the library. `userId` null is an operator credential (the admin
+ * token, the API key) or a hub without users: it acts for the team library, as
+ * every write did before owners. `admin` is the caller's role (admin or owner).
+ */
+export interface SkillWriter {
+  userId: string | null;
+  admin: boolean;
+}
+
+/**
+ * Why `writer` may not change skill `name` (stored as `meta`), or null. A new
+ * name is anyone's to add. A person's own skill is theirs and an admin's; a team
+ * skill is instructions every box follows, so only an admin changes it.
+ */
+export function skillWriteProblem(
+  meta: Pick<SkillMeta, 'userId'> | null,
+  name: string,
+  writer: SkillWriter,
+): { reason: 'owned' | 'team'; message: string; owner?: string } | null {
+  if (!meta || writer.userId === null || writer.admin) return null;
+  if (meta.userId === writer.userId) return null;
+  if (meta.userId) {
+    return {
+      reason: 'owned',
+      owner: meta.userId,
+      message: `skill '${name}' belongs to another person: pick another name, or ask them or an admin`,
+    };
+  }
+  return {
+    reason: 'team',
+    message: `skill '${name}' is in the team library: only an admin changes it`,
+  };
+}
+
+function assertMayWrite(
+  meta: Pick<SkillMeta, 'userId'> | null,
+  name: string,
+  writer: SkillWriter | undefined,
+): void {
+  const problem = writer ? skillWriteProblem(meta, name, writer) : null;
+  if (problem) {
+    throw new SkillsError('conflict', problem.message, {
+      reason: problem.reason,
+      ...(problem.owner ? { owner: problem.owner } : {}),
+    });
+  }
+}
+
+/** The owner fields a version write keeps: an existing skill's, else `owner` for a new one. */
+function ownership(
+  prev: SkillMeta | null,
+  owner: string | null,
+): Pick<SkillMeta, 'userId' | 'teamRequest'> {
+  if (prev) {
+    return {
+      ...(prev.userId ? { userId: prev.userId } : {}),
+      ...(prev.userId && prev.teamRequest ? { teamRequest: prev.teamRequest } : {}),
+    };
+  }
+  return owner ? { userId: owner } : {};
+}
+
+/**
+ * Whose a NEW skill becomes. A member's is their own until an admin moves it
+ * into the team library; an admin's add is that approval already, so it joins
+ * the team library (this is also what keeps a PC's automatic first seed, sent
+ * by the hub's owner, reaching every box).
+ */
+function personalOwner(writer: SkillWriter): string | null {
+  return writer.admin ? null : writer.userId;
+}
+
+/** A box owned by `ownerUserId` gets this skill: a team skill, or its owner's own. */
+export function skillForOwner(
+  meta: Pick<SkillMeta, 'userId'>,
+  ownerUserId: string | null | undefined,
+): boolean {
+  return !meta.userId || meta.userId === ownerUserId;
+}
+
+export type TeamMove = 'requested' | 'published' | 'unchanged' | 'withdrawn';
+
+/**
+ * Move skill `name` toward the team library. An admin (or an operator key)
+ * moves it at once and any request goes; its owner records a request for an
+ * admin; anyone else is refused. Boxes of other people get it at their next
+ * sync, which the caller starts.
+ */
+export async function publishSkillToTeam(
+  store: SkillsStore,
+  name: string,
+  writer: SkillWriter,
+  now: Date = new Date(),
+): Promise<{ result: TeamMove; skill: SkillSummary }> {
+  assertName(name);
+  return withSkillLock(name, async () => {
+    const meta = await readSkillMeta(store, name);
+    if (!meta) throw new SkillsError('not_found', `no skill '${name}' on this hub`);
+    if (!meta.userId) return { result: 'unchanged', skill: summarize(meta)! };
+    if (writer.userId === null || writer.admin) {
+      const next: SkillMeta = { ...meta };
+      delete next.userId;
+      delete next.teamRequest;
+      next.updatedAt = now.toISOString();
+      await writeMeta(store, next);
+      return { result: 'published', skill: summarize(next)! };
+    }
+    if (meta.userId !== writer.userId) {
+      throw new SkillsError(
+        'conflict',
+        `skill '${name}' belongs to another person: only they ask for it to join the team library`,
+        { reason: 'owned', owner: meta.userId },
+      );
+    }
+    if (meta.teamRequest) return { result: 'unchanged', skill: summarize(meta)! };
+    const next: SkillMeta = { ...meta, teamRequest: { at: now.toISOString() } };
+    await writeMeta(store, next);
+    return { result: 'requested', skill: summarize(next)! };
+  });
+}
+
+/** Drop a pending team request: its owner withdraws it, or an admin declines it. */
+export async function withdrawTeamRequest(
+  store: SkillsStore,
+  name: string,
+  writer: SkillWriter,
+): Promise<{ result: TeamMove; skill: SkillSummary }> {
+  assertName(name);
+  return withSkillLock(name, async () => {
+    const meta = await readSkillMeta(store, name);
+    if (!meta) throw new SkillsError('not_found', `no skill '${name}' on this hub`);
+    if (!meta.teamRequest) return { result: 'unchanged', skill: summarize(meta)! };
+    assertMayWrite(meta, name, writer);
+    const next: SkillMeta = { ...meta };
+    delete next.teamRequest;
+    await writeMeta(store, next);
+    return { result: 'withdrawn', skill: summarize(next)! };
+  });
 }

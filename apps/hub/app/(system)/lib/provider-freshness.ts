@@ -52,7 +52,13 @@ async function providerBaseFreshness(id: string): Promise<BaseStatus> {
   // local hub (local prepared-state already set) or when custody has no match.
   try {
     const mod = await loadProviderModuleByName(id);
-    await hydratePreparedFromCustody(new FsCustodyStore(), id, mod.provider, () => {});
+    await hydratePreparedFromCustody(
+      new FsCustodyStore(),
+      id,
+      mod.provider,
+      () => {},
+      mod.preparedBaseExists,
+    );
   } catch {
     // best-effort: fall through to whatever local prepared-state holds
   }

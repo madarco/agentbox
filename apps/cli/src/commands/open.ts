@@ -40,6 +40,7 @@ import {
   sshProviders,
   type OpenTarget,
 } from './_open-in.js';
+import { assertMayAttach } from '../lib/attach-gate.js';
 
 interface OpenOpts {
   refresh: boolean; // commander gives `--no-refresh` => refresh=false
@@ -114,6 +115,8 @@ export const openCommand = new Command('open')
       }
 
       const app = opts.in ?? 'finder';
+      // A folder in the file browser is no session in the box; every other target is.
+      if (app !== 'finder') await assertMayAttach(box);
       if (app === 'claude') {
         await openInClaude(box);
         return;

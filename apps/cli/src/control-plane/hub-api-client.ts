@@ -22,7 +22,17 @@ import type {
 } from '@agentbox/core';
 import type { CreateJobRequestOpts } from '@agentbox/relay';
 import type { UsageShare, UsageStats } from '@agentbox/usage-view';
-import type { LabScheduleInput, LabStartInput } from '@agentbox/hub-api';
+import type {
+  BoxInstructionsView,
+  BoxMcpStatusView,
+  BoxMcpSyncView,
+  LabScheduleInput,
+  LabStartInput,
+  McpListingView,
+  McpRequestView,
+  McpSecretStatusView,
+  McpServerRecordView,
+} from '@agentbox/hub-api';
 import type { PerfBootReport, PerfBoxRow, PerfTurnGroup } from '../lib/perf-format.js';
 import type { HubContractClient } from './hub-contract-client.js';
 
@@ -37,11 +47,21 @@ import type { HubContractClient } from './hub-contract-client.js';
  */
 export interface HubApiBox {
   id: string;
+  /** Whose box it is and who asked, on a hub with users (absent elsewhere). */
+  owner?: { id: string; name: string };
+  createdBy?: { id: string; name: string };
+  /** What the caller may do with it, computed by the hub. */
+  access?: { attach: boolean; reassign: boolean };
+  /** A reassign that failed part-way: nobody attaches until `agentbox assign` finishes it. */
+  assignIncomplete?: { to: { id: string; name: string }; step?: string; error: string };
   /** A box with two or more repos: each one's folder (`.` at /workspace), key and branch. */
   repos?: Array<{ path: string; repoKey?: string; branch: string; primary?: boolean }>;
   /** Named LLM account per agent (`{ claude: 'work' }`); absent = default logins. */
   accounts?: Record<string, string>;
-  /** Each agent's subscription, `<agent>/<account>` (a borrower under its lender). */
+  /**
+   * Each agent's subscription, `<agent>/<account>` (a borrower under its lender);
+   * `none` when the account was deleted from the hub.
+   */
   subscriptions?: Record<string, string>;
   /** The kind of each entry of `accounts`, from the hub machine's store. */
   accountsInfo?: Array<{ agent: string; account: string; kind?: string }>;
@@ -105,6 +125,17 @@ export interface HubApiBox {
   webUrl?: string | null;
   vncUrl?: string | null;
   vncEnabled?: boolean;
+  /**
+   * This hub runs the box itself (docker, a vz VM); `false` for a cloud box and
+   * an adopted control-box copy. Absent on older hubs. Read only from the local hub.
+   */
+  hostedHere?: boolean;
+  /** Web/VNC URLs are SSH forwards on the resolving hub's loopback (hetzner, DO). */
+  sshForwardLinks?: boolean;
+  /** The box opens in a native window on the hub's Mac (vz-macos, vz-omarchy). */
+  nativeScreen?: boolean;
+  /** A running vz box's memory on the hub's Mac: what the VM holds against its size, MiB. */
+  memory?: { usedMiB: number; sizeMiB: number };
   /** Always-on box (`box.persistent`); `agentbox list` marks it. */
   persistent?: boolean;
   // ── Adoption / reconstruction fields (non-secret; cloud boxes only, EXCEPT
@@ -268,6 +299,12 @@ export interface HubApiCreateBoxOpts extends Omit<CreateJobRequestOpts, 'llmProx
 
 /** Body for `POST /api/v1/boxes` — mirrors the hub's `CreateBoxInput`. */
 export interface HubApiCreateBoxInput {
+  /** The member the box is for (`--owner`); default the caller. */
+  ownerUserId?: string;
+  /** The same member by email (`--owner a@example.com`); give one of the two. */
+  ownerEmail?: string;
+  /** The workspace tasks the box is for (`--tasks`): checked against its owner, author recorded. */
+  tasks?: { workspaceId: string; ids: string[] };
   /** Exactly one of projectId / repoUrl / repos; `repos` may narrow a multi-repo projectId. */
   projectId?: string;
   repoUrl?: string;
@@ -364,6 +401,12 @@ export interface HubApiApproval {
   url?: string;
   /** `open-link` only: already cleared host-side — open it without asking. */
   autoOpen?: boolean;
+  /** `open-link` only: `['host', 'box']` when the box has a desktop to open it on. */
+  targets?: ('host' | 'box')[];
+  /** `open-link` only, with `targets`: the `box.openLinksIn` pick. */
+  preferredTarget?: 'host' | 'box';
+  /** `open-link` only: the login callback on the box's loopback, and whether the hub forwards it. */
+  callback?: { port: number; path: string; forwarded: boolean; reason?: string };
 }
 
 /** Result of a box git/service op (mirrors the backend `BoxOpResult`). */
@@ -724,6 +767,12 @@ export interface HubApiAccount {
   default?: { global?: boolean; project?: boolean };
   /** The PC accounts imported into this hub account (a remote hub; llm-accounts Phase 9). */
   importedFrom?: Array<{ machine: string; machineLabel?: string; id: string }>;
+  /** Whose subscription it is, on a hub with accounts. */
+  owner?: { id: string; name: string };
+  /** The name its owner asked for, when the id had to differ (`work_2` for `work`). */
+  name?: string;
+  /** A person's own default login: shown as "<owner>'s default". */
+  personalDefault?: true;
 }
 
 /** One login or key a PC hands a remote hub (`POST /api/v1/accounts/import`). */
@@ -772,7 +821,7 @@ export interface HubApiGitAccount {
   host: string;
   login: string;
   owners: string[];
-  source: 'device' | 'token' | 'gh-user';
+  source: 'device' | 'token' | 'gh-user' | 'hub-default';
   addedAt: string;
   lastCheck?: { at: string; ok: boolean; login?: string; error?: string };
 }
@@ -843,6 +892,12 @@ export interface HubApiTask {
   managerId?: string;
   dependsOn?: string[];
   createdBy: 'human' | 'manager' | 'api';
+  /** The person whose list it is on (a hub with users). */
+  assigneeUserId?: string;
+  assignee?: { id: string; name: string };
+  /** The person who added it (a hub with users). */
+  authorUserId?: string;
+  author?: { id: string; name: string };
   externalRef?: { kind: string; id: string; url?: string };
   createdAt: string;
   updatedAt: string;
@@ -858,6 +913,10 @@ export interface HubApiTaskCreate {
   boxId?: string;
   boxJobId?: string;
   managerId?: string;
+  /** Put it on this member's list (default: the caller's). */
+  assigneeUserId?: string;
+  /** The same, by email. */
+  assigneeEmail?: string;
   /** Why: recorded on the workspace timeline next to the create. */
   note?: string;
 }
@@ -871,6 +930,9 @@ export interface HubApiTaskUpdate {
   dependsOn?: string[];
   /** `null` clears the manager. */
   managerId?: string | null;
+  /** Move it to this member's list; `null` clears the assignee. */
+  assigneeUserId?: string | null;
+  assigneeEmail?: string;
   note?: string;
 }
 
@@ -996,6 +1058,7 @@ export interface HubApiTaskFilter {
   boxId?: string;
   status?: HubApiTaskStatus;
   managerId?: string;
+  assigneeUserId?: string;
 }
 
 /** One row of `GET /api/v1/skills` (mirrors the hub's `SkillSummary`). */
@@ -1288,7 +1351,7 @@ export interface HubApiUsageStatsQuery {
   /** IANA zone. */
   tz?: string;
   subscription?: string;
-  range?: '7d' | '30d' | 'month' | '90d' | 'year';
+  range?: '1d' | '7d' | '30d' | 'month' | '90d' | 'year';
 }
 
 export interface HubApiUsageShareListing {
@@ -1379,6 +1442,22 @@ export interface BoxAccountSwitchView {
   how: 'env' | 'file';
   /** False when the box was not running: the switch applies at its next start. */
   restarted: boolean;
+}
+
+/** A box's reassign, as `POST`/`GET /boxes/{id}/assign` answer it. */
+export interface HubApiAssignJob {
+  jobId: string;
+  boxId: string;
+  status: 'running' | 'done' | 'failed';
+  from?: { id: string; name: string };
+  to: { id: string; name: string };
+  by?: { id: string; name: string };
+  startedAt: string;
+  finishedAt?: string;
+  error?: string;
+  /** On a failed reassign: the box is left half-moved and refuses attach (absent on an older hub). */
+  incomplete?: boolean;
+  steps: Array<{ name: string; ok: boolean; ms: number; note?: string }>;
 }
 
 /** An error carrying the `/api/v1` envelope's code + HTTP status (+ optional details). */
@@ -1538,6 +1617,11 @@ export class HubApiClient {
     return fn(api);
   }
 
+  /** The MCP library routes (`/api/v1/mcp/*`), as the contract types them. */
+  mcp<T>(fn: (api: HubContractClient['mcp']) => Promise<T>): Promise<T> {
+    return this.call((api) => fn(api.mcp));
+  }
+
   /**
    * Liveness + API-version probe. Unauthenticated on the hub (the Bearer we send
    * is harmless), so it also confirms the hub is reachable before an authed call.
@@ -1584,6 +1668,25 @@ export class HubApiClient {
   vncUrl(id: string, opts: { ttl?: number } = {}): Promise<{ url: string; ttl?: number }> {
     const query = opts.ttl === undefined ? {} : { ttl: opts.ttl };
     return this.call((api) => api.boxes.vnc({ params: { id }, query }));
+  }
+
+  /**
+   * Open (`show`) or close (`hide`) the box's VM window on the Mac running the
+   * hub. Throws HubApiError 'conflict' for a box with no native screen or one
+   * that is not running.
+   */
+  display(id: string, action: 'show' | 'hide'): Promise<{ windowOpen: boolean; opened?: boolean }> {
+    return this.call((api) => api.boxes.display({ params: { id }, body: { action } }));
+  }
+
+  /** A PNG of the box's VM window on the hub's Mac (`GET /boxes/{id}/screenshot`). */
+  async screenshot(id: string): Promise<Buffer> {
+    const res = await this.fetchImpl(
+      `${this.base}/api/v1/boxes/${encodeURIComponent(id)}/screenshot`,
+      { headers: { Authorization: `Bearer ${this.token}` } },
+    );
+    if (!res.ok) await readAnswer(res);
+    return Buffer.from(await res.arrayBuffer());
   }
 
   /**
@@ -1652,6 +1755,21 @@ export class HubApiClient {
     return this.call((api) => api.boxes.create({ body: { ...body, opts } }));
   }
 
+  /** Make box `id` a member's (default: the caller's). A job: follow it with `assignStatus`. */
+  assignBox(id: string, userId?: string): Promise<HubApiAssignJob> {
+    return this.call((api) => api.boxes.assign({ params: { id }, body: userId ? { userId } : {} }));
+  }
+
+  /** The box's latest reassign. */
+  assignStatus(id: string): Promise<HubApiAssignJob> {
+    return this.call((api) => api.boxes.assignStatus({ params: { id } }));
+  }
+
+  /** Whether the caller may attach to box `id`; throws `not_box_owner` / `reassigning` if not. */
+  attachCheck(id: string): Promise<{ ok: true }> {
+    return this.call((api) => api.boxes.attach({ params: { id } }));
+  }
+
   /** Create-job status (poll until done/failed). */
   getJob(id: string): Promise<HubApiJob> {
     return this.call((api) => api.jobs.get({ params: { id } }));
@@ -1668,6 +1786,18 @@ export class HubApiClient {
    */
   async submitLoginCode(id: string, code: string): Promise<void> {
     await this.call((api) => api.jobs.loginCode({ params: { id }, body: { code } }));
+  }
+
+  /**
+   * Stop a queued or running create (`POST /jobs/{id}/cancel`). The hub waits
+   * for the worker to tear down what it provisioned (about two minutes at most).
+   */
+  cancelJob(
+    id: string,
+  ): Promise<{ id: string; status: string; boxId?: string; boxDestroyed?: boolean }> {
+    return this.call((api) =>
+      api.jobs.cancel({ params: { id } }, callSignal({ timeoutMs: 180_000 })),
+    );
   }
 
   /**
@@ -1798,12 +1928,15 @@ export class HubApiClient {
     answer: 'y' | 'n',
     cancelled?: boolean,
     openedByClient?: boolean,
+    openIn?: 'box',
   ): Promise<void> {
     await this.call((api) =>
       api.approvals.answer({
         id,
         answer,
         ...(cancelled === true ? { cancelled: true } : {}),
+        // `open-link` only: open it in the box's own browser; we open nothing.
+        ...(openIn ? { openIn } : {}),
         // `open-link` only: this machine opened the URL, so the hub's host must
         // not open a second copy (on a control box, one nobody can see).
         ...(openedByClient === true ? { openedByClient: true } : {}),
@@ -1821,7 +1954,13 @@ export class HubApiClient {
     id: string,
     answer: 'y' | 'n',
     cancelled?: boolean,
+    /** `box`: open an `open-link` in the box's own browser instead of here. */
+    openIn?: 'box',
   ): Promise<string | undefined> {
+    if (openIn === 'box' && answer === 'y' && cancelled !== true) {
+      await this.answerApproval(id, answer, false, false, 'box');
+      return undefined;
+    }
     const link =
       answer === 'y' && cancelled !== true
         ? await this.listApprovals()
@@ -1858,6 +1997,12 @@ export class HubApiClient {
    */
   async rename(id: string, displayName: string): Promise<void> {
     await this.call((api) => api.boxes.rename({ params: { id }, body: { displayName } }));
+  }
+
+  /** Tell the hub `agent` refused its login in this box (`credentials ls` marks the account). */
+  async loginRefused(id: string, agent: string): Promise<boolean> {
+    const r = await this.call((api) => api.boxes.loginRefused({ params: { id }, body: { agent } }));
+    return r.recorded;
   }
 
   // ── skills library (custody `skills` scope) ──
@@ -2008,6 +2153,25 @@ export class HubApiClient {
     );
   }
 
+  // ── your own box instructions ──
+
+  boxInstructions(): Promise<BoxInstructionsView> {
+    return this.call((api) => api.system.settings.boxInstructions());
+  }
+
+  setBoxInstructions(text: string | null): Promise<BoxInstructionsView> {
+    return this.call((api) => api.system.settings.setBoxInstructions({ text }));
+  }
+
+  /** Write the box OWNER's current instructions into the running box. */
+  applyBoxInstructions(
+    boxId: string,
+  ): Promise<{ boxId: string; status: 'applied' | 'not-running'; detail?: string }> {
+    return this.call((api) =>
+      api.boxes.instructions.apply({ params: { id: boxId } }, callSignal({ timeoutMs: 120_000 })),
+    );
+  }
+
   syncBoxSkills(boxId: string): Promise<HubApiSkillSync> {
     return this.call(
       (api) =>
@@ -2015,6 +2179,26 @@ export class HubApiClient {
           { params: { id: boxId } },
           callSignal({ timeoutMs: 180_000 }),
         ) as Promise<unknown> as Promise<HubApiSkillSync>,
+    );
+  }
+
+  /** The box's library MCP servers: held against what its bindings give it now. */
+  boxMcpStatus(
+    boxId: string,
+    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<BoxMcpStatusView> {
+    return this.call((api) =>
+      api.boxes.mcp.status(
+        { params: { id: boxId } },
+        callSignal(opts.signal ? { signal: opts.signal } : { timeoutMs: opts.timeoutMs ?? 30_000 }),
+      ),
+    );
+  }
+
+  /** `agentbox-ctl mcp sync` in the box (a box that is not running is not woken). */
+  syncBoxMcp(boxId: string): Promise<BoxMcpSyncView> {
+    return this.call((api) =>
+      api.boxes.mcp.sync({ params: { id: boxId } }, callSignal({ timeoutMs: 180_000 })),
     );
   }
 
@@ -2054,6 +2238,90 @@ export class HubApiClient {
     boxId?: string;
   }): Promise<HubApiSkillSetPreview> {
     return this.call((api) => api.skills.resolve(filled(input)) as Promise<HubApiSkillSetPreview>);
+  }
+
+  // ── MCP servers (docs/mcp-servers-plan.md) ──
+
+  listMcpServers(): Promise<McpListingView> {
+    return this.call((api) => api.mcp.list());
+  }
+
+  getMcpServer(name: string): Promise<McpServerRecordView> {
+    return this.call((api) => api.mcp.get({ name }));
+  }
+
+  /** Create or replace; `secrets` are stored with it (write-only). */
+  putMcpServer(
+    def: Record<string, unknown> & { name: string },
+    secrets?: Record<string, string | null>,
+  ): Promise<McpServerRecordView> {
+    return this.call((api) =>
+      api.mcp.put({
+        params: { name: def.name },
+        body: { ...def, ...(secrets && Object.keys(secrets).length > 0 ? { secrets } : {}) },
+      }),
+    );
+  }
+
+  patchMcpServer(name: string, patch: Record<string, unknown>): Promise<McpServerRecordView> {
+    return this.call((api) => api.mcp.patch({ params: { name }, body: patch }));
+  }
+
+  async removeMcpServer(name: string): Promise<void> {
+    await this.call((api) => api.mcp.remove({ name }));
+  }
+
+  setMcpSecrets(
+    name: string,
+    secrets: Record<string, string | null>,
+  ): Promise<{ name: string; version: string; secrets: McpSecretStatusView[] }> {
+    return this.call((api) => api.mcp.putSecrets({ params: { name }, body: secrets }));
+  }
+
+  /** The first seed only; `seeded: false` on a library that was seeded already. */
+  seedMcpLibrary(
+    servers: Array<Record<string, unknown> & { name: string; secrets?: Record<string, string> }>,
+  ): Promise<{ seeded: boolean; stored: string[]; skipped: { name: string; reason: string }[] }> {
+    return this.call((api) => api.mcp.seed({ servers }));
+  }
+
+  /** A project's MCP requests (Phase 4): answers each with its state. */
+  reportMcpRequests(input: {
+    project: string;
+    label?: string;
+    requests: { name: string; origin: McpRequestView['origin']; def?: Record<string, unknown> }[];
+  }): Promise<{ requests: McpRequestView[]; refused: { name: string; reason: string }[] }> {
+    return this.call((api) => api.mcp.requestsReport(input));
+  }
+
+  listMcpRequests(
+    filter: { state?: 'pending' | 'approved' | 'declined' | 'all'; project?: string } = {},
+  ): Promise<McpRequestView[]> {
+    return this.call(async (api) => (await api.mcp.requests(filter)).requests);
+  }
+
+  answerMcpRequest(
+    id: string,
+    body: { approve: boolean; remember?: boolean },
+  ): Promise<{ request: McpRequestView; missingSecrets: string[]; canSetSecrets: boolean }> {
+    return this.call((api) => api.mcp.requestAnswer({ params: { id }, body }));
+  }
+
+  /** Merge into one scope of the MCP bindings (`null` clears). */
+  putMcpBindings(
+    target: HubApiSkillBindingTarget,
+    bindings: Record<string, HubApiSkillBindingMode | null>,
+  ): Promise<HubApiSkillBindingTarget & { bindings: Record<string, HubApiSkillBindingMode> }> {
+    return this.call((api) =>
+      api.skills.putBindings({
+        query: {
+          kind: 'mcp',
+          scope: target.scope,
+          ...(target.scopeId ? { scopeId: target.scopeId } : {}),
+        },
+        body: { bindings },
+      }),
+    );
   }
 
   // ── agent memory ──
@@ -2507,7 +2775,7 @@ export class HubApiClient {
     host?: string;
     owners: string[];
     token: string;
-    source: 'token' | 'gh-user';
+    source: 'token' | 'gh-user' | 'hub-default';
     replace?: boolean;
   }): Promise<HubApiGitAccountAddResult> {
     return this.call((api) =>
@@ -2554,8 +2822,14 @@ export class HubApiClient {
     token: string;
     /** A new token for an existing account of the same kind. */
     replace?: boolean;
-  }): Promise<HubApiAccount> {
-    return (await this.call((api) => api.accounts.add(body))).account;
+  }): Promise<
+    HubApiAccount & {
+      /** `replace`: the boxes on it, one line each (an older hub sends none). */
+      applied?: { pushed: number; failed: number; output: string[] };
+    }
+  > {
+    const r = await this.call((api) => api.accounts.add(body));
+    return { ...r.account, ...(r.applied ? { applied: r.applied } : {}) };
   }
 
   /**
@@ -2580,8 +2854,11 @@ export class HubApiClient {
   renewAccount(
     agent: string,
     id: string,
+    boxIds?: readonly string[],
   ): Promise<{ pushed: number; failed: number; output: string[] }> {
-    return this.call((api) => api.accounts.renew({ agent, id }));
+    return this.call((api) =>
+      api.accounts.renew({ agent, id, ...(boxIds?.length ? { boxIds: [...boxIds] } : {}) }),
+    );
   }
 
   removeAccount(
@@ -2629,6 +2906,24 @@ export class HubApiClient {
     host?: { machineId: string; folder: string; label?: string };
   }): Promise<{ project: HubApiMultiRepoProject; created: boolean }> {
     return this.call((api) => api.projects.createMultiRepo(body));
+  }
+
+  /**
+   * Register a repo as a project on this hub (`POST /projects/repo`), idempotent
+   * per organization. `repoUrl` must be credential-free, its ssh alias expanded.
+   */
+  registerRepoProject(body: { repoUrl: string; slug?: string }): Promise<{
+    project: {
+      id: string;
+      name: string;
+      originUrl: string;
+      slug?: string;
+      createdAt: string;
+      updatedAt: string;
+    };
+    created: boolean;
+  }> {
+    return this.call((api) => api.projects.registerRepo(body));
   }
 
   /** A multi-repo project's stored agentbox.yaml; `config` is null when none is stored. */

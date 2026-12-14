@@ -14,6 +14,7 @@
  * dockerd on every create/resume (see agentbox-dockerd-start).
  */
 
+import { vercelPreparedBaseExists } from './base-exists.js';
 import type { BoxRecord, Provider, ProviderCheckpoint } from '@agentbox/core';
 import {
   createCloudProvider,
@@ -31,7 +32,7 @@ import {
   DEFAULT_BOX_IMAGE_REF,
 } from './backend.js';
 import { readCliStamp, recordBox, type ProviderModule } from '@agentbox/sandbox-core';
-import { prepareVercelProvider } from './prepare.js';
+import { cleanupVercelBakeResources, prepareVercelProvider } from './prepare.js';
 import { buildVercelAttach } from './build-attach.js';
 import { currentVercelBaseFingerprintLive, currentVercelBaseFileHashes } from './prepared-state.js';
 import { ensureVercelCredentials, setVercelCredentials } from './credentials.js';
@@ -105,6 +106,7 @@ const vercelCheckpoint: ProviderCheckpoint = {
 export const vercelProvider: Provider = {
   ...cloudProvider,
   prepare: prepareVercelProvider,
+  cleanupBakeResources: (resources, opts) => cleanupVercelBakeResources(resources, opts),
   buildAttach: buildVercelAttach,
   checkpoint: vercelCheckpoint,
   baseFingerprint: () => currentVercelBaseFingerprintLive(),
@@ -116,6 +118,7 @@ export const providerModule: ProviderModule = {
   backend: vercelBackend,
   ensureCredentials: ensureVercelCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: vercelPreparedBaseExists,
   setCredentials: setVercelCredentials,
   currentBaseFingerprintLive: () => currentVercelBaseFingerprintLive(),
   currentBaseFileHashes: () => currentVercelBaseFileHashes(),

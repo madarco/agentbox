@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { AddProjectButton } from '@/app/(projects)/components/add-project-button';
 import { loginOf, OrgSwitcher, useIdentity } from '@/app/(iam)/components/identity';
 import { Icons, type Icon } from '@/components/icons';
@@ -13,6 +13,8 @@ import { MenuItem, MenuLabel, MenuSeparator, Popover } from '@/components/ui/pop
 import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
 import { signOut } from '@/lib/auth.client';
 import { useStore } from '@/lib/boxes/store';
+import { MCP_COUNT_EVENT } from '@/app/(mcp)/components/api';
+import { hubRpc } from '@/lib/orpc-client';
 import { hasPermission } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 
@@ -111,7 +113,7 @@ function SideGroup({
   );
 }
 
-type SubItem = { to: string; label: string; note?: string; exact?: boolean };
+type SubItem = { to: string; label: string; note?: string; count?: number; exact?: boolean };
 
 function onRoute(pathname: string, to: string, exact?: boolean): boolean {
   return pathname === to || (!exact && pathname.startsWith(to + '/'));
@@ -183,6 +185,7 @@ function NavGroup({
               to={it.to}
               label={it.label}
               note={it.note}
+              {...(it.count !== undefined ? { count: it.count } : {})}
             />
           ))}
         </div>
@@ -195,10 +198,40 @@ const SETTINGS: SubItem[] = [
   { to: '/settings', label: 'General', exact: true },
   { to: '/settings/subscriptions', label: 'Subscriptions' },
   { to: '/settings/skills', label: 'Skills' },
+  { to: '/settings/mcp', label: 'MCP servers' },
   { to: '/settings/files', label: 'Files' },
   { to: '/settings/devices', label: 'Devices' },
+  { to: '/settings/mcp-clients', label: 'MCP clients' },
   { to: '/settings/system', label: 'System' },
 ];
+
+/** On a hub with users: the pages that are yours, Settings keeps the hub-wide ones. */
+const TEAM_SETTINGS: SubItem[] = [
+  { to: '/settings', label: 'General', exact: true },
+  { to: '/settings/system', label: 'System' },
+];
+
+function profileItems(
+  meId: string,
+  atLimitNote: string | undefined,
+  mcpCount: number | undefined,
+): SubItem[] {
+  return [
+    { to: `/members/${encodeURIComponent(meId)}`, label: 'Overview' },
+    { to: '/settings/profile', label: 'Account' },
+    { to: '/settings/subscriptions', label: 'Subscriptions', note: atLimitNote },
+    { to: '/settings/skills', label: 'Skills' },
+    {
+      to: '/settings/mcp',
+      label: 'MCP servers',
+      ...(mcpCount !== undefined ? { count: mcpCount } : {}),
+    },
+    { to: '/settings/files', label: 'Files' },
+    { to: '/settings/devices', label: 'Devices' },
+    { to: '/settings/mcp-clients', label: 'MCP clients' },
+    { to: '/settings/security', label: 'Security' },
+  ];
+}
 
 function HubHeader() {
   const { state } = useStore();
@@ -276,7 +309,7 @@ function NavUser() {
                 icon={Icons.user}
                 onClick={() => {
                   close();
-                  router.push('/settings/profile');
+                  router.push(`/members/${encodeURIComponent(identity.user.id)}`);
                 }}
               >
                 My profile
@@ -334,17 +367,45 @@ function NavUser() {
   );
 }
 
+/** How many servers the MCP library holds, read again on each navigation. */
+function useMcpCount(pathname: string): number | undefined {
+  const [count, setCount] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    hubRpc.mcp
+      .list()
+      .then((l) => live && setCount(l.servers.length))
+      .catch(() => live && setCount(undefined));
+    const onCount = (e: Event) => {
+      const n = (e as CustomEvent<unknown>).detail;
+      if (typeof n === 'number') setCount(n);
+    };
+    window.addEventListener(MCP_COUNT_EVENT, onCount);
+    return () => {
+      live = false;
+      window.removeEventListener(MCP_COUNT_EVENT, onCount);
+    };
+  }, [pathname]);
+  return count;
+}
+
 export function AppSidebar() {
   const { state, boxesFor } = useStore();
   const { accounts } = useAccounts();
   const atLimit = (accounts ?? []).filter((x) => x.limits?.atLimit).length;
-  const settingsItems = SETTINGS.map((it) =>
-    it.to === '/settings/subscriptions' && atLimit > 0
-      ? { ...it, note: `${String(atLimit)} at limit` }
-      : it,
-  );
+  const atLimitNote = atLimit > 0 ? `${String(atLimit)} at limit` : undefined;
   const pathname = usePathname();
+  const mcpCount = useMcpCount(pathname);
+  const settingsItems = SETTINGS.map((it) =>
+    it.to === '/settings/subscriptions' && atLimitNote
+      ? { ...it, note: atLimitNote }
+      : it.to === '/settings/mcp' && mcpCount !== undefined
+        ? { ...it, count: mcpCount }
+        : it,
+  );
   const identity = useIdentity();
+  const meHref = identity ? `/members/${encodeURIComponent(identity.user.id)}` : '';
+  const onMemberPage = pathname.startsWith('/members/') && pathname !== meHref;
   const dashActive = pathname === '/' || pathname.startsWith('/boxes');
 
   return (
@@ -386,7 +447,7 @@ export function AppSidebar() {
         {identity ? (
           <SideGroup label="Team">
             <SideItem
-              active={onRoute(pathname, '/settings/members')}
+              active={onRoute(pathname, '/settings/members') || onMemberPage}
               to="/settings/members"
               icon={Icons.users}
               label="Members"
@@ -419,21 +480,22 @@ export function AppSidebar() {
         <SideGroup label="You">
           {identity ? (
             <>
-              <SideItem
-                active={onRoute(pathname, '/settings/profile')}
-                to="/settings/profile"
+              <NavGroup
+                to={meHref}
                 icon={Icons.user}
                 label="My profile"
+                items={profileItems(identity.user.id, atLimitNote, mcpCount)}
               />
-              <SideItem
-                active={onRoute(pathname, '/settings/security')}
-                to="/settings/security"
-                icon={Icons.lock}
-                label="Security"
+              <NavGroup
+                to="/settings"
+                icon={Icons.settings}
+                label="Settings"
+                items={TEAM_SETTINGS}
               />
             </>
-          ) : null}
-          <NavGroup to="/settings" icon={Icons.settings} label="Settings" items={settingsItems} />
+          ) : (
+            <NavGroup to="/settings" icon={Icons.settings} label="Settings" items={settingsItems} />
+          )}
         </SideGroup>
 
         <SideGroup

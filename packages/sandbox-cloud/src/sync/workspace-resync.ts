@@ -28,6 +28,7 @@ import { execa } from 'execa';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BOX_REAL_GIT } from '@agentbox/core';
 import type {
   CloudBackend,
   CloudHandle,
@@ -221,10 +222,12 @@ async function prefetchRepo(
   const remote = `/tmp/agentbox-resync-${String(idx)}.bundle`;
   await backend.uploadFile(handle, bundlePath, remote);
   const refspecs = bundleRefs.map((r) => `+${r}:${r}`);
+  // The real git: the box's git shim (first on PATH) refuses a positional
+  // bundle path, as it would from the agent.
   const fetch = await backend.exec(
     handle,
     bashScript(
-      `git -C ${quoteShellArg(ct)} fetch --no-tags ${quoteShellArg(remote)} ${refspecs
+      `${BOX_REAL_GIT} -C ${quoteShellArg(ct)} fetch --no-tags ${quoteShellArg(remote)} ${refspecs
         .map((r) => quoteShellArg(r))
         .join(' ')} && rm -f ${quoteShellArg(remote)}`,
     ),

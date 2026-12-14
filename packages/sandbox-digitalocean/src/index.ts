@@ -5,12 +5,13 @@
  * seeding, ctl launch, state, relay polling, VNC, checkpoints).
  */
 
+import { digitalOceanPreparedBaseExists } from './base-exists.js';
 import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
 import { digitaloceanBackend, DIGITALOCEAN_DEFAULT_BOX_IMAGE_REF } from './backend.js';
 import { checkDigitalOceanPlacement } from './placement-check.js';
-import { prepareDigitalOceanProvider } from './prepare.js';
+import { cleanupDigitalOceanBakeResources, prepareDigitalOceanProvider } from './prepare.js';
 import {
   currentDigitalOceanBaseFingerprintLive,
   currentDigitalOceanBaseFileHashes,
@@ -26,6 +27,7 @@ const cloudProvider = createCloudProvider(digitaloceanBackend, {
 export const digitaloceanProvider: Provider = {
   ...cloudProvider,
   prepare: prepareDigitalOceanProvider,
+  cleanupBakeResources: (resources, opts) => cleanupDigitalOceanBakeResources(resources, opts),
   baseFingerprint: () => currentDigitalOceanBaseFingerprintLive(),
 };
 
@@ -35,6 +37,7 @@ export const providerModule: ProviderModule = {
   backend: digitaloceanBackend,
   ensureCredentials: ensureDigitalOceanCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: digitalOceanPreparedBaseExists,
   setCredentials: setDigitalOceanCredentials,
   currentBaseFingerprintLive: () => currentDigitalOceanBaseFingerprintLive(),
   currentBaseFileHashes: () => currentDigitalOceanBaseFileHashes(),

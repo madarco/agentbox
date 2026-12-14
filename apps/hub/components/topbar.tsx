@@ -13,6 +13,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { LiveStrip, Px } from '@/components/pixel';
 import { Separator } from '@/components/ui/separator';
 import { useStore } from '@/lib/boxes/store';
+import { useIdentity } from '@/app/(iam)/components/identity';
 import { cn, safeDecode } from '@/lib/utils';
 
 interface Crumb {
@@ -30,7 +31,8 @@ const SETTINGS_LABEL: Record<string, string> = {
 
 function useCrumbs(): Crumb[] {
   const pathname = usePathname();
-  const { project, box } = useStore();
+  const { project, box, state } = useStore();
+  const identity = useIdentity();
   const seg = pathname.split('/').filter(Boolean);
   if (seg[0] === 'projects' && seg[1]) {
     const p = project(seg[1]);
@@ -50,6 +52,15 @@ function useCrumbs(): Crumb[] {
       { label: 'settings', to: seg[1] ? '/settings' : undefined },
       { label: seg[1] ? (SETTINGS_LABEL[seg[1]] ?? seg[1]) : 'general' },
     ];
+  }
+  if (seg[0] === 'members' && seg[1]) {
+    const id = safeDecode(seg[1]);
+    // A name the page already has at hand: yours, or an owner of a listed box.
+    const name =
+      identity?.user.id === id
+        ? identity.user.name
+        : state.boxes.find((b) => b.owner?.id === id)?.owner?.name;
+    return [{ label: 'members', to: '/settings/members' }, { label: name ?? 'member' }];
   }
   if (seg[0] === 'approvals' || seg[0] === 'usage' || seg[0] === 'benchmarks')
     return [{ label: seg[0] }];

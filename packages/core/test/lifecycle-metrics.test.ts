@@ -327,6 +327,12 @@ describe('classifyLifecycleError: agent login', () => {
   it("claude's own /login line is agent-login (detached-agent.ts)", () => {
     expect(classifyLifecycleError('Invalid API key · Please run /login')).toBe('agent-login');
   });
+  it("the session check's rejected-login error is agent-login (detached-agent.ts)", () => {
+    const e = new Error(
+      'box claude credentials were rejected: the agent launched but its login is expired or refused',
+    );
+    expect(classifyLifecycleError(e, { step: 'agent-start' })).toBe('agent-login');
+  });
   it('a 401 during agent-start is the agent, during provision the provider', () => {
     const e = new Error('request failed: 401 Unauthorized');
     expect(classifyLifecycleError(e, { step: 'agent-start' })).toBe('agent-login');

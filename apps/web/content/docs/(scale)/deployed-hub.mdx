@@ -1,0 +1,711 @@
+---
+title: Run boxes from a deployed hub
+description: Deploy the hub to an always-on VPS so cloud boxes keep working, and you can start and manage them from a browser, with your laptop off
+---
+
+The [hub](/docs/hub) normally runs on your laptop. Deploy it to an always-on VPS and it becomes a **control box**: a small server that holds what your boxes need (registry, approvals, git credentials, agent logins, SSH keys) and creates and runs cloud boxes itself. Cloud boxes keep pushing and opening PRs with your laptop off, and you can start new ones from the web UI on your phone.
+
+<Callout type="warn" title="Experimental">
+  The control box is under active development, so expect rough edges. Its commands live under
+  `agentbox hub`; run `agentbox hub --help` for the list.
+</Callout>
+
+It's the same hub you run locally (the relay, the web UI and a create worker), on SQLite, reachable over HTTPS. It isn't a proxy for your boxes' traffic.
+
+<Callout type="info" title="Cloud boxes only">
+  Only **cloud** boxes (e2b, daytona, hetzner, vercel) keep running with your laptop off. A local
+  **docker** box bind-mounts your host `.git`, so it goes offline with your laptop and is never sent
+  to the control box.
+
+With a control box configured, `docker` (and `vz` on a Mac) still work. This machine's hub builds and owns the box, and `agentbox ls` lists it under `This Mac` next to the control box's boxes. A create built here prints one line:
+
+```text
+Built on this Mac: it stops when this Mac sleeps or shuts down, and the control box does not run it.
+```
+
+For a docker box the control box keeps running, share a docker engine with it (`agentbox remote-docker share <host>`).
+
+</Callout>
+
+## Two ways to get one
+
+A control box is a role, not necessarily a separate machine:
+
+|                          | **Deploy a VPS** (`hub deploy hetzner`) | **Expose a machine you own** (`hub expose`) |
+| ------------------------ | --------------------------------------- | ------------------------------------------- |
+| Runs on                  | a Hetzner VPS AgentBox provisions       | your Mac mini / NAS / desktop / spare box   |
+| Costs                    | ~€4/mo                                  | nothing                                     |
+| HTTPS                    | automatic (Let's Encrypt + sslip.io)    | via a tunnel, or your own proxy             |
+| Reachable by cloud boxes | always                                  | needs a tunnel unless they're on your LAN   |
+| Best when                | you have no always-on machine           | you already have one that's always on       |
+
+Both give you the same hub, and `hub status`, `hub update` and `hub destroy` work either way. [Exposing your own machine](#use-a-machine-you-already-own) is further down.
+
+## Deploy the control box
+
+You need [`agentbox hetzner login`](/docs/hetzner) first, and a working `gh auth login` (or another git credential helper) so setup has a GitHub token to reuse.
+
+```bash
+agentbox hub setup                 # reuse your gh token, then deploy (pick Hetzner)
+```
+
+Setup shows which token it found and what it can do, then asks before copying it. Nothing has to be installed or approved on GitHub, so it works on repos you only collaborate on.
+
+To deploy again later with the same credentials:
+
+```bash
+agentbox hub deploy hetzner        # reuses ~/.agentbox/control-plane creds
+```
+
+### Location and size
+
+Setup asks where the control box runs and how big it is, with the defaults preselected (Hetzner `cx23` in `nbg1`, DigitalOcean `s-2vcpu-4gb` in `nyc3`). Flags skip the prompts, and `-y` takes the defaults:
+
+```bash
+agentbox hub setup --deploy hetzner --location hel1 --size cx33
+agentbox hub deploy digitalocean --location fra1 --size s-4vcpu-8gb
+```
+
+Both values are the cloud's own names. Setup warns on a size below 2 vCPU / 4 GB and on Hetzner's Arm `cax` types, but doesn't refuse.
+
+The deploy installs the hub with Docker and Caddy and serves it at `https://<ip>.sslip.io` with an automatic Let's Encrypt certificate, so there's no DNS to set up. A persistent volume keeps the hub's state across VPS reboots. The deploy also points your CLI at the hub, asks for a web UI admin email and password, and enrolls your laptop as a device.
+
+<Callout type="info" title="Prefer DigitalOcean? Same deploy, different cloud">`agentbox hub deploy digitalocean` creates a DigitalOcean Droplet instead, with the same stack and the same commands. Run [`agentbox digitalocean login`](/docs/digitalocean) first. A failed Droplet and its firewall keep billing until `agentbox hub destroy` clears them.</Callout>
+
+When it finishes, open `https://<ip>.sslip.io` and sign in.
+
+<Callout type="warn" title="The admin login is required">
+  Don't skip the email and password prompt. A hub without it refuses every request with 503, and
+  `hub setup`, `hub deploy` and `hub expose` stop if you cancel it. There's no sign-up page:
+  everyone else joins through an invitation.
+</Callout>
+
+### The organization and its owner
+
+A deployed hub has one organization with one team, and the admin you created is its owner. Every account has a role (owner, admin or member, see the next section). See [Roles](/docs/api#roles) for the full table.
+
+The hub supports two-step sign-in with an authenticator app, and passkeys. An owner can require two-step sign-in for everyone from **Team > Organization**. A VPS hub offers passkeys only when `BETTER_AUTH_URL` is an `https://` address: add it to `~/.agentbox/control-plane/control-plane.env` and run `agentbox hub update`.
+
+```sh
+BETTER_AUTH_URL=https://<ip>.sslip.io
+```
+
+### Members, teams and invitations
+
+For a walkthrough from the first invitation to removing someone, see [Work as a team on one hub](/docs/teams).
+
+Owners and admins add people from **Team > Members**: enter an email, pick a role and a team, and choose how long the link works. The hub sends no email, so copy the link and send it yourself. The link is shown once and works once; **New link** makes another.
+
+| Role   | Can                                                                                                                               |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Owner  | Everything, including roles, the two-step requirement and everyone's devices.                                                     |
+| Admin  | Every write on projects and settings, anyone's subscriptions; invite and remove admins and members.                               |
+| Member | Create and work on every box, reassign it, answer approvals; keep their own subscriptions; read the rest; enroll their computers. |
+
+Only an owner changes roles, and the organization always keeps at least one owner. **Teams** group members, but for now a team is a label: everyone sees every box.
+
+#### Removing someone
+
+**Remove** on the Members page lists everything the removal will do, and nothing runs until you confirm. Then it runs as a job:
+
+1. **Access.** It revokes their computers, signs them out and cancels their invitations. Their account is deactivated, never deleted, so their history keeps their name.
+2. **Subscriptions.** It deletes every subscription they own from the hub. This doesn't sign them out at the provider: the login stays valid until they sign out there or it expires.
+3. **Logins in boxes.** It removes those logins from every box and ends the agent session. An agent that borrowed one of their logins (`--model-auth`) is stopped for good: destroy that box and create a new one.
+4. **GitHub.** It removes their GitHub link and the git accounts they added. To end their App authorization, they revoke it on GitHub under **Settings > Applications**.
+5. **Boxes and managers.** It stops theirs and leaves them with no owner, never destroyed. Reassign or destroy each one.
+
+The hub retries a box it can't reach every 10 minutes.
+
+Removing an owner or an admin ends **waiting for the key rotation**, since they may have copied the hub's shared keys. Run `agentbox hub update --rotate-keys` on the computer that deployed the hub, then click **The keys are rotated**. A member's removal ends at once, because their computers held only their own device tokens.
+
+### Sign-in links for testing
+
+An automated tester, such as a coding agent driving a browser, can sign in as each member through a one-time link instead of a password. Links are off by default. Turn them on where the hub runs:
+
+```bash
+agentbox hub update --sign-in-links          # a control box (--no-sign-in-links turns it off)
+agentbox config set hub.signInLinks true --global   # a hub you exposed on this machine
+```
+
+Then, on the computer that deployed the hub:
+
+```bash
+agentbox hub sign-in-link alice@example.com --redirect /settings/profile
+```
+
+A link works once, for 10 minutes by default. It signs in an existing member only and doesn't skip their two-step sign-in. Only the hub's admin credential can mint one.
+
+**The risk:** anyone who holds the admin credential can become any member. Leave the setting off on a hub real people use.
+
+### Who a box belongs to
+
+On a hub with accounts, every box has an owner. A box you create is yours. To create one for another member, use `agentbox create --owner <user-id|email>` (the agent commands take `--owner` too) or `ownerUserId` / `ownerEmail` on [`POST /boxes`](/docs/api#creating-a-box). You're recorded as its creator.
+
+Only the owner attaches. Anyone else running `attach`, `shell`, `open`, `code` or an agent command is told whose box it is:
+
+```text
+box api-fix is assigned to Ada; run `agentbox assign api-fix` to take it
+```
+
+To work in someone's box, reassign it to yourself with `agentbox assign <box>` (or `--to <user-id>` for someone else), or click **Assign** on the web. Any member may reassign any box. The reassign detaches whoever was attached, and the activity log records it.
+
+<Callout type="warn">
+  The attach rule keeps teammates from stepping on each other. It isn't a security boundary:
+  members share the hub's keys and the cloud provider's key, and an older CLI attaches without
+  asking. Treat everyone in the organization as trusted.
+</Callout>
+
+A box gets its owner's subscription, [library skills](/docs/skills#your-skills-and-the-team-library) and git identity (see [Each person's logins](#each-persons-logins) and [Who the box commits as](#who-the-box-commits-as)). Approvals go to the owner first, but any member may answer them.
+
+In the web UI, box lists switch between **Mine** and **Team**. A box's page has a **Running as** card: its owner, the subscription each agent runs on, the git identity and the GitHub account its PRs open as. **New box** has a **Run for** field to create a box for someone else. Your own settings sit under **My profile**.
+
+The deploy also creates a headless API key (`AGENTBOX_HUB_API_KEY`) in `~/.agentbox/control-plane/control-plane.env`. Scripts and the menu-bar app send it as the `Authorization: Bearer` credential for the hub's [REST API](/docs/api). It covers only `/api/v1`, never the web UI.
+
+### Which build the control box runs
+
+The VPS installs `@madarco/agentbox` from npm, pinned to your CLI's exact version. Both sides run the same build, which is also what lets them share baked base images. `agentbox hub status` shows it:
+
+```bash
+agentbox hub status
+# hub: remote (reachable)
+#   url:    https://<ip>.sslip.io
+#   build:  @madarco/agentbox@0.28.0 (npm)
+```
+
+To deploy unreleased code, such as a feature branch you want to test live:
+
+```bash
+agentbox hub deploy hetzner --ref my-feature-branch     # build from source
+agentbox hub deploy hetzner --package nightly           # a different npm spec
+```
+
+<Callout type="warn" title="Building from source pins you to that ref">
+  With `--ref`, the VPS builds the hub from that ref while your CLI writes the config around it,
+  so both must come from the same code. An older ref stops the deploy before building. The default
+  npm install has no such limit.
+</Callout>
+
+### How the control box reaches GitHub
+
+`gh` is required: `hub setup` stops with an install hint if it isn't on your PATH. The control box holds your own GitHub token and does the git work itself. A box runs `git push`, the hub pulls the branch out of it as a git bundle, and the hub pushes with its own token. The credential never enters the box.
+
+<Callout type="info" title="Which token the hub holds">
+  The hub holds a normal user token, so it reaches every repo you can. Prefer a **fine-grained**
+  token limited to the repos you use. Revoke it at
+  [github.com/settings/tokens](https://github.com/settings/tokens) (or `gh auth logout`), then
+  re-run `hub setup`.
+</Callout>
+
+**Settings > General > Git** on the hub shows which account the token pushes as. Re-running `hub setup` is the only way to replace the token today.
+
+On a hub with users, the token becomes a [git account](#repos-only-another-github-account-can-read) of the person who deployed it, with the source `hub-default`. The hub adds the token's login, its organizations and the owners of repos it already knows. Add a missing owner with `agentbox hub git-account add --owner <org>`.
+
+### Repos cloned through an ssh host alias
+
+A remote like `git@github-work:org/repo.git` uses a host alias from your `~/.ssh/config`. Only your machine can resolve it, so the CLI expands it to `git@github.com:org/repo.git` before it talks to the control box. Your own checkout keeps the alias.
+
+The control box uses its own GitHub credential, not your second key. If that credential can't read the repo, the create stops before anything is built. Build that box on your machine instead:
+
+```bash
+agentbox create --provider e2b --local
+```
+
+To reach a second account's repos from the control box, give it that account (next section).
+
+### Repos only another GitHub account can read
+
+For repos only your other GitHub account can reach (say `acme/*`, readable by `second-user`), add that account for those owners:
+
+```bash
+agentbox hub git-account add --owner acme      # GitHub device sign-in, run by the hub
+agentbox hub git-account ls                    # host, login, owners, source, last check
+agentbox hub git-account rm second-user        # or: rm --owner acme
+```
+
+The CLI prints a one-time code and a GitHub link. Open it, sign in as the account that owns those repos, and enter the code. `--token-stdin` takes a token instead. Every repo of a listed owner then uses that account for clone, fetch, push and `gh`.
+
+The hub picks the account from the repo a box was registered with, never from what the box asks for. Tokens stay in a `0600` file on the control box and are never shown again. This needs `hub.gitAuth=gh`. Removing the `hub-default` account is final: the hub doesn't add it back.
+
+On a hub with **two or more members**, the hub never extends the default token to a new owner by itself, since that token is the deployer's. A teammate's repo that no account serves fails the create with `no GitHub App installation or git account of this hub reaches <repo>`.
+
+### GitHub for a team: the GitHub App
+
+On a hub with accounts, a box acts on GitHub as its owner, whoever started it. The hub does this through a GitHub App:
+
+- **Clone, fetch and push** use an App installation token for that one repo, kept in memory only.
+- **PRs, comments and `gh`** run as the owner when they've linked their GitHub, so they're the PR author. Without a link they run as the App, and the PR body ends with `Opened for @<login> by agentbox.`
+
+**Set up the App for a company organization** (once, by an organization owner on GitHub):
+
+1. In the organization's **Settings > Developer settings > GitHub Apps > New GitHub App**, give it a name and a homepage URL, and turn **Webhook** off.
+2. Turn **Enable Device Flow** on.
+3. Set repository permissions: **Contents**, **Pull requests** and **Workflows** read and write, **Metadata** read.
+4. Create it, note the **App ID** and **Client ID**, and generate a private key (`.pem`).
+5. **Install App** on the organization, for all repos or the ones the team uses.
+6. On the control box, write `~/.agentbox/hub/github-app.json` (mode `0600`) and restart the hub:
+
+   ```json
+   {
+     "appId": "123456",
+     "clientId": "Iv23li...",
+     "privateKeyPath": "/root/.agentbox/hub/github-app.pem"
+   }
+   ```
+
+**Each person links their GitHub** under **My profile > GitHub > Link GitHub** with a one-time code. **Remove** forgets the tokens on the hub. To end the grant itself, revoke the App on GitHub under **Settings > Applications > Authorized GitHub Apps**.
+
+### Getting a shell on the control box
+
+The deploy creates an SSH key for the VPS and adds a `Host agentbox-hub` entry to AgentBox's [managed SSH config](/docs/configuration#ssh):
+
+```bash
+ssh agentbox-hub                                   # root shell on the control box
+```
+
+The firewall allows SSH only from the machine that deployed it. An `agentbox` command run on the control box never stops or restarts its hub: restart it with `agentbox hub update` from your laptop.
+
+### When a deploy fails
+
+Deploy logs are in `~/.agentbox/logs/hub-deploy.log` (`hub-setup.log` for `hub setup`). A failed VPS stays up so you can inspect it, and the command prints how to reach it. Most failures happen after the VPS is up, so check the hub container there:
+
+```bash
+ssh agentbox-hub
+cd /opt/agentbox/apps/hub
+docker compose -f docker-compose.yml -f docker-compose.package.yml -f docker-compose.caddy.yml logs --tail=200 app
+```
+
+The failure message prints the right command for your deploy. A **502** at `https://<ip>.sslip.io/healthz` means the hub container isn't answering; a certificate error means Caddy never came up.
+
+<Callout type="warn" title="“too many certificates already issued”">An sslip.io hostname comes from the IP, and Hetzner reuses released addresses. If yours already had five certificates this week, Let's Encrypt refuses a new one. Destroy the VPS and deploy again to get a different address, or pass `--domain <host>` with a name you control.</Callout>
+
+Retry with `agentbox hub deploy hetzner`. A failed VPS and its firewall keep billing until `agentbox hub destroy` clears them.
+
+### Updating the control box
+
+`agentbox hub update` moves the existing VPS to a new build and keeps its data:
+
+```bash
+agentbox hub update                     # match this CLI's version (the default)
+agentbox hub update --channel nightly   # newest published nightly
+```
+
+`agentbox self-update` offers this update as its last step, so both sides move together. A new build can make baked bases stale: `hub update` names them, and `--rebake` queues new bakes. An update restarts the hub, so a bake running at that moment fails; run it again.
+
+**Rotating the shared keys.** `agentbox hub update --rotate-keys` writes a new admin token and API key, restarts the hub and checks that the old keys are refused. Every computer that used the old keys then needs the new `control-plane.env`. Computers enrolled with their own device token keep working.
+
+Provider secrets are merged into the control box's `secrets.env`, so lines you added there by hand stay.
+
+<Callout type="info" title="It also repairs a stale firewall">
+  SSH is locked to the IP that deployed the box. If you move to another network, `hub update`
+  re-locks the firewall to your current IP through the Hetzner API before it connects.
+</Callout>
+
+### Destroying the control box
+
+```bash
+agentbox hub destroy
+```
+
+It lists what it will delete (the VPS, its firewall, `~/.agentbox/control-plane` and the `agentbox-hub` SSH alias) and asks first. Afterwards, cloud boxes build on your machine again. `--keep-credentials` keeps `control-plane.env`, so a later deploy needs no `hub setup`.
+
+<Callout type="warn" title="Boxes outlive the hub">Cloud boxes the control box created keep running, and the hub is often the only record of them. `hub destroy` refuses while the hub still owns boxes: destroy them with `agentbox destroy <box>`, or pass `--force` to leave them orphaned.</Callout>
+
+To stop using a hub without deleting it, run `agentbox hub unset-url`.
+
+## Use a machine you already own
+
+An always-on Mac mini, NAS or desktop can be the control box instead of a VPS. `agentbox hub expose` turns the hub you already run into one, with password sign-in and the create worker:
+
+```bash
+agentbox hub setup --deploy none    # mint the credentials, don't provision anything
+agentbox hub expose                 # flip this machine's hub into the control box
+```
+
+`hub status`, `hub update` and `hub destroy` work the same as for a VPS.
+
+### Letting cloud boxes reach it
+
+A cloud box runs somewhere on the internet, so it can't reach `http://192.168.1.x:8787`. Use a tunnel or your own proxy:
+
+```bash
+agentbox hub expose --tunnel cloudflare       # zero-account, ephemeral hostname
+agentbox hub expose --tunnel tailscale        # stable, needs an authed tailnet
+agentbox hub expose --public-url https://hub.example.com   # your own proxy/DNS
+```
+
+- **cloudflare** needs no account, but its hostname changes on every restart. AgentBox updates your config each time.
+- **tailscale** gives a stable `https://<node>.<tailnet>.ts.net`. It needs a signed-in tailnet with HTTPS on.
+- **`--public-url`** is for when you already terminate TLS yourself. Have your proxy keep the public `Host` or add `X-Forwarded-For`, and don't expose the hub port through a plain TCP forward.
+
+<Callout type="warn" title="Without a tunnel, only LAN boxes can reach it">
+  Without a tunnel the hub is advertised at its LAN address, which cloud boxes can't reach. That's
+  fine for docker boxes or boxes on the same network.
+</Callout>
+
+### Surviving a reboot
+
+`hub expose` installs a launchd agent on macOS, or a systemd user unit on Linux, that starts the hub again in the same mode, tunnel included. Skip it with `--no-autostart`.
+
+<Callout type="info" title="A user agent, not a system service">On macOS the agent starts at login, so turn on automatic login on a headless Mac mini. On Linux, `loginctl enable-linger <user>` starts the unit at boot.</Callout>
+
+### Stopping
+
+```bash
+agentbox hub unexpose        # or: agentbox hub destroy
+```
+
+It stops the tunnel, removes the autostart unit and leaves the plain localhost hub. Your `~/.agentbox` data stays. Like the VPS path, it refuses while the hub still has boxes unless you pass `--force`.
+
+## Configure cloud providers on the control box
+
+The control box creates boxes with your provider credentials, which are separate from agent logins (see [credentials and secrets](#credentials-and-secrets)). There are two ways to get them there:
+
+- **At deploy time.** Sign in to the provider on your laptop first (for example `agentbox daytona login`), then deploy. The deploy copies only the provider keys, such as `HCLOUD_TOKEN` and `E2B_API_KEY`, never your whole `secrets.env`.
+- **After the deploy.** In the web UI, open **Settings** and the provider's **Credentials** button. The worker picks up the change without a redeploy.
+
+<Callout type="warn" title="Vercel needs a real token">
+  A Vercel CLI login stays in the Vercel CLI's own store and can't travel to a server. Give the
+  control box a `VERCEL_TOKEN` (plus team and project) in your `secrets.env` before deploying, or
+  paste one into the control box's **Settings** form.
+</Callout>
+
+<Callout type="info" title="Daytona / E2B / Hetzner need a base snapshot">These providers boot from a baked base. `hub setup` and `hub deploy` share your local bake records, and the control box adopts one when its build matches, which is the normal case since both sides run the same version. When it can't match, setup names each provider that needs a new bake. Bake from the control box's **Settings** page, or create the first box from the web UI, which bakes for you.</Callout>
+
+## What runs where — and what the control box can drive
+
+The control box can drive a provider only if it can reach the machine the box runs on. A cloud API token travels; a local bind mount and your `~/.ssh/config` don't.
+
+| Command                                    | Where the box runs           | Control box role                                                         |
+| ------------------------------------------ | ---------------------------- | ------------------------------------------------------------------------ |
+| `agentbox claude` (docker, default)        | Your PC's Docker             | none                                                                     |
+| `agentbox docker:<host> …` (remote-docker) | Your remote machine          | builds it once you share the host (`agentbox remote-docker share <host>`) |
+| `agentbox docker:hub …`                    | The control box's own Docker | full; the default when your default was plain docker                     |
+| `agentbox <cloud> …`                       | The cloud provider           | full; built on the control box by default                                |
+
+Setup registers the control box's own Docker engine as the host `hub`, so a docker-shaped box doesn't stop with your laptop. If your default was plain `docker`, it becomes `docker:hub`, and `agentbox hub destroy` puts it back.
+
+### Workspaces, tasks and the timeline live on the control box
+
+With a control box configured, workspaces, tasks and the timeline live there, and the tray reads the same store. Your folders stay on your machine: the scan runs locally and maps each machine to its own path.
+
+A project with several repos is a record on the hub too. Edit its `agentbox.yaml` from the project's page, or move it with `agentbox project config push | pull` (see [Multi-repo projects](/docs/cli#multi-repo-projects)). A repo whose committed `agentbox.yaml` lists extra repos the organization has never used asks for your approval first (see [A repo's own `repos:`](/docs/agentbox-yaml#a-repos-own-repos-needs-your-approval)).
+
+Managers stay on your machine: a manager runs in a folder, so the control box never starts one. `manager list` shows every machine's managers with the host each one runs on.
+
+## Inspect custody and build state
+
+The **Settings** pages show what the control box holds and whether it's up to date:
+
+- **Files** lists what the hub holds so a box can start without your PC: project files, agent logins, skills, bakes and box keys. It shows metadata only; the contents never leave the hub.
+- **Skills** manages the hub's [skills library](/docs/skills#your-skills-library-on-the-hub) and compares it with your enrolled computers (see [The Skills page](/docs/skills#the-skills-page)).
+- **System** shows the hub version and each provider's baked base with a freshness verdict. A `stale` row means it's time to run `agentbox prepare --provider <id>`.
+
+These pages read the hub's [`GET /custody` and `GET /system`](/docs/api) endpoints.
+
+## Create a box from the web UI
+
+Pick a project, click **Create box**, choose a provider and an agent, then click **Create box**. The worker creates the sandbox and starts the agent, and the box appears in the dashboard. Nothing runs on your laptop.
+
+The control box needs no checkout: it clones the repo and adds the project's [seed material](#adding-a-project-so-the-control-box-can-build-it).
+
+<Callout type="info" title="What a hub create needs">
+  A repo origin to clone and a cloud provider. Docker boxes bind-mount a host folder, so they can
+  only be created where that folder is.
+</Callout>
+
+## Create a box from your laptop — that runs with the laptop off
+
+Once a control box is configured, a cloud create from the CLI is built there by default, so it keeps running after you close your laptop:
+
+```bash
+agentbox create --provider e2b               # built on the control box (default)
+agentbox claude --provider e2b               # foreground: built on the control box, then attached here
+agentbox claude --provider e2b -i "fix the …"  # background: created AND run on the control box
+agentbox openclaw --provider hetzner         # a bot: built on the control box, then waits for its URL
+```
+
+The box registers on the control box, so it shows in the web UI and you can answer its approvals from anywhere. A foreground agent command waits for the box, then attaches here. A background `-i` run starts the agent on the control box. Progress streams to your terminal; add `-v` for the full log.
+
+### What the control box is told, and what stays home
+
+Your machine's config shapes the box. The CLI resolves sizes, locations, the checkpoint, the image and flags like `--with-env` and `--vnc` here, and sends them with the request. Anything it doesn't send uses the provider's default.
+
+A few flags can't cross: docker-only ones like `--memory`, `--cpus`, `--shared-docker-cache` and `--build`, plus `--host-snapshot` and `--portless`, which need this machine. The CLI warns when you type one. `--dangerously-with-credentials` is refused, since it would copy a git credential onto a machine you don't own.
+
+To force either side:
+
+```bash
+agentbox create --provider e2b --via-hub   # force the control box (even if cloud.viaHub is off)
+agentbox create --provider e2b --local     # force a local build on this machine
+```
+
+<Callout type="info" title="Which creates route to the control box">
+  Only cloud creates go to the control box, and only when one is configured. Set
+  `cloud.viaHub=false` (or pass `--local`) to keep building cloud boxes on your PC. Docker and
+  remote-docker always build locally. A background `-i` run needs the agent's login on the hub
+  (`agentbox hub credentials push`). If it's missing, the job fails with "credentials rejected" and
+  keeps the box so you can attach and sign in.
+</Callout>
+
+### Who the box commits as
+
+On a hub with accounts, a box commits as its owner, whoever created it: the commit identity in **My profile > Commits**, else the owner's name with the noreply address of their linked GitHub account. A box the owner creates from their own computer commits as that computer's git config. When the owner has neither, the create fails and says whose identity is missing.
+
+On a hub without accounts, a box commits as you: the CLI sends your project's `git config user.name` and `user.email`. A create with no PC behind it (the web UI, the menu-bar app) uses the hub's default from **Settings > General > Git**. `agentbox clone` sends your identity too, so a clone commits as the person who cloned it.
+
+### Base images are baked on the control box too
+
+`agentbox prepare` always bakes on the hub: the control box when one is configured, this machine's hub otherwise. The bake log streams to your terminal and the record is copied back here, so one bake updates both machines.
+
+```bash
+agentbox prepare --provider e2b            # bakes on the control box, then adopts the record here
+```
+
+A bake deletes only a base this machine baked and never shared. Clean up the others by hand in the provider's console. `agentbox prepare --status` marks a recorded base the provider no longer has. Ctrl-C doesn't stop a bake or a create on the hub: follow it with `agentbox hub jobs show <id>`.
+
+`docker` always bakes locally. `remote-docker` bakes from the control box when it knows the same host alias:
+
+```bash
+agentbox prepare --provider docker:buildbox   # baked from the control box if it knows `buildbox`
+```
+
+<Callout type="info" title="The control box has to be able to reach the engine">
+  `agentbox remote-docker add` also shares the host with the control box, with a key of its own. A
+  control box on a VPS can't reach an engine behind your home network, so the bake then falls back
+  to your machine with a reason. `--no-share` keeps a host to yourself.
+</Callout>
+
+<Callout type="info" title="What agentbox.localhost shows">
+  With a control box configured, your laptop's hub UI shows the control box's credentials and bake
+  state for cloud providers, tagged `control box`. Cloud creates are off in the local create
+  dialog: use the control box's UI, or the CLI.
+</Callout>
+
+The box then pushes on its own, with your laptop off:
+
+```bash
+# inside the box (or via a detached agent run): commit + push as usual
+agentbox-ctl git push
+```
+
+The box leases a 1-hour, single-repo token from the control box and pushes to GitHub directly. Pushes to the box's own `agentbox/*` branch are approved automatically; any other branch asks for your approval.
+
+## Driving a box from your laptop
+
+With a control box configured, `agentbox ls` lists the control box's boxes, including ones created from the web UI:
+
+```bash
+agentbox ls -g
+```
+
+```text
+N  NAME          STATE    AGENT   SHELLS  PROVIDER  URL
+1  fix-login     running  claude  1       docker    …
+-  from-web-ui   running  -       -       e2b       …
+```
+
+The first time you use a control-box box by name, the CLI adopts it: it writes a local record and fetches the box's SSH key, so `attach`, `cp`, `url` and `screen` work from your machine.
+
+```bash
+agentbox attach from-web-ui      # adopts it on first use, then attaches
+agentbox hub adopt <box>         # adopt without attaching
+```
+
+<Callout type="warn" title="`git push --host-only` needs a host working copy">
+  `--host-only` pushes the branch into the repo on the machine that runs the box. For a box the
+  control box built, that machine has no working copy, so the command fails. Push to the remote
+  instead with `agentbox git push <box>`.
+</Callout>
+
+<Callout title="What you need per provider">
+  Hetzner and DigitalOcean boxes are reached with the per-box SSH key from the hub. For e2b, vercel
+  and daytona, the provider's API key must be configured on your laptop.
+</Callout>
+
+### Web app and desktop of a hetzner or DigitalOcean box
+
+These boxes serve their web app and desktop through an SSH forward, which only answers on the machine that opened it. So `agentbox url`, `agentbox screen` and the links in `agentbox ls` are resolved by the hub on your machine, at `https://<box>.localhost` through [Portless](/docs/web-apps-and-tunnels#same-url-inside--out).
+
+When the control box is unreachable, `ls` shows its last known boxes from a local cache.
+
+## What still needs your laptop
+
+Every box and fleet command (create, lifecycle, git, approvals, checkpoints) goes through the hub's `/api/v1`. A few things still run from your machine:
+
+- **Direct IO.** `shell`, `attach`, `cp`, `download`, `code`, `open`, `url` and `screen` connect from your laptop, so they need it on.
+- **Provider keys for e2b, vercel and daytona.** Your laptop needs them for that direct IO, so a provider login writes them both here and on the control box.
+- **A foreground agent create with no control box** (or with the project checked out here). `agentbox claude`, `codex` and `opencode` build the box on your machine, then attach.
+
+<Callout type="warn" title="A parked approval on a control box has no timeout">
+  A host action waiting for approval on a control box waits forever. A `git push` nobody answers
+  blocks that box until someone answers from the web UI, the tray or
+  `agentbox hub approvals answer`.
+</Callout>
+
+## Adding a project so the control box can build it
+
+The control box clones your repo, so it gets what you've committed but not your untracked files or `.env`. Those travel as the project's **seed**. Creating a cloud box from your laptop pushes the seed for you. To register a project before that, run this in its folder:
+
+```bash
+agentbox hub project push
+```
+
+The web UI and the tray then list the project. The folder needs a git `origin`. A re-push uploads nothing when nothing changed, and when the control box builds a box, the clone wins over the seed on any conflict. Upgrade the control box before your laptops: a newer CLI files seeds where an older control box doesn't look.
+
+The seed holds untracked files that aren't ignored, plus `.env` and secret files. To send a gitignored file, list it under `carry:` in your `agentbox.yaml`. A `carry:` entry over `relay.custodyMaxBlobBytes` (100 MiB by default) fails the create.
+
+## Manage control-box boxes from your laptop
+
+These commands use the control box's REST API, the same one the web UI and the tray use:
+
+```bash
+agentbox relay status                    # shows the configured control box + reachability
+agentbox hub boxes list                  # boxes on the control box (from either side)
+agentbox start|stop|pause|unpause <box>  # drive one remotely (laptop can be off)
+agentbox destroy <box>                   # destroy it (cloud resource + control-box state)
+agentbox hub approvals list              # pending host-action approvals
+agentbox hub approvals answer <id> y     # answer one (also answerable in the web UI)
+agentbox hub jobs list                   # the control box's box-creation queue
+```
+
+`agentbox destroy <box>` deletes the cloud sandbox and the control box's record, then drops the adopted copy on this machine. With boxes on this machine too, `hub approvals list` prints one section per hub.
+
+## Approvals reach you wherever you are
+
+A box on the control box waits there for approvals, so the whole loop runs with your laptop off. Answer from the web UI, the menu-bar app or `agentbox hub approvals answer`. With your laptop on, the usual commands work too:
+
+```bash
+agentbox agent approvals <box>           # includes approvals parked on the control box
+agentbox agent approve <id>
+```
+
+A pending approval also shows in the attach footer, where you press `y` or `n`.
+
+<Callout title="Approval is not execution">
+  An approved `git push` runs on the control box with a leased token, so it works with your laptop
+  off. A file copy runs on your machine (or another computer with the repo, or from the hub's
+  cache). A box's `agentbox-ctl download` goes only to the computer the box was created from,
+  because it overwrites files in that project. It always asks first and never copies the box's
+  `.git`.
+</Callout>
+
+## Copying between a box and your files
+
+When a box runs `agentbox-ctl cp`, the files live on your machine, not on the control box. The hub passes the request to your machine's relay, which asks you to approve it and does the copy.
+
+```bash
+# inside a box
+agentbox-ctl cp fromHost ./data/q3.csv /workspace/   # reads from YOUR machine
+agentbox-ctl cp toHost /workspace/report.md ./out/   # writes to YOUR machine
+```
+
+With your machine offline:
+
+- **`fromHost`** comes from the hub's cache of an earlier copy. It still asks for approval and says how old the copy is.
+- **`toHost`** is parked on the hub, and lands on your machine after you confirm, the next time it connects. The box gets a non-zero exit meaning "not delivered yet".
+
+To make a file readable with your machine off, upload it to the hub:
+
+```bash
+agentbox cp ./data/q3.csv hub:      # readable by this project's boxes, laptop or no laptop
+```
+
+Uploads are capped by [`relay.custodyMaxBlobBytes`](/docs/configuration#relay). [Host tools](/docs/host-tools) also run on your machine, with no cache: with your machine off, nothing runs.
+
+### With several computers
+
+With more than one computer enrolled ([`agentbox hub login`](#using-the-hub-from-another-computer)), the hub picks which one serves a copy, in this order:
+
+1. The computer the box was created from.
+2. Any other connected computer with the same repo checked out. It serves only paths inside that checkout.
+3. On a hub with users, the box owner's other computers.
+4. The hub's cache (`fromHost` only).
+
+A path outside the repo, and every host tool, goes to the creating computer only. Any computer other than the creating one asks for approval on every copy. The approval also shows in the hub, and you can answer it from either place. [`relay.hostReachTimeoutMs`](/docs/configuration#relay) (60s by default) sets how long the hub waits for your machine.
+
+## Using the hub from another computer
+
+The keys `hub setup` writes to `~/.agentbox/control-plane/control-plane.env` are the hub's own: whoever holds them is the hub. Keep them on the machine that deployed it. Every other computer enrolls with its own token:
+
+```bash
+agentbox hub login https://<your-hub-url>
+```
+
+It prints a link and a short code. Open the link, sign in, and check that the code on **Settings > Devices** matches the one on your screen before you click **Approve**. The computer saves its token to `~/.agentbox/control-plane/device.json` and uses it for every command. If you have no commit identity on the hub yet, `hub login` sets it from this computer's git config; `agentbox hub git-identity` changes it.
+
+A computer belongs to whoever approves it and acts with that person's role. It needs no cloud token of its own, since creates run on the hub's credentials.
+
+**Revoking stops a computer's hub access.** Click **Revoke** on the Devices page, or run `agentbox hub devices revoke <id>`. Its next request is refused and its open connections close. `agentbox hub logout` does the same for the computer you're on.
+
+<Callout type="warn" title="Revoking does not take back what the computer already read">
+  A device token can read box SSH keys and agent logins, which is how a computer attaches. Revoking
+  stops future access but doesn't rotate what it already fetched. For a lost laptop, also recreate
+  the boxes it could reach (or rotate their keys) and sign the agents in again.
+</Callout>
+
+## The menu-bar app follows your config
+
+The macOS menu-bar app uses the same hub your CLI is configured for. With a control box configured, it lists and drives the control box's boxes; with none, it uses your local hub. Restart it after you change the control box. To see which hub it resolves:
+
+```bash
+agentbox hub target               # the hub this CLI uses
+agentbox hub target --json --all  # every hub, this machine's own included when it runs boxes here
+```
+
+## Credentials and secrets
+
+Two kinds of credentials reach the control box by different paths:
+
+- **Provider credentials** (Daytona, E2B, Hetzner, Vercel and DigitalOcean API keys) are the worker's keys. The deploy or the **Settings** form puts them there (see [Configure cloud providers](#configure-cloud-providers-on-the-control-box)).
+- **Agent logins** (Claude, Codex, OpenCode) are the box's logins, so boxes the hub creates are signed in. `credentials push` moves them.
+
+```bash
+agentbox hub credentials push        # this computer's logins and keys → the hub (hub boxes log in)
+agentbox hub credentials pull         # the hub's copies → ~/.agentbox (e.g. a box refreshed a token)
+agentbox hub secrets push [--project]  # a project's .env → custody
+agentbox hub custody list [prefix]   # manifest (paths + hashes; values never leave the box)
+```
+
+`hub setup` pushes your agent logins once the deploy is healthy. After that, a push repeats on its own when a login changes and before each cloud create. An unchanged login sends nothing, and a push never replaces a newer login on the hub; `--force` pushes your copy anyway.
+
+### Each person's logins
+
+On a hub with accounts, each person's agent logins are their own. `agentbox hub credentials push` stores yours in your own slot, and a teammate's push stores theirs beside it. `credentials pull` brings back only your own.
+
+- Nobody writes another person's login, not even an owner. The shared API key and admin token can still reach any slot.
+- A subscription belongs to whoever added it, and only they or an admin can change it.
+- When a second person adds `work`, theirs is stored as `work_2`.
+- **Make default** on the Subscriptions page picks which of your accounts your new boxes use.
+- A box runs on its owner's subscription, never the hub's or another person's. A box for someone with no login for its agent is refused, with the fix.
+
+This keeps logins apart, but it isn't a wall between members: everyone holds the shared keys.
+
+### Subscriptions on a remote hub
+
+On a remote hub, a subscription belongs to the hub (and, on a hub with accounts, to the person who pushed it), not to the computer that signed it in. Every enrolled computer, the web **Subscriptions** page and the menu-bar app see the same list:
+
+```bash
+agentbox credentials                        # the hub's list (--local: this computer's own)
+agentbox claude --account work              # resolved on the hub
+agentbox credentials rm claude work         # removes it from the hub and from custody
+```
+
+- Two computers signed in to the same subscription become one hub account.
+- A different subscription with the same name gets a suffix (`work_2`) and never overwrites the first.
+- The hub's copy is the live one. When a box renews a login, the hub copies it to that account's other boxes and never takes back an older copy. Run `agentbox hub credentials pull` to bring the current logins back here.
+- An account removed with `credentials rm` stays removed until `agentbox hub credentials push --force`.
+- A create never starts signed out: a box whose account the hub can't seed fails before anything is built.
+
+## How it stays safe
+
+- Boxes never receive a git credential. The hub pulls the branch out as a git bundle and pushes with a token that stays on the control box.
+- The token can reach the whole repo, so the push gate approves only `agentbox/*` branches automatically.
+- The web UI needs an email and password, the admin endpoints need the admin token, and other computers use their own revocable device tokens.
+
+<Callout type="warn" title="SSH keys leave your PC when a control box is configured">
+  For a hetzner or DigitalOcean box you create from your PC, a copy of its private key goes to the
+  control box so the hub can reach the box too. It's stored `0600` but not encrypted, so it's only
+  as safe as the control box. There's no opt-out yet.
+</Callout>
+
+See [sync and git](/docs/sync-and-git), the [hub](/docs/hub) page, and the cloud providers ([e2b](/docs/e2b), [daytona](/docs/daytona), [hetzner](/docs/hetzner), [vercel](/docs/vercel)).

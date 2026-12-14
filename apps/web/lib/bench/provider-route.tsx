@@ -33,6 +33,7 @@ export async function providerRoutePage({ params }: ProviderParams, source: Benc
       view={views.find((v) => v.id === provider)!}
       views={views}
       window={bench}
+      rankings={bench?.rankings ?? null}
     />
   );
 }
@@ -40,5 +41,6 @@ export async function providerRoutePage({ params }: ProviderParams, source: Benc
 export async function providerRouteImage({ params }: ProviderParams, source: BenchSource) {
   const { provider } = await params;
   if (!isBenchProviderId(provider)) notFound();
-  return renderProviderOg(providerView(await loadBench(source), provider, source));
+  const bench = await loadBench(source);
+  return renderProviderOg(providerView(bench, provider, source), bench?.rankings ?? null);
 }

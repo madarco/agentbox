@@ -4,8 +4,10 @@
 // body, never an SSE stream, and there is no session id. Boxes do not come
 // here; they reach the same server through their relay (`agentbox-ctl mcp`).
 import { skillBytesReadAllowed } from '@/app/(skills)/lib/http';
+import { contextFromRequest } from '@/lib/orpc';
+import { hubRouter } from '@/lib/orpc-router';
+import { MCP_GRANT_HEADER, parseMcpGrantStamp } from '@/lib/peer';
 import { requestActor } from '@/lib/request-actor';
-import { requireOrg } from '@/lib/request-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,10 +40,22 @@ export async function POST(req: Request): Promise<Response> {
   } catch {
     return rpcError(400, -32700, 'parse error');
   }
-  const { organizationId, teamId } = requireOrg(req);
+  // The box tools call the `/api/v1` procedures with this context, so they
+  // act with the caller's role, person and organization exactly as REST does.
+  const context = contextFromRequest(req);
+  // An OAuth-approved client (the gate let it in on the grant server.ts stamped):
+  // its scopes limit the tools; a hub credential has them all.
+  const grant =
+    context.actor.kind === 'mcp-client'
+      ? parseMcpGrantStamp(req.headers.get(MCP_GRANT_HEADER))
+      : null;
   const reply = await mcp.handle(message, {
-    skillBytes: skillBytesReadAllowed(requestActor(req), req.headers),
-    tenant: { organizationId, teamId },
+    // Never for an OAuth client: the byte read is for the PC's own credentials.
+    skillBytes:
+      context.actor.kind !== 'mcp-client' && skillBytesReadAllowed(requestActor(req), req.headers),
+    tenant: context.tenant,
+    rpc: { context, router: hubRouter },
+    ...(context.actor.kind === 'mcp-client' ? { grantScopes: grant?.scopes ?? [] } : {}),
   });
   if (reply === null || reply === undefined) return new Response(null, { status: 202 });
   return Response.json(reply);

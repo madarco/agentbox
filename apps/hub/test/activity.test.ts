@@ -23,6 +23,7 @@ import { backgroundSettled } from '../lib/background';
 import { measurePushResult } from '../app/(boxes)/lib/push-measure';
 import type { BackendDeps, GhExec, TimelineBoxFact } from '../lib/backend-deps';
 import type { HubBackend } from '../lib/boxes/backend-types';
+import { timelineMeta } from '../lib/timeline-actor';
 
 let store: ActivityStore;
 
@@ -574,5 +575,72 @@ describe('a push through the hub route', () => {
     ]);
     expect(stats).toBe(1);
     expect(a).toBe(b);
+  });
+});
+
+describe('the person behind a row', () => {
+  afterEach(() => {
+    globalThis.__AGENTBOX_HUB_ACTIVITY = undefined;
+  });
+
+  it('records the signed-in user on every row a request causes, and none without one', async () => {
+    const hub = withBoxActivity(fakeHub(), deps());
+    const by = { stamp: { actor: 'human' as const }, actorUserId: 'u1' };
+    await hub.create({ projectId: 'p1', agent: 'none', provider: 'docker' }, by);
+    await hub.start('box1', by);
+    await hub.createCheckpoint('box1', {}, by);
+    await hub.gitPush('box1', undefined, by);
+    await hub.destroy('box1', undefined, by);
+    await hub.stop('box1');
+    await backgroundSettled();
+    const rows = await store.list();
+    const users = Object.fromEntries(rows.map((r) => [r.type, r.actorUserId ?? null]));
+    expect(users).toEqual({
+      'box.created': 'u1',
+      'box.started': 'u1',
+      'box.checkpointed': 'u1',
+      'git.push': 'u1',
+      'box.destroyed': 'u1',
+      'box.stopped': null,
+    });
+    expect(rows.find((r) => r.type === 'box.stopped')).not.toHaveProperty('actorUserId');
+  });
+
+  it('a failed op names the user too', async () => {
+    const failing = {
+      ...fakeHub(),
+      stop: async () => ({ ok: false as const, error: 'nope' }),
+    } as unknown as HubBackend;
+    await withBoxActivity(failing, deps()).stop('box1', { actorUserId: 'u2' });
+    await backgroundSettled();
+    expect((await store.list())[0]).toMatchObject({ type: 'box.op-failed', actorUserId: 'u2' });
+  });
+
+  it('timelineMeta takes the user from the gate stamp only', async () => {
+    const backend = { timelineStamp: async () => undefined };
+    const stamped = new Headers({
+      'x-agentbox-actor': 'session',
+      'x-agentbox-organization': 'org_default',
+      'x-agentbox-role': 'member',
+      'x-agentbox-user': 'u1',
+    });
+    expect(await timelineMeta({ headers: stamped }, backend)).toEqual({
+      stamp: { actor: 'human' },
+      actorUserId: 'u1',
+    });
+    // A user header without the gate's scope is a client's, never trusted.
+    const forged = new Headers({ 'x-agentbox-user': 'u_evil' });
+    expect(await timelineMeta({ headers: forged }, backend)).toEqual({ stamp: { actor: 'human' } });
+  });
+
+  it('GET /api/v1/activity answers actorUserId', async () => {
+    globalThis.__AGENTBOX_HUB_ACTIVITY = store;
+    await withBoxActivity(fakeHub(), deps()).pause('box1', { actorUserId: 'u1' });
+    await backgroundSettled();
+    const res = await getActivity(new Request('http://hub/api/v1/activity'));
+    const body = (await res.json()) as { events: { type: string; actorUserId?: string }[] };
+    expect(body.events).toEqual([
+      expect.objectContaining({ type: 'box.paused', actorUserId: 'u1' }),
+    ]);
   });
 });

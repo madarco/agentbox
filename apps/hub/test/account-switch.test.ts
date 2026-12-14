@@ -61,6 +61,27 @@ function deps(o: Partial<AccountSwitchDeps> & { kinds?: Record<string, string> }
   return { d, calls };
 }
 
+describe('switchBoxAccount on a hub with users', () => {
+  it("resolves the name to the box owner's own row before anything changes", async () => {
+    const seen: string[] = [];
+    const { d, calls } = deps({
+      kinds: { tok_2: 'setup-token' },
+      accountInject: async (_a, id): Promise<Record<string, string>> =>
+        id === 'tok_2' ? { CLAUDE_CODE_OAUTH_TOKEN: GOOD } : {},
+      resolveForBoxOwner: async (_box, _agent, requested) => {
+        seen.push(requested);
+        return requested === 'tok' ? { id: 'tok_2' } : { problem: `no account '${requested}'` };
+      },
+    });
+    const r = await switchBoxAccount(d, 'web', { account: 'tok' });
+    expect(seen).toEqual(['tok']);
+    expect(r).toMatchObject({ kind: 'ok', to: 'tok_2' });
+    expect(calls[0]).toBe('record:default>tok_2:env:manual');
+    const refused = await switchBoxAccount(d, 'web', { account: 'other' });
+    expect(refused).toEqual({ kind: 'refused', error: "no account 'other'" });
+  });
+});
+
 describe('switchBoxAccount', () => {
   it('a token on docker: records, re-registers and restarts, no recreate', async () => {
     const { d, calls } = deps();
@@ -79,6 +100,49 @@ describe('switchBoxAccount', () => {
     const { d, calls } = deps({ findBox: async () => box({ provider: 'hetzner' }) });
     await switchBoxAccount(d, 'web', { account: 'tok', reason: 'limit' });
     expect(calls).toEqual(['record:default>tok:env:limit', 'register', 'env-file', 'restart']);
+  });
+
+  it('token to token on a cloud box: the agent is readied for the new key before it restarts', async () => {
+    const { d, calls } = deps({
+      kinds: { key_a: 'api-key', key_b: 'api-key' },
+      findBox: async () => box({ provider: 'remote-docker', accounts: { claude: 'key_a' } }),
+      accountInject: async (): Promise<Record<string, string>> => ({
+        ANTHROPIC_API_KEY: 'sk-ant-api03-x',
+      }),
+      prepareToken: async (_b, agent, account) => void calls.push(`prepare:${agent}/${account}`),
+    });
+    const r = await switchBoxAccount(d, 'web', { account: 'key_b' });
+    expect(r).toMatchObject({ kind: 'ok', from: 'key_a', to: 'key_b', how: 'env' });
+    expect(calls).toEqual([
+      'record:key_a>key_b:env:manual',
+      'register',
+      'prepare:claude/key_b',
+      'env-file',
+      'restart',
+    ]);
+  });
+
+  it('puts the box back when the new key cannot be readied', async () => {
+    const { d, calls } = deps({
+      kinds: { key_a: 'api-key', key_b: 'api-key' },
+      findBox: async () => box({ provider: 'hetzner', accounts: { claude: 'key_a' } }),
+      accountInject: async (): Promise<Record<string, string>> => ({
+        ANTHROPIC_API_KEY: 'sk-ant-api03-x',
+      }),
+      prepareToken: async () => {
+        throw new Error('jq: not found');
+      },
+    });
+    const r = await switchBoxAccount(d, 'web', { account: 'key_b' });
+    expect(r).toMatchObject({ kind: 'error', error: expect.stringMatching(/stays on key_a.*jq/) });
+    // Back on key_a: its env file and a restart on it, never a restart on key_b.
+    expect(calls.slice(calls.indexOf('revert'))).toEqual([
+      'revert',
+      'register',
+      'env-file',
+      'restart',
+    ]);
+    expect(calls.filter((c) => c === 'restart')).toHaveLength(1);
   });
 
   it('a stopped box is recorded only; the switch applies at its next start', async () => {
@@ -211,6 +275,59 @@ describe('switchBoxAccount', () => {
     expect(
       (await switchBoxAccount({ ...d, findBox: async () => null }, 'x', { account: 'tok' })).kind,
     ).toBe('not_found');
+  });
+});
+
+describe('a switch to the account the box already runs on', () => {
+  const onTok =
+    (o: Partial<BoxRecord> = {}) =>
+    async () =>
+      box({ accounts: { claude: 'tok' }, ...o });
+
+  it('a token on a cloud box: writes it again and restarts, the record stays', async () => {
+    const { d, calls } = deps({ findBox: onTok({ provider: 'hetzner' }) });
+    const r = await switchBoxAccount(d, 'web', { account: 'tok' });
+    expect(r).toMatchObject({ kind: 'ok', from: 'tok', to: 'tok', how: 'env', restarted: true });
+    expect(calls).toEqual(['env-file', 'restart']);
+  });
+
+  it('a token on docker: restarts (the exec reads the token)', async () => {
+    const { d, calls } = deps({ findBox: onTok() });
+    await switchBoxAccount(d, 'web', { account: 'tok' });
+    expect(calls).toEqual(['restart']);
+  });
+
+  it('a stopped box gets it at its next start', async () => {
+    const { d, calls } = deps({
+      findBox: onTok({ provider: 'hetzner' }),
+      boxState: async () => 'stopped',
+    });
+    expect(await switchBoxAccount(d, 'web', { account: 'tok' })).toMatchObject({
+      kind: 'ok',
+      restarted: false,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('a paused box is refused: its agent holds the old token until it restarts', async () => {
+    const { d, calls } = deps({
+      findBox: onTok({ provider: 'hetzner' }),
+      boxState: async () => 'paused',
+    });
+    expect(await switchBoxAccount(d, 'web', { account: 'tok' })).toMatchObject({
+      kind: 'refused',
+      error: 'web is paused; resume it, then switch again',
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('a login points at renew', async () => {
+    const { d } = deps({ findBox: async () => box({ accounts: { claude: 'work' } }) });
+    const r = await switchBoxAccount(d, 'web', { account: 'work' });
+    expect(r).toMatchObject({
+      kind: 'invalid',
+      error: expect.stringMatching(/credentials renew claude work --skip-sign-in --box web/),
+    });
   });
 });
 

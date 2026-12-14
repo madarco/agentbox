@@ -11,7 +11,7 @@ import {
   tryGetMachineId,
   type ProjectNameSource,
 } from '@agentbox/config';
-import { loadQueue, type RelayServerHandle } from '@agentbox/relay';
+import { loadQueue, repoProjectKey, type RelayServerHandle } from '@agentbox/relay';
 import { readAccounts } from '@agentbox/sandbox-core';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import { listApprovals } from '../../(approvals)/lib/approvals';
@@ -24,6 +24,7 @@ import {
 } from '../../(projects)/lib/project-key';
 import { joinMultiRepoProjects, type BoxFolderKey } from '../../(projects)/lib/multi-repo-join';
 import type { MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
+import type { RepoProjectStore } from '../../(projects)/lib/repo-project-store';
 import { listProjects } from '../../(projects)/lib/project-list';
 import { custodyIdentityFromRegistration } from '../../(projects)/lib/seed-slug';
 import { accountsInfoOf, subscriptionsOf } from '../../(subscriptions)/lib/accounts';
@@ -39,11 +40,13 @@ import {
   mapJobToBox,
   mapRegistrationToBox,
   originOfRegistration,
+  ownerOfRegistration,
   registrationOfRecord,
   type ProjectRegrouping,
   withRegisteredAgent,
 } from './box-view';
 import { createLiveStatus } from './live-status';
+import type { createVzMemory } from './vz-memory';
 
 /**
  * Each box's `(machine, folder)`: a box on this hub's machine by its project
@@ -146,10 +149,17 @@ export function createDashboardState(deps: {
   boxPrs: ReturnType<typeof createBoxPrLookup>;
   custodySlugs: ReturnType<typeof createProjectCustodySlugs>;
   liveStatus: ReturnType<typeof createLiveStatus>;
+  /** A running vz box's memory, from its helper. */
+  vzMemory?: ReturnType<typeof createVzMemory>;
   /** Multi-repo project records; boxes join them by folder (multi-repo-join.ts). */
   multiRepoStore?: Pick<MultiRepoStore, 'list'>;
+  /** Repos registered by URL (`hub project push`), listed before their first box. */
+  repoProjects?: Pick<RepoProjectStore, 'list'>;
+  /** Each box's library MCP servers (`Box.mcpServers`), from the MCP domain. */
+  boxMcpServers?: () => Promise<Map<string, NonNullable<Box['mcpServers']>>>;
 }): Pick<HubBackend, 'getData'> {
-  const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus } = deps;
+  const { handle, boxScope, workspaces, managers, boxPrs, custodySlugs, liveStatus, vzMemory } =
+    deps;
   return {
     // authMode is layered on by source.ts (an env-derived concern), so the host
     // backend produces everything else.
@@ -273,21 +283,50 @@ export function createDashboardState(deps: {
           custodySlugs: custodySlugs.registered(reg),
         });
       }
+      // Repos registered by URL with no folder here and no box yet. Keyed like a
+      // registered box of the repo, so its first box joins this card; skipped
+      // when a listed project already is that repo (a folder of it on this hub).
+      const repoKeys = new Set(
+        projects.map((p) => (p.originUrl ? repoProjectKey(p.originUrl) : undefined)),
+      );
+      const repoRecords = (await deps.repoProjects?.list(tenant).catch(() => [])) ?? [];
+      const listedRepoRecords = repoRecords.filter(
+        (r) => !projectIds.has(r.id) && !repoKeys.has(r.id),
+      );
+      for (const r of listedRepoRecords) {
+        projectIds.add(r.id);
+        projects.push({
+          id: r.id,
+          name: r.name,
+          repo: r.name,
+          defaultBranch: 'main',
+          provider: 'cloud',
+          createdAt: Date.parse(r.createdAt) || Date.now(),
+          ...custodyIdentityFromRegistration(r),
+          custodySlugs: custodySlugs.registered(r),
+        });
+      }
       // Resolved before mapping because `mapBox` is sync and the git answer is a
       // filesystem probe; the resolver caches per project root, so a fleet of
       // boxes over three projects costs three stats, not one per box.
       const hasGitOf = boxHasGitResolver();
       // One store read per listing: label + kind for every box's named accounts.
       const accountFile = await readAccounts().catch(() => null);
+      // One custody pass per listing: each box's served MCP servers.
+      const mcpByBox =
+        (await deps.boxMcpServers?.().catch(() => null)) ??
+        new Map<string, NonNullable<Box['mcpServers']>>();
       const withTasks = (box: Box): Box => {
         const summary = taskSummaries.byBox.get(box.id);
         const managerId = managerByBox.get(box.id);
         const pr = prOf(box);
         const repos = prOf.repos?.(box);
         const accountsInfo = accountsInfoOf(box.accounts, accountFile);
-        const subscriptions = subscriptionsOf(box);
+        const subscriptions = subscriptionsOf(box, undefined, accountFile);
+        const mcpServers = mcpByBox.get(box.id);
         return {
           ...box,
+          ...(mcpServers && mcpServers.length > 0 ? { mcpServers } : {}),
           ...(subscriptions ? { subscriptions } : {}),
           ...(summary ? { tasks: summary } : {}),
           ...(managerId ? { managerId } : {}),
@@ -308,6 +347,7 @@ export function createDashboardState(deps: {
                   await hasGitOf(b),
                 ),
                 ...originOfRegistration(regByBoxId.get(b.id)),
+                ...ownerOfRegistration(regByBoxId.get(b.id)),
               },
               regByBoxId.get(b.id),
             ),
@@ -317,7 +357,10 @@ export function createDashboardState(deps: {
       const boxes: Box[] = [
         ...jobBoxes,
         ...(await Promise.all(
-          [...listedBoxes, ...registeredBoxes.map(withTasks)].map((b) => liveStatus.apply(b)),
+          [...listedBoxes, ...registeredBoxes.map(withTasks)].map(async (b) => {
+            const live = await liveStatus.apply(b);
+            return vzMemory ? vzMemory.apply(live) : live;
+          }),
         )),
       ];
       // Named together, once the whole listing is known: a clash between two
@@ -330,6 +373,7 @@ export function createDashboardState(deps: {
         })),
         ...[...repoGrouped.values()].map((g) => registrationNameSource(g.reg)),
         ...registered.map(registrationNameSource),
+        ...listedRepoRecords.map((r) => ({ id: r.id, originUrl: r.originUrl, fallback: r.name })),
         // Boxes under no card: one still being created, or whose folder is gone.
         ...[...jobBoxes, ...listedBoxes]
           .filter((b) => !repoGrouped.has(b.id))

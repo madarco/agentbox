@@ -71,8 +71,8 @@ CLI:
   - bare, on a TTY: the TUI (a cli-kit `tableSelect` table since Phase 1b).
     Without a TTY it prints the list.
   - `credentials list [--json]`: one row per account grouped by agent: kind,
-    label, identity (email, plan), status (`ok` / `expiring` / `revoked` /
-    `at limit` with the plan meters), the boxes on it, and `default` markers.
+    label, identity (email, plan), status (`ok` / `expiring` / `expired` /
+    `at limit` with the plan meters; `expired` is auth state `revoked`), the boxes on it, and `default` markers.
   - `credentials add <agent>/<name> --login | --setup-token | --api-key [--label]`.
     Pasted kinds go to `POST /api/v1/accounts` (secret from a hidden prompt or
     stdin, never argv); a login signs in on the PC (the old
@@ -199,8 +199,9 @@ and a "Make default" action on every other account card (the `PUT` route).
   mount no account volume, they seed from the store and get the renew fan-out,
   so the account-volume write and the profile reset are local-only
   (`hostsAccountVolumes`). The hub's scratch sweep makes the same choice.
-- **Web.** Settings → Subscriptions: a `Revoked` badge from `auth.state` (and
-  `Expiring`), "Seen failing in <box>" linking to the box, a Renew button on
+- **Web.** Settings → Subscriptions: an `Expired` badge from `auth.state`
+  `revoked` (the API value stays `revoked`; the label says what the user sees:
+  the login stopped working and needs a renew), and `Expiring`, "Seen failing in <box>" linking to the box, a Renew button on
   every login (primary when revoked), and an **Add a login** form; both open
   the sign-in dialog (URL, code field, progress, result).
 
@@ -220,6 +221,11 @@ the contract below (also in the PR body).
   account calls `PUT /api/v1/accounts/default` `{ agent, account | null,
   scope: 'global' }`.
 - Any shelled `agentbox accounts …` becomes `agentbox credentials …`.
+
+Later (owner, 2026-12-06), from the tray's Subscriptions menu:
+
+- Label a `revoked` login **expired**, not "revoked". The user reads "revoked" as something they or the provider did on purpose; for them it is a login that stopped working and needs a renew. The API state can keep its name.
+- The **Renew <account>…** item sits below the list, after the separator, and reads as a menu-wide action. Revisit the design so it is clearly nested under the account it renews (a sub-row or a submenu of that account).
 
 ## Phase 4 (done): detect a dead login without a turn
 
@@ -279,3 +285,23 @@ the contract below (also in the PR body).
 - **`ls` fallback for an older hub** derives subscriptions from `accounts`
   alone and ignores a borrowed login (`codex/…` under openclaw). A current hub
   sends `subscriptions`.
+- **`credentials propagate --account <name>` can push a revoked login and ignores
+  `--source-box`** (seen 2026-12-02). Three boxes were switched to
+  `claude/default`; one refreshed and ran, two showed "Login expired".
+  `propagate --agent claude --account default --source-box <the running box>`
+  pushed to all three, the source box included, and every box then said
+  "OAuth token revoked". `credentials renew claude/default --skip-sign-in` right
+  after pushed a login that worked in all three. So propagate reads a different
+  (stale) copy than renew's stored login, and does not skip the source box.
+- **Three boxes on one claude login lose it within an hour** (seen 2026-12-02,
+  after the fix above). With mr-core, mr-include and mr-wsconfig all on
+  `claude/default`, `credentials list` showed `revoked in mr-wsconfig` about 30
+  minutes after a renew, and mr-core then got "OAuth token revoked" mid-turn while
+  the other two kept running. `claude/second` showed the same thing in another
+  box at the same time. The likely cause is a refresh-token rotation race: one box
+  refreshes, the old refresh token is revoked, and the fan-out does not reach the
+  other boxes before they refresh themselves.
+  The refresh fan-out (`CredentialsFanout`, one chain per (agent, account))
+  was built to prevent exactly this; the suspect is the multi-account work
+  (accounts, per-box credential files from the hot switch) no longer routing a
+  box's refresh into that chain, or routing it to the wrong account.

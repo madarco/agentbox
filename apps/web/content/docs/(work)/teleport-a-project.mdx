@@ -1,0 +1,89 @@
+---
+title: Teleport a project
+description: How agentbox create copies your project into an isolated box, and how the setup wizard configures it
+---
+
+`agentbox create` copies your project, git history included, onto its own branch inside an isolated box. Your host checkout stays as it is, and your machine keeps the credentials.
+
+You usually run `agentbox claude`, `agentbox codex` or `agentbox opencode` instead. They teleport the project the same way and then launch the agent, so the examples below use `agentbox claude`. See [core concepts](/docs/core-concepts) for the box and branch model.
+
+## Create a box
+
+From your project directory, run:
+
+```bash
+agentbox claude
+```
+
+This starts one isolated box, a local Docker container by default, copies your project in on a fresh branch, and launches the agent. Name the box with `-n` and pick where it runs with `--provider`:
+
+```bash
+agentbox claude -n my-feature
+agentbox claude --provider hetzner
+```
+
+Use plain `agentbox create` for a box with no agent. Run `agentbox create --help` for every flag.
+
+{/* DIAGRAM /diagrams/teleport-a-project.png — nano-banana-pro, home-diagram style ref. Recipe + prompt in apps/web/images.md → Phase D. */}
+
+<Figure
+  src="/diagrams/teleport-a-project.png"
+  caption="agentbox create gives the box a writable copy of your repo on its own branch; your host checkout is untouched."
+/>
+
+## The setup wizard
+
+The first time you create a box in a project with no `agentbox.yaml`, AgentBox runs a setup wizard. It does two things:
+
+1. **Imports your env files.** It finds `.env*`, `.envrc` and similar gitignored files and asks which to copy in. Pass `--with-env` to bring them all.
+2. **Writes `agentbox.yaml`.** The agent inspects your project and sets up a task that installs dependencies and a service that runs your dev server.
+
+```text
+New project: run setup wizard? Will install dependencies and setup agentbox.yaml
+> Yes
+```
+
+Review the generated `agentbox.yaml` and commit it. Later boxes skip the wizard and start those tasks and services on their own.
+
+<Callout type="warn" title="HEADS UP">
+  Imported env files put secrets in the box, including cloud boxes. Only import them for boxes you trust with those values.
+</Callout>
+
+For other host files you want in every box, add a `carry:` block to `agentbox.yaml`. See [services and tasks](/docs/services-and-tasks) and the [agentbox.yaml reference](/docs/agentbox-yaml).
+
+## How your files get in
+
+On local Docker, `/workspace` is a git worktree on the branch `agentbox/<box-name>`, backed by your host's `.git/`. Commits made in the box show up in your repository right away. Build artifacts like `node_modules` stay in the box and are wiped on `destroy`.
+
+Cloud boxes get the workspace from a `git bundle` of your repo, and push and pull go through the host relay.
+
+<Callout type="warn" title="HEADS UP">
+  The box's `/workspace` is not a folder on your machine. Use `agentbox open` or `agentbox download` to bring files back. See [access your box](/docs/access-your-box).
+</Callout>
+
+## Your uncommitted work comes too
+
+Tracked changes and untracked files come along, so the agent starts from what you see in `git status`. Gitignored files don't, which is what the env import and `carry:` are for. Your host working tree and stash list stay unchanged.
+
+## Choosing a branch
+
+Each box gets a fresh branch `agentbox/<box-name>`, forked from your host `HEAD`. Fork from another ref with `--from-branch`, or reuse an existing branch with `-b`:
+
+```bash
+agentbox claude --from-branch main
+```
+
+## Teleport a session (fork)
+
+You can also move your current agent session into a fresh box, conversation included. From inside Claude Code, Codex or OpenCode, use the `/agentbox` skill or `! agentbox fork`:
+
+```text
+/agentbox hetzner
+! agentbox fork vercel
+```
+
+See [run an agent](/docs/run-an-agent) for details.
+
+## Pushing and pulling
+
+Commits land on the box's branch. To push, pull or open a pull request, the box asks the host relay, which runs git with your credentials, so keys never enter the box. See [sync and git](/docs/sync-and-git).

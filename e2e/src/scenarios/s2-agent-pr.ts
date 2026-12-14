@@ -97,7 +97,8 @@ function agentSteps(agent: string, first: boolean): StepDef[] {
                 ctx,
                 boxOf(ctx),
                 `git diff --cached --name-only; echo ---; test -f ${untracked} && echo untracked-ok; ` +
-                  `echo ---; stat -c '%a %U' ${CARRY_DEST} && cat ${CARRY_DEST}`,
+                  // GNU stat, or BSD stat in a vz-macos guest.
+                  `echo ---; { stat -c '%a %U' ${CARRY_DEST} 2>/dev/null || stat -f '%Lp %Su' ${CARRY_DEST}; } && cat ${CARRY_DEST}`,
               );
               const [cached = '', untr = '', carry = ''] = r.stdout.split('---');
               if (!cached.includes(staged))

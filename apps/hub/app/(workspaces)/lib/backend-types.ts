@@ -47,6 +47,8 @@ export interface TimelineMeta {
    */
   session?: TimelineSessionRef;
   note?: string;
+  /** The signed-in person who made the request, as the gate stamped it. */
+  actorUserId?: string;
 }
 
 /**
@@ -74,6 +76,8 @@ export interface TimelineItem extends Omit<TimelineEvent, 'type'> {
   count?: number;
   /** `pr.merged`: a message about this PR was sent to the manager before it merged. */
   approvedByYou?: boolean;
+  /** `actorUserId`'s name; added at read time where the hub knows the person. */
+  author?: { id: string; name: string };
   /** The branch on the web (`…/tree/<branch>`); added at read time, only when its GitHub repo is known. */
   branchUrl?: string;
   lane?: TimelineLane;
@@ -244,6 +248,7 @@ export interface TaskFilter {
   boxId?: string;
   status?: WorkTaskStatus;
   managerId?: string;
+  assigneeUserId?: string;
 }
 
 export interface AddTaskInput {
@@ -256,6 +261,8 @@ export interface AddTaskInput {
   boxId?: string;
   boxJobId?: string;
   managerId?: string;
+  assigneeUserId?: string;
+  authorUserId?: string;
 }
 
 export interface UpdateTaskInput {
@@ -268,6 +275,8 @@ export interface UpdateTaskInput {
   externalRef?: WorkTaskExternalRef;
   /** `null` clears the manager; `undefined` leaves it as it was. */
   managerId?: string | null;
+  /** `null` clears the assignee; `undefined` leaves it as it was. */
+  assigneeUserId?: string | null;
 }
 
 /** A box that exists, or the create job that will become one. */
@@ -281,10 +290,14 @@ export interface StartManagerInput {
   sessionId?: string;
   /** With a `sessionId` whose hub-run manager is running: restart it instead of refusing. */
   restart?: boolean;
+  /** The caller; stamped as the owner of a manager this start creates. */
+  ownerUserId?: string;
 }
 
 /** What the CLI sends from inside a host agent session. */
 export interface DetectManagerInput {
+  /** The caller; stamped as the owner of a record this detect creates. */
+  ownerUserId?: string;
   agent: string;
   sessionId: string;
   /** Absolute folder the session runs in, on the caller's machine. */

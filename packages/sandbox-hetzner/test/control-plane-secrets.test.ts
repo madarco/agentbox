@@ -62,6 +62,19 @@ describe('mergeControlPlaneSecrets', () => {
     );
   });
 
+  it('ships GH_HOST with a GHES token and drops a stale one with a github.com token', () => {
+    expect(mergeControlPlaneSecrets('X=1\n', 'GH_TOKEN=t\nGH_HOST=ghe.example.com\n')).toBe(
+      'X=1\nGH_TOKEN=t\nGH_HOST=ghe.example.com\n',
+    );
+    expect(
+      mergeControlPlaneSecrets('GH_TOKEN=old\nGH_HOST=ghe.example.com\nX=1\n', 'GH_TOKEN=new\n'),
+    ).toBe('GH_TOKEN=new\nX=1\n');
+    // No token in the upload: the box keeps its own pair.
+    expect(
+      mergeControlPlaneSecrets('GH_TOKEN=t\nGH_HOST=ghe.example.com\n', 'HCLOUD_TOKEN=hc\n'),
+    ).toBe('GH_TOKEN=t\nGH_HOST=ghe.example.com\nHCLOUD_TOKEN=hc\n');
+  });
+
   it('replaces GH_TOKEN when the deploy ships one', () => {
     expect(mergeControlPlaneSecrets('GH_TOKEN=old\nX=1\n', 'GH_TOKEN=new\n')).toBe(
       'GH_TOKEN=new\nX=1\n',

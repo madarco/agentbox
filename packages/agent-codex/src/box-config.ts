@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { parse, stringify } from 'smol-toml';
-import { findLoopbackEndpoints, type LoopbackEndpoint } from '@agentbox/core';
+import { AGENTBOX_MCP_ENTRIES, findLoopbackEndpoints, type LoopbackEndpoint } from '@agentbox/core';
 
 /**
  * Sanitize the host's `~/.codex/config.toml` before it is seeded into a box.
@@ -11,8 +11,8 @@ import { findLoopbackEndpoints, type LoopbackEndpoint } from '@agentbox/core';
  * None of those exist in the Linux box, so in-box codex emits startup warnings
  * (`MCP client for \`node_repl\` failed to start: No such file or directory`,
  * etc.). We strip exactly the entries whose paths cannot resolve in the box and
- * leave everything else (model, reasoning effort, project trust, features, and
- * any MCP server reachable via PATH or a Linux-plausible absolute path).
+ * leave everything else (model, reasoning effort, project trust, features).
+ * MCP servers are never copied: a box gets its own from the hub library.
  */
 
 /**
@@ -105,15 +105,14 @@ export function sanitizeCodexConfigForBox(
   });
   if (loopbackEndpoints.some((e) => e.rewrittenTo !== undefined)) changed = true;
 
-  // mcp_servers: drop servers whose `command` is a host-only path.
-  if (isRecord(cfg['mcp_servers'])) {
-    const servers = cfg['mcp_servers'];
-    for (const [name, def] of Object.entries(servers)) {
-      if (isRecord(def) && isHostOnlyPath(def['command'], hostHome)) {
-        delete servers[name];
-        changed = true;
-      }
-    }
+  // mcp_servers: none from the host (docs/mcp-servers-plan.md, Phase 1). The
+  // box's come from the hub library through ctl's `servers` entry, each key in
+  // its own server's process; a copied host table would hand every box every
+  // key in this file. Box-only entries (ctl's, `codex mcp add` in the box)
+  // survive the merge below.
+  if ('mcp_servers' in cfg) {
+    delete cfg['mcp_servers'];
+    changed = true;
   }
 
   // notify: an array whose first element is the program to run. Drop the key
@@ -188,6 +187,9 @@ export interface MergeCodexConfigResult {
   mergedFromBox: boolean;
 }
 
+/** The `mcp_servers` entries ctl registers in every box (`agentbox`, `servers`). */
+const CTL_MCP_ENTRIES = new Set(AGENTBOX_MCP_ENTRIES.map((e) => e.name));
+
 /** Tables whose second-level entries an in-box codex adds/manages itself. */
 const BOX_MERGED_TABLES = ['marketplaces', 'plugins', 'mcp_servers', 'projects'] as const;
 
@@ -211,6 +213,10 @@ const BOX_MERGED_TABLES = ['marketplaces', 'plugins', 'mcp_servers', 'projects']
 export function mergeCodexConfigForBox(
   hostSanitizedText: string,
   boxText: string | null,
+  opts: {
+    /** Drop every box `mcp_servers` entry but ctl's (the volume's one-time scrub). */
+    dropBoxMcp?: boolean;
+  } = {},
 ): MergeCodexConfigResult {
   const host = parse(hostSanitizedText) as Record<string, unknown>;
   const hostMarketplaces = (): string[] =>
@@ -233,6 +239,14 @@ export function mergeCodexConfigForBox(
     const hostTable = isRecord(host[table]) ? host[table] : {};
     for (const [name, def] of Object.entries(boxTable)) {
       if (name in hostTable) continue; // host wins on overlap
+      // A volume seeded before boxes stopped receiving the host's MCP servers
+      // still holds them, keys included, and they look box-only here. The
+      // caller asks for that one-time scrub (a marker in the volume); after
+      // it, the box's own servers (`codex mcp add` in a box) survive.
+      if (table === 'mcp_servers' && opts.dropBoxMcp && !CTL_MCP_ENTRIES.has(name)) {
+        merged = true;
+        continue;
+      }
       hostTable[name] = def;
       merged = true;
     }

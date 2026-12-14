@@ -55,6 +55,8 @@ export interface PreparedVercelBase {
    */
   skillsDigest?: string;
   skillsHost?: string;
+  /** The machine id that baked it: only that machine's bakes reap it (`mayReapSuperseded`). */
+  bakedBy?: string;
   /** CLI version that produced this snapshot (informational). */
   cliVersion?: string;
   /** Git short SHA of the CLI build (informational). */

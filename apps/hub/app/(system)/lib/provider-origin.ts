@@ -12,6 +12,7 @@
  * one — a claim about the readiness of a machine we did not reach.
  */
 import { isHubRoutableProvider } from '@agentbox/config';
+import { isVzProvider } from '@agentbox/core';
 import type { ProviderOption } from '../../../lib/boxes/types';
 
 export interface MergeRemoteProvidersInput {
@@ -103,4 +104,15 @@ export function withoutLocalDocker(providers: ProviderOption[]): ProviderOption[
   const rest = providers.filter((p) => p.id !== 'docker');
   const remote = rest.filter((p) => p.id === 'remote-docker');
   return [...remote, ...rest.filter((p) => p.id !== 'remote-docker')];
+}
+
+/**
+ * Whether this hub's machine can run a provider at all. Only the Apple VZ
+ * providers have a host requirement: a hub on Linux (every deployed control box)
+ * would list them, accept a bake, and fail it with "needs macOS on Apple
+ * silicon". A Mac beside that control box bakes and runs its VMs on its own hub.
+ */
+export function hostRunsProvider(id: string, host: { platform: string; arch: string }): boolean {
+  if (!isVzProvider(id)) return true;
+  return host.platform === 'darwin' && host.arch === 'arm64';
 }

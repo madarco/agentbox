@@ -5,8 +5,9 @@
 //
 // Everything here is host state in files under ~/.agentbox (the project and
 // checkouts registries, checkpoint manifests): hub-wide by design, so nothing
-// reads `context.tenant` — except multi-repo projects, records the hub owns,
-// which carry their organization and are read and written under it.
+// reads `context.tenant` — except multi-repo projects and repo projects
+// registered by URL, records the hub owns, which carry their organization and
+// are read and written under it.
 import type { TenantScope } from '@agentbox/core';
 import { apiError, type CreatePreflight } from '@agentbox/hub-api';
 import { actionErrorCode } from '@/lib/envelope';
@@ -18,6 +19,7 @@ import { DEVICE_ID_HEADER } from '@/lib/peer';
 import type { RequestActor } from '@/lib/request-actor';
 import { isMultiRepoProjectId } from './multi-repo-id';
 import { restoreCreateInput } from './restore-create';
+import { resolveCreateOwner } from '../../(boxes)/lib/box-owner';
 import { getProjectSeedStatus, seedSlugsFor } from './seed-status';
 
 const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
@@ -121,6 +123,16 @@ export const projectsRouter = hub.projects.router({
       }
       return { ok: true as const };
     }
+    // A repo registered by URL: the record goes once the project lists no box
+    // (same message as the folder registry's refusal below).
+    if (await backend.repoProjectExists(input.id, tenant)) {
+      const { boxes } = await readState({ tenant });
+      if (boxes.some((b) => b.projectId === input.id)) {
+        throw apiError('conflict', 'project has boxes; delete them first');
+      }
+      await backend.removeRepoProject(input.id, tenant);
+      return { ok: true as const };
+    }
     const res = await backend.removeProject(input.id);
     if (!res.ok) throw actionError(res.error);
     return { ok: true as const };
@@ -144,6 +156,15 @@ export const projectsRouter = hub.projects.router({
       }
       const res = await context.backend.createMultiRepoProject(input, context.tenant);
       if (!res.ok) throw apiError(res.code, res.error);
+      return { project: res.project, created: res.created };
+    }),
+
+  registerRepo: p.registerRepo
+    .use(withBackend)
+    .use(rejectInvalidJson)
+    .handler(async ({ context, input }) => {
+      const res = await context.backend.registerRepoProject(input, context.tenant);
+      if (!res.ok) throw apiError('invalid_request', res.error);
       return { project: res.project, created: res.created };
     }),
 
@@ -201,10 +222,15 @@ export const projectsRouter = hub.projects.router({
   restore: p.restore
     .use(withBackend)
     .use(rejectInvalidJson)
-    .handler(async ({ context: { backend, tenant }, input }) => {
+    .handler(async ({ context, input }) => {
+      const { backend, tenant } = context;
       const prepared = await backend.prepareRestore(input.params.id, input.body, tenant);
       if (!prepared.ok) throw actionError(prepared.error);
-      const created = await backend.create(restoreCreateInput(prepared), undefined, tenant);
+      // A backup records no owner: the restored bot is the caller's.
+      const owner = await resolveCreateOwner({
+        caller: { userId: context.userId, organizationId: context.organizationId },
+      });
+      const created = await backend.create(restoreCreateInput(prepared), undefined, tenant, owner);
       if (!created.ok) throw actionError(created.error);
       return {
         jobId: created.jobId,
@@ -259,7 +285,10 @@ export const projectsRouter = hub.projects.router({
     const { projects } = await readState({ tenant: context.tenant });
     const project = projects.find((x) => x.id === input.id);
     if (!project) throw apiError('not_found', `unknown project ${input.id}`);
-    return getProjectSeedStatus(project.custodySlugs ?? seedSlugsFor(project));
+    return getProjectSeedStatus(
+      project.custodySlugs ?? seedSlugsFor(project),
+      context.tenant.organizationId,
+    );
   }),
 
   checkouts: {
@@ -289,6 +318,11 @@ export const projectsRouter = hub.projects.router({
         const device = (context.headers.get(DEVICE_ID_HEADER) ?? '').trim();
         if (device && device !== input.machineId) {
           throw apiError('forbidden', 'a device can only report its own checkouts');
+        }
+        // A member reports from their computer's device token, never from a
+        // session that names any machine id it likes.
+        if (!device && !isRoleHigherOrEqual(context.role, 'admin')) {
+          throw apiError('forbidden', "checkouts are reported by the computer's device token");
         }
         const res = await context.backend.reportCheckouts({
           machineId: input.machineId,

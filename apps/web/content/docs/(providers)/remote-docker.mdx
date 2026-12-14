@@ -1,0 +1,153 @@
+---
+title: Remote Docker
+description: Run your agents on a machine you already own, using Docker over SSH
+---
+
+Run boxes on a machine you already own instead of your laptop or a cloud: a workstation, a spare Mac, a team server. AgentBox connects over SSH and uses that machine's Docker, so the box gets its CPU, RAM and disk. There's no account, token or bill. If `ssh <host> docker version` works from your terminal, you can run boxes there.
+
+```bash
+agentbox remote-docker add buildbox marco@10.0.0.9
+agentbox docker:buildbox claude
+```
+
+You register a machine once under a short alias, then use it as `docker:<alias>`. Pick Remote Docker when you want the local Docker experience on a bigger machine: a Dockerfile-based image, `docker commit` checkpoints, instant pause and full [Docker-in-Docker](/docs/docker-in-docker). To compare, see [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [daytona](/docs/daytona), [vercel](/docs/vercel) and [e2b](/docs/e2b).
+
+## Set up
+
+There's no login step. AgentBox connects as you, with your own `~/.ssh/config`, SSH agent and `known_hosts`. The remote machine needs Docker on the login-shell `PATH` of the user you SSH in as.
+
+Run `agentbox install` and pick Remote Docker, or register the host yourself. The second argument is an `~/.ssh/config` alias or `[user@]host[:port]`:
+
+```bash
+agentbox remote-docker doctor marco@10.0.0.9
+agentbox remote-docker add buildbox marco@10.0.0.9
+```
+
+`add` checks SSH and Docker, then bakes the box image on the host so your first box starts fast. Pass `--default` to make it your default host, so you can drop the `docker:<alias>` prefix.
+
+Boxes remember the alias, not the address. When the machine's IP changes, point the alias at the new one and every box follows:
+
+```bash
+agentbox remote-docker update buildbox marco@10.0.0.42
+```
+
+After an AgentBox upgrade, rebake with `agentbox prepare --provider docker:buildbox`. This step is optional: `create` builds the image itself if it's missing.
+
+<Callout title="NOTE">
+Every host must be a registered alias. `docker:<alias>` refuses a raw address with "register it first". The address you register can be an `~/.ssh/config` alias, so your keys, ports and `ProxyJump` keep working.
+</Callout>
+
+## Use it
+
+```bash
+agentbox docker:buildbox claude
+agentbox docker:buildbox create
+```
+
+Use several machines the same way. Each box remembers the machine it lives on:
+
+```bash
+agentbox docker:buildbox claude
+agentbox docker:gpu-rig claude
+```
+
+The [hub](/docs/hub) web UI and the macOS tray list each registered host as **Docker (&lt;alias&gt;)** when you create a box. Every other command works as on any box: `list`, `shell`, `logs`, `url`, `checkpoint`, `pause`, `destroy`.
+
+## Use a Mac Mini as dev box
+
+On the Mac, turn on **Remote Login** in System Settings → General → Sharing. The Mac needs Docker or OrbStack. Then, from your computer, check the connection and set up key-based login:
+
+```bash
+ssh username@mac-mini-ip
+ssh-copy-id username@mac-mini-ip
+```
+
+## How it works
+
+Remote Docker works like a cloud provider that speaks Docker. [Local Docker](/docs/local-docker) mounts your `.git/` into the box, but a mount can't cross a network. So, as on [Hetzner](/docs/hetzner) or [Daytona](/docs/daytona), AgentBox syncs your workspace:
+
+- **Into the box**, at create: a git clone plus your uncommitted and untracked changes
+- **Your agent's config**, at every create: uploaded from your machine, with the login pushed separately
+- **Back out**, on `git push`: the branch comes back to your machine and pushes with your credentials, so the remote never sees a git credential (see [sync-and-git](/docs/sync-and-git))
+
+The box's web app, screen and SSH are forwarded to your machine, so `agentbox url`, `agentbox open` and `agentbox code` work as usual.
+
+### Checkpoints
+
+A [checkpoint](/docs/checkpoints-and-pausing) is a `docker commit` on the remote machine:
+
+```bash
+agentbox checkpoint create my-box --name setup --set-default
+```
+
+<Callout title="NOTE">
+  A checkpoint stays on the machine that made it. A box on another machine starts from the base image instead.
+</Callout>
+
+## Share a host with your control box
+
+A [control box](/docs/deployed-hub) can't use a host you registered on your laptop: it has neither your `~/.ssh/config` nor your SSH agent. Share the host with it:
+
+```bash
+agentbox remote-docker share buildbox
+```
+
+This creates a dedicated key for the control box and adds it to the host's `authorized_keys`. Your own key never leaves your laptop. The control box checks SSH and Docker before saving the host. `agentbox remote-docker add` shares automatically when you have a control box. Pass `--no-share` to keep a host to yourself.
+
+Once shared, the control box builds and runs `docker:buildbox` boxes, so they keep running with your laptop closed. The host also shows up as `Docker (buildbox)` in the hub's web UI. `agentbox remote-docker unshare buildbox` reverses it and removes the key.
+
+<Callout type="warn">
+  The control box connects to the host directly, so the host must be reachable from the internet or a shared VPN. A laptop behind NAT isn't. Your control box's own engine always works: see `docker:hub` below.
+</Callout>
+
+## `docker:hub` — your control box's own engine
+
+Your control box runs Docker, and setup registers that engine as the host `hub`:
+
+```bash
+agentbox docker:hub claude
+```
+
+If your default provider was plain `docker`, setup switches it to this engine, so `agentbox create` keeps making Docker boxes on a machine that stays on. Change it with `agentbox config set box.provider <name>`. `agentbox hub destroy` sets it back to `docker`.
+
+A `docker:hub` box shows in `agentbox ls` on every enrolled computer, and lifecycle, git, checkpoints and logs work from all of them. Attaching, shells and `cp` work only from the computer that deployed the control box. To drive boxes from several computers, use a cloud provider.
+
+## Good to know
+
+Keep these in mind on a remote host:
+
+- **No resource limits by default.** Cap a box with `--size 4-8` for 4 CPUs and 8 GB.
+- **Ports are fixed at create.** A service you add to `agentbox.yaml` later works through the web proxy, but gets its own preview URL only after you recreate the box.
+- **macOS hosts work** with Docker Desktop, OrbStack or Colima.
+- **The remote machine is trusted.** Anyone with root on it can read the box. This isn't an isolation boundary against the machine's owner.
+- **Boxes share the machine.** Nothing splits resources between them beyond the limits you set.
+- **Host aliases are per machine** until you share them with your control box.
+
+## Configuration
+
+| Key                                 | Meaning                                                    |
+| ----------------------------------- | ---------------------------------------------------------- |
+| `box.remoteDockerHost`              | Default host alias. `docker:<alias>` overrides it          |
+| `box.sizeRemoteDocker`              | `cpu-memory` in GB, like `4-8`. Empty means unlimited      |
+| `box.defaultCheckpointRemoteDocker` | Checkpoint new boxes boot from                             |
+
+## Commands
+
+```bash
+agentbox remote-docker add <alias> <ssh>     # register a host and bake its image
+agentbox remote-docker update <alias> <ssh>  # point an alias at a new address
+agentbox remote-docker list                  # list your host aliases
+agentbox remote-docker doctor [alias]        # check SSH and Docker on a host
+agentbox remote-docker remove <alias>        # forget an alias
+agentbox remote-docker share <alias>         # let your control box use a host
+agentbox remote-docker unshare <alias>       # undo share and remove its key
+agentbox prune --provider remote-docker      # remove boxes AgentBox no longer tracks
+```
+
+Run `agentbox remote-docker --help` for every flag.
+
+## Troubleshooting
+
+**`docker` isn't on the login-shell PATH.** AgentBox runs Docker through a login shell on the remote. If `ssh <host> 'bash -lc "docker version"'` fails but `ssh <host> docker version` works, add Docker to that user's profile.
+
+**Can't SSH to the host.** Test with `ssh <host> true`. If it asks for a password or passphrase, set up key auth or an SSH agent first. AgentBox never prompts.

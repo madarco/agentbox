@@ -44,9 +44,33 @@ export async function getProvider(name: ProviderName): Promise<Provider> {
   return mod.provider;
 }
 
-/** Provider for an existing box record. Defaults to 'docker' for legacy records. */
+/**
+ * Provider for an existing box record. Defaults to 'docker' for legacy records.
+ * A box the control box manages (`cloud.controlPlaneUrl`) never runs the
+ * credential setup: a teammate's PC reaches it with the hub's help and its own
+ * SSH key, and has no cloud token to give (see `lib/box-live-state.ts`).
+ */
 export async function providerForBox(box: BoxRecord): Promise<Provider> {
-  return getProvider(box.provider ?? 'docker');
+  const name = box.provider ?? 'docker';
+  if (box.cloud?.controlPlaneUrl && !(await hasLocalProviderCredential(name))) {
+    return (await loadProviderModule(parseProviderSpec(name).name)).provider;
+  }
+  return getProvider(name);
+}
+
+/**
+ * Whether this PC holds a credential for `name` (its provider declares none:
+ * docker, remote-docker). A failing read counts as one, so nothing is routed
+ * through the hub on a guess.
+ */
+export async function hasLocalProviderCredential(name: string): Promise<boolean> {
+  try {
+    const mod = await loadProviderModule(parseProviderSpec(name).name);
+    if (!mod.readCredStatus) return true;
+    return (await mod.readCredStatus()).configured;
+  } catch {
+    return true;
+  }
 }
 
 export interface CreateProviderChoice {

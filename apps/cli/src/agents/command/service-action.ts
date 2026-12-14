@@ -70,15 +70,14 @@ import { buildHubCreateOpts } from '../../lib/hub-create-opts.js';
 import { resolveProviderChoice } from '../../provider/spec.js';
 import {
   createCloudBoxViaHubAndAdopt,
+  type HubBoxForOther,
   withHubJobLine,
 } from '../../commands/_cloud-agent-via-hub.js';
 import { resolveCreateRouting } from '../../control-plane/route-create.js';
-import {
-  dockerProviderRefusal,
-  localDockerUnsupportedWarning,
-} from '../../control-plane/remote-hub.js';
+import { localBuildNotice } from '../../control-plane/remote-hub.js';
 import { withOwningHub } from '../../control-plane/with-hub.js';
 import type { HubApiServiceView } from '../../control-plane/hub-api-client.js';
+import { ownerRouteRefusal } from '../../lib/box-owner-flag.js';
 
 /** Flags the service create surface accepts. Deliberately a small subset. */
 export interface ServiceAgentOptions {
@@ -111,6 +110,8 @@ export interface ServiceAgentOptions {
   into?: string;
   /** `--force`: restore even when the source box runs / the destination is not empty. */
   force?: boolean;
+  /** `--owner <user-id|email>`: create the bot's box for another member of a hub with users. */
+  owner?: string;
 }
 
 /**
@@ -335,6 +336,15 @@ export async function runServiceAgent(
     // project root is that directory verbatim — it lives under the ORIGINAL
     // project's `.agentbox/`, so walking up would seed from the template.
     let restored: RestoreRequest | undefined;
+    if (opts.restore && opts.owner?.trim()) {
+      // Before anything is staged: --restore builds the box here.
+      throw new UserFacingError(
+        ownerRouteRefusal(opts.owner, {
+          where: 'local',
+          fellBackReason: '--restore builds the box from a backup on this machine',
+        })!,
+      );
+    }
     if (opts.restore) {
       const refRefusal = boxRefWithRestoreRefusal(boxRef);
       if (refRefusal) throw new Error(refRefusal);
@@ -389,6 +399,11 @@ export async function runServiceAgent(
     let box: BoxRecord;
     let learnedAgent = false;
 
+    if (existing && opts.owner?.trim()) {
+      throw new UserFacingError(
+        `--owner is for a new box, and ${existing.name} already exists; reassign it with \`agentbox assign ${existing.name} --to <user-id>\``,
+      );
+    }
     if (existing) {
       box = existing;
       // The box may not have been created for this agent (`agentbox create`,
@@ -443,18 +458,10 @@ export async function runServiceAgent(
       if (boxRef !== undefined) {
         throw new Error(`no box matched "${boxRef}" — omit the ref to create one`);
       }
-      // Resolved once, up front: the docker gate, the persistent refusal and the
-      // hub routing below all key on the provider NAME, before any provider
+      // Resolved once, up front: the persistent refusal and the hub routing
+      // below key on the provider NAME, before any provider
       // module is loaded.
       const { providerName, remoteHost } = resolveProviderChoice(cfg, { provider: opts.provider });
-      // Docker off under a control box — a box built here dies with the laptop,
-      // which for a DAEMON is the whole point of having one. This path used to
-      // skip the gate entirely, so `agentbox openclaw` built a local docker box
-      // while `agentbox claude` refused on the same machine.
-      const dockerRefusal = await dockerProviderRefusal(cfg, providerName, remoteHost, 'create');
-      if (dockerRefusal) throw new Error(dockerRefusal);
-      const localDockerWarning = await localDockerUnsupportedWarning(cfg, providerName);
-      if (localDockerWarning) log.warn(localDockerWarning);
       const locationWarning = locationIgnoredWarning(providerName, opts.location);
       if (locationWarning) log.warn(locationWarning);
 
@@ -511,7 +518,7 @@ export async function runServiceAgent(
       //
       // Not for `--restore`: its workspace is a staged bundle on THIS machine,
       // and a hub create seeds the box from a clone of `origin`.
-      let adopted: BoxRecord | null = null;
+      let adopted: BoxRecord | HubBoxForOther | null = null;
       if (!restored) {
         const route = await resolveCreateRouting({
           providerName,
@@ -519,6 +526,8 @@ export async function runServiceAgent(
           effective: cfg,
           projectRoot: project.root,
         });
+        const ownerRefusal = ownerRouteRefusal(opts.owner, route);
+        if (ownerRefusal) throw new UserFacingError(ownerRefusal);
         if (route.where === 'hub') {
           const declared = await declaresRepos(opts.workspace, undefined);
           if (declared) {
@@ -547,6 +556,7 @@ export async function runServiceAgent(
                 agent: spec.id,
                 carry,
                 name: opts.name,
+                ...(opts.owner?.trim() ? { owner: opts.owner.trim() } : {}),
                 ...(persistent !== undefined ? { persistent } : {}),
                 ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
                 // A service agent's command has no box-shaping flags, so this
@@ -566,9 +576,26 @@ export async function runServiceAgent(
         }
       }
 
+      if (adopted && 'forOther' in adopted) {
+        // Theirs: a box runs in its owner's context, so its service is theirs to wait on.
+        outro(
+          `box ${adopted.name} is being set up for ${adopted.owner}; they follow ${service.name} with \`agentbox ${spec.id} ${adopted.name}\``,
+        );
+        return;
+      }
+      if (!adopted && opts.owner?.trim()) {
+        throw new UserFacingError(
+          ownerRouteRefusal(opts.owner, {
+            where: 'local',
+            fellBackReason: 'the control box is not set up for it',
+          })!,
+        );
+      }
       if (adopted) {
         box = adopted;
       } else {
+        const builtHere = await localBuildNotice(cfg, providerName);
+        if (builtHere) log.info(builtHere);
         const provider = await providerForCreate({ flag: opts.provider, config: cfg });
         // VM sizing AND the per-provider session lifetime — for a daemon the
         // latter is the difference between a bot and an outage. Docker has

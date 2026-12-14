@@ -938,7 +938,9 @@
             "pr.opened",
             "pr.ready",
             "pr.merged",
-            "pr.closed"
+            "pr.closed",
+            "box.assigned",
+            "approval.answered"
           ]
         }
       }
@@ -1528,7 +1530,9 @@
             "pr.opened",
             "pr.ready",
             "pr.merged",
-            "pr.closed"
+            "pr.closed",
+            "box.assigned",
+            "approval.answered"
           ]
         }
       }

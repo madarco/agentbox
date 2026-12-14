@@ -1,5 +1,5 @@
 /**
- * `GET /api/auth/hub-scope`: the caller's organization, team and role, which the
+ * `GET /api/auth/hub-scope`: the caller's user id, organization, team and role, which the
  * gate (proxy.ts) stamps on every request of a signed-in user. The gate cannot
  * open the auth database itself (see `probeSession` there), so it asks this.
  *
@@ -39,6 +39,7 @@ export function hubScopePlugin(authDb: AuthDb): BetterAuthPlugin {
         });
         const body: SessionMembership | null = m
           ? {
+              userId: user.id,
               organizationId: m.organizationId,
               teamId: m.teamId,
               role: m.memberRole,

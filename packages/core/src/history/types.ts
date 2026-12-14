@@ -172,6 +172,11 @@ export interface CredentialsDeadEvent {
   ts: string;
   /** A real login is back in the file after a reported wipe: evidence it works. */
   alive?: true;
+  /**
+   * What refused it, when not the wiped file: `login-expired` is the agent's own
+   * "log in again" screen, seen by the create's first-turn check.
+   */
+  error?: string;
 }
 
 /** What the relay tells an in-box shipper (`history.config`). */

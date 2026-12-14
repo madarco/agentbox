@@ -19,7 +19,12 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
-import { removeMcpRegistration, type AgentId, type SyncTransport } from '@agentbox/core';
+import {
+  AGENTBOX_MCP_ENTRIES,
+  removeMcpRegistration,
+  type AgentId,
+  type SyncTransport,
+} from '@agentbox/core';
 import { resolveAgentSpec } from './registry.js';
 import { pullFlatConfigViaTransport } from './agent-pull.js';
 
@@ -80,9 +85,10 @@ export function agentPull(
 }
 
 /**
- * A config file newly pulled to the host may carry the AgentBox MCP server ctl
- * registered in the box (`AgentSyncSpec.mcp`); its command exists only in
- * boxes, so the host's agent would fail to start it. Take that exact entry out.
+ * A config file newly pulled to the host may carry the entries ctl registered
+ * in the box (`AgentSyncSpec.mcp`: `agentbox` and `servers`); their command
+ * exists only in boxes, so the host's agent would fail to start them. Take
+ * exactly those entries out.
  */
 async function stripBoxMcp(
   agent: AgentId,
@@ -95,8 +101,14 @@ async function stripBoxMcp(
   if (!r.newItems.some((i) => basename(i) === name)) return r;
   const path = join(hostHome, mcp.file.slice(2));
   try {
-    const out = removeMcpRegistration(await readFile(path, 'utf8'), mcp);
-    if (out.changed) await writeFile(path, out.text);
+    let text = await readFile(path, 'utf8');
+    let changed = false;
+    for (const entry of AGENTBOX_MCP_ENTRIES) {
+      const out = removeMcpRegistration(text, mcp, entry);
+      text = out.text;
+      changed ||= out.changed;
+    }
+    if (changed) await writeFile(path, text);
   } catch {
     /* not there (pulled elsewhere) or unreadable: nothing to strip */
   }

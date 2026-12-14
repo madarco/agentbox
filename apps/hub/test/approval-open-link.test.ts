@@ -10,7 +10,9 @@ import { dispatchApprovals } from './_approvals-dispatch';
  */
 describe('POST /approvals/{id}/answer: openedByClient', () => {
   let calls: unknown[][] = [];
-  const answer = async (body: unknown): Promise<{ status: number; args: unknown[] }> => {
+  const answer = async (
+    body: unknown,
+  ): Promise<{ status: number; args: unknown[]; openIn?: unknown }> => {
     calls = [];
     globalThis.__AGENTBOX_HUB_BACKEND = {
       answerApproval: (...args: unknown[]) => {
@@ -26,7 +28,7 @@ describe('POST /approvals/{id}/answer: openedByClient', () => {
       }),
     );
     // id, answer, cancelled, openedByClient (the organization filter is the caller's).
-    return { status: res.status, args: calls[0]?.slice(0, 4) ?? [] };
+    return { status: res.status, args: calls[0]?.slice(0, 4) ?? [], openIn: calls[0]?.[6] };
   };
 
   afterEach(() => {
@@ -34,10 +36,18 @@ describe('POST /approvals/{id}/answer: openedByClient', () => {
   });
 
   it('passes the flag through when true', async () => {
-    expect(await answer({ answer: 'y', openedByClient: true })).toEqual({
+    expect(await answer({ answer: 'y', openedByClient: true })).toMatchObject({
       status: 200,
       args: ['p1', 'y', undefined, true],
     });
+  });
+
+  it("passes openIn 'box' through, and refuses any other value", async () => {
+    expect(await answer({ answer: 'y', openIn: 'box' })).toMatchObject({
+      status: 200,
+      openIn: 'box',
+    });
+    expect((await answer({ answer: 'y', openIn: 'elsewhere' })).status).toBe(400);
   });
 
   it('omits it when false or absent, so a plain answer stays a plain answer', async () => {
@@ -51,7 +61,10 @@ describe('POST /approvals/{id}/answer: openedByClient', () => {
   });
 
   it('rejects a non-boolean rather than coercing it', async () => {
-    expect(await answer({ answer: 'y', openedByClient: 'yes' })).toEqual({ status: 400, args: [] });
+    expect(await answer({ answer: 'y', openedByClient: 'yes' })).toMatchObject({
+      status: 400,
+      args: [],
+    });
   });
 
   it('still carries cancelled alongside it', async () => {

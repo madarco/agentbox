@@ -1,0 +1,65 @@
+---
+title: Nightly channel
+description: Run pre-release AgentBox builds to help test features before they ship. One command opts in, one opts out.
+---
+
+<div className="agb-doc-meta">
+  <span>Updated 2026</span>
+</div>
+
+Big features land on the `nightly` branch before they reach a release. The nightly channel lets you run those builds, so they get tested on real projects and cloud accounts first.
+
+It's for people who don't mind the occasional rough edge and will report what breaks. If you want a quiet tool, stay on stable.
+
+## Opt in
+
+```bash
+npm i -g @madarco/agentbox@nightly
+agentbox install app            # macOS menu-bar app, if you use it
+```
+
+Your version now has a `-nightly.` suffix. The update check, `agentbox self-update` and `agentbox install app` follow the channel from here on, with nothing to configure.
+
+To switch an existing install instead:
+
+```bash
+agentbox self-update --channel nightly
+```
+
+## Opt out
+
+```bash
+agentbox self-update --channel stable
+```
+
+This moves you to the newest release and records the choice, so you won't get a nightly build again.
+
+## What "nightly" actually means
+
+Nightly means the newest build, pre-release or not.
+
+A nightly is named for the release it comes before: `0.28.0-nightly.202607251430` comes before `0.28.0`. So when `0.28.0` ships, it's newer than every nightly before it and you get it automatically. You stay on it until the next nightly appears. That's normal, and you're still on the channel.
+
+Check where you stand:
+
+```bash
+agentbox --version                        # a -nightly. suffix means a nightly build
+agentbox config get update.channel        # auto | stable | nightly
+```
+
+## Things to know before you opt in
+
+<Callout type="warn" title="HEADS UP">
+  Nightly and stable share all your AgentBox state: `~/.agentbox`, your boxes, the hub, your
+  provider credentials and baked images. There's no separate profile.
+</Callout>
+
+- **Switching channels can trigger a cloud re-bake**: the next `agentbox prepare` may rebuild a base image, which takes a few minutes
+- **A nightly can change on-disk state**: going back to stable may not read it the same way, so watch existing boxes
+- **Nightly builds pass the full CI suite**: what they lack is time on other people's machines
+
+## Reporting problems
+
+[File an issue](https://github.com/madarco/agentbox/issues) with what you ran, what happened, and the output of `agentbox --version`. `~/.agentbox/logs/latest.log` has the most recent `create`/`claude`/`codex` run.
+
+If a nightly leaves you stuck, `agentbox self-update --channel stable` gets you back to a release.

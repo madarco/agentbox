@@ -140,7 +140,24 @@ const byId = Object.fromEntries(screens.map((s) => [s.id, s]));
 /* frame() and FORMATS, from scripts/frame.mjs: the export's own layout. */
 /* __FRAME__ */
 const fileOf = (s, file) => s.files.find((f) => f.file === file);
-const src = (file) => screens.flatMap((s) => s.files).find((f) => f.file === file)?.url ?? file;
+const fileRec = (file) => screens.flatMap((s) => s.files).find((f) => f.file === file);
+/* The local picture, else (a checkout that has not run `pnpm screens pull`) its copy in the blob store. */
+const remote = new Set();
+const src = (file) => (remote.has(file) && fileRec(file)?.remote) || fileRec(file)?.url || file;
+const img = (file, attrs) =>
+  h("img", { ...attrs, src: src(file), onerror: (e) => {
+    const r = fileRec(file)?.remote;
+    if (r && !remote.has(file)) { remote.add(file); e.target.src = r; }
+  } });
+/* The social preview's iframe can't fall back by itself: find out first. */
+const probed = new Set();
+function probe(f) {
+  if (!f.remote || probed.has(f.file)) return;
+  probed.add(f.file);
+  const p = new Image();
+  p.onerror = () => { remote.add(f.file); if (current) draw(); };
+  p.src = f.url;
+}
 const repoPath = (file) => screens.flatMap((s) => s.files).find((f) => f.file === file)?.path ?? file;
 
 /* h("div", {class: "x"}, child, "text") */
@@ -169,7 +186,7 @@ const shownFiles = (s) => s.files.filter(inScenario);
 const matches = (s, q) => shownFiles(s).length > 0 && q.split(/\s+/).every((w) => text(s).includes(w));
 /* The picture a card shows: the cover, unless the filter hides it. */
 const coverOf = (s) => (inScenario(s.files[s.cover ?? 0]) ? s.files[s.cover ?? 0] : shownFiles(s)[0] ?? s.files[0]);
-const picture = (f, alt) => (f.missing ? h("div", { class: "ph" }, f.check ?? "Not taken yet") : h("img", { src: src(f.file), loading: "lazy", alt }));
+const picture = (f, alt) => (f.missing ? h("div", { class: "ph" }, f.check ?? "Not taken yet") : img(f.file, { loading: "lazy", alt }));
 const badge = (name) => h("span", { class: "badge" + (name.startsWith("simple") ? " simple" : "") }, name);
 
 function card(s) {
@@ -247,7 +264,8 @@ function social(s, f) {
   const F = FORMATS[format];
   const box = 400;
   const k = Math.min(box / F.w, box / F.h);
-  const doc = frame(f.url, f.w, f.h, format, o);
+  probe(f);
+  const doc = frame(src(f.file), f.w, f.h, format, o);
   const iframe = h("iframe", { srcdoc: doc, scrolling: "no", style: `width:${F.w}px;height:${F.h}px;border:0;transform:scale(${k});transform-origin:0 0;` });
   const cmd = "pnpm export " + s.id + (s.files.length > 1 ? " --file " + s.files.indexOf(f) : "") + " --format " + format;
   return [
@@ -289,7 +307,7 @@ function draw() {
   const pic = f.missing
     ? h("div", { class: "pic" }, picture(f, s.title))
     : h("div", { class: "pic fit", title: "Click to switch between fitted and full size",
-        onclick: () => pic.classList.toggle("fit") }, h("img", { src: src(f.file), alt: s.title }));
+        onclick: () => pic.classList.toggle("fit") }, img(f.file, { alt: s.title }));
   /* Every picture of the screen, whatever the filter: full and simple side by side. */
   const stage = h("div", { class: "stage" }, pic,
     s.files.length > 1

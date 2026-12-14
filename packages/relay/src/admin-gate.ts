@@ -36,9 +36,25 @@ export function adminGateAllows(
  */
 export interface RelayDeviceAuth {
   /** The device a token belongs to, or null (unknown, revoked, malformed). */
-  verify(token: string): { id: string; label: string; tenant?: TenantScope } | null;
+  verify(
+    token: string,
+  ): { id: string; label: string; tenant?: TenantScope; userId?: string | null } | null;
   /** Called with the device id the moment it is revoked. Returns an unsubscribe. */
   onRevoked(listener: (deviceId: string) => void): () => void;
+  /**
+   * The person an enrolled machine belongs to: a user id, null for a device of
+   * nobody, undefined for a machine that is no device. Optional: without it,
+   * host requests are routed as if no box had an owner.
+   */
+  ownerOf?(deviceId: string): string | null | undefined;
+  /**
+   * A person's enrolled, non-revoked computers. Optional: without it, an owned
+   * box with no usable origin is served only by computers that reported a
+   * checkout of its repo.
+   */
+  devicesOf?(userId: string): { id: string; label: string }[];
+  /** An enrolled, non-revoked device's label, for messages naming that PC. */
+  labelOf?(deviceId: string): string | undefined;
 }
 
 /** Whether a socket peer address is loopback (IPv4 range, `::1`, IPv4-mapped). */

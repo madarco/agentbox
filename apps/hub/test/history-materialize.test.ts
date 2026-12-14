@@ -33,6 +33,7 @@ function sessionRow(p: Partial<HistorySessionRow> = {}): HistorySessionRow {
     hostId: null,
     projectRepoUrl: null,
     account: null,
+    userId: null,
     parentSessionId: null,
     firstTs: null,
     lastTs: null,

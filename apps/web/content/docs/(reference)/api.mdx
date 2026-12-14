@@ -1,0 +1,446 @@
+---
+title: REST API
+description: A versioned HTTP API for launching and managing boxes, for IDEs, scripts and remote hubs
+---
+
+The hub serves a versioned REST API under `/api/v1`, on the same port as the [hub UI](/docs/hub) (`http://127.0.0.1:8787` locally). Use it from IDE integrations, scripts and apps, and to drive a hub that runs on another host.
+
+The AgentBox CLI uses this same API for every box and fleet operation, against a local hub or a remote control box. Only the direct IO commands (`shell`, `attach`, `cp`, `download`, `code`, `open`) talk to the box from your machine. See [what still needs your laptop](/docs/deployed-hub#what-still-needs-your-laptop).
+
+This page lists the common endpoints. The hub's built-in reference at `GET /api/v1/docs` has every route and body, see [Exploring the API](#exploring-the-api).
+
+<Callout type="info" title="Local vs. remote">On your own machine you can also call the CLI with `--json` (`agentbox list --json`, `agentbox status <box> --json`). Use the API across a network, or when you want one stable HTTP contract.</Callout>
+
+## Base URL and versioning
+
+```
+http://127.0.0.1:8787/api/v1
+```
+
+Every path starts with `/api/v1`. A future breaking change ships as `/api/v2`.
+
+## Auth
+
+Every endpoint except `/health`, `/openapi.json` and `/docs` needs the hub token as a Bearer credential:
+
+```bash
+TOKEN=$(cat ~/.agentbox/hub/token)
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/v1/boxes
+```
+
+The token is at `~/.agentbox/hub/token` (mode `0600`). A missing or wrong token gets a JSON `401`, never a redirect.
+
+On a deployed control box, `/api/v1` also accepts the hub's API key as the same Bearer credential:
+
+```bash
+KEY=$(grep '^AGENTBOX_HUB_API_KEY=' ~/.agentbox/control-plane/control-plane.env | cut -d= -f2)
+curl -H "Authorization: Bearer $KEY" https://<your-control-box>/api/v1/boxes
+```
+
+The API key opens `/api/v1` only, never the UI pages. It belongs to whoever deployed the hub. Every other computer uses its own device token from `agentbox hub login` (see [Devices](#devices)), stored in `~/.agentbox/control-plane/device.json`. Revoking a device refuses its next request.
+
+### Roles
+
+On a deployed hub every request has a role in the hub's organization: `owner`, `admin` or `member`. A signed-in browser has its account's role. The API key and the hub token act as an owner, a device token with its owner's role, and a local hub as an owner.
+
+- **Reads** (`GET`) need a member
+- **Writes** need an admin, except the ones below
+- **Open to members**: work on any box (`POST /boxes/{id}/...`), creating boxes, answering approvals, manager writes, and their own subscriptions and devices
+- **The box's owner only**: attaching, see [Owners, attach and reassign](#owners-attach-and-reassign)
+
+A role below what a request needs gets `403 forbidden`. A member gets repo URLs with any `user:token@` removed.
+
+## Response shape
+
+Success responses return the resource or collection directly. Errors always look like this:
+
+```json
+{ "error": { "code": "not_found", "message": "box not found: abc123" } }
+```
+
+The HTTP status matches the code: `400 invalid_request`, `401 unauthorized`, `403 forbidden`, `404 not_found`, `409 conflict`, `503 backend_unavailable`, `500 internal`.
+
+Two more codes answer `409`: `wrong_host` (a manager op sent to a hub that doesn't run the session) and `manager_unreachable`. Both carry `details.host` and `details.machineId`, the machine the call has to run on. Branch on `error.code`, not on the status. When `details.machineId` is your own machine id, retry against your local hub (`agentbox hub target --json --local`).
+
+## Endpoints
+
+Endpoints are grouped by topic, the same sections as the sidebar of the interactive reference at `GET /docs`. Each table lists the common routes.
+
+### Skills library
+
+| Method + path                  | Description                                                |
+| ------------------------------ | ---------------------------------------------------------- |
+| `GET /skills`                  | The library, metadata only.                                |
+| `POST /skills`                 | Add skills the hub fetches from a git repo or marketplace. |
+| `PUT /skills/{name}`           | Store a version from a PC (gzip tarball body).             |
+| `DELETE /skills/{name}`        | Discard the skill and every version.                       |
+| `POST /skills/{name}/approve`  | Make the pending version current.                          |
+| `GET /skill-status`            | Pending updates and boxes behind the library.              |
+| `POST /boxes/{id}/skills/sync` | Run a box's skills sync now.                               |
+
+See [Your skills and the team library](/docs/skills#your-skills-and-the-team-library) for who owns a skill.
+
+### Skill bindings
+
+| Method + path                 | Description                                                            |
+| ----------------------------- | ---------------------------------------------------------------------- |
+| `GET /skill-bindings`         | The hub's bindings by scope (`global`, `workspace`, `project`, `box`). |
+| `PUT /skill-bindings`         | Include or exclude skills in one scope. The most specific scope wins.  |
+| `GET /skill-bindings/resolve` | The skills a box would get from the bindings alone.                    |
+
+A box can propose a skill with `POST /skills/{name}/propose`. It waits in `/approvals` and nothing is stored until you approve it.
+
+### System
+
+| Method + path       | Description                          |
+| ------------------- | ------------------------------------ |
+| `GET /health`       | Liveness + API version (no auth).    |
+| `GET /openapi.json` | The OpenAPI 3.1 spec (no auth).      |
+| `GET /docs`         | Interactive API reference (no auth). |
+
+### Boxes
+
+| Method + path              | Description                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `GET /boxes`               | List every box. `?ref=<id\|name\|index>` resolves one box.                    |
+| `GET /boxes/{id}`          | One box.                                                                      |
+| `POST /boxes`              | Create a box, returns `202 { jobId }`. See [Creating a box](#creating-a-box). |
+| `POST /boxes/{id}/start`   | Start a stopped box (resumes if paused).                                      |
+| `POST /boxes/{id}/pause`   | Pause a running box.                                                          |
+| `POST /boxes/{id}/resume`  | Resume a paused box.                                                          |
+| `POST /boxes/{id}/stop`    | Stop a box.                                                                   |
+| `POST /boxes/{id}/destroy` | Destroy a box (container + volumes).                                          |
+| `GET /boxes/{id}/web`      | The box's web URL, resolved when you open it.                                 |
+| `GET /boxes/{id}/vnc`      | A ready-to-open noVNC viewer URL.                                             |
+| `POST /boxes/{id}/rename`  | Set or clear the display name (`{ displayName }`).                            |
+| `GET /boxes/{id}/agent`    | The box's agent status: activity, plan or question, session title.            |
+| `POST /boxes/{id}/account` | Switch the box's agent to another LLM account.                                |
+| `POST /boxes/{id}/upload`  | Push the host workspace into the box. The box wins every conflict.            |
+| `POST /boxes/{id}/clone`   | New box from this box's files, with a fresh agent identity.                   |
+| `POST /boxes/{id}/assign`  | Reassign the box to a member.                                                 |
+| `POST /boxes/{id}/attach`  | Whether you may attach.                                                       |
+| `GET /boxes/{id}/logs`     | A service log. `?follow=1` streams it as SSE.                                 |
+| `GET /boxes/{id}/perf`     | The box's resource history, one bucket per minute.                            |
+
+<Callout type="warn" title="HEADS UP">
+  `POST /boxes/{id}/destroy` has no confirmation guard. A client that offers destroy should ask
+  first, especially for a box with `persistent: true`.
+</Callout>
+
+### Checkpoints
+
+Checkpoints are durable per-project assets that outlive the box. `agentbox prune` never touches them.
+
+| Method + path                 | Description                                                             |
+| ----------------------------- | ----------------------------------------------------------------------- |
+| `POST /boxes/{id}/checkpoint` | Capture the box as a project checkpoint (`agentbox checkpoint create`). |
+| `POST /boxes/{id}/backup`     | Capture a bot: the workspace plus its state, identity included.         |
+| `GET /checkpoints`            | List a project's checkpoints (`?project=`, `?repo=` or `?global=1`).    |
+| `DELETE /checkpoints`         | Delete a checkpoint.                                                    |
+
+### Accounts
+
+The named LLM accounts this hub holds (see [several accounts per agent](/docs/run-an-agent#several-accounts-per-agent)). No route ever returns a secret.
+
+| Method + path                       | Description                                       |
+| ----------------------------------- | ------------------------------------------------- |
+| `GET /accounts`                     | Every account, its boxes, limits and auth status. |
+| `POST /accounts`                    | Add an API key or setup token.                    |
+| `DELETE /accounts/{agent}/{id}`     | Remove an account and its stored secret.          |
+| `POST /accounts/{agent}/{id}/login` | Sign the account in from the hub.                 |
+| `POST /accounts/{agent}/{id}/renew` | Push the account's login to every box on it.      |
+| `GET /accounts/default`             | The default account per agent. `PUT` sets it.     |
+| `GET /settings/git-identity`        | The committer identity boxes get by default.      |
+
+Create a box on an account with `opts.accounts` on `POST /boxes`.
+
+### Devices
+
+Computers enrolled on a deployed or exposed hub with `agentbox hub login`. A local hub has no devices and answers `503`.
+
+| Method + path               | Description                                             |
+| --------------------------- | ------------------------------------------------------- |
+| `POST /devices/code`        | Open an enrollment code (no auth).                      |
+| `POST /devices/approve`     | Approve a code. The device belongs to whoever approves. |
+| `GET /devices`              | Every device, revoked ones included.                    |
+| `POST /devices/{id}/revoke` | Revoke a device. Its next request gets `401`.           |
+
+### Organization, members and invitations
+
+Users on a deployed or exposed hub. These routes take a signed-in browser session, and a local hub answers `404`. See [Members, teams and invitations](/docs/deployed-hub#members-teams-and-invitations).
+
+| Method + path          | Description                                            |
+| ---------------------- | ------------------------------------------------------ |
+| `GET /members`         | The organization's members.                            |
+| `PATCH /members/{id}`  | Change a member's role (owners only).                  |
+| `DELETE /members/{id}` | Remove a member. Their devices and sessions end first. |
+| `POST /invitations`    | Create an invitation link. The hub sends no email.     |
+| `GET /teams`           | The organization's teams.                              |
+| `GET /me`              | Your user, organization and role.                      |
+
+### Fleet
+
+| Method + path | Description                                                                   |
+| ------------- | ----------------------------------------------------------------------------- |
+| `POST /prune` | Prune orphan boxes and resources (`agentbox prune`). Checkpoints stay intact. |
+
+### Box git
+
+| Method + path               | Description                                                                |
+| --------------------------- | -------------------------------------------------------------------------- |
+| `GET /boxes/{id}/git`       | Git summary of the box: branch, dirty, ahead, behind.                      |
+| `POST /boxes/{id}/git/{op}` | Run `checkout`, `branch`, `pull`, `push` or `push-host` on the box branch. |
+| `GET /boxes/{id}/branches`  | The project's branches and current HEAD.                                   |
+
+A box with several repos takes `repo` (its folder under `/workspace`, or `.` for the primary) on every git route. Without it, the op follows the [CLI defaults](/docs/cli#git--sync).
+
+### Box services
+
+| Method + path                       | Description                                                    |
+| ----------------------------------- | -------------------------------------------------------------- |
+| `GET /boxes/{id}/services`          | Status of the box's `agentbox.yaml` services, tasks and ports. |
+| `POST /boxes/{id}/services/restart` | Restart one service (`{ name }`) or all of them.               |
+
+### Projects
+
+| Method + path                 | Description                                                      |
+| ----------------------------- | ---------------------------------------------------------------- |
+| `GET /projects`               | Registered projects you can create boxes from.                   |
+| `POST /projects`              | Register a folder (`{ path }`), or create one.                   |
+| `POST /projects/repo`         | Register a repo URL as a project on a hub with no folder for it. |
+| `POST /projects/multi-repo`   | Create a project that holds several repos.                       |
+| `GET /projects/{id}/branches` | The project's branches, for a base-branch picker.                |
+| `DELETE /projects/{id}`       | Unregister a project with no boxes. Files on disk stay.          |
+
+### Checkouts
+
+Which machine has which repo checked out where, keyed by machine id and repo key (for example `github.com/acme/web`). The CLI reports these on `create` and other commands.
+
+| Method + path    | Description                   |
+| ---------------- | ----------------------------- |
+| `GET /checkouts` | Every checkout, newest first. |
+| `PUT /checkouts` | One machine's report.         |
+
+### History
+
+Agent session history recorded by the hub, plus token usage and the activity ledger.
+
+| Method + path                 | Description                                            |
+| ----------------------------- | ------------------------------------------------------ |
+| `GET /history/sessions`       | Sessions, newest first. Filter by agent, box, project. |
+| `GET /history/sessions/{ref}` | One session with its files and tool counts.            |
+| `GET /history/search`         | Search transcripts by plain words.                     |
+| `GET /history/memory`         | The latest agent memory files of a repo.               |
+| `GET /usage`                  | Token sums, grouped by day, agent, box and more.       |
+| `GET /activity`               | The activity ledger: box lifecycle, pushes, PRs.       |
+
+`POST /api/mcp` (same auth) serves this history and memory as MCP tools, plus box tools for MCP clients. See [Connect agents to the hub](/docs/mcp-clients).
+
+### Workspaces
+
+A workspace groups one or more projects and owns a task list and its manager sessions. Detecting a manager session in a new folder creates one, so you rarely register one by hand.
+
+| Method + path             | Description                                           |
+| ------------------------- | ----------------------------------------------------- |
+| `GET /workspaces`         | Registered workspaces.                                |
+| `POST /workspaces`        | Register a folder scan the caller ran on its machine. |
+| `GET /workspaces/{id}`    | One workspace.                                        |
+| `DELETE /workspaces/{id}` | Unregister it. Its folder, projects and boxes stay.   |
+
+`GET /boxes` adds `tasks`, `managerId` and `pr` to boxes that have them.
+
+### Tasks
+
+Units of work, in priority order, assigned to boxes. Many tasks to one box is the normal case.
+
+| Method + path                                 | Description                   |
+| --------------------------------------------- | ----------------------------- |
+| `GET /tasks`                                  | Tasks across every workspace. |
+| `POST /workspaces/{id}/tasks`                 | Add a task.                   |
+| `POST /workspaces/{id}/tasks/{taskId}`        | Update a task.                |
+| `POST /workspaces/{id}/tasks/{taskId}/done`   | Mark it finished.             |
+| `POST /workspaces/{id}/tasks/{taskId}/assign` | Assign it to a box.           |
+| `POST /workspaces/{id}/tasks/reorder`         | Reorder the whole list.       |
+
+### Managers
+
+A manager is a host agent session that creates and watches boxes. It runs on one machine, and process ops (start, resume, stop, message) only work on the hub of that machine. Elsewhere they answer `409 wrong_host`.
+
+| Method + path                          | Description                                 |
+| -------------------------------------- | ------------------------------------------- |
+| `GET /managers`                        | Every manager, running first.               |
+| `POST /workspaces/{id}/managers/start` | Start a manager in the workspace folder.    |
+| `POST /managers/{id}/resume`           | Reopen a stopped session in the hub's tmux. |
+| `POST /managers/{id}/stop`             | End a hub-run session.                      |
+| `POST /managers/{id}/message`          | Type a message into the manager's session.  |
+
+### Timeline
+
+What happened in a workspace: task, manager, box, push and pull request events, plus the rows that are true right now.
+
+| Method + path                   | Description                                              |
+| ------------------------------- | -------------------------------------------------------- |
+| `GET /workspaces/{id}/timeline` | `{ items, live, summary?, github }`, items newest first. |
+
+Pull requests come from the in-box `gh` shim and from a background GitHub sync.
+
+### Providers
+
+| Method + path                      | Description                                             |
+| ---------------------------------- | ------------------------------------------------------- |
+| `GET /providers`                   | Providers with credential and bake status on this host. |
+| `POST /providers/{id}/credentials` | Save a provider's credentials.                          |
+| `POST /providers/{id}/prepare`     | Bake a provider's base image, returns `202 { jobId }`.  |
+
+### Agents
+
+| Method + path | Description                                                                        |
+| ------------- | ---------------------------------------------------------------------------------- |
+| `GET /agents` | The coding agents this hub can start. Read this instead of hardcoding agent names. |
+
+### Approvals
+
+| Method + path                 | Description                                |
+| ----------------------------- | ------------------------------------------ |
+| `GET /approvals`              | Pending host-action approvals.             |
+| `POST /approvals/{id}/answer` | Answer one: `{ answer: "y" \| "n" }`.      |
+| `GET /boxes/{id}/stream`      | SSE for one box: approvals and box status. |
+
+### Jobs
+
+| Method + path         | Description                                       |
+| --------------------- | ------------------------------------------------- |
+| `GET /jobs`           | Every create job (`agentbox queue list`).         |
+| `GET /jobs/{id}`      | One job: `queued`, `running`, `done` or `failed`. |
+| `GET /jobs/{id}/logs` | Stream the build log (SSE).                       |
+
+### Custody
+
+Custody holds agent credentials, `.env` and secret files, and per-box SSH private keys. List, `PUT` and `DELETE` return metadata only. Only the byte reads return a value.
+
+| Method + path            | Description                                   |
+| ------------------------ | --------------------------------------------- |
+| `GET /custody`           | Metadata of what the hub holds, never values. |
+| `PUT /custody/{path}`    | Store bytes at a custody path.                |
+| `DELETE /custody/{path}` | Remove one entry.                             |
+| `GET /custody/{path}`    | Read a stored value (elevated).               |
+
+<Callout type="warn" title="HEADS UP">
+  On a control box, reading a custody value also needs the admin token (or your device token) in
+  `X-Agentbox-Admin-Token`. The API key alone can never read a secret.
+</Callout>
+
+### System
+
+| Method + path | Description                                                            |
+| ------------- | ---------------------------------------------------------------------- |
+| `GET /system` | Hub version, deploy record, and whether each provider needs a re-bake. |
+
+A box in `GET /boxes` has a provider-agnostic shape: `id`, `projectId`, `repo`, `branch`, `agent`, `status`, `webUrl`, `vncUrl` and more. `status` is one of `running | paused | stopped | creating | error`. A box still being built appears with a `job:` id until the real box exists.
+
+Gate a desktop button on `vncEnabled`, not `vncUrl`, and fetch the URL from `GET /boxes/{id}/vnc` on click. `agentStatus` holds each agent's state (`working`, `idle`, `question` and so on).
+
+## Owners, attach and reassign
+
+On a hub with accounts every box has an owner. Every member works on every box, but only the owner attaches. A client asks `POST /boxes/{id}/attach` before opening a terminal. Anyone else reassigns the box first with `POST /boxes/{id}/assign`.
+
+This keeps two people out of one session. It isn't a security boundary: members share the hub's keys. Any member answers any approval, and the hub logs who answered.
+
+## Creating a box
+
+A create enqueues a build job and returns at once:
+
+```bash
+# Register the folder once (skip if it's already a project):
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"path":"/abs/path/to/repo"}' \
+  http://127.0.0.1:8787/api/v1/projects
+
+# Create a box for it (grab the projectId from GET /projects):
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"projectId":"<id>","agent":"claude","name":"feature-x"}' \
+  http://127.0.0.1:8787/api/v1/boxes
+# -> 202 { "jobId": "..." }
+```
+
+The body takes one of:
+
+- `projectId`: a registered project, built from its local checkout
+- `repoUrl`: an origin the hub clones, when it has no local checkout (for example on a control box)
+- `repos`: several repos, each cloned into `/workspace/<path>`
+
+Optional fields mirror `agentbox create`: `agent`, `provider`, `name`, `prompt`, `fromBranch`, and `opts` for box settings (`image`, `snapshot`, `size`, `location`, …). On a hub with accounts, `ownerUserId` or `ownerEmail` creates the box for another member.
+
+A `repoUrl` the organization hasn't used before raises an approval in `GET /approvals` first. The job fails if nobody approves it within 15 minutes.
+
+### Questions a create has to ask first
+
+Some creates need a decision first, like whether to copy the host files a project's [`carry:`](/docs/agentbox-yaml#carry) block names. `POST /projects/{id}/create-preflight` returns those questions. Show them, then send the answers with the create:
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"agent":"claude","provider":"docker"}' \
+  http://127.0.0.1:8787/api/v1/projects/<id>/create-preflight
+# -> { "prompts": [ { "id": "carry:98310458c334", "topic": "carry", ... } ],
+#      "unavailable": [] }
+
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"projectId":"<id>","agent":"claude","opts":{"promptAnswers":[
+        {"id":"carry:98310458c334","value":"approve"}]}}' \
+  http://127.0.0.1:8787/api/v1/boxes
+```
+
+Every prompt has a `kind`, `title` and `choices`, enough to render one your client doesn't know. A `carry:` prompt is `required`: a create that leaves it unanswered is refused, because it would move host secrets. A scripted create can send `opts.carryYes` or `opts.carrySkip` instead, like `--carry-yes` and `--carry skip`.
+
+A new box shows up in `GET /boxes` with `status: "creating"` right away. Follow the job with `GET /jobs/{id}`.
+
+## Streaming logs (SSE)
+
+`GET /jobs/{id}/logs` is a Server-Sent Events stream: an `open` event, a `log` event per line, then an `end` event with the final status.
+
+```bash
+curl -N -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8787/api/v1/jobs/<jobId>/logs
+```
+
+```
+event: open
+data: {"id":"<jobId>"}
+
+event: log
+data: "... building image ..."
+
+event: end
+data: {"status":"done"}
+```
+
+## Installing providers &amp; baking images
+
+A cloud provider needs its credentials and a baked base image before it can host boxes. The hub settings UI uses these same calls:
+
+```bash
+# 1. Save credentials (validated against the cloud, then written to secrets.env):
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{"apiKey":"e2b_..."}' \
+  http://127.0.0.1:8787/api/v1/providers/e2b/credentials
+# -> 200 { "ok": true }   (a rejected token -> 400 with the reason)
+
+# 2. Bake the base image, then stream the build like a create job:
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d '{}' http://127.0.0.1:8787/api/v1/providers/e2b/prepare
+# -> 202 { "jobId": "..." }
+curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8787/api/v1/jobs/<jobId>/logs
+```
+
+When the bake finishes, `GET /providers` reports `configured: true` and you can use the provider in `POST /boxes`. Docker needs no credentials, and a bake there is optional.
+
+<Callout type="info" title="Host capability">
+  These two endpoints run on the hub that owns Docker and `~/.agentbox`. On the hosted (serverless)
+  plane they return `503`.
+</Callout>
+
+## Exploring the API
+
+`GET /api/v1/docs` renders the full interactive reference. `GET /api/v1/openapi.json` returns the OpenAPI 3.1 document for a client generator or an IDE's HTTP client.
+
+The hub's own web pages call the same procedures at `/api/rpc`. That path isn't a public contract: use `/api/v1`.

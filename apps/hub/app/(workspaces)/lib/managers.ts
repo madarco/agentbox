@@ -968,6 +968,9 @@ export function createManagerBackend(
         ...(hinted ? { managerId: hinted.id } : {}),
         ...(input.tmuxPane ? { tmuxPane: input.tmuxPane } : {}),
         ...(home ? { tmuxSession: home.session } : {}),
+        ...(input.ownerUserId
+          ? { ownerUserId: input.ownerUserId, createdByUserId: input.ownerUserId }
+          : {}),
       });
       if (input.boxId) await store.attachBox(ws.id, manager.id, { boxId: input.boxId });
       else if (input.boxJobId) {
@@ -1111,6 +1114,13 @@ export function createManagerBackend(
         });
       } catch (e) {
         return err(`could not start the manager: ${messageOf(e)}`);
+      }
+      if (input.ownerUserId) {
+        registration = {
+          ...registration,
+          ownerUserId: input.ownerUserId,
+          createdByUserId: input.ownerUserId,
+        };
       }
       try {
         await store.registerManager(ws.id, registration);
@@ -1452,7 +1462,7 @@ export function createManagerBackend(
       const rec = await store.findManager(managerId);
       if (!rec) return err(`unknown manager ${managerId}`);
       // Through the store, not the file: the hub that BUILT the box may not be
-      // the one holding the record (`hub.mode=local` under a control box).
+      // the one holding the record (a box the PC's hub built beside a control box).
       await store.attachBox(rec.workspaceId, managerId, target);
       deps.notify();
       return { ok: true };

@@ -1,6 +1,6 @@
 {
   "name": "@madarco/agentbox",
-  "version": "0.35.0",
+  "version": "0.36.0-nightly.202612042127",
   "description": "Launch Claude Code, Codex, and other coding agents in isolated sandboxes",
   "license": "MIT",
   "author": "Marco D'Alia",
@@ -104,6 +104,7 @@
     "@agentbox/sandbox-hetzner": "workspace:*",
     "@agentbox/sandbox-remote-docker": "workspace:*",
     "@agentbox/sandbox-vercel": "workspace:*",
+    "@agentbox/sandbox-vz": "workspace:*",
     "@agentbox/usage-view": "workspace:*",
     "@orpc/client": "1.16.4",
     "@orpc/contract": "1.16.4",

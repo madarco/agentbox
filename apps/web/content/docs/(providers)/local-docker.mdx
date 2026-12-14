@@ -1,0 +1,107 @@
+---
+title: Local Docker
+description: The default provider, one local container per box on its own git branch
+---
+
+Local Docker is the default provider, so you don't need a `--provider` flag. A box runs on your own machine: it's free and starts fast, but it shares your laptop's CPU and RAM and only runs while the laptop is on.
+
+Each box is one container on its own branch, `agentbox/<box-name>`. Your host's `.git/` is mounted into the box, so commits show up on the host right away. See [core-concepts](/docs/core-concepts), or pick a cloud provider like [hetzner](/docs/hetzner), [daytona](/docs/daytona) or [vercel](/docs/vercel) to run boxes off your laptop.
+
+## Requirements
+
+You need:
+
+- macOS (arm64 or Intel) or Linux
+- Docker Desktop or OrbStack
+- Node `>=22.12`
+- About 1 GB for the box image, downloaded on first use
+
+Install the CLI and run the setup wizard:
+
+```bash
+npm -g install @madarco/agentbox
+agentbox install
+```
+
+The wizard offers Portless, which gives box web apps an `https://<box-name>.localhost` address (see [web apps](/docs/web-apps-and-tunnels#same-url-inside--out)). Run `agentbox doctor` to check your host.
+
+<Callout title="TIP">
+  On macOS, use OrbStack. It's lighter than Docker Desktop and gives each box an `.orb.local` web URL with no extra setup.
+</Callout>
+
+If you switch engines, run `agentbox hub restart` and `agentbox relay restart`. To pin the engine, set `engine.kind` in [configuration](/docs/configuration).
+
+## First-run image
+
+Your first box downloads the `agentbox/box:dev` image, about 1 GB. Later boxes reuse it and start fast.
+
+```bash
+agentbox claude
+```
+
+Add `--build` to force a local build. Cloud providers bake their images with `agentbox prepare` instead (see [cli](/docs/cli)).
+
+## Resource limits
+
+Docker boxes have no resource limits by default. Cap one with `--memory`, `--cpus` and `--disk`:
+
+```bash
+agentbox create --memory 4g --cpus 2
+```
+
+Run `agentbox top` to watch each box's CPU, memory and disk use.
+
+## Pause and resume
+
+AgentBox pauses a box you aren't using instead of stopping it. Memory stays in place, so resuming takes under a second. `/workspace` also survives `agentbox stop` and `agentbox start`.
+
+```bash
+agentbox pause 1
+agentbox unpause 1
+```
+
+<Callout title="TIP">
+  When you attach to another box, AgentBox pauses the one you leave and resumes the one you enter. See [background-and-parallel](/docs/background-and-parallel) and [access-your-box](/docs/access-your-box).
+</Callout>
+
+## Shared docker cache
+
+Each box runs its own Docker daemon. `--shared-docker-cache` makes boxes use one shared cache volume instead, which survives destroy and prune and speeds up image rebuilds.
+
+```bash
+agentbox claude --shared-docker-cache
+```
+
+<Callout type="warn" title="HEADS UP">
+  With `--shared-docker-cache`, run only one box at a time. Two boxes can't safely use the shared volume together.
+</Callout>
+
+See [docker-in-docker](/docs/docker-in-docker) for running containers inside a box.
+
+## Web URLs
+
+`agentbox url` opens the box's web app at its `.orb.local`, `.localhost` or loopback address. See [web-apps-and-tunnels](/docs/web-apps-and-tunnels).
+
+```bash
+agentbox url 1
+```
+
+## Lifecycle and state
+
+`/workspace` lives inside the container, so `node_modules`, build output and virtualenvs stay there. It survives pause and stop. `agentbox destroy` deletes it.
+
+To start new boxes with your setup already done, save a checkpoint after the first setup with `agentbox checkpoint create <box> --set-default`. See [checkpoints-and-pausing](/docs/checkpoints-and-pausing).
+
+Pushes go through the host relay, so no git credentials live in the box (see [sync-and-git](/docs/sync-and-git)).
+
+`agentbox destroy` removes the box's worktree but keeps its `agentbox/<box-name>` branch. Don't run `git worktree prune` inside a box: it would unregister your host worktrees.
+
+## Specs
+
+| Spec             |                                                                   |
+| ---------------- | ----------------------------------------------------------------- |
+| Base image       | `agentbox/box:dev` (Debian-based)                                 |
+| Docker-in-Docker | Yes                                                               |
+| Arch             | Host-native (arm64 on Apple Silicon, amd64 on Intel/Linux)        |
+| Live snapshots   | Instant pause and resume; checkpoints use `docker commit`         |
+| Preview URL      | `https://<box-name>.localhost` (Portless) + mapped loopback ports |

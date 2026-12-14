@@ -62,6 +62,46 @@ function noWorkspaceSink(): { sink: TimelineSink; recorded: number } {
 }
 
 describe('the activity store', () => {
+  it('adds actor_user_id to a ledger written before it, and round-trips it', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'activity-user-'));
+    const path = join(dir, 'activity.db');
+    const { DatabaseSync } = createRequire(import.meta.url)(
+      'node:sqlite',
+    ) as typeof import('node:sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE activity_events (
+      id TEXT PRIMARY KEY, type TEXT NOT NULL, at INTEGER NOT NULL, actor TEXT,
+      box_id TEXT, box_name TEXT, provider TEXT, agent TEXT, account TEXT,
+      repo_url TEXT, project_key TEXT, workspace_id TEXT, manager_id TEXT, job_id TEXT,
+      branch TEXT, commits INTEGER, files_changed INTEGER, additions INTEGER, deletions INTEGER,
+      host_only INTEGER, pr_repo TEXT, pr_number INTEGER, pr_url TEXT, source TEXT NOT NULL)`);
+    old
+      .prepare(
+        "INSERT INTO activity_events (id, type, at, actor, source) VALUES ('old', 'box.started', 1, 'human', 'live')",
+      )
+      .run();
+    old.close();
+    const migrated = new SqliteActivityStore(path);
+    try {
+      await migrated.migrate();
+      await migrated.append([
+        {
+          id: 'new',
+          type: 'box.stopped',
+          at: '2026-12-03T10:00:00.000Z',
+          actor: 'human',
+          actorUserId: 'u1',
+          source: 'live',
+        },
+      ]);
+      const rows = await migrated.list();
+      expect(rows.find((r) => r.id === 'new')).toMatchObject({ actorUserId: 'u1' });
+      expect(rows.find((r) => r.id === 'old')).not.toHaveProperty('actorUserId');
+    } finally {
+      await migrated.close();
+    }
+  });
+
   it('ignores a row whose id it already has, and filters by window, type and box', async () => {
     const at = (m: number): string => new Date(Date.UTC(2026, 10, 1, 0, m)).toISOString();
     const rows = [

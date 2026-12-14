@@ -1,0 +1,54 @@
+---
+title: islo
+description: Run your agents on islo.dev microVMs, a community provider with pause and resume and public preview URLs
+---
+
+Run your agents on [islo.dev](https://islo.dev) microVMs with the same `agentbox` commands as a local box. You get pause and resume and a public HTTPS preview URL per port, with no local Docker needed. islo is a community provider: a [plugin](/docs/build-a-provider) published as its own package (`agentbox-provider-islo`), not bundled with AgentBox.
+
+Use it for one box with `--provider islo`, or for the whole project with `box.provider: islo` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see the built-in [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [daytona](/docs/daytona), [vercel](/docs/vercel) and [e2b](/docs/e2b).
+
+<Callout type="info" title="Community provider">
+  Maintained outside AgentBox at [`zozo123/agentbox-provider-islo`](https://github.com/zozo123/agentbox-provider-islo) ([npm](https://www.npmjs.com/package/agentbox-provider-islo)). Report bugs at the [issue tracker](https://github.com/zozo123/agentbox-provider-islo/issues) or **support@incredibuild.com**.
+</Callout>
+
+<Callout type="warn" title="Needs AgentBox 0.29.2 or earlier for now">
+  The published plugin targets provider SDK v2, and AgentBox 0.30.0 accepts only v4, so `agentbox plugin add` refuses it. Stay on AgentBox 0.29.2 to use islo until a v4 build is out. `agentbox self-update` then picks it up. Track it at the [issue tracker](https://github.com/zozo123/agentbox-provider-islo/issues).
+</Callout>
+
+## Install
+
+Install and register the plugin:
+
+```bash
+npm i -g agentbox-provider-islo
+agentbox plugin add agentbox-provider-islo
+```
+
+## Credentials
+
+Create an API key with the [islo CLI](https://islo.dev) and set it as `ISLO_API_KEY`, in your shell or in `~/.agentbox/secrets.env`:
+
+```bash
+islo api-key create agentbox --show
+export ISLO_API_KEY=your_islo_key_here
+agentbox doctor
+```
+
+AgentBox never reads your project `.env` files for it. See [environment](/docs/environment).
+
+## Use it
+
+Set the base image and create a box without VNC (see [Base image](#base-image)):
+
+```bash
+export ISLO_IMAGE=ghcr.io/zozo123/agentbox-islo-runtime:0.24.6
+agentbox create --provider islo --no-vnc
+```
+
+Then [run an agent](/docs/run-an-agent) and [access your box](/docs/access-your-box) as usual. `stop`, `pause`, `start`, `resume` and `destroy` map to islo's own operations.
+
+## Base image
+
+islo has no `prepare` step yet, so you choose the base image with `ISLO_IMAGE`. islo rejects large images, and the standard AgentBox image won't boot. Use the plugin's slim runtime image above, or your own image under 1 GB compressed with the same tools.
+
+The slim image has no agent CLIs, VNC or browser. An islo box supports workspace seeding, [`agentbox.yaml`](/docs/agentbox-yaml) tasks and services, preview URLs, `cp`, pause and resume, and checkpoints, but not in-box agents, the VNC desktop or the headless browser.

@@ -18,7 +18,7 @@ import { log } from '@clack/prompts';
 import type { AgentId, BoxRecord, SyncTransport } from '@agentbox/core';
 import { agentConfigVolume } from '@agentbox/core';
 import { agentBoxDir, resolveAgentSpec } from '@agentbox/sandbox-core';
-import { createDockerVolumeSyncTransport, DEFAULT_BOX_IMAGE } from '@agentbox/sandbox-docker';
+import { createDockerVolumeSyncTransport, localHelperImage } from '@agentbox/sandbox-docker';
 import { cloudTransportForPull } from './_agent-pull.js';
 
 export interface AgentPullTransport {
@@ -50,7 +50,7 @@ export async function pullTransportForBox(
       // The volume's box path, from the registry — never a literal, or the
       // shared implementation's box-absolute paths stop resolving.
       mountPath: agentBoxDir(agent),
-      image: box.image || DEFAULT_BOX_IMAGE,
+      image: await localHelperImage([box]),
     }),
     volume,
   };

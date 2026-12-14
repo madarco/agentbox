@@ -366,6 +366,18 @@ export class HostReachPoller {
    * competing for one terminal is not a UX.
    */
   private enqueue(base: string, action: HostAction): void {
+    // An MCP message opens no confirm here and may run for minutes: queued with
+    // the rest, it would hold every copy behind it (and a copy's confirm would
+    // hold the agent's tool call). It runs beside the queue instead.
+    if (action.method.startsWith('mcp.')) {
+      if (this.stopped) return;
+      void this.handle(base, action).catch((err: unknown) => {
+        this.log(
+          `host-reach: ${action.method} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+      return;
+    }
     this.workQueue = this.workQueue
       .then(() => (this.stopped ? undefined : this.handle(base, action)))
       .catch((err: unknown) => {

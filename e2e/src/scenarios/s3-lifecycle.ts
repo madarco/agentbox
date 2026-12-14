@@ -5,6 +5,8 @@ import { cloneTestRepo } from '../lib/github.js';
 import { hubBox } from '../lib/hub.js';
 import type { Ctx, ScenarioDef } from '../lib/runner.js';
 import { findLeaks } from '../lib/sweep.js';
+import type { Target } from '../lib/targets.js';
+import { isVzTarget, screenLocked, vzLifecycleLog } from '../lib/vz.js';
 
 interface S3Vars {
   repo: string;
@@ -20,6 +22,9 @@ async function markerIn(ctx: Ctx, box: string): Promise<void> {
       `${box}: /workspace/e2e-marker.txt is "${r.stdout.trim()}", want "${v(ctx).token}"`,
     );
 }
+
+const noCheckpoints = (t: Target): string | undefined =>
+  t.lacks?.includes('checkpoints') ? `${t.provider} has no checkpoints` : undefined;
 
 /** Paused / stopped may read differently per provider (a cloud pause is an archive). */
 const PAUSED = ['paused', 'stopped', 'archived'];
@@ -40,6 +45,7 @@ export const s3: ScenarioDef = {
     'CKPT-007',
     'CREATE-004',
     'DESTROY-001',
+    'VZ-005',
   ],
   boxes: 2,
   steps: [
@@ -86,6 +92,43 @@ export const s3: ScenarioDef = {
       },
     },
     {
+      // vz, vz-omarchy: `stop` saves the VM's memory to a file and `start` restores it. VZ refuses a
+      // restore while the Mac's screen is locked; the box then cold boots with its disk
+      // (the designed fallback), so that outcome passes only on a locked screen.
+      name: 'vz: stop saved the VM and start restored it',
+      covers: ['VZ-005'],
+      skipOn: (t) =>
+        !isVzTarget(t)
+          ? 'vz targets only'
+          : t.provider === 'vz-macos'
+            ? 'a vz-macos stop is a guest shutdown, not a save'
+            : undefined,
+      fn: async (ctx) => {
+        const b = await hubBox(ctx.box());
+        const id = typeof b?.['sandboxId'] === 'string' ? b['sandboxId'] : '';
+        if (!id) throw new Error(`no sandboxId for ${ctx.box()} in /api/v1/boxes`);
+        const log = vzLifecycleLog(id).trim().split('\n');
+        let saved = -1;
+        log.forEach((l, i) => {
+          if (/ saved .+ in \d+ ms/.test(l)) saved = i;
+        });
+        if (saved < 0)
+          throw new Error(`stop did not save the VM; lifecycle.log:\n${log.join('\n')}`);
+        const after = log.slice(saved + 1);
+        const restored = after.find((l) => /restored from the save file/.test(l));
+        const cold = after.find((l) => /came back COLD/.test(l));
+        if (restored) {
+          ctx.note(restored.replace(/^\S+ /, ''));
+          return;
+        }
+        if (cold && screenLocked()) {
+          ctx.note(`screen locked, so VZ refused the restore: ${cold.replace(/^\S+ /, '')}`);
+          return;
+        }
+        throw new Error(`start did not restore the saved VM; lifecycle.log:\n${log.join('\n')}`);
+      },
+    },
+    {
       name: '`start` on a running box is a no-op',
       covers: ['START-002'],
       fn: async (ctx) => {
@@ -102,6 +145,7 @@ export const s3: ScenarioDef = {
     },
     {
       name: 'checkpoint the box',
+      skipOn: noCheckpoints,
       covers: ['CKPT-001', 'CKPT-002'],
       fn: async (ctx) => {
         await ab(['checkpoint', 'create', ctx.box(), '--name', v(ctx).checkpoint, '-y'], {
@@ -116,6 +160,7 @@ export const s3: ScenarioDef = {
     },
     {
       name: 'a new box started from the checkpoint has the marker',
+      skipOn: noCheckpoints,
       covers: ['CREATE-004'],
       fn: async (ctx) => {
         await createBox(ctx, ctx.box('b'), v(ctx).repo, ['--snapshot', v(ctx).checkpoint]);
@@ -124,6 +169,7 @@ export const s3: ScenarioDef = {
     },
     {
       name: 'set-default pins and clears the project default',
+      skipOn: noCheckpoints,
       covers: ['CKPT-003', 'CKPT-005'],
       fn: async (ctx) => {
         await ab(['checkpoint', 'set-default', v(ctx).checkpoint], {
@@ -151,7 +197,8 @@ export const s3: ScenarioDef = {
       name: 'destroy both boxes and the checkpoint, leaving nothing behind',
       covers: ['DESTROY-001', 'CKPT-006'],
       fn: async (ctx) => {
-        for (const b of [ctx.box('b'), ctx.box()]) {
+        const lacks = noCheckpoints(ctx.target) !== undefined;
+        for (const b of lacks ? [ctx.box()] : [ctx.box('b'), ctx.box()]) {
           await ab(['destroy', '-y', b], {
             cwd: v(ctx).repo,
             log: ctx.log,
@@ -159,14 +206,16 @@ export const s3: ScenarioDef = {
           });
           if (await hubBox(b)) throw new Error(`${b} still listed after destroy`);
         }
-        await ab(['checkpoint', 'rm', v(ctx).checkpoint, '-y'], {
-          cwd: v(ctx).repo,
-          log: ctx.log,
-          timeoutMs: 10 * 60_000,
-        });
-        const ls = await ab(['checkpoint', 'ls'], { cwd: v(ctx).repo, log: ctx.log });
-        if (ls.stdout.includes(v(ctx).checkpoint))
-          throw new Error(`${v(ctx).checkpoint} still listed after rm`);
+        if (!lacks) {
+          await ab(['checkpoint', 'rm', v(ctx).checkpoint, '-y'], {
+            cwd: v(ctx).repo,
+            log: ctx.log,
+            timeoutMs: 10 * 60_000,
+          });
+          const ls = await ab(['checkpoint', 'ls'], { cwd: v(ctx).repo, log: ctx.log });
+          if (ls.stdout.includes(v(ctx).checkpoint))
+            throw new Error(`${v(ctx).checkpoint} still listed after rm`);
+        }
         // A cloud API can list a sandbox for a few seconds after its delete returned.
         const scan = async () =>
           (await findLeaks(ctx.target, ctx.opts.runId, ctx.log)).filter((l) =>
@@ -187,7 +236,7 @@ export const s3: ScenarioDef = {
   ],
   // A failed run must not leave a cloud snapshot or a project default behind.
   teardown: async (ctx) => {
-    if (!v(ctx).checkpoint) return;
+    if (!v(ctx).checkpoint || noCheckpoints(ctx.target)) return;
     await ab(['checkpoint', 'set-default', '--clear'], {
       cwd: v(ctx).repo,
       log: ctx.log,

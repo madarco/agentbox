@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, platform } from 'node:os';
 import { dirname, join } from 'node:path';
+import { ensurePrivateFile } from '@agentbox/sandbox-core';
 
 /** Reverse-DNS-ish label / unit name — matches the app's `sh.agent-box.*` id. */
 export const LAUNCHD_LABEL = 'sh.agent-box.hub';
@@ -162,6 +163,8 @@ export async function installAutostart(
   if (os === 'darwin') {
     const path = launchdPlistPath(home);
     await mkdir(dirname(path), { recursive: true });
+    // launchd appends to it under the user's umask: create it owner-only first.
+    ensurePrivateFile(opts.logFile);
     await writeFile(path, launchdPlist(inv, opts.logFile));
     // Reload so it takes effect now, not just next login. bootout is a no-op the
     // first time; bootstrap (re)loads the fresh plist.

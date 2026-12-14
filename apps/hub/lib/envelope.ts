@@ -7,6 +7,9 @@ import { API_ERROR_STATUS, type ApiErrorCode } from '@agentbox/hub-api';
 
 export type { ApiErrorCode };
 
+/** The 503 message of a route whose data lives in custody, on a hub without it. */
+export const CUSTODY_UNAVAILABLE = 'custody is not enabled on this hub';
+
 // One table for the hand-written routes and the contract handlers alike
 // (packages/hub-api/src/errors.ts).
 const STATUS_HINT: Record<ApiErrorCode, number> = API_ERROR_STATUS;

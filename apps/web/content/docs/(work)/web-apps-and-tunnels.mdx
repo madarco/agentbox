@@ -1,0 +1,124 @@
+---
+title: Web apps & tunnels
+description: Expose a box web app at the same URL inside the box and on your host
+---
+
+A box can run a web app that you open from your host browser at the same URL the box sees. Declare the service in [`agentbox.yaml`](/docs/agentbox-yaml) with `expose:`, then run `agentbox url` to open it. Because both sides share one URL, OAuth callbacks, CORS and Next.js dev origins work from both.
+
+## Expose a web service
+
+Mark one service with `expose:`. `port` is where the service listens inside the box. `as` must be `80`, the port AgentBox reserves for the web app.
+
+```yaml
+services:
+  web:
+    command: 'npm run dev'
+    needs: [install]
+    env:
+      PORT: '3000'
+    expose:
+      port: 3000
+      as: 80
+    restart: on-failure
+```
+
+You can add `expose:` to a running box without recreating it. Run `agentbox-ctl reload` inside the box. See [Services & tasks](/docs/services-and-tasks) for the service model.
+
+## Readiness
+
+Add a `ready_when:` probe to the service so the URL counts as live only once the app is up. See [agentbox.yaml](/docs/agentbox-yaml) for the probe types.
+
+To wait in a script until every autostart task and service is ready, run:
+
+```bash
+agentbox wait my-box
+```
+
+<Callout title="TIP">
+  For slow cold starts, set `on_timeout: mark_unhealthy` so the supervisor doesn't restart a process that's still booting.
+</Callout>
+
+## Same URL inside & out
+
+The URL depends on your Docker runtime:
+
+- **OrbStack**: `http://agentbox-<name>.orb.local`, with no setup
+- **Docker Desktop**: `https://<box-name>.localhost` through Portless, a local proxy that `agentbox install` offers to set up
+
+The HTTPS proxy runs on port `443`, so Portless asks for your password once. If you dismiss it, AgentBox uses `http://<box-name>.localhost:1355` instead. The in-box browser (`agentbox screen`) loads the same URL as your host.
+
+```bash
+agentbox url my-box
+agentbox url my-box --print
+```
+
+`--print` prints the URL instead of opening the browser.
+
+<Figure
+  src="/screenshots/web-app.png"
+  caption="The web app at https://my-box.localhost — the same URL resolves from the host browser and from the in-box browser shown via agentbox screen."
+/>
+
+Point your OAuth provider's redirect URI at `https://<box-name>.localhost` and it works from either browser. See [Local Docker](/docs/local-docker) and [Configuration](/docs/configuration) for the `portless.*` settings.
+
+### Keep it working after a reboot
+
+AgentBox restarts the Portless proxy when it needs one. It won't move an HTTPS proxy to a different port on its own, because that would change the URL. To have the proxy start at login with no password prompt, install its startup service:
+
+```bash
+agentbox install portless
+agentbox install portless --uninstall
+```
+
+`agentbox doctor` tells you if the proxy is down or has no startup service.
+
+### Without Portless, URLs fall back to loopback
+
+When no Portless proxy serves the box, AgentBox gives you its loopback address instead, such as `http://127.0.0.1:<port>`, and says why. Start the proxy or run `agentbox install portless` and the `.localhost` URL comes back without recreating the box.
+
+If the proxy is up but stuck on old routes, AgentBox tells you to restart it:
+
+```bash
+sudo launchctl kickstart -k system/sh.portless.proxy   # macOS
+sudo systemctl restart portless.service                # Linux
+```
+
+### What a Docker box sees of your Portless setup
+
+A Docker box gets only the proxy's CA certificate, so its browser trusts the HTTPS URL. The CA's private key and the proxy's routes stay on your host, and a `portless` command inside a box can't change what your host proxy serves.
+
+## Cloud preview URLs
+
+Cloud boxes get a public HTTPS preview URL instead, or an SSH tunnel to your host. `agentbox url` picks the right one from the box's provider:
+
+- **[Daytona](/docs/daytona)**: a signed URL with the token in it, valid for one hour by default (`--ttl` to change)
+- **[Vercel](/docs/vercel)** and **[E2B](/docs/e2b)**: a public URL with no token, reachable from your host and the box
+- **[Hetzner](/docs/hetzner)** and **[DigitalOcean](/docs/digitalocean)**: an SSH forward to your host with the same `<box-name>.localhost` URL as Docker, and no public URL
+
+```bash
+agentbox url my-cloud-box
+agentbox url my-cloud-box --ttl 86400
+```
+
+## When a service refuses to be proxied
+
+Some daemons refuse requests that come through a proxy. [OpenClaw](/docs/openclaw) does, so AgentBox skips the `.localhost` alias for its boxes. The URL is then a host port that changes on every restart, so get it with `agentbox url` instead of bookmarking it.
+
+## Extra ports
+
+`expose:` covers one web service. Reaching other ports depends on the provider:
+
+| Provider              | Extra ports                                                   |
+| --------------------- | ------------------------------------------------------------- |
+| Docker                | Only `:80` (web) and `:6080` (noVNC); shell in for others     |
+| Hetzner, DigitalOcean | SSH forwards reach any port                                   |
+| Vercel                | Up to 4 exposed ports, 3 already used by AgentBox             |
+| E2B, Daytona          | A preview URL per exposed port                                |
+
+To hit an internal port on a Docker box, run the request from inside it:
+
+```bash
+agentbox shell my-box -- curl -s http://127.0.0.1:9000/health
+```
+
+See [Access your box](/docs/access-your-box) for shells, and each provider's page for its port model.

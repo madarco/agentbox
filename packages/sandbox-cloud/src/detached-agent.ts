@@ -13,7 +13,7 @@
  */
 import { spawn } from 'node:child_process';
 import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
-import type { AgentSettings, BoxRecord, Provider } from '@agentbox/core';
+import type { AgentSettings, BoxRecord, BoxRuntimeState, Provider } from '@agentbox/core';
 import { agentSettingsFor } from '@agentbox/config';
 import {
   agentTuiEnv,
@@ -168,6 +168,31 @@ export async function startDetachedSession(
 const AGENT_AUTH_FAILURE =
   /Please run \/login|Invalid authentication credentials|API Error: 401|Invalid API key|\bUnauthorized\b/i;
 
+/** The agent's own "log in again" lines: specific enough to outrank ctl's first-turn error. */
+const AGENT_LOGIN_EXPIRED = /Please run \/login|Login expired|Invalid authentication credentials/i;
+
+/** The agent's login was refused at launch; `account` is the one the box runs it on. */
+export class AgentAuthError extends Error {
+  constructor(
+    message: string,
+    readonly agent: string,
+    readonly account: string,
+  ) {
+    super(message);
+    this.name = 'AgentAuthError';
+  }
+}
+
+function authFailure(binary: string, boxName: string, account = 'default'): AgentAuthError {
+  return new AgentAuthError(
+    `box ${binary} credentials were rejected: the agent launched but the login of its ${binary} account '${account}' is expired or refused, so no work will run. ` +
+      `Sign that login in again with \`agentbox credentials renew ${binary} ${account}\`, ` +
+      `or move the box to another account with \`agentbox credentials switch ${boxName} ${binary} <account>\`.`,
+    binary,
+    account,
+  );
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -188,12 +213,13 @@ export async function verifyDetachedSession(
   binary: string,
   opts: VerifySessionOpts = {},
 ): Promise<void> {
+  const account = opts.account ?? box.accounts?.[binary];
   await verifyAgentSessionStaysUp(
     (argv) => provider.exec(box, argv, { user: 'vscode' }),
     box.name,
     sessionName,
     binary,
-    opts,
+    account ? { ...opts, account } : opts,
   );
 }
 
@@ -253,6 +279,8 @@ export interface VerifySessionOpts {
    * failures there.
    */
   scanAuth?: boolean;
+  /** The named account the box runs the agent on, for the refusal's hint. */
+  account?: string;
 }
 
 export async function verifyAgentSessionStaysUp(
@@ -268,8 +296,10 @@ export async function verifyAgentSessionStaysUp(
   const q = tmuxTarget(sessionName);
   // One round-trip per tick: bail (exit 7) if the session is gone, else echo the
   // pane so we can sniff for an auth dead-end, then what the agent last reported
-  // to ctl (an older ctl prints no `agents`, and the check is skipped).
-  const probe = `tmux has-session -t ${q} 2>/dev/null || exit 7; tmux capture-pane -p -t ${q} 2>/dev/null; printf '\\n%s %s\\n' '${STATUS_MARKER}' "$(date +%s%3N)"; agentbox-ctl status --json 2>/dev/null || true`;
+  // to ctl (an older ctl prints no `agents`, and the check is skipped). BSD `date` (a macOS box)
+  // has no `%N` and prints it literally, so there the clock falls back to whole seconds. The `(pattern)`
+  // form matters: bash 3.2 (macOS /bin/sh) misparses a bare `pattern)` inside `$(...)`.
+  const probe = `tmux has-session -t ${q} 2>/dev/null || exit 7; tmux capture-pane -p -t ${q} 2>/dev/null; printf '\\n%s %s\\n' '${STATUS_MARKER}' "$(t=$(date +%s%3N); case $t in (*N) echo "$(date +%s)000" ;; (*) echo "$t" ;; esac)"; agentbox-ctl status --json 2>/dev/null || true`;
   const deadline = Date.now() + windowMs;
   // On the BOX's clock (the probe prints it), since ctl stamps `updatedAt` with
   // that clock and a resumed microVM's can be well off the host's. The first
@@ -294,6 +324,11 @@ export async function verifyAgentSessionStaysUp(
       if (errorsSince === null && Number.isFinite(boxNow) && boxNow > 0) {
         errorsSince = boxNow - 10_000;
       }
+      // An expired or rejected login also reports a first-turn error; name it,
+      // since the generic message sends the user looking at the model.
+      if (scanAuth && AGENT_LOGIN_EXPIRED.test(pane)) {
+        throw authFailure(binary, boxName, opts.account);
+      }
       if (
         errorsSince !== null &&
         reportedError(status.slice(nl + 1), [binary, sessionName], errorsSince)
@@ -307,13 +342,9 @@ export async function verifyAgentSessionStaysUp(
       // Re-throw our own diagnosis; a transport-level probe error is NOT proof
       // of death (don't false-fail on a flaky exec) — keep polling.
       if (err instanceof Error && err.message.startsWith(`agent '${binary}'`)) throw err;
+      if (err instanceof AgentAuthError) throw err;
     }
-    if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) {
-      throw new Error(
-        `box ${binary} credentials were rejected — the agent launched but printed an auth error, so no work will run. ` +
-          `Refresh them with \`agentbox ${binary} login\`, then re-run.`,
-      );
-    }
+    if (scanAuth && AGENT_AUTH_FAILURE.test(pane)) throw authFailure(binary, boxName, opts.account);
     if (Date.now() >= deadline) break;
     await sleep(pollMs);
   }
@@ -357,6 +388,13 @@ export interface StartDetachedCloudAgentArgs {
   binary: string;
   /** tmux session name (usually the binary name). */
   sessionName: string;
+  /**
+   * The box's state, and bringing it up, where the caller cannot ask the
+   * provider itself (a PC with no credential for it asks the hub). Default:
+   * `provider.probeState` / `provider.start`.
+   */
+  probeState?: (box: BoxRecord) => Promise<BoxRuntimeState>;
+  start?: (box: BoxRecord) => Promise<BoxRecord>;
   /** Seed prompt (already shaped into args) + any post-`--` user args. */
   extraArgs?: string[];
   /**
@@ -436,12 +474,12 @@ export async function startDetachedCloudAgent(
 ): Promise<BoxRecord> {
   const { provider, binary, sessionName } = args;
   let box = args.box;
-  const state = await provider.probeState(box);
+  const state = await (args.probeState ?? ((b) => provider.probeState(b)))(box);
   if (state === 'missing') {
     throw new Error(`cloud sandbox for ${box.name} is missing; was it destroyed?`);
   }
   if (state !== 'running') {
-    box = await provider.start(box);
+    box = await (args.start ?? ((b) => provider.start(b)))(box);
   }
   // AFTER the box is running: a seed exec against a paused sandbox fails, and
   // best-effort means that failure is silent. Seeded here rather than at the

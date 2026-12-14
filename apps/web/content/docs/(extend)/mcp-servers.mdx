@@ -1,0 +1,232 @@
+---
+title: MCP servers
+description: Give the agent in every box your MCP servers, with each key only in the process that needs it, or kept on the hub
+---
+
+Your agents on your PC use MCP servers: Linear, Notion, a database, a local `npx` tool. AgentBox keeps a library of them on the hub and gives each box the servers it should have. A box never gets the MCP settings from your PC's agent configs, and an API key lives only in the one server process that needs it.
+
+Each server has a **placement**, which decides where it runs and where its credentials live:
+
+| Placement | For                                         | Where it runs                                  | Its key in the box      |
+| --------- | ------------------------------------------- | ---------------------------------------------- | ----------------------- |
+| `box`     | portable stdio servers (`npx`, a binary)    | in the box                                     | yes, that server's only |
+| `hub`     | remote servers (HTTP or SSE), OAuth servers | upstream, called by the hub with the real auth | no                      |
+| `pc`      | servers that only work on your computer     | on your PC, started by your AgentBox relay     | no                      |
+
+## How a box gets its servers
+
+The hub keeps a library with one definition per server. Secret values are stored apart and never shown again. Each box gets the servers its bindings allow, which is all of them by default.
+
+Every agent in the box has one MCP entry called `servers` that starts the box's servers on demand. In Claude the tools show up as `mcp__servers__<server>__<tool>`. Claude, Codex and OpenCode get it. Pi has no MCP client, so it gets none.
+
+A secret value reaches only that server's environment and a `0600` file on a tmpfs, removed when the agent's session ends. It's never in an agent config, a command line, a log or a checkpoint.
+
+## Uploading your PC's servers
+
+The first `agentbox create` against a hub with an empty library offers to upload the MCP servers from your PC's user-scope configs (`~/.claude.json`, `~/.codex/config.toml`, OpenCode's config, `~/.config/mcp/mcp.json`). It lists the server names and key names, never the values, and asks first. After that, add servers with `agentbox mcp`.
+
+Values that look like credentials go into the hub's secret store. AgentBox refuses a secret in a plain field, such as `--token abc` in the arguments or a password in a url, and tells you why. Pass a credential through an env variable or a header instead.
+
+Each server gets a default placement, which you can change:
+
+| The server                                                       | Placement |
+| ---------------------------------------------------------------- | --------- |
+| stdio, run with `npx`, `node`, `python3` or `docker`             | `box`     |
+| stdio, run with `uvx`, an app under `/Applications`, a home path | `pc`      |
+| a `url` on localhost                                             | `pc`      |
+| any other `url`                                                  | `hub`     |
+
+## Project requests
+
+A repo can ask for MCP servers, but it can't give itself one. Requests come from the project's `.mcp.json`, Claude's per-project servers in `~/.claude.json`, or the `mcp:` key in `agentbox.yaml`:
+
+```yaml
+mcp:
+  - linear # bind the hub library's linear server
+  - name: playwright
+    command: npx
+    args: [-y, '@playwright/mcp']
+```
+
+`agentbox create` asks about each new or changed request:
+
+```text
+Give this project's boxes the MCP server docs?
+  Yes, for this project / No, don't ask again / Not now
+```
+
+**Yes** adds the server to the library and binds it to this project only. If it needs keys, an admin sets them with `agentbox mcp secret <name> <KEY>`. **No** is remembered until the request changes. Without a terminal, or with `-y`, nothing is approved.
+
+A request can't read your secrets. A `${VAR}` in an env value or header becomes a key you set in the library, never a value read from your environment. A request also can't change a server someone else put in the library. Pending requests show up as approvals in the hub and the tray, and in `agentbox mcp requests`.
+
+## `agentbox mcp`
+
+On a terminal, `agentbox mcp` opens one table of your PC's servers next to the hub's. Upload the ones the hub lacks, or pick a row to change its placement, turn it off, or remove it.
+
+```bash
+agentbox mcp add notion --url https://mcp.notion.com/mcp --secret Authorization='Bearer ...'
+agentbox mcp add db --json '{"command":"npx","args":["-y","@acme/db-mcp"]}' --placement box
+agentbox mcp test notion
+agentbox mcp rm db
+```
+
+`--secret KEY=VALUE` stores the value write-only. Run `agentbox mcp --help` for every subcommand.
+
+## The MCP servers page
+
+The hub's **Settings → MCP servers** page shows the same comparison as `agentbox mcp`, between the library and one computer you pick. Each row shows the server's placement, the agents that use it, whether its key or login is set, and whether it's in sync.
+
+From the page you can **Pull to Hub** a server from the computer, **Send** one to the computer's configs, or **Add server** from pasted JSON or a form. Click a row to set its secrets, connect a hub server's login, set **Allow / Ask / Deny** per tool, and see recent calls. Comparing, pulling and sending need the owner, as on the [Skills page](/docs/skills#the-skills-page).
+
+## Choosing servers per box
+
+```bash
+agentbox claude --mcp linear,fake      # only these
+agentbox claude --skip-mcp db          # all bound servers but these
+agentbox create --no-mcp               # none
+```
+
+The flags work on `create` and every agent command. You can also bind servers per project, workspace or box, in the same order as for [skills](/docs/skills). The hub's create dialog lists the servers under **MCP servers**, next to Skills.
+
+## A box's servers
+
+The box page has an **MCP servers** section with each server's placement, its last call, and an on / off / inherit choice for this box. A change reaches a running box at its next sync. **Sync now** applies it right away, and running agents refresh their tool lists without a restart.
+
+```bash
+agentbox mcp sync my-box
+agentbox status my-box        # ends with an MCP SERVERS section
+```
+
+## Inside a box
+
+```bash
+agentbox-ctl mcp sync         # re-read this box's servers
+agentbox-ctl mcp test fake    # start one server and list its tools
+```
+
+## What changed for existing boxes
+
+Boxes no longer get the MCP servers from your `~/.claude.json`, `~/.codex/config.toml` or OpenCode's config. Older boxes are cleaned of them the next time they're used. A server you add inside a box (`claude mcp add`) stays. Re-baking with `agentbox prepare` removes them from a cloud base.
+
+## Remote servers through the hub (`hub` placement)
+
+Linear, Notion, Sentry, GitHub's MCP server: anything with a URL can stay out of the box.
+
+<Callout title="HOW IT WORKS">
+  The agent's MCP entry forwards each message over the box's relay channel to the hub. The hub
+  holds the server's token or OAuth login, calls the upstream, and sends back only the answer. The
+  box never holds the credentials.
+</Callout>
+
+### Add a remote server
+
+```bash
+agentbox mcp add linear --url https://mcp.linear.app/mcp
+```
+
+A url defaults to `hub` placement. A header token is stored as a secret of the server, written once and never read back.
+
+### What the hub will reach
+
+The hub calls the URL you configured. Plain `http` works only on `127.0.0.1` or `localhost`. Every other URL a server points it at during a login must be `https` and public: the hub refuses private networks and the cloud metadata service.
+
+### Log the hub in (OAuth)
+
+Most remote MCP servers use OAuth. Log the hub in once per server:
+
+```bash
+agentbox mcp login linear
+```
+
+The command opens the login in your browser. After you approve, the hub stores the token and refreshes it. If the browser ends on a page that doesn't load, paste that page's URL into the waiting command. The hub doesn't copy your agents' own logins from your PC.
+
+### Test a server
+
+```bash
+agentbox mcp test linear
+# ok: Linear 1.0.0, protocol 2025-06-18, 23 tools
+```
+
+A missing key or login says so, with the command that fixes it.
+
+### Tool policy and approvals
+
+The hub applies a policy to each tool of a `hub` server, from the server's `tools` lists:
+
+- `deny` refuses a tool
+- `allow`, when set, refuses every tool it and `confirm` don't name
+- `confirm` asks a person before each call
+- otherwise a `readOnlyHint` tool runs, and any other tool asks
+
+The default trusts the server's own `readOnlyHint`. If you don't trust a server to label its tools honestly, list them in `confirm` or `deny`. An ask is an ordinary approval in the web UI, the tray and the attached terminal.
+
+The policy covers tool calls only. Other requests, such as `resources/read`, go to the server unchecked.
+
+### Audit
+
+The hub records every tool call with the box, the tool, the decision and the duration, never its arguments or result.
+
+## Servers on your PC (`pc` placement)
+
+Some servers make sense only on your own machine: a desktop app's server (Figma, Blender), 1Password, a database on `localhost`. With placement `pc`, the agent in the box calls the server as if it were local, and your PC runs it.
+
+<Callout title="HOW IT WORKS">
+  The agent's MCP entry forwards each message over the box's relay channel. On a
+  [deployed hub](/docs/deployed-hub), the hub queues it for your PC, as it does for
+  [host tools](/docs/host-tools), and your PC's relay runs the server. The box never holds its
+  credentials.
+</Callout>
+
+### Add it and pick the PC
+
+```bash
+agentbox mcp add figma --json '{"command":"npx","args":["-y","figma-developer-mcp","--stdio"]}' --placement pc
+```
+
+By default the server runs on the PC each box was created from. A deployed hub never runs a `pc` server on its own machine.
+
+### Grant it on the PC
+
+A server in the library is only a request. It runs on a PC only after that PC grants it, like a [host tool](/docs/host-tools#granting-a-tool). In the project folder:
+
+```bash
+agentbox mcp grant figma            # this project's boxes
+agentbox mcp grant figma --global   # every project's boxes
+agentbox mcp revoke figma
+```
+
+`grant` shows what will run and asks first. The grant pins the definition as you saw it. If it changes on the hub, your PC refuses to run it until you grant it again.
+
+### What the server gets on your PC
+
+The server starts with a small base env plus the literal values in its definition. Secrets stored on the hub aren't sent to your PC. Your PC supplies them:
+
+```bash
+agentbox mcp grant figma --env FIGMA_API_KEY='$FIGMA_API_KEY'
+```
+
+It runs in an empty folder of its own, not in your checkout, with one process per box.
+
+### Tool policy and approvals
+
+A `pc` server gets the same [tool policy](#tool-policy-and-approvals) as a `hub` server, plus your PC's own lists, which the hub can't loosen:
+
+```bash
+agentbox mcp grant figma --tool-deny 'delete_*' --tool-allow 'get_*'
+```
+
+### Check it
+
+Run `agentbox mcp test figma` on the PC. It starts the server the way a box would, checks the grant, and lists its tools.
+
+### When the PC is off
+
+A call fails at once with an error that names the PC. Start AgentBox on that PC (any `agentbox` command starts the relay) and call again.
+
+### What a hub admin can do with your grants
+
+Anyone who can edit the hub's library can run a granted server on your PC for any box of the granted project. They can't change what runs, what it gets or its policy without a new grant from you. Grant `--global` only to servers you'd let any of your boxes use.
+
+## API
+
+The library is under `/api/v1/mcp/`. Reads are open to members and never include a secret value, and writes need an admin. See [API](/docs/api) for every route.

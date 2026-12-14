@@ -91,24 +91,13 @@ export type GitPushMode = 'auto' | 'relay' | 'lease' | 'direct';
  * already running — change it there and redeploy, or set the token on the hub.
  */
 export type HubGitAuthMode = 'gh' | 'app';
-/**
- * How this machine relates to a hub, and specifically whether the local docker
- * engine is offered here.
- *
- * - `auto` (default) — docker / remote-docker are available when there is no
- *   control box, and gated OFF once one is configured (`relay.controlPlaneUrl`):
- *   a docker box built on the laptop can't run with the laptop off, which is the
- *   whole reason a control box exists, so the pickers, `doctor`, `prepare`,
- *   `create` and `ls` stop offering it and route the fleet through the hub.
- * - `thin` — force the gated behavior even without a configured control box (for
- *   a machine driven purely as a thin `/api/v1` client, e.g. via `--url`).
- * - `local` — keep docker on regardless of a control box. This is the escape
- *   hatch every "docker is hidden here" message names.
- */
-export type HubMode = 'auto' | 'thin' | 'local';
 /** Where `agentbox claude|codex|opencode` opens the attached session when the host
  *  shell is running inside tmux, cmux, Herdr, or iTerm2. `same` keeps today's inline behavior. */
 export type AttachOpenIn = 'split' | 'window' | 'tab' | 'same';
+
+/** `box.openLinksIn`: where a box's link opens when nobody picks. */
+export const OPEN_LINKS_IN = ['host', 'box', 'ask'] as const;
+export type OpenLinksIn = (typeof OPEN_LINKS_IN)[number];
 /** Where a background `-i` (queued) run opens the box once the worker has created
  *  it. `none` (default) opens nothing — the historical behavior. The open is
  *  driven by the host relay's queue worker when the box becomes ready, not at
@@ -159,6 +148,9 @@ export interface UserConfig {
     defaultCheckpointE2b?: string;
     defaultCheckpointDigitalocean?: string;
     defaultCheckpointRemoteDocker?: string;
+    defaultCheckpointVz?: string;
+    defaultCheckpointVzMacos?: string;
+    defaultCheckpointVzOmarchy?: string;
     /**
      * Generic VM-size fallback for cloud providers. Provider-interpreted:
      * Hetzner = server type string (e.g. `cx33`); Daytona = `cpu-memory-disk`
@@ -175,6 +167,9 @@ export interface UserConfig {
     sizeE2b?: string;
     sizeDigitalocean?: string;
     sizeRemoteDocker?: string;
+    sizeVz?: string;
+    sizeVzMacos?: string;
+    sizeVzOmarchy?: string;
     withPlaywright?: boolean;
     withEnv?: boolean;
     carryAll?: boolean;
@@ -182,6 +177,7 @@ export interface UserConfig {
     vnc?: boolean;
     autoApproveHostActions?: boolean;
     autoApproveSafeHostActions?: boolean;
+    openLinksIn?: OpenLinksIn;
     persistent?: boolean;
     isolateClaudeConfig?: boolean;
     isolateCodexConfig?: boolean;
@@ -201,6 +197,9 @@ export interface UserConfig {
     imageE2b?: string;
     imageDigitalocean?: string;
     imageRemoteDocker?: string;
+    imageVz?: string;
+    imageVzMacos?: string;
+    imageVzOmarchy?: string;
     imageRegistry?: string;
     dockerCacheShared?: boolean;
     memory?: number;
@@ -213,6 +212,8 @@ export interface UserConfig {
     daytonaTimeoutMs?: number;
     daytonaVmBaseImage?: string;
     hetznerLocation?: string;
+    vzMacosXcode?: string;
+    vzMacosClean?: boolean;
     digitaloceanRegion?: string;
     digitaloceanProject?: string;
     remoteDockerHost?: string;
@@ -332,7 +333,10 @@ export interface UserConfig {
   };
   hub?: {
     gitAuth?: HubGitAuthMode;
-    mode?: HubMode;
+    /** One-time sign-in links minted on the hub's host (a testing aid; default false). */
+    signInLinks?: boolean;
+    /** When `signInLinks` was last written (ISO): links minted before it are refused. */
+    signInLinksSince?: string;
   };
   vnc?: {
     containerPort?: number;
@@ -485,6 +489,9 @@ export interface EffectiveConfig {
     defaultCheckpointE2b: string;
     defaultCheckpointDigitalocean: string;
     defaultCheckpointRemoteDocker: string;
+    defaultCheckpointVz: string;
+    defaultCheckpointVzMacos: string;
+    defaultCheckpointVzOmarchy: string;
     size: string;
     sizeDocker: string;
     sizeDaytona: string;
@@ -493,6 +500,9 @@ export interface EffectiveConfig {
     sizeE2b: string;
     sizeDigitalocean: string;
     sizeRemoteDocker: string;
+    sizeVz: string;
+    sizeVzMacos: string;
+    sizeVzOmarchy: string;
     withPlaywright: boolean;
     withEnv: boolean;
     carryAll: boolean;
@@ -500,6 +510,7 @@ export interface EffectiveConfig {
     vnc: boolean;
     autoApproveHostActions: boolean;
     autoApproveSafeHostActions: boolean;
+    openLinksIn: OpenLinksIn;
     persistent: boolean;
     isolateClaudeConfig: boolean;
     isolateCodexConfig: boolean;
@@ -514,6 +525,9 @@ export interface EffectiveConfig {
     imageE2b: string;
     imageDigitalocean: string;
     imageRemoteDocker: string;
+    imageVz: string;
+    imageVzMacos: string;
+    imageVzOmarchy: string;
     imageRegistry: string;
     dockerCacheShared: boolean;
     memory: number;
@@ -526,6 +540,8 @@ export interface EffectiveConfig {
     daytonaTimeoutMs: number;
     daytonaVmBaseImage: string;
     hetznerLocation: string;
+    vzMacosXcode: string;
+    vzMacosClean: boolean;
     digitaloceanRegion: string;
     digitaloceanProject: string;
     remoteDockerHost: string;
@@ -606,7 +622,8 @@ export interface EffectiveConfig {
   };
   hub: {
     gitAuth: HubGitAuthMode;
-    mode: HubMode;
+    signInLinks: boolean;
+    signInLinksSince: string;
   };
   vnc: {
     containerPort: number;
@@ -726,6 +743,9 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     defaultCheckpointE2b: '',
     defaultCheckpointDigitalocean: '',
     defaultCheckpointRemoteDocker: '',
+    defaultCheckpointVz: '',
+    defaultCheckpointVzMacos: '',
+    defaultCheckpointVzOmarchy: '',
     size: '',
     sizeDocker: '',
     sizeDaytona: '',
@@ -734,6 +754,9 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     sizeE2b: '',
     sizeDigitalocean: '',
     sizeRemoteDocker: '',
+    sizeVz: '',
+    sizeVzMacos: '',
+    sizeVzOmarchy: '',
     withPlaywright: false,
     withEnv: false,
     carryAll: false,
@@ -741,6 +764,7 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     vnc: true,
     autoApproveHostActions: false,
     autoApproveSafeHostActions: true,
+    openLinksIn: 'host',
     persistent: false,
     ...(perAgentIsolateDefaults() as Pick<EffectiveConfig['box'], AgentIsolateKey>),
     image: 'agentbox/box:dev',
@@ -753,6 +777,9 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     // Empty = the provider derives the fingerprint-tagged ref itself and ensures
     // it on the remote engine; set only to pin a hand-built image there.
     imageRemoteDocker: '',
+    imageVz: '',
+    imageVzMacos: '',
+    imageVzOmarchy: '',
     // Mirrors BOX_IMAGE_REGISTRY in @agentbox/sandbox-docker. Empty disables the
     // registry pull (always build the docker base image locally).
     imageRegistry: 'ghcr.io/madarco/agentbox/box',
@@ -770,6 +797,8 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     // Empty = the fingerprint-tagged image CI publishes to GHCR.
     daytonaVmBaseImage: '',
     hetznerLocation: 'nbg1',
+    vzMacosXcode: '',
+    vzMacosClean: false,
     digitaloceanRegion: 'nyc3',
     // Empty = leave boxes in the account's default project (DigitalOcean's own
     // behavior). There is no sane default id to pick — it differs per account.
@@ -847,7 +876,8 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
   },
   hub: {
     gitAuth: 'gh',
-    mode: 'auto',
+    signInLinks: false,
+    signInLinksSince: '',
   },
   vnc: {
     containerPort: 6080,
@@ -945,6 +975,20 @@ export interface KeyDescriptor {
    * an internal switch that `config get/set` still reach by name.
    */
   hidden?: boolean;
+  /**
+   * Read from the GLOBAL config only. A project config or an `agentbox.yaml`
+   * `defaults:` block cannot set it (the merge ignores it there with a warning,
+   * and `config set` refuses project scope): a key that governs the machine,
+   * such as what the hub on it allows, must not change with the folder a
+   * command happens to run in.
+   */
+  globalOnly?: boolean;
+  /**
+   * Every write of this key (set or unset, any value) also records the time in
+   * this other key, in the same file and under the same lock, so a reader can
+   * tell what was decided before the latest change.
+   */
+  stampKey?: string;
 }
 
 /** Join blurbs into "a, b, c, or d" for the enum description. */
@@ -1210,6 +1254,13 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
       "Auto-approve the SAFE subset of host actions without a prompt: opening a PR, PR/review comments, re-running CI, pushing to the box's scratch or host-sanctioned branch, checkpoints, calls to a granted host tool, file copy/download that stays inside the box project folder (non-secret), and opening a link from the box in your host browser (rate-limited to 2 per 30s and 10 per 10min per box; over that it asks). Uncontained or secret file transfers, non-sanctioned-branch pushes, and PR merge/checkout still prompt. On by default; set false to prompt for every host action (the pre-relax behavior). Superseded by box.autoApproveHostActions, which approves everything. Each auto-approval is recorded as a relay event.",
   },
   {
+    key: 'box.openLinksIn',
+    type: 'enum',
+    enumValues: OPEN_LINKS_IN,
+    description:
+      "Where a link a box opens (a CLI login, `gh`, a preview) goes when nobody picks: `host` (default) opens it on your machine, `box` opens it in the box's own desktop browser, `ask` shows both choices on every link. `box` and `ask` apply only to a box with a desktop (vz-macos, vz-omarchy, or VNC on); any other box opens on your machine. A login whose redirect is the box's own `localhost:<port>` is carried back into the box while it is open on your machine.",
+  },
+  {
     key: 'box.persistent',
     type: 'bool',
     description:
@@ -1228,7 +1279,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     key: 'box.imageRegistry',
     type: 'string',
     description:
-      'Registry repo to pull the prebuilt docker base image from before building locally. Empty = always build. Docker only (advanced).',
+      'Registry repo to pull the prebuilt docker box image and vz base disk from before building or baking locally. Empty = always build. Docker and vz (advanced).',
     advanced: true,
   },
   {
@@ -1296,6 +1347,20 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       'Hetzner datacenter location new --provider hetzner boxes are created in (e.g. `nbg1`, `fsn1`, `hel1`, `ash`). Default `nbg1`. Overridable per-create with `--location`. Hetzner-only; ignored by other providers.',
+  },
+  {
+    key: 'box.vzMacosClean',
+    type: 'bool',
+    globalOnly: true,
+    description:
+      "Make new vz-macos boxes look like a Mac nobody has set up, to test a first install: no Node on the PATH (`node`, `npm`, `npx` are missing; AgentBox's own supervisor keeps a private copy) and no AgentBox instructions for Claude Code (the agent is not told it runs in a sandbox). `sudo` stays passwordless. Default false. Read from your GLOBAL config only. Applies to boxes created after the change. vz-macos only.",
+  },
+  {
+    key: 'box.vzMacosXcode',
+    type: 'string',
+    globalOnly: true,
+    description:
+      "An Xcode on this Mac to share into new vz-macos boxes, e.g. `/Applications/Xcode.app`. Empty (the default) shares none and a box has only the Command Line Tools (no `xcodebuild`). The box mounts it read-only at /Applications/Xcode.app over virtiofs, selects it with `xcode-select`, carries over this Mac's acceptance of the Xcode licence (accept it here first with `sudo xcodebuild -license`) and runs Xcode's first-launch setup; no Apple ID is needed in the box. Read from your GLOBAL config only (`agentbox config set --global`): a project config or `agentbox.yaml` cannot share a folder of this Mac into a box. Applies to boxes created after the change. vz-macos only.",
   },
   {
     key: 'box.digitaloceanRegion',
@@ -1481,15 +1546,18 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'relay.port',
+    globalOnly: true,
     type: 'int',
-    description: 'Host relay TCP port (advanced).',
+    description:
+      'Host relay TCP port (advanced). Machine-wide: read from the GLOBAL config only, so a project config or `agentbox.yaml` cannot point the CLI at another port.',
     advanced: true,
   },
   {
     key: 'relay.controlPlaneUrl',
+    globalOnly: true,
     type: 'string',
     description:
-      'Public HTTPS URL of a deployed control plane (hosted Next.js + Postgres app). When set, new cloud boxes point at it for git-token leasing, permission state, and the box registry/events, and push to GitHub directly with a leased token so they keep working with the laptop off. Set via `agentbox hub set-url`.',
+      'Public HTTPS URL of a deployed control plane (hosted Next.js + Postgres app). When set, new cloud boxes point at it for git-token leasing, permission state, and the box registry/events, and push to GitHub directly with a leased token so they keep working with the laptop off. Set via `agentbox hub set-url`. Read from the GLOBAL config only: a project config or a repo `agentbox.yaml` cannot choose the hub your boxes, seed material and credentials go to.',
   },
   {
     key: 'relay.custodyMaxBodyBytes',
@@ -1547,6 +1615,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'llm.proxyPort',
+    globalOnly: true,
     type: 'int',
     description:
       "Port of the hub relay's CONNECT proxy for `llm.proxy: forward` (default 8790). Docker boxes reach it at `host.docker.internal:<port>`. Read from the GLOBAL config only (it is this machine's port, never a project's), when the relay or hub starts - restart it after changing it.",
@@ -1554,16 +1623,10 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'llm.proxyUrl',
+    globalOnly: true,
     type: 'string',
     description:
       "`host:port` a CLOUD box dials to reach the hub's CONNECT proxy (`llm.proxyPort` published on an address the internet can reach). Required for `llm.proxy: forward` on a cloud box - a laptop relay is not reachable from a cloud sandbox by itself, and a Cloudflare tunnel carries no raw TCP. Docker boxes ignore it. Read from the GLOBAL config only; setting it also turns the hub's proxy listener on.",
-  },
-  {
-    key: 'hub.mode',
-    type: 'enum',
-    enumValues: ['auto', 'thin', 'local'] as const,
-    description:
-      "Whether the local docker engine is offered on this machine: `auto` (default — docker and remote-docker are available until a control box is configured (`relay.controlPlaneUrl`), then gated off since a laptop-built docker box can't run with the laptop off), `thin` (force the gated behavior even without a configured control box), or `local` (keep docker on regardless of a control box). When gated, `create --provider docker` is refused, docker rows are dropped from the provider pickers / `doctor` / `prepare`, and docker boxes are shown as inactive in `ls`. With a control box configured, boxes are built by the control box and local docker on that machine is NOT supported: `local` still builds, but the box is owned by this machine's hub, so it is missing from `agentbox list` against the control box and every `agentbox git` command against it fails — every create/bake warns. `local` is the real fix only for `thin` with no control box. Exception: with `agentbox hub expose` the control box IS this machine, so docker stays on and nothing warns.",
   },
   {
     key: 'hub.gitAuth',
@@ -1571,6 +1634,22 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     enumValues: ['gh', 'app'] as const,
     description:
       'Which git credential a deployed hub (control box) uses: `gh` (default — the hub holds a GitHub token taken from your own `gh` login and does the git work itself, so boxes never receive a credential and nothing needs installing or approving on GitHub) or `app` (the hub holds a GitHub App private key and leases a 1-hour, single-repo token to each box, which is tighter but requires the repo owner to install the App). Deploy intent: it selects what `agentbox hub setup` / `hub deploy` provisions and which push mode a cloud box gets — it cannot reconfigure a hub that is already running.',
+  },
+  {
+    key: 'hub.signInLinks',
+    type: 'bool',
+    globalOnly: true,
+    stampKey: 'hub.signInLinksSince',
+    description:
+      "A testing aid, off by default: let the hub's owner mint one-time sign-in links for any member (`agentbox hub sign-in-link <email>`), so an automated tester signs in as each person without a password. A link works once, for 10 minutes by default, and only for an existing member; one with two-step sign-in on still gets the second step. Minting needs the hub's admin credential (the API key with the admin token), never a member's session or device token; the link goes only to that caller (the hub's log names a fingerprint, never the token). Every write of this key, and every hub restart, ends the links minted before. The risk: anyone holding that credential can become any member, so leave it off on a hub real people use. Read by the hub from the GLOBAL config of its own machine only (`--global`; a project config or `agentbox.yaml` cannot set it); on a control box set it with `agentbox hub update --sign-in-links` (`--no-sign-in-links` to turn it off). A vercel hub has no such config and never offers links.",
+  },
+  {
+    key: 'hub.signInLinksSince',
+    type: 'string',
+    globalOnly: true,
+    hidden: true,
+    description:
+      'When `hub.signInLinks` was last written (ISO time), recorded by every write of it. The hub refuses a sign-in link minted before it, so turning links off and on again never brings an old one back.',
   },
   {
     key: 'vnc.containerPort',
@@ -1714,9 +1793,10 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'update.registry',
+    globalOnly: true,
     type: 'string',
     description:
-      'npm registry base URL used when resolving provider-plugin updates during `agentbox self-update` / `agentbox plugin update`. Defaults to https://registry.npmjs.org. Point it at a mirror or a private registry when your plugins are not on the public one.',
+      'npm registry base URL used when resolving provider-plugin updates during `agentbox self-update` / `agentbox plugin update`. Defaults to https://registry.npmjs.org. Point it at a mirror or a private registry when your plugins are not on the public one. Read from the GLOBAL config only: a project config or `agentbox.yaml` cannot choose where plugin code is installed from.',
   },
   {
     key: 'tools.gh.enabled',
@@ -1744,12 +1824,14 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'share.endpoint',
+    globalOnly: true,
     type: 'string',
     description:
       "Where the hub posts a public usage share (`agentbox usage share`, the Usage page's Share button). Default `https://agent-box.sh/api/share`; point it at a preview deployment's `/api/share` to test. Must be https (http only for localhost). Read by the hub from the GLOBAL config of the machine it runs on.",
   },
   {
     key: 'bench.share',
+    globalOnly: true,
     type: 'enum',
     enumValues: ['off', 'on'] as const,
     description:
@@ -1757,6 +1839,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.endpoint',
+    globalOnly: true,
     type: 'string',
     advanced: true,
     description:
@@ -1818,6 +1901,7 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
   },
   {
     key: 'bench.lab.endpoint',
+    globalOnly: true,
     hidden: true,
     type: 'string',
     advanced: true,

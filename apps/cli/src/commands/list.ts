@@ -1,13 +1,18 @@
 import { log } from '@clack/prompts';
-import { LEGACY_AGENT_STATUS_KEYS, type AgentStatusEntry } from '@agentbox/core';
+import {
+  LEGACY_AGENT_STATUS_KEYS,
+  isSshForwardProvider,
+  type AgentStatusEntry,
+} from '@agentbox/core';
 import { execa } from 'execa';
-import { findProjectRoot, loadEffectiveConfig, projectBaseName } from '@agentbox/config';
+import { findProjectRoot, projectBaseName } from '@agentbox/config';
 import { repoMatchKey } from '@agentbox/relay';
-import { serviceAgentForBox } from '@agentbox/sandbox-core';
+import { readState, serviceAgentForBox } from '@agentbox/sandbox-core';
 import { Command } from 'commander';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { boxLabel } from '../box-label.js';
+import { fmtMemoryShort } from '../fmt.js';
 import { hyperlink } from '../hyperlink.js';
 import {
   hubBoxAgentStatus,
@@ -17,16 +22,17 @@ import {
   hubBoxState,
 } from '../control-plane/hub-api-client.js';
 import { clip } from '../lib/sessions-format.js';
+import { subscriptionText } from '../lib/credentials-view.js';
 import type { HubApiBox } from '../control-plane/hub-api-client.js';
-import { cacheAge, fetchBoxListing, type BoxListing } from '../control-plane/hub-list.js';
-import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
 import {
-  dockerProvidersHidden,
-  dockerHiddenReason,
-  dockerHiddenListHint,
-  isDockerProvider,
-  remoteHubConfigured,
-} from '../control-plane/remote-hub.js';
+  cacheAge,
+  fetchBoxListing,
+  type BoxListing,
+  type HubListing,
+  type ListedHubBox,
+} from '../control-plane/hub-list.js';
+import { hubUnauthorizedHint } from '../control-plane/unauthorized-hint.js';
+import { hubHeading } from '../control-plane/hub-targets.js';
 import { withWatchOptions, watchRender, type WatchableOptions } from '../watch.js';
 import type { AgentId } from '@agentbox/core';
 
@@ -78,14 +84,22 @@ function middleTruncate(s: string, n: number): string {
  * still works. Both endpoints come off the hub's Box payload (Step 3), not a
  * client-side provider probe.
  */
-function urlCell(b: HubApiBox, stream: NodeJS.WriteStream, hub: HubLinkTarget | undefined): Cell {
+function urlCell(
+  b: HubApiBox,
+  stream: NodeJS.WriteStream,
+  hub: HubLinkTarget | undefined,
+  forwardLinks?: ForwardLinks,
+): Cell {
   const web = b.webUrl ?? undefined;
-  const vnc = vncLinkTarget(b, hub) ?? undefined;
+  const forward = forwardLinks ? forwardLinkTargets(b, forwardLinks.local, true) : null;
+  const vnc = (forward ? forward.vnc : vncLinkTarget(b, hub)) ?? undefined;
   // The DISPLAYED host is always a direct box URL — never the hub's own host,
   // which a minted `(VNC)` link points at.
   const primary = web ?? b.vncUrl ?? undefined;
   // ...but the CLICK may go somewhere else. See `webLinkTarget`.
-  const primaryHref = (web ? webLinkTarget(b, hub) : undefined) ?? primary;
+  const primaryHref = forward
+    ? (forward.web ?? undefined)
+    : ((web ? webLinkTarget(b, hub) : undefined) ?? primary);
 
   const parts: Cell[] = [];
   if (primary) {
@@ -95,7 +109,13 @@ function urlCell(b: HubApiBox, stream: NodeJS.WriteStream, hub: HubLinkTarget | 
     } catch {
       display = primary;
     }
-    parts.push({ text: hyperlink(display, primaryHref ?? primary, stream), width: display.length });
+    // A forward box with no hub here to resolve it: its recorded URL is a port on
+    // the control box's loopback, so print the host without a link.
+    const href = forward ? primaryHref : (primaryHref ?? primary);
+    parts.push({
+      text: href ? hyperlink(display, href, stream) : display,
+      width: display.length,
+    });
   }
   if (vnc && vnc !== primary) {
     const label = '(VNC)';
@@ -109,7 +129,62 @@ function urlCell(b: HubApiBox, stream: NodeJS.WriteStream, hub: HubLinkTarget | 
   };
 }
 
-export type HubLinkTarget = NonNullable<BoxListing['target']>;
+export type HubLinkTarget = NonNullable<HubListing['target']>;
+
+/** This machine's hub, and the boxes adopted into its state, for {@link forwardLinkTargets}. */
+export interface ForwardLinkHub {
+  target: Pick<HubLinkTarget, 'url' | 'apiKey'>;
+  /**
+   * Local record id by the control box's box id, and by `sandbox:<sandboxId>`:
+   * a re-adopt matched on the sandbox keeps the record's own id, which this
+   * machine's hub knows the box by.
+   */
+  adopted: ReadonlyMap<string, string>;
+}
+
+/** {@link ForwardLinkHub.adopted} from this machine's records. */
+export function adoptedIndex(
+  boxes: readonly { id: string; cloud?: { sandboxId?: string } }[],
+): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const b of boxes) {
+    index.set(b.id, b.id);
+    if (b.cloud?.sandboxId) index.set(`sandbox:${b.cloud.sandboxId}`, b.id);
+  }
+  return index;
+}
+
+/** Passed for a section listed by a control box on another machine; `local` may be absent. */
+interface ForwardLinks {
+  local?: ForwardLinkHub;
+}
+
+/**
+ * The link targets of an SSH-forward box (hetzner, DO) listed by a control box on
+ * another machine (`remoteSection`), or null for any other row (the usual
+ * targets apply). Its recorded URLs are ports
+ * on the control box's loopback, so both clicks go to THIS machine's hub, which
+ * opens its own forward: its `/boxes/:id/web` and `/vnc` redirects. Only for a
+ * box adopted here (that hub knows no other) and running; otherwise no link.
+ */
+export function forwardLinkTargets(
+  b: HubApiBox,
+  local: ForwardLinkHub | undefined,
+  remoteSection: boolean,
+): { web: string | null; vnc: string | null } | null {
+  if (!remoteSection) return null;
+  if (!(b.sshForwardLinks ?? isSshForwardProvider(b.provider))) return null;
+  const localId =
+    local?.adopted.get(b.id) ??
+    (b.sandboxId ? local?.adopted.get(`sandbox:${b.sandboxId}`) : undefined);
+  if (!local || localId === undefined || effectiveState(b) !== 'running') {
+    return { web: null, vnc: null };
+  }
+  const base = local.target.url.replace(/\/+$/, '');
+  const q = local.target.apiKey ? `?token=${encodeURIComponent(local.target.apiKey)}` : '';
+  const link = (kind: 'web' | 'vnc') => `${base}/boxes/${encodeURIComponent(localId)}/${kind}${q}`;
+  return { web: b.webUrl ? link('web') : null, vnc: b.vncEnabled === true ? link('vnc') : null };
+}
 
 /**
  * The `(VNC)` link target for a box: its static `vncUrl` when the payload has
@@ -224,8 +299,8 @@ function agentSummary(b: HubApiBox): string {
 
 /**
  * The SUBSCRIPTION column: the account each agent runs on, `default` for an
- * agent on its own default login, else `<agent>/<account>` (a borrower shows
- * its lender's, e.g. `codex/default`). Read off the Box payload alone (the hub's
+ * agent on its own default login, else `<agent> <account>` (a borrower shows
+ * its lender's, e.g. `codex default`). Read off the Box payload alone (the hub's
  * `subscriptions`, or `accounts` from an older hub): no request per box.
  */
 export function subscriptionSummary(
@@ -241,7 +316,9 @@ export function subscriptionSummary(
     );
   const cells = [
     ...new Set(
-      Object.entries(subs).map(([agent, sub]) => (sub === `${agent}/default` ? 'default' : sub)),
+      Object.entries(subs).map(([agent, sub]) =>
+        sub === `${agent}/default` ? 'default' : subscriptionText(sub),
+      ),
     ),
   ];
   return cells.length > 0 ? cells.join(', ') : '-';
@@ -428,12 +505,12 @@ export function cmuxEmptyMessage(): string {
 async function buildCmuxText(live: boolean, color: boolean, linkNames = false): Promise<string> {
   // The dock/overlay is global: it runs from the config base (home), not the
   // focused project, so per-project scoping can't follow the active workspace.
-  // Always show every box across all projects.
-  const { boxes } = await scopedBoxes(true, live);
+  // Always show every box across all projects, every hub's in one list.
+  const { boxes, listing } = await scopedBoxes(true, live);
   if (boxes.length === 0) return cmuxEmptyMessage();
   // Re-read width each tick so a resized panel re-truncates.
   const width = process.stdout.columns ?? 30;
-  return renderCmuxRows(boxes, color, width, linkNames);
+  return renderCmuxRows(await locallyIndexed(boxes, listing.sources), color, width, linkNames);
 }
 
 /**
@@ -460,37 +537,33 @@ function effectiveState(b: HubApiBox): string {
   return hubBoxState(b);
 }
 
-/**
- * The PROVIDER cell. A `muted` box (a docker box hidden under a control box — see
- * `dockerProvidersHidden`) is kept in the listing but tagged `(inactive)` and
- * dimmed on a colour terminal, so a user can still read its name off `ls` and
- * `agentbox destroy <name>` it (the only thing that reaches it here — local
- * docker alongside a control box is not supported). Not
- * silently dropped: a hidden-but-running container is a resource leak with no
- * visible handle — the same silent-skip failure class rejected earlier in this
- * series.
- */
-function providerCell(b: HubApiBox, muted: boolean, color: boolean): Cell {
-  if (!muted) return plain(b.provider);
-  const text = `${b.provider} (inactive)`;
-  return { text: color ? colorize(text, 'dim') : text, width: text.length };
+/** The OWNER cell: the owner, and a reassign that did not finish (nobody attaches then). */
+export function ownerCell(b: Pick<HubApiBox, 'owner' | 'assignIncomplete'>): string {
+  const name = b.owner?.name ?? '-';
+  return b.assignIncomplete ? `${name} (assign incomplete)` : name;
 }
 
 function renderTable(
   boxes: HubApiBox[],
   stream: NodeJS.WriteStream,
-  mutedIds: ReadonlySet<string> = new Set(),
   hub?: HubLinkTarget,
+  forwardLinks?: ForwardLinks,
 ): string {
   const color = !!stream.isTTY && !process.env.NO_COLOR;
+  // Only a hub with users names owners; a one-person hub keeps today's columns.
+  const owners = boxes.some((b) => b.owner);
+  // Only when a running vz box carries a reading: every other listing keeps its columns.
+  const memory = boxes.some((b) => b.memory);
   const header = [
     'N',
     'NAME',
     'STATE',
+    ...(owners ? ['OWNER'] : []),
     'AGENT',
     'SUBSCRIPTION',
     'SHELLS',
     'PROVIDER',
+    ...(memory ? ['MEM'] : []),
     'URL',
     'PROJECT',
   ];
@@ -499,14 +572,16 @@ function renderTable(
     plain(typeof b.projectIndex === 'number' ? String(b.projectIndex) : ''),
     plain(boxLabelOf(b)),
     plain(stateCell(b)),
+    ...(owners ? [plain(ownerCell(b))] : []),
     // One column for every agent (claude / codex / opencode) — see agentSummary.
     plain(agentSummary(b)),
     plain(subscriptionSummary(b)),
     // Live shell-session count from the hub payload; `-` for none (or a
     // non-docker box, which carries no shell count).
     plain(b.shellCount && b.shellCount > 0 ? String(b.shellCount) : '-'),
-    providerCell(b, mutedIds.has(b.id), color),
-    urlCell(b, stream, hub),
+    plain(b.provider),
+    ...(memory ? [plain(b.memory ? fmtMemoryShort(b.memory) : '-')] : []),
+    urlCell(b, stream, hub, forwardLinks),
   ]);
   const leadHeader = header.slice(0, projectCol).map(plain);
 
@@ -561,11 +636,12 @@ function renderTable(
  * (consistent with every other box-arg command), or all boxes under `--global`.
  * Pre-feature boxes have no `projectRoot`, so they surface only under `--global`.
  *
- * Every box comes from the hub's `/api/v1/boxes` — a single listing, no merge.
- * The hub is the source of truth for docker, cloud and in-flight `job:` boxes
- * alike, in both modes (a local hub or a remote control box). A registered box
- * the hub knows but this laptop never adopted has no local `projectRoot`, so it
- * is scoped by its registered origin URL instead.
+ * Every box comes from a hub's `/api/v1/boxes`: the configured hub, plus this
+ * machine's own hub for the boxes it runs beside a control box elsewhere
+ * (`mergeListingSources`). The hub is the source of truth for docker, cloud and
+ * in-flight `job:` boxes alike. A registered box the hub knows but this laptop
+ * never adopted has no local `projectRoot`, so it is scoped by its registered
+ * origin URL instead.
  */
 /**
  * Does a box belong to the cwd's project? Two keys:
@@ -603,7 +679,12 @@ export function boxInProject(
 async function scopedBoxes(
   all: boolean,
   live: boolean,
-): Promise<{ boxes: HubApiBox[]; projectRoot: string; scoped: boolean; listing: BoxListing }> {
+): Promise<{
+  boxes: ListedHubBox[];
+  projectRoot: string;
+  scoped: boolean;
+  listing: BoxListing;
+}> {
   const listing = await fetchBoxListing({ live });
   const boxes = listing.boxes;
   if (all) return { boxes, projectRoot: '', scoped: false, listing };
@@ -647,8 +728,67 @@ async function readCwdOriginUrl(root: string): Promise<string | undefined> {
   return r.exitCode === 0 && url.length > 0 ? url : undefined;
 }
 
+/**
+ * The N column as this computer resolves it. `agentbox attach <n>` looks the
+ * number up in THIS machine's state (a box adopted here gets an index in the
+ * cwd's project), so a remote hub's own index, which numbers each box inside
+ * the hub's throwaway clone folder and so reads `1` on every row, is no use
+ * here. A box this machine knows shows its local index; a box it does not
+ * shows none, unless the listing came from the local hub, whose state is this
+ * machine's. Pure.
+ */
+export function withLocalIndices<B extends HubApiBox>(
+  boxes: readonly B[],
+  local: ReadonlyMap<string, number | undefined>,
+  hubIsLocal: boolean | ((box: B) => boolean),
+): B[] {
+  const fromLocalHub = (b: B): boolean =>
+    typeof hubIsLocal === 'function' ? hubIsLocal(b) : hubIsLocal;
+  return boxes.map((b) => {
+    const index = local.has(b.id) ? local.get(b.id) : fromLocalHub(b) ? b.projectIndex : undefined;
+    if (index === b.projectIndex) return b;
+    const rest = { ...b };
+    delete rest.projectIndex;
+    return typeof index === 'number' ? { ...rest, projectIndex: index } : rest;
+  });
+}
+
+/** {@link withLocalIndices} over this machine's state.json, each row judged by its own hub. */
+async function locallyIndexed(
+  boxes: ListedHubBox[],
+  sources: readonly HubListing[],
+): Promise<ListedHubBox[]> {
+  const state = await readState().catch(() => ({ boxes: [] }));
+  const local = new Map(state.boxes.map((b) => [b.id, b.projectIndex] as const));
+  const localHub = new Set(
+    sources.filter((s) => s.target?.mode === 'local').map((s) => s.hub.name),
+  );
+  return withLocalIndices(boxes, local, (b) => localHub.has(b.hub.name));
+}
+
+/**
+ * This machine's hub, with the ids adopted into its state, when a control box
+ * elsewhere listed an SSH-forward box. Resolved on its own: the listing leaves
+ * this machine's hub out when it runs no box of its own, the usual case here.
+ */
+async function forwardLinkHub(listing: BoxListing): Promise<ForwardLinkHub | undefined> {
+  const wanted = listing.boxes.some(
+    (b) => b.hub.name !== 'local' && (b.sshForwardLinks ?? isSshForwardProvider(b.provider)),
+  );
+  if (!wanted) return undefined;
+  const { resolveHubTargets } = await import('../control-plane/hub-targets.js');
+  const entries = await resolveHubTargets().catch(() => []);
+  const here = entries.find((e) => e.name === 'local' && e.onThisMachine && e.token);
+  if (!here?.token) return undefined;
+  const state = await readState().catch(() => ({ boxes: [] }));
+  return {
+    target: { url: here.url, apiKey: here.token },
+    adopted: adoptedIndex(state.boxes),
+  };
+}
+
 /** The staleness footer for a listing served from the offline cache. */
-function staleNote(listing: BoxListing): string {
+function staleNote(listing: HubListing): string {
   if (listing.stale !== true) return '';
   if (listing.reason === 'unauthorized') {
     return `\n${hubUnauthorizedHint(listing.hubUrl, 'remote')}`;
@@ -656,95 +796,86 @@ function staleNote(listing: BoxListing): string {
   if (listing.reason === 'no-token') {
     return '\ncontrol box configured but no API key — hub boxes not shown. Run `agentbox hub login`, or set AGENTBOX_HUB_API_KEY.';
   }
+  // Name the hub: with a control box, `ls` shows two, and an unnamed note under
+  // one read as this Mac's hub being down.
+  const which = listing.hub.mode === 'remote' ? 'control box' : "this Mac's hub";
   return listing.fetchedAt !== undefined
-    ? `\nhub unreachable — showing boxes as of ${cacheAge(listing.fetchedAt)}`
-    : '\nhub unreachable — no cached boxes to show';
+    ? `\n${which} unreachable — showing its boxes as of ${cacheAge(listing.fetchedAt)}`
+    : `\n${which} unreachable — no cached boxes to show`;
 }
 
 /** The listing the last {@link buildListText} rendered, for the exit code. */
 let lastListing: BoxListing | undefined;
 
+/** True when a hub refused this computer: `ls` then exits non-zero. */
+function refused(listing: BoxListing | undefined): boolean {
+  return listing?.sources.some((s) => s.reason === 'unauthorized') ?? false;
+}
+
 async function buildListText(all: boolean, live: boolean): Promise<string> {
   const { boxes, projectRoot, scoped, listing } = await scopedBoxes(all, live);
-  // Docker off under a remote hub (Step 12): mark (don't drop) docker boxes as
-  // inactive when docker is gated here, plus a footer note naming the key + reason.
-  const muted = await mutedDockerBoxes(boxes, listing);
   lastListing = listing;
+  const indexed = await locallyIndexed(boxes, listing.sources);
+  const forwardLinks = await forwardLinkHub(listing);
+  const [only] = listing.sources;
+  // One hub: today's output, unchanged.
+  const body =
+    listing.sources.length === 1 && only
+      ? await renderSection(only, indexed, scoped, projectRoot, false, forwardLinks)
+      : (
+          await Promise.all(
+            listing.sources.map(async (source) => {
+              const rows = indexed.filter((b) => b.hub.name === source.hub.name);
+              const section = await renderSection(
+                source,
+                rows,
+                false,
+                projectRoot,
+                true,
+                forwardLinks,
+              );
+              return `${sectionHeading(source)}\n${section}`;
+            }),
+          )
+        ).join('\n\n');
   // Refused, not empty: "no boxes — run agentbox create" would be a lie here.
-  if (listing.reason === 'unauthorized') return staleNote(listing).trimStart();
-  const note = staleNote(listing) + dockerHiddenNote(muted.ids.size, muted.reason, muted.hint);
+  if (listing.sources.length === 1 && only?.reason === 'unauthorized') return body;
+  if (!scoped || boxes.length === 0) return body;
+  const here = boxes.find((b) => b.projectRoot === projectRoot);
+  const name =
+    (here && hubBoxProjectName(here)) ?? projectBaseName({ folder: projectRoot, fallback: '/' });
+  return `Project: ${name}\n${body}`;
+}
+
+/** A section's heading when `ls` shows more than one hub. */
+export function sectionHeading(source: Pick<HubListing, 'hub'>): string {
+  return hubHeading(source.hub);
+}
+
+/**
+ * One hub's table and its own notes. `inSection`: one of several hubs, so an
+ * empty hub says so in one line rather than suggesting a create.
+ */
+async function renderSection(
+  source: HubListing,
+  boxes: ListedHubBox[],
+  scoped: boolean,
+  projectRoot: string,
+  inSection = false,
+  forwardLinks?: ForwardLinkHub,
+): Promise<string> {
+  // Only a control box elsewhere answers with a loopback port that is not ours.
+  const links = source.hub.name === 'local' ? undefined : { local: forwardLinks };
+  if (source.reason === 'unauthorized') return staleNote(source).trimStart();
+  const note = staleNote(source);
   if (boxes.length === 0) {
+    if (inSection) return `no boxes${note}`;
     if (scoped) {
       return `no boxes in this project (${projectRoot}) — run \`agentbox create\`, or \`agentbox list --global\` to see all${note}`;
     }
     return `no boxes — run \`agentbox create\` to make one${note}`;
   }
-  const table = renderTable(boxes, process.stdout, muted.ids, listing.target);
-  if (!scoped) return table + note;
-  const here = boxes.find((b) => b.projectRoot === projectRoot);
-  const name =
-    (here && hubBoxProjectName(here)) ?? projectBaseName({ folder: projectRoot, fallback: '/' });
-  return `Project: ${name}\n${table}${note}`;
-}
-
-/**
- * Ids of docker boxes to show as inactive (+ the reason docker is gated, for the
- * footer): docker-provider boxes in the listing when `dockerProvidersHidden`
- * (a control box, or `hub.mode=thin`). Empty + null reason when docker is on here,
- * so `ls` is byte-identical to before.
- */
-async function mutedDockerBoxes(
-  boxes: HubApiBox[],
-  listing: Pick<BoxListing, 'target'>,
-): Promise<{ ids: Set<string>; reason: string | null; hint: string }> {
-  const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
-  if (!cfg || !dockerProvidersHidden(cfg.effective))
-    return { ids: new Set(), reason: null, hint: '' };
-  const ownsLocal = listingOwnsLocalDocker(listing, remoteHubConfigured(cfg.effective));
-  const ids = new Set(
-    boxes.filter((b) => mutedUnderControlBox(b.provider, ownsLocal)).map((b) => b.id),
-  );
-  if (ids.size === 0) return { ids, reason: null, hint: '' };
-  return {
-    ids,
-    reason: dockerHiddenReason(cfg.effective),
-    hint: dockerHiddenListHint(cfg.effective),
-  };
-}
-
-/**
- * Whether the docker boxes in this listing are THIS machine's own (what the
- * "inactive" tag is for: a local docker box left behind under a control box).
- * A listing from a remote control box holds only boxes that control box drives
- * (its own engine, `docker:hub`, or an engine shared with it), so tagging them
- * "inactive, not supported alongside a control box" told another PC the exact
- * opposite of the truth. A cache with no live target came from the control box
- * whenever one is configured.
- */
-export function listingOwnsLocalDocker(
-  listing: Pick<BoxListing, 'target'>,
-  controlBoxConfigured: boolean,
-): boolean {
-  if (listing.target) return listing.target.mode === 'local';
-  return !controlBoxConfigured;
-}
-
-/**
- * A box `ls` tags "inactive" under a control box. Plain `docker` is always a
- * laptop-local engine, whoever lists it. A `remote-docker` box (docker:hub
- * included) in the control box's listing runs on an engine the control box
- * drives, so it is live; in this machine's own listing it is a leftover.
- */
-export function mutedUnderControlBox(provider: string, listingOwnsLocal: boolean): boolean {
-  if (provider === 'docker') return true;
-  return listingOwnsLocal && isDockerProvider(provider);
-}
-
-/** Footer note when docker boxes are shown inactive, naming the reason + what to do. */
-function dockerHiddenNote(count: number, reason: string | null, hint: string): string {
-  if (count === 0 || reason === null) return '';
-  const n = count === 1 ? '1 docker box is' : `${count} docker boxes are`;
-  return `\n${n} shown as inactive because ${reason}; ${hint}`;
+  return renderTable(boxes, process.stdout, source.target, links) + note;
 }
 
 export const listCommand = withWatchOptions(
@@ -805,8 +936,9 @@ export const listCommand = withWatchOptions(
   if (opts.json) {
     const { boxes, listing } = await scopedBoxes(all, live);
     process.stdout.write(JSON.stringify(boxes, null, 2) + '\n');
-    if (listing.reason === 'unauthorized') {
-      process.stderr.write(`${hubUnauthorizedHint(listing.hubUrl, 'remote')}\n`);
+    for (const source of listing.sources) {
+      if (source.reason !== 'unauthorized') continue;
+      process.stderr.write(`${hubUnauthorizedHint(source.hubUrl, 'remote')}\n`);
       process.exitCode = 1;
     }
     return;
@@ -814,5 +946,5 @@ export const listCommand = withWatchOptions(
   process.stdout.write((await buildListText(all, live)) + '\n');
   // A hub that refused this computer is a failure, not an empty list: scripts
   // (and the tray) must see a non-zero exit, not "no boxes".
-  if (lastListing?.reason === 'unauthorized') process.exitCode = 1;
+  if (refused(lastListing)) process.exitCode = 1;
 });

@@ -75,9 +75,9 @@ export async function signInAndStore(
   }
   const existing = findAccount(await readAccounts(), a.id, account);
   if (existing && existing.kind !== 'login') {
-    throw new Error(`${a.id}/${account} is a ${existing.kind}, not a login`);
+    throw new Error(`${a.id} ${account} is a ${existing.kind}, not a login`);
   }
-  if (mode === 'add' && existing) throw new Error(`${a.id}/${account} already exists`);
+  if (mode === 'add' && existing) throw new Error(`${a.id} ${account} already exists`);
 
   log.write(`preparing the sign-in image (${engine.where} docker)`);
   const image = await engine.ensureImage(a.id, (line) => log.write(line));
@@ -215,7 +215,7 @@ export async function signInAndStore(
       );
     }
     if (!sameLoginIdentity(stored, signedIn)) {
-      throw new IdentityMismatchError(`${a.id}/${account}`, { stored: stored!, signedIn });
+      throw new IdentityMismatchError(`${a.id} ${account}`, { stored: stored!, signedIn });
     }
   }
 
@@ -226,7 +226,7 @@ export async function signInAndStore(
       read,
       ...(a.runtime.accountIdentity ? { identity: a.runtime.accountIdentity } : {}),
     });
-    log.write(`captured ${a.id}/${account} (written=${String(cap.written)}: ${cap.reason})`);
+    log.write(`captured ${a.id} ${account} (written=${String(cap.written)}: ${cap.reason})`);
     if (!cap.written && cap.reason !== 'unchanged') {
       throw new Error(`the store kept its login (${cap.reason}); nothing was changed`);
     }

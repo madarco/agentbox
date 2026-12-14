@@ -11,6 +11,7 @@ import { Command } from 'commander';
 import { withHubClient, withHubClientQuiet } from '../control-plane/with-hub.js';
 import { renderTable } from '../lib/text-table.js';
 import { parseUsageBy, usageHeroLines, usageTable } from '../lib/usage-format.js';
+import { subscriptionKeyOf } from '../lib/credentials-view.js';
 
 function positiveInt(raw: string): number {
   const n = Number(raw);
@@ -36,8 +37,8 @@ const tokensCommand = new Command('tokens')
   .option('--until <when>', 'end of the window (exclusive), same forms as --since')
   .option('--agent <id>', 'only this agent (e.g. claude)')
   .option(
-    '--account <name>',
-    'only this subscription, as <agent>/<account> (claude/work); a bare name matches that account of any agent',
+    '--account <subscription>',
+    'only this subscription, as "<agent> <account>" ("claude work"); a bare name matches that account of any agent',
   )
   .option('--box <ref>', 'only this box (id or name)')
   .option('--project <text>', 'only projects whose repo URL contains this')
@@ -70,7 +71,7 @@ const tokensCommand = new Command('tokens')
           // Days in this machine's time zone.
           tzOffset: -new Date().getTimezoneOffset(),
           agent: opts.agent,
-          account: opts.account,
+          account: opts.account === undefined ? undefined : subscriptionKeyOf(opts.account),
           box: opts.box,
           project: opts.project,
           host: opts.host,
@@ -143,7 +144,7 @@ const shareCommand = new Command('share')
   )
   .option(
     '--name <text>',
-    'a name to show on the page ("shared by ..."): lowercase letters, digits and dashes. Plain text, not an account',
+    "a name to show on the page and its images: letters, digits, spaces and . _ ' -, up to 39. Plain text, not an account",
   )
   .option(
     '--since <when>',
@@ -152,7 +153,10 @@ const shareCommand = new Command('share')
   )
   .option('--until <day>', 'last day, YYYY-MM-DD (default today)')
   .option('--tz <zone>', "IANA time zone the days are in (default this machine's)")
-  .option('--subscription <agent/account>', 'only sessions and boxes on this subscription')
+  .option(
+    '--subscription <subscription>',
+    'only sessions and boxes on this subscription, as "<agent> <account>" ("claude work")',
+  )
   .option('--dry-run', 'print the JSON that would be sent and post nothing')
   .option('-y, --yes', 'do not ask before publishing')
   .option('--local', "use this machine's hub instead of the configured one")
@@ -170,14 +174,17 @@ const shareCommand = new Command('share')
       const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
       const name = opts.name?.trim() || undefined;
       if (name !== undefined && !SHARE_NAME_RE.test(name)) {
-        throw new Error(`invalid --name "${name}": lowercase letters, digits and dashes, up to 39`);
+        throw new Error(
+          `invalid --name "${name}": letters, digits, single spaces and . _ ' -, up to 39`,
+        );
       }
       await withHubClient(opts.local ? { preferLocal: true } : {}, async (client) => {
         const window = {
           since: opts.since,
           until: opts.until,
           tz: opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-          subscription: opts.subscription,
+          subscription:
+            opts.subscription === undefined ? undefined : subscriptionKeyOf(opts.subscription),
           ...(name ? { name } : {}),
         };
         if (opts.dryRun) {
@@ -218,7 +225,10 @@ export const usageCommand = new Command('usage')
     '--tz <zone>',
     "IANA time zone the days are in (default this machine's, e.g. Europe/Rome)",
   )
-  .option('--subscription <agent/account>', 'only sessions and boxes on this subscription')
+  .option(
+    '--subscription <subscription>',
+    'only sessions and boxes on this subscription, as "<agent> <account>" ("claude work")',
+  )
   .option('--local', "read this machine's hub instead of the configured one")
   .option('--json', 'print the whole UsageStats as JSON')
   .action(
@@ -247,7 +257,8 @@ export const usageCommand = new Command('usage')
           since: opts.since,
           until: opts.until,
           tz: opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-          subscription: opts.subscription,
+          subscription:
+            opts.subscription === undefined ? undefined : subscriptionKeyOf(opts.subscription),
         });
         if (opts.json) {
           process.stdout.write(`${JSON.stringify(stats, null, 2)}\n`);

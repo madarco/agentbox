@@ -4,6 +4,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { repoKey } from '@agentbox/config';
+import { PROMPT_TIERS } from '@agentbox/usage-view';
 import {
   DEFAULT_TENANT_SCOPE,
   ensureTenantColumns,
@@ -329,6 +330,7 @@ function toSession(r: Row): HistorySessionRow {
     hostId: s(r.host_id),
     projectRepoUrl: repoName(r.project_repo_url),
     account: s(r.account),
+    userId: s(r.user_id),
     parentSessionId: s(r.parent_session_id),
     firstTs: s(r.first_ts),
     lastTs: s(r.last_ts),
@@ -427,6 +429,8 @@ export interface HistoryRepoOptions {
    * older ones are not written, so a re-parse of old sessions adds nothing.
    */
   perfRetentionDays?: number;
+  /** Clock for the perf retention cutoff; tests pin it. */
+  now?: () => number;
 }
 
 function migrateUsage(db: Db, o: HistoryRepoOptions): void {
@@ -587,6 +591,9 @@ export function projectKeyOf(value: string): string | undefined {
   const keyish = /^[^/\s]*\.[^/\s]+\/[^/\s]+\/\S+$/.test(v);
   return urlish || keyish ? repoKey(v) : undefined;
 }
+
+/** A message's prompt: what the long-context prices are measured against. */
+const PROMPT = '(u.input_tokens + u.cache_read_tokens + u.cache_write_tokens)';
 
 /** A usage row's time: its own, else its session's last activity, else ingest time. */
 const USAGE_TIME = `COALESCE(u.ts_ms,
@@ -1045,7 +1052,7 @@ export async function openSqliteHistoryRepo(
   ): ((r: Extract<HistoryRecord, { kind: 'throughput' | 'api-error' }>) => void) => {
     // false: the session has no row (nothing to place the records under).
     let place: Row | false | null = null;
-    const cutoff = Date.now() - perfRetentionMs;
+    const cutoff = (options.now ?? nowMs)() - perfRetentionMs;
     return (r) => {
       place ??= (sessionPlacement.get(sessionKey) as Row | undefined) ?? false;
       if (!place) return;
@@ -1170,12 +1177,13 @@ export async function openSqliteHistoryRepo(
       // A key another organization holds is left alone: its row is not this write's.
       db.prepare(
         `INSERT INTO history_sessions (key, agent, session_id, box_id, box_name, provider, host_id, project_repo_url,
-           project_key, account, parent_session_id, first_ts, last_ts, title, turns, input_tokens, output_tokens,
-           parser_version, created_at, updated_at, organization_id, team_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           project_key, account, user_id, parent_session_id, first_ts, last_ts, title, turns, input_tokens,
+           output_tokens, parser_version, created_at, updated_at, organization_id, team_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET box_id = excluded.box_id, box_name = excluded.box_name,
            provider = excluded.provider, host_id = excluded.host_id, project_repo_url = excluded.project_repo_url,
            project_key = excluded.project_key, account = COALESCE(history_sessions.account, excluded.account),
+           user_id = COALESCE(history_sessions.user_id, excluded.user_id),
            parent_session_id = excluded.parent_session_id, parser_version = excluded.parser_version,
            purged_at = NULL, updated_at = excluded.updated_at
          WHERE history_sessions.organization_id = excluded.organization_id`,
@@ -1190,6 +1198,7 @@ export async function openSqliteHistoryRepo(
         x.projectRepoUrl,
         x.projectRepoUrl ? (repoKey(x.projectRepoUrl) ?? null) : null,
         x.account,
+        x.userId,
         x.parentSessionId,
         x.firstTs,
         x.lastTs,
@@ -1435,6 +1444,21 @@ export async function openSqliteHistoryRepo(
     async dropUsageBackup(key) {
       db.prepare('DELETE FROM history_usage_backup WHERE session_key = ?').run(key);
     },
+    async sessionsWithoutUser(afterKey, limit) {
+      return (
+        db
+          .prepare(
+            'SELECT key, box_id, host_id FROM history_sessions WHERE user_id IS NULL AND key > ? ORDER BY key LIMIT ?',
+          )
+          .all(afterKey, limit) as Row[]
+      ).map((r) => ({ key: String(r.key), boxId: s(r.box_id), hostId: s(r.host_id) }));
+    },
+    async setSessionUser(key, userId) {
+      db.prepare('UPDATE history_sessions SET user_id = ? WHERE key = ? AND user_id IS NULL').run(
+        userId,
+        key,
+      );
+    },
     async setSessionAccount(key, account) {
       db.prepare('UPDATE history_sessions SET account = ? WHERE key = ? AND account IS NULL').run(
         account,
@@ -1540,14 +1564,21 @@ export async function openSqliteHistoryRepo(
       return (
         db
           .prepare(
+            // Grouped by model, by the long-context tier of each message's prompt and by
+            // whether it reported a cost too: each group is priced one way.
             `SELECT u.session_key AS session_key, (${USAGE_TIME} + ${offset}) / 86400000 AS d,
+               u.model AS model,
+               (CASE WHEN ${PROMPT} > ${PROMPT_TIERS[1]} THEN 2 WHEN ${PROMPT} > ${PROMPT_TIERS[0]} THEN 1 ELSE 0 END) AS tier,
+               (u.cost_usd IS NOT NULL) AS has_cost,
                SUM(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens) AS tok,
+               SUM(u.input_tokens) AS inp, SUM(u.output_tokens) AS outp,
+               SUM(u.cache_read_tokens) AS cr, SUM(u.cache_write_tokens) AS cw,
                SUM(u.cost_usd) AS cost
              FROM history_usage u JOIN history_sessions s ON s.key = u.session_key
              WHERE ((u.ts_ms >= ? AND u.ts_ms < ?)
                OR (u.ts_ms IS NULL AND ${USAGE_TIME} >= ? AND ${USAGE_TIME} < ?))${o.sql}
                ${acct ? 'AND s.account = ?' : ''}
-             GROUP BY session_key, d`,
+             GROUP BY session_key, d, model, tier, has_cost`,
           )
           .all(
             q.sinceMs,
@@ -1562,6 +1593,12 @@ export async function openSqliteHistoryRepo(
         day: n(r.d),
         tokens: n(r.tok),
         costUsd: r.cost === null || r.cost === undefined ? null : n(r.cost),
+        model: r.model === null || r.model === undefined ? null : String(r.model),
+        input: n(r.inp),
+        output: n(r.outp),
+        cacheRead: n(r.cr),
+        cacheWrite: n(r.cw),
+        promptTier: n(r.tier),
       }));
     },
     async refreshSpans(limit, parserVersions = {}) {
@@ -1749,6 +1786,10 @@ export async function openSqliteHistoryRepo(
       if (f.host) {
         where.push('host_id = ?');
         args.push(f.host);
+      }
+      if (f.user) {
+        where.push('user_id = ?');
+        args.push(f.user);
       }
       if (f.sinceMs !== undefined) {
         // Activity is the transcript's own last timestamp; ingest time only
@@ -1941,12 +1982,13 @@ function toMemory(r: Row): MemoryVersionRow {
     boxName: s(r.box_name),
     provider: s(r.provider),
     hostId: s(r.host_id),
+    userId: s(r.user_id),
     createdAt: n(r.created_at),
   };
 }
 
 const MEMORY_COLS =
-  'id, repo_key, agent, scope, path, version, sha256, size, deleted, box_id, box_name, provider, host_id, created_at';
+  'id, repo_key, agent, scope, path, version, sha256, size, deleted, box_id, box_name, provider, host_id, user_id, created_at';
 
 /** Memory versions in `history.db`, on their own connection (WAL). */
 export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
@@ -1957,6 +1999,9 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec(MEMORY_SCHEMA);
   ensureTenantColumns(db, ['history_memory'], { index: false });
+  if (!columns(db, 'history_memory').has('user_id')) {
+    db.exec('ALTER TABLE history_memory ADD COLUMN user_id TEXT');
+  }
   return {
     async latest(k, filter) {
       // The unique (repo_key, agent, scope, path, version) index serves both
@@ -2005,8 +2050,8 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
         const r = db
           .prepare(
             `INSERT INTO history_memory (repo_key, agent, scope, path, version, sha256, size, deleted, content,
-               box_id, box_name, provider, host_id, created_at, organization_id, team_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               box_id, box_name, provider, host_id, user_id, created_at, organization_id, team_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
           .run(
             row.repoKey,
@@ -2022,6 +2067,7 @@ export async function openSqliteMemoryRepo(path: string): Promise<MemoryRepo> {
             row.boxName,
             row.provider,
             row.hostId,
+            row.userId,
             row.createdAt,
             scope.organizationId,
             scope.teamId,

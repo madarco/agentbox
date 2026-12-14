@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import {
-  parseCheckpointCreate,
-  parseCloneBox,
-  parseCreateBox,
-} from '../app/(boxes)/lib/input';
+import { parseCheckpointCreate, parseCloneBox, parseCreateBox } from '../app/(boxes)/lib/input';
 
 describe('parseCreateBox', () => {
+  it('takes the owner by user id or by email, never both', () => {
+    const byEmail = parseCreateBox({
+      projectId: 'abc',
+      agent: 'none',
+      ownerEmail: 'a@example.com',
+    });
+    expect(byEmail.ok && byEmail.value.ownerEmail).toBe('a@example.com');
+    const byId = parseCreateBox({ projectId: 'abc', agent: 'none', ownerUserId: 'u-a' });
+    expect(byId.ok && byId.value.ownerUserId).toBe('u-a');
+    expect(
+      parseCreateBox({
+        projectId: 'abc',
+        agent: 'none',
+        ownerUserId: 'u-a',
+        ownerEmail: 'a@example.com',
+      }).ok,
+    ).toBe(false);
+    expect(parseCreateBox({ projectId: 'abc', agent: 'none', ownerEmail: 'not-an-email' }).ok).toBe(
+      false,
+    );
+  });
+
   it('accepts a projectId (local file-queue path)', () => {
     const r = parseCreateBox({ projectId: 'abc123', agent: 'none' });
     expect(r.ok).toBe(true);

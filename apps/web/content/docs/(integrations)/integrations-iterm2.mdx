@@ -1,0 +1,45 @@
+---
+title: iTerm2
+description: How AgentBox places attached agent sessions in iTerm2 on macOS, with splits, tabs, windows and the Ctrl+a chords
+---
+
+When you run `agentbox claude` (or `codex`, `opencode`, `shell`) in [iTerm2](https://iterm2.com) on macOS, AgentBox opens the session in a new split, tab or window instead of your current pane. It detects iTerm2 on its own, with nothing to install.
+
+<Callout title="NOTE">
+  iTerm2 placement is macOS-only. Other terminals attach inline in the current pane. See
+  [tmux](/docs/integrations-tmux) and [cmux](/docs/integrations-cmux) for those.
+</Callout>
+
+## Where the session opens
+
+[`attach.openIn`](/docs/configuration) (flag `--attach-in`) decides where the session opens. Under iTerm2:
+
+| Mode                | What happens                                              |
+| ------------------- | --------------------------------------------------------- |
+| `split` _(default)_ | New vertical split in the current window                  |
+| `tab`               | New iTerm2 tab                                            |
+| `window`            | New iTerm2 window                                         |
+| `same`              | Inline in the current pane (no spawn), same as `--inline` |
+
+```bash
+# open the agent session in a new iTerm2 tab, just this once
+agentbox claude mybox --attach-in tab
+
+# make it the default everywhere
+agentbox config set attach.openIn tab
+```
+
+## The Ctrl+a chords
+
+While attached, `Ctrl+a` opens a menu in the footer. Press one key to act on the box:
+
+| Keys       | What it does                                           |
+| ---------- | ------------------------------------------------------ |
+| `Ctrl+a c` | Open the box in VS Code / Cursor                       |
+| `Ctrl+a s` | Open the box's live screen (noVNC)                     |
+| `Ctrl+a u` | Open the box's web app URL                             |
+| `Ctrl+a t` | Open a fresh shell in the _same_ box, a new iTerm2 tab |
+| `Ctrl+a k` | Destroy the box (after a confirmation)                 |
+| `Ctrl+a d` | Detach (tmux-backed sessions only)                     |
+
+Press `Ctrl+a` twice to send it to the session.

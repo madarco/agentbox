@@ -145,10 +145,21 @@ export async function resolveBoxProvider(
  * snapshot both need the box up). Uses the provider interface uniformly so docker
  * and cloud share one path — the same probe/resume/start the CLI did inline.
  */
+/** Tell the hub a paused box was resumed (its MCP sync). Never throws, never waits. */
+export function boxResumed(box: BoxRecord): void {
+  try {
+    globalThis.__AGENTBOX_HUB_BOX_RESUMED?.(box.id);
+  } catch (err) {
+    console.warn(`[hub] ${box.name}: after-resume hook failed: ${errMsg(err)}`);
+  }
+}
+
 export async function ensureBoxRunning(provider: Provider, box: BoxRecord): Promise<void> {
   const state = await provider.probeState(box);
-  if (state === 'paused') await provider.resume(box);
-  else if (state === 'stopped') await provider.start(box);
+  if (state === 'paused') {
+    await provider.resume(box);
+    boxResumed(box);
+  } else if (state === 'stopped') await provider.start(box);
   else if (state === 'missing')
     throw new Error(`box ${box.name} sandbox is missing; was it destroyed?`);
 }

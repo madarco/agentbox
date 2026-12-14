@@ -1,0 +1,318 @@
+---
+title: Sync & git push
+description: Get untracked work back to the host and reach remotes through the host relay with explicit approval
+---
+
+Commits made in a box show up on your host as soon as the agent runs `git commit`. On local Docker, the box's `/workspace` is a git worktree that shares your host's `.git/`, so committed work needs no sync. See [core concepts](/docs/core-concepts).
+
+Two things don't cross on their own: untracked files (env files, build output) and anything that needs your credentials, like `git push` and pull requests. Your SSH keys and tokens never enter the box. This page covers both.
+
+## Download your workspace
+
+`agentbox download` copies the box's `/workspace` back into your host project. It respects `.gitignore` and shows you the changes before writing.
+
+```bash
+agentbox download
+agentbox download --dry-run   # list the changes, write nothing
+agentbox download 2 -y        # box 2, no prompt
+```
+
+Gitignored env files stay in the box unless you pass `--with-env`. On a box with several repos, `--repo web` downloads only that repo.
+
+## Back a bot up
+
+`agentbox download --backup` saves a box as files that can recreate it on any provider. A [checkpoint](/docs/checkpoints-and-pausing) can't do this, because it only works on its own provider.
+
+```bash
+agentbox download --backup ada
+```
+
+The backup goes to `<project>/.agentbox/bots/ada/`, holding the workspace and the agent's state. AgentBox keeps the newest three. In the [hub](/docs/hub), the box page's **Bot** card has **Back up now**, and the menu-bar app has **Back Up Now** in the box's submenu.
+
+<Callout type="warn" title="A backup holds the bot's identity">
+  The backup includes the bot's auth token and channel pairings. AgentBox adds `.agentbox/` to your `.gitignore`. Don't commit it or put it on a shared drive.
+</Callout>
+
+<Callout title='Watch for "workspace only"'>
+  If AgentBox can't reach the box's agent, the backup has the workspace only. It starts a bot, but not this one. AgentBox reports it as a warning.
+</Callout>
+
+## Bring a bot back
+
+`--restore` creates a new box from a backup, with the bot's identity, pairings and history:
+
+```bash
+agentbox openclaw --restore ada
+agentbox openclaw --restore ada --provider hetzner
+```
+
+In the hub and the menu-bar app, pick a backup in the **Start from** row of the **Create box** form.
+
+<Callout type="warn" title="Two boxes cannot share one identity">
+  A restore is refused while the original box still runs. Stop or destroy it first.
+</Callout>
+
+### Exclude-list mode
+
+When `/workspace` isn't a git repo, `download` has no `.gitignore` to read, so it uses an exclude list. The list skips `.git`, `.agentbox`, `media/`, live databases, agent state folders and the generated dirs below.
+
+### Generated dirs
+
+Dependencies, build output and caches stay where they were built, in both directions: `node_modules`, `.next`, `dist`, `build`, `target`, `.venv` and similar. The box's Linux builds would break your macOS checkout. Pass `download --all` to take them anyway.
+
+If an agent wrote files like `SOUL.md` or `IDENTITY.md` that your project doesn't have yet, `download` asks before bringing them in.
+
+## Push your workspace into a box
+
+`agentbox upload` pushes your host workspace into a running box, so a long-running box picks up your edits without being recreated.
+
+```bash
+agentbox upload
+agentbox upload svc
+```
+
+The box always wins. A file the box has changed is left alone and reported, so an agent working in the box doesn't lose anything:
+
+```text
+sync: 1 copied, 3 unchanged, 1 kept by the box
+▲  1 host change(s) were SKIPPED to keep the box's version:
+     README.md
+```
+
+To take the box's version instead, run `agentbox download`.
+
+## Clone a box
+
+`agentbox clone` creates a second box with the same workspace files and `agentbox.yaml`, but a fresh agent identity.
+
+```bash
+agentbox clone svc --name svc2
+agentbox clone svc --name svc-hz --provider hetzner
+```
+
+The clone doesn't copy the agent's config, login or `.git`. A clone of a bot box like [OpenClaw](/docs/openclaw) runs the same agent. A clone of a coding-agent box has no agent, so start one with `agentbox claude <clone>`.
+
+### What a spawned bot gets of its own
+
+A bot's name lives in files like `SOUL.md`. To rewrite it for the clone, add an `identity` rule-set under [`replacements:`](/docs/agentbox-yaml#replacements):
+
+```yaml
+replacements:
+  identity:
+    - from: '\bAda\b'
+      to: '{{AGENTBOX_BOX_NAME}}'
+      regex: true
+```
+
+An OpenClaw clone also needs its own secrets file, so two bots don't share one channel token:
+
+```bash
+agentbox clone ada -n bea
+# clone: bea needs its own secrets before it can be a separate bot —
+#   create /Users/you/.agentbox/openclaw/bea.env (0600) and run this again
+```
+
+## Sync agent settings between boxes
+
+If you installed a skill or plugin inside a box, `agentbox download claude` copies it to your host `~/.claude`. It then offers to send it to your other boxes. Nothing on the host is overwritten. `download codex`, `download opencode` and `download pi` work the same way.
+
+```bash
+agentbox download claude mybox
+agentbox download claude mybox --propagate project -y
+```
+
+## Copy files
+
+`agentbox cp` copies files between your host and a box, like `docker cp`. The side with the `box:` prefix is the box.
+
+```bash
+agentbox cp mybox:/workspace/.env            # download to the current folder
+agentbox cp ./local.txt mybox:/workspace/    # upload
+agentbox cp ./dir mybox:/workspace/          # upload a folder
+```
+
+With two or more sources, end the destination with `/`. Exactly one side can have the box prefix.
+
+## Push & pull via the relay
+
+The box has no git credentials. Anything that reaches a remote runs on the host relay, a small process on your machine that runs git with your SSH agent and `~/.gitconfig`.
+
+Inside the box, plain `git push`, `pull`, `fetch` and `clone` go through the relay on their own. Local commands like `commit` and `status` run as usual. From the host, use `agentbox git`.
+
+<ViaSwitch web />
+
+<ViaApp>
+
+In the box's submenu, open **Git** and choose **Pull**, **Push** or **Push to Host**. **Change Branch…** and **New Branch…** are in the same menu, which shows on a running box with a git repo.
+
+<Figure src="/screenshots/app/tray-box-git.webp" width={865} alt="The Git submenu of a box" caption="The Git submenu of a box" />
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox git push 2
+agentbox git pull 2
+agentbox git pull 2 main            # switch to main and pull
+agentbox git push 2 --host-only     # land the branch in your local repo only
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, use the **Git** card: **Pull**, **Push**, **Push to host**, **Change branch** or **New branch**.
+
+<Figure src="/screenshots/app/hub-box-git.webp" alt="The Git card of a box page" caption="The Git card on a box's page" />
+
+</ViaWeb>
+
+Pass a branch to `pull` to switch the box to it and [reuse the box for a new task](/docs/background-and-parallel). Run `agentbox git --help` for every option.
+
+### Which flags the in-box shim accepts
+
+Inside the box, use a bare `git push`, not `git push origin main`. The relay picks the remote and branch. Each command accepts a few flags:
+
+| Op      | Flags                                                                             |
+| ------- | --------------------------------------------------------------------------------- |
+| `push`  | `--force-with-lease`, `--tags`, `--dry-run`                                       |
+| `pull`  | `--ff-only`, `--prune`/`-p`, `--tags`/`--no-tags`                                 |
+| `fetch` | `--prune`/`-p`, `--prune-tags`, `--tags`/`--no-tags`, `--force`/`-f`, `--dry-run` |
+| `clone` | `--branch <name>`, `--depth <n>`                                                  |
+
+Anything else fails with `unsupported flag`. For a force push, use `--force-with-lease`.
+
+### Which repo a push goes to
+
+The relay pushes the repo you run `git` in. A box can hold several repos, such as `/workspace` and `/workspace/web`, and each pushes to its own remote. See [`repos:`](/docs/agentbox-yaml#repos) and [`--repo`](/docs/cli#several-repos---repo) for setting them up.
+
+From the host, `agentbox git` acts on every repo of the box. Pick one with `--repo`:
+
+```bash
+agentbox git push 2              # every repo with something to push
+agentbox git push 2 --repo web   # only /workspace/web
+```
+
+See [CLI commands](/docs/cli#git--sync) for the details.
+
+### Keep the branch on your machine, not online
+
+`agentbox git push --host-only` puts the box's branch in your host repo without pushing to any remote. Use it to check out the box's work locally or review it first. Add `--as <branch>` to choose the name. Nothing leaves your machine, so it doesn't ask for approval.
+
+For HTTPS remotes, run `gh auth login` and `gh auth setup-git` on the host once.
+
+{/* DIAGRAM /diagrams/sync-and-git.png — nano-banana-pro, home-diagram style ref. Recipe + prompt in apps/web/images.md → Phase D. */}
+
+<Figure
+  src="/diagrams/sync-and-git.png"
+  caption="On a cloud box, the workspace is a git-bundle copy: git commit lands instantly in the box's own .git. Pushing to your remote runs through the host relay, with your approval."
+/>
+
+### How the push reaches GitHub — `git.pushMode`
+
+A cloud box's push reaches your remote in one of three ways:
+
+- **Relay**: the host pushes with your credentials, which never enter the box
+- **Lease**: with a control plane, the box gets a short-lived, repo-scoped GitHub token and pushes directly, so it works with your laptop off
+- **Direct**: the box holds a copy of your git credentials. See [Independent boxes](#independent-boxes--dangerously-with-credentials).
+
+The default, `auto`, leases when a control plane is configured and uses the relay otherwise. Docker boxes always use the relay. To force one:
+
+```bash
+agentbox config set git.pushMode relay
+```
+
+### Independent boxes — `--dangerously-with-credentials`
+
+For a cloud box you leave running with your PC off and no hub, `--dangerously-with-credentials` copies one git credential into the box:
+
+```bash
+agentbox claude --provider e2b --dangerously-with-credentials
+```
+
+It asks which credential to copy:
+
+- **`token`** (recommended): a GitHub token only. The box pushes over HTTPS and commits are unsigned.
+- **`ssh`**: your SSH private key, so the box can sign commits. Use a key only for git, not one you log into servers with.
+
+For a box that's already running, use `agentbox connect <box> --dangerously-git-credentials`, then restart the agent with `agentbox recover <box>`.
+
+<Callout type="warn" title="This copies a real credential into the box">
+  The credential sits in the box and in every snapshot or checkpoint of it. Only use it for a box you trust to run unattended. It needs a person at a terminal to choose, and it's refused for background runs.
+</Callout>
+
+<Callout type="warn" title="Only without a control box">
+  This is refused when a control box is configured. A control box already gives laptop-off pushes through token leasing.
+</Callout>
+
+`cp`, `download`, checkpoints and pull requests still need your PC. To reach the box from another device, see [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline).
+
+## Pull requests
+
+The relay also runs the host's `gh` CLI. Inside the box, plain `gh pr` goes through the relay. You need `gh` installed and signed in on the host. GitHub Enterprise Server works too, after `gh auth login --hostname ghe.your-company.com` on the host.
+
+```bash
+agentbox git pr create 2 --title "Add feature X" --body "..."
+```
+
+On a box with several repos, pass `--repo` or `--all`.
+
+## Git permissions
+
+The agent works freely inside its box, and you approve anything that can't be undone. Opening or merging a PR, commenting and pushing commits run without asking. AgentBox asks before:
+
+- Deleting a remote branch or tag
+- Force-pushing a branch other than the box's own `agentbox/*` branch
+- `gh pr checkout`
+- Copying files outside the project folder or touching secrets like `.env`
+
+Set `box.autoApproveSafeHostActions=false` to be asked for every write, or `box.autoApproveHostActions=true` to approve everything, destructive pushes included. See [configuration](/docs/configuration).
+
+### Answer an approval
+
+<ViaApp>
+
+Pending approvals list at the top of the menu, each with **Approve** and **Deny**. You also get a macOS notification for each new request.
+
+<Figure src="/screenshots/app/tray-approval.webp" width={367} alt="A pending approval at the top of the menu" caption="A pending approval at the top of the menu" />
+
+</ViaApp>
+
+<ViaCli>
+
+If you're attached to the box, the terminal asks you Y or N. Otherwise, list the pending requests and approve one by id:
+
+```bash
+agentbox agent approvals <box>
+agentbox agent approve <id>
+```
+
+Add `--deny` to refuse it.
+
+</ViaCli>
+
+<ViaWeb>
+
+Open **Approvals** in the sidebar and click **Approve** or **Deny** on each request. Pending approvals also show as a banner.
+
+<Figure src="/screenshots/app/hub-approvals.webp" alt="The Approvals page of the hub" caption="The Approvals page in the hub" />
+
+</ViaWeb>
+
+When you run a command yourself from the host, it's approved automatically. The prompt is for actions the agent starts.
+
+{/* SCREENSHOT /screenshots/push-approval.png — REPRO: attach `agentbox claude` on a git repo with a remote (e.g. ../agentbox-test-repo-gh), prompt the agent to push to a new branch and open a PR; the host relay surfaces a Y/N approval band in the attached session footer when the agent runs git push / gh pr create. Capture by --window-id while it blocks, crop the iTerm status bar. Full recipe in apps/web/images.md → Phase C. */}
+
+<Figure
+  src="/screenshots/push-approval.png"
+  caption="The agent requests a push or pull request from inside the box; you approve it on the host (here, a gh pr create gated by the relay)."
+/>
+
+## Related
+
+- [Core concepts](/docs/core-concepts): the worktree, shared `.git/` and relay security model
+- [Checkpoints & pausing](/docs/checkpoints-and-pausing): save a box's full state
+- [Background & parallel](/docs/background-and-parallel): reuse a box and answer approvals for unattended boxes
+- [CLI reference](/docs/cli): every flag for `download`, `upload`, `clone`, `cp` and `git`
+- [Configuration](/docs/configuration): relay settings

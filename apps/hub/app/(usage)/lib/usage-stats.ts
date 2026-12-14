@@ -13,6 +13,7 @@ import {
   DEFAULT_TAIL_MS,
   LIMITS,
   PROVIDER_IDS,
+  RANGE_IDS,
   UsageRange,
   addDays,
   buildUsageStats,
@@ -24,6 +25,9 @@ import {
   dayStart,
   daysBetween,
   hoursSaved,
+  parallelSpeedup,
+  planPrice,
+  rowCost,
   lanesFromSessions,
   totalMs,
   zoneSegments,
@@ -56,6 +60,8 @@ export interface UsageStatsQuery {
   tz: string;
   /** `agent/account`. */
   subscription?: string;
+  /** A day of the window whose Gantt lanes the page picked. */
+  day?: string;
 }
 
 export interface UsageStatsDeps {
@@ -75,6 +81,10 @@ export interface UsageStatsDeps {
    * the ledger keeps only a PR's repo and number.
    */
   prDetails?: () => Promise<ReadonlyMap<string, PrDetail>>;
+  /** The plan (`max`, `plus`) each subscription's login names, by `<agent>/<account>`. */
+  accountPlans?: () => Promise<Readonly<Record<string, string>>>;
+  /** Manager sessions' display names by id, for the Gantt's groups. */
+  managerTitles?: () => Promise<Readonly<Record<string, string>>>;
   now?: () => number;
 }
 
@@ -88,6 +98,7 @@ const SUBSCRIPTION_RE = /^[A-Za-z0-9._-]{1,64}\/[^\s/]{1,128}$/;
 
 /** A window from the 1st inside one month reads as that month; any other month-long one as 30 days. */
 function rangeIdFor(days: number, since: string, until: string): RangeId {
+  if (days <= 1) return '1d';
   if (days <= 7) return '7d';
   if (days <= 31) {
     return since.endsWith('-01') && since.slice(0, 7) === until.slice(0, 7) ? 'month' : '30d';
@@ -103,7 +114,14 @@ function rangeIdFor(days: number, since: string, until: string): RangeId {
  * default UTC.
  */
 export function parseUsageStatsQuery(
-  raw: { since?: string; until?: string; tz?: string; range?: string; subscription?: string },
+  raw: {
+    since?: string;
+    until?: string;
+    tz?: string;
+    range?: string;
+    subscription?: string;
+    day?: string;
+  },
   now: number,
 ): { ok: true; query: UsageStatsQuery } | { ok: false; message: string } {
   const tz = canonicalTimeZone(raw.tz ?? 'UTC');
@@ -131,15 +149,8 @@ export function parseUsageStatsQuery(
     Math.round((Date.parse(`${until}T00:00:00Z`) - Date.parse(`${since}T00:00:00Z`)) / DAY) + 1;
   let id: RangeId;
   if (raw.range === undefined) id = rangeIdFor(days, since, until);
-  else if (
-    raw.range === '7d' ||
-    raw.range === '30d' ||
-    raw.range === 'month' ||
-    raw.range === '90d' ||
-    raw.range === 'year'
-  )
-    id = raw.range;
-  else return { ok: false, message: 'range must be one of 7d, 30d, month, 90d, year' };
+  else if ((RANGE_IDS as readonly string[]).includes(raw.range)) id = raw.range as RangeId;
+  else return { ok: false, message: `range must be one of ${RANGE_IDS.join(', ')}` };
   const range = { id, since, until, today: until < today ? until : today, tz };
   const parsed = UsageRange.safeParse(range);
   if (!parsed.success) {
@@ -152,7 +163,14 @@ export function parseUsageStatsQuery(
   if (subscription !== undefined && !SUBSCRIPTION_RE.test(subscription)) {
     return { ok: false, message: 'subscription must be <agent>/<account>' };
   }
-  return { ok: true, query: { ...range, ...(subscription ? { subscription } : {}) } };
+  const day = raw.day?.trim() || undefined;
+  if (day !== undefined && (!isDay(day) || day < since || day > until)) {
+    return { ok: false, message: 'day must be a date (YYYY-MM-DD) inside the window' };
+  }
+  return {
+    ok: true,
+    query: { ...range, ...(subscription ? { subscription } : {}), ...(day ? { day } : {}) },
+  };
 }
 
 const asAgent = (a: string | null | undefined): AgentId =>
@@ -266,7 +284,7 @@ export interface UsageRows {
   /** Earliest span start read, Infinity when none. */
   firstSpanStart: number;
   /** Token totals per subscription inside `[from, to)`. */
-  subs: Map<string, { tokens: number; cost: number | null }>;
+  subs: Map<string, { tokens: number; cost: number | null; apiCost: number | null }>;
   /** Each PR's newest state. */
   prState: Map<string, string>;
   /** Host sessions held here (no box), by agent session id. */
@@ -373,7 +391,7 @@ export async function loadUsageRows(
   }
 
   const tokens: TokenRow[] = [];
-  const subs = new Map<string, { tokens: number; cost: number | null }>();
+  const subs = new Map<string, { tokens: number; cost: number | null; apiCost: number | null }>();
   for (const t of tokenRows) {
     const m = metas.get(t.sessionKey);
     if (!m) continue;
@@ -388,11 +406,30 @@ export async function loadUsageRows(
       boxId: m.boxId,
       ...(m.boxId ? {} : { sessionId: m.sessionId }),
       tokens: t.tokens,
+      model: t.model,
+      kinds: { input: t.input, output: t.output, cacheRead: t.cacheRead, cacheWrite: t.cacheWrite },
+      promptTier: t.promptTier,
+      reportedCostUsd: t.costUsd,
     });
     if (tAt >= from && tAt < to && m.account) {
-      const s = subs.get(m.account) ?? { tokens: 0, cost: null };
+      const s = subs.get(m.account) ?? { tokens: 0, cost: null, apiCost: null };
       s.tokens += t.tokens;
       if (t.costUsd !== null) s.cost = (s.cost ?? 0) + t.costUsd;
+      const c = rowCost({
+        day: '',
+        agent: asAgent(m.agent),
+        tokens: t.tokens,
+        model: t.model,
+        kinds: {
+          input: t.input,
+          output: t.output,
+          cacheRead: t.cacheRead,
+          cacheWrite: t.cacheWrite,
+        },
+        promptTier: t.promptTier,
+        reportedCostUsd: t.costUsd,
+      });
+      if (!c.unpriced) s.apiCost = (s.apiCost ?? 0) + c.usd;
       subs.set(m.account, s);
     }
   }
@@ -536,15 +573,24 @@ export async function computeUsageStats(
   }
   const { sessions, tokens, events, boxes, boxRuns, rows, subs, prState } = own;
 
+  // The plan each login names, for its price beside what the tokens would cost.
+  const plans = subs.size && deps.accountPlans ? await deps.accountPlans().catch(() => null) : null;
   const subscriptions: SubscriptionRow[] = [...subs]
     .sort((a, b) => b[1].tokens - a[1].tokens)
     .slice(0, LIMITS.subscriptions)
-    .map(([key, s]) => ({
-      agent: asAgent(key.split('/')[0]),
-      label: key.slice(0, LIMITS.name),
-      tokens: Math.round(s.tokens),
-      cost: s.cost === null ? null : Math.round(s.cost * 100) / 100,
-    }));
+    .map(([key, s]) => {
+      const agent = key.split('/')[0] ?? '';
+      const plan = plans?.[key] ?? null;
+      return {
+        agent: asAgent(agent),
+        label: key.slice(0, LIMITS.name),
+        tokens: Math.round(s.tokens),
+        cost: s.cost === null ? null : Math.round(s.cost * 100) / 100,
+        apiCost: s.apiCost === null ? null : Math.round(s.apiCost * 100) / 100,
+        plan: plan ? plan.slice(0, LIMITS.name) : null,
+        planMonthlyUsd: planPrice(agent, plan)?.monthlyUsd ?? null,
+      };
+    });
 
   // The previous window of the same length, when there is anything before this one.
   const hasEarlier = own.firstSpanStart < from || rows.some((e) => atMs(e) < from);
@@ -555,7 +601,7 @@ export async function computeUsageStats(
     const c = concurrency(lanesFromSessions(sessions), prevFrom, from);
     previous = {
       peak: c.peak,
-      speedup: c.wallMs > 0 ? Math.round((c.agentMs / c.wallMs) * 100) / 100 : 0,
+      speedup: parallelSpeedup(c),
       hoursSaved: hoursSaved({ agentHours: c.agentMs / HOUR, wallHours: c.wallMs / HOUR }),
       prsMerged: events.filter((e) => e.type === 'pr.merged' && e.at >= prevFrom && e.at < from)
         .length,
@@ -570,6 +616,18 @@ export async function computeUsageStats(
         ) / 10,
     };
   }
+
+  // A manager with no readable title still groups its boxes, under a generic name.
+  // Read only when a box of this tenant names a manager, and only those titles kept: the
+  // manager listing probes processes, and holds every workspace's managers.
+  const managerIds = new Set(
+    [...boxes.values()].flatMap((b) => (b.managerId ? [b.managerId] : [])),
+  );
+  const allTitles =
+    deps.managerTitles && managerIds.size > 0 ? await deps.managerTitles().catch(() => null) : null;
+  const sessionTitles = allTitles
+    ? Object.fromEntries(Object.entries(allTitles).filter(([id]) => managerIds.has(id)))
+    : null;
 
   // Live counters only make sense for a window that reaches today.
   const live = q.until >= dayKey(now, tz);
@@ -594,6 +652,8 @@ export async function computeUsageStats(
     ...(previous ? { previous } : {}),
     runningNow,
     waitingReview,
+    ...(q.day ? { ganttDay: q.day } : {}),
+    ...(sessionTitles ? { sessionTitles } : {}),
   });
 }
 
@@ -619,6 +679,7 @@ export function usageStats(deps: UsageStatsDeps, q: UsageStatsQuery): Promise<Us
     q.today,
     q.tz,
     q.subscription ?? null,
+    q.day ?? null,
   ]);
   const hit = cache.get(key);
   if (hit && now - hit.at < CACHE_TTL_MS) return hit.value;

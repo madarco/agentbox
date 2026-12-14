@@ -11,7 +11,7 @@ import { recordCreateJobTimeline } from './timeline-hooks.js';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { closeSync, existsSync, openSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -21,7 +21,13 @@ import {
   type GitPushMode,
   type UserConfig,
 } from '@agentbox/config';
-import { readState, STATE_DIR, STATE_FILE } from '@agentbox/sandbox-core';
+import {
+  listBakeLedgerJobIds,
+  readBakeLedger,
+  readState,
+  STATE_DIR,
+  STATE_FILE,
+} from '@agentbox/sandbox-core';
 import { normalizeAgentStatus, pickPrimaryAgent } from '@agentbox/core';
 import type {
   AgentActivityState,
@@ -249,8 +255,16 @@ export interface QueueJobCreateOpts {
   borrowCredentials?: string[];
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). */
   skills?: SkillSelection;
+  /** Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`). */
+  mcp?: SkillSelection;
   /** The organization and team that asked for the box, when not the default (`BoxRecord.tenant`). */
   tenant?: TenantScope;
+  /** Whose box it is, on a hub with users (`BoxRecord.ownerUserId`). */
+  ownerUserId?: string;
+  /** Who asked for it: the caller's own identity, set by the hub, never by a client. */
+  createdByUserId?: string;
+  /** Whose tasks it is created for, when not the creator's: set by the hub from the task records. */
+  triggeredByUserId?: string;
   /** Named LLM account per agent (`--account`), resolved before enqueue. */
   accounts?: Record<string, string>;
   /** The hub egress proxy (`--llm-proxy`), resolved before enqueue. */
@@ -279,7 +293,7 @@ export interface QueueJobCreateOpts {
   //    flag has a home; a dropped one is an invisible capability regression). ──
   /** `--build` / `--no-pull`: force a local docker base build (→ allowPull:false). */
   build?: boolean;
-  /** `box.imageRegistry`: GHCR ref the base is pulled from (docker + daytona). */
+  /** `box.imageRegistry`: GHCR ref the base is pulled from (docker, daytona, vz). */
   imageRegistry?: string;
   /** `--with-env` / wizard picks: gitignore-bypassing env/config files to copy in. */
   envFiles?: string[];
@@ -779,6 +793,14 @@ export interface QueueLoopDeps {
   spawnWorker?: (job: QueueJob) => Promise<number | null>;
   /** Hook invoked when a manifest's status flips. Tests inject to assert. */
   onStatusChange?: (job: QueueJob) => void;
+  /**
+   * Delete the cloud resources an interrupted bake left behind (its ledger, see
+   * `@agentbox/sandbox-core` bake-ledger). Defaults to spawning
+   * `node <cliEntry> _run-queued-prepare <id> --reap`.
+   */
+  reapBake?: (jobId: string) => Promise<void>;
+  /** Job ids with a bake ledger on disk. Injectable for tests. */
+  listBakeLedgers?: () => string[];
   intervalMs?: number;
 }
 
@@ -802,6 +824,23 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
   const spawnWorker = deps.spawnWorker ?? defaultSpawnWorker;
   const intervalMs = deps.intervalMs ?? DEFAULT_INTERVAL_MS;
   const { log, onStatusChange } = deps;
+  const reapBake = deps.reapBake ?? defaultReapBake;
+  const listBakeLedgers = deps.listBakeLedgers ?? (() => listBakeLedgerJobIds());
+  // One reaper per ledger per process: a tick must not spawn a second one
+  // while the first is still deleting.
+  const reaping = new Set<string>();
+  const startReap = (jobId: string): void => {
+    if (reaping.has(jobId)) return;
+    reaping.add(jobId);
+    log(`queue: deleting the cloud resources bake ${jobId} left behind`);
+    void reapBake(jobId)
+      .catch((err: unknown) => {
+        log(
+          `queue: bake cleanup for ${jobId} failed to start: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      })
+      .finally(() => reaping.delete(jobId));
+  };
 
   const countWorking: CountWorkingFn | null =
     deps.countWorking ??
@@ -813,14 +852,32 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
   let stopped = false;
   let warnedNoWorkingDeps = false;
   let lastSweepAt = 0;
-  let inFlight: Promise<void> = recoverOrphanedWorkers(log, onStatusChange).catch((err) => {
-    log(`queue: orphan recovery failed: ${err instanceof Error ? err.message : String(err)}`);
-  });
+  // Startup: fail what the previous process left `running`, then reap every
+  // bake ledger whose job is no longer live — including one whose reaper was
+  // itself interrupted by this restart.
+  const startup: Promise<void> = recoverOrphanedWorkers(log, onStatusChange)
+    .then(async () => {
+      const ids = listBakeLedgers();
+      if (ids.length === 0) return;
+      const live = new Set(
+        (await loadQueue())
+          .filter((j) => j.status === 'queued' || j.status === 'running')
+          .map((j) => j.id),
+      );
+      for (const id of ids) if (!live.has(id)) startReap(id);
+    })
+    .catch((err) => {
+      log(`queue: orphan recovery failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  let inFlight: Promise<void> = startup;
 
   async function tick(): Promise<void> {
     if (ticking) return;
     ticking = true;
     try {
+      // A tick racing the startup pass would see the same dead `running` job,
+      // fail it a second time and start a second reaper for its bake.
+      await startup;
       const cfg = await loadConfig();
       // NOTE: `cfg.enabled` gates only the BACKGROUND box/working lane below (it
       // bounds background `-i` fan-out). The foreground lane (an interactive
@@ -842,9 +899,11 @@ export function startQueueLoop(deps: QueueLoopDeps): QueueLoopHandle {
       // no-queued-work early return below, or a dead worker with nothing else
       // queued is never noticed — which is precisely the case that leaves a UI
       // progress card waiting on a job that will never finish.
-      await recoverOrphanedWorkers(log, onStatusChange, true).catch((err) => {
+      const reaped = await recoverOrphanedWorkers(log, onStatusChange, true).catch((err) => {
         log(`queue: orphan reap failed: ${err instanceof Error ? err.message : String(err)}`);
+        return [] as QueueJob[];
       });
+      for (const j of reaped) if (j.kind === 'prepare' && readBakeLedger(j.id)) startReap(j.id);
 
       const jobs = await loadQueue();
       const hasQueued = jobs.some((j) => j.status === 'queued');
@@ -1071,21 +1130,144 @@ async function recoverOrphanedWorkers(
   log: (line: string) => void,
   onChange?: (job: QueueJob) => void,
   requirePid = false,
-): Promise<void> {
+): Promise<QueueJob[]> {
   const jobs = await loadQueue();
+  const recovered: QueueJob[] = [];
   for (const j of jobs) {
     if (j.status !== 'running') continue;
-    if (typeof j.pid === 'number' ? processAlive(j.pid) : requirePid) continue;
+    if (typeof j.pid === 'number') {
+      // At startup a live pid may not be our worker at all: a restarted
+      // container hands out the same low pids again, and a dead bake that
+      // stays `running` is never cleaned up. Per tick it is this process's own
+      // spawn, so the plain check is enough there.
+      const alive = requirePid ? processAlive(j.pid) : workerAlive(j.pid, j.id);
+      if (alive) continue;
+    } else if (requirePid) {
+      continue;
+    }
     const failed: QueueJob = {
       ...j,
       status: 'failed',
       finishedAt: new Date().toISOString(),
-      reason: 'worker-died',
+      reason: j.kind === 'prepare' ? interruptedBakeReason(j) : 'worker-died',
     };
     await writeJob(failed);
     onChange?.(failed);
     void recordCreateJobTimeline(failed);
+    recovered.push(failed);
     log(`queue: recovered orphan job ${j.id} (pid ${String(j.pid ?? '?')} not alive) -> failed`);
+  }
+  return recovered;
+}
+
+/** The `reason` of a bake whose worker is gone (the reaper appends what it deleted). */
+export function interruptedBakeReason(job: Pick<QueueJob, 'id' | 'providerName'>): string {
+  const ledger = readBakeLedger(job.id);
+  const what =
+    ledger && ledger.resources.length > 0
+      ? `deleting the ${job.providerName} resources it created (${ledger.resources.map((r) => `${r.kind} ${r.id}`).join(', ')})`
+      : `it had created no ${job.providerName} resources that need deleting`;
+  return `interrupted: the hub stopped or restarted while this bake ran, so it did not finish; ${what}. Run the bake again.`;
+}
+
+/**
+ * Is `pid` alive AND the worker for `jobId`? Every worker is spawned with the
+ * job id in its argv, so on Linux `/proc/<pid>/cmdline` tells a reused pid from
+ * ours. Where there is no `/proc` (macOS) the plain liveness check stands.
+ */
+export function workerAlive(pid: number, jobId: string): boolean {
+  if (!processAlive(pid)) return false;
+  let cmdline: string;
+  try {
+    cmdline = readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8');
+  } catch {
+    return !existsSync('/proc/self/cmdline') || existsSync(`/proc/${String(pid)}`);
+  }
+  return cmdline.split('\0').includes(jobId);
+}
+
+/** How long a cancelled worker gets to tear its sandbox down before it is killed. */
+export const CANCEL_GRACE_MS = 120_000;
+/** How long a cancel of a queued job watches for the loop having started it anyway. */
+const QUEUED_CANCEL_SETTLE_MS = 2_000;
+
+export interface CancelQueueJobDeps {
+  /** Injectable for tests; defaults to `process.kill`. */
+  kill?: (pid: number, signal: NodeJS.Signals) => void;
+  /** Injectable for tests; defaults to {@link workerAlive}. */
+  alive?: (pid: number, jobId: string) => boolean;
+  graceMs?: number;
+  pollMs?: number;
+}
+
+/**
+ * Cancel a create job (`POST /jobs/{id}/cancel`). A queued job is marked
+ * `cancelled`. A running one gets SIGTERM: the worker aborts the create, which
+ * destroys the sandbox it provisioned, and marks itself `cancelled`. A worker
+ * still running after the grace period is killed and the job marked here.
+ * Resolves with the final manifest; a terminal job is returned unchanged.
+ */
+export async function cancelQueueJob(
+  id: string,
+  deps: CancelQueueJobDeps = {},
+): Promise<QueueJob | null> {
+  const kill = deps.kill ?? ((pid, sig) => process.kill(pid, sig));
+  const alive = deps.alive ?? workerAlive;
+  const graceMs = deps.graceMs ?? CANCEL_GRACE_MS;
+  const pollMs = deps.pollMs ?? 500;
+  const job = await readJob(id);
+  if (!job || TERMINAL_STATUSES.includes(job.status)) return job;
+  const markCancelled = async (j: QueueJob): Promise<QueueJob> => {
+    const cancelled: QueueJob = {
+      ...j,
+      status: 'cancelled',
+      finishedAt: new Date().toISOString(),
+      reason: 'cancelled by user',
+    };
+    await writeJob(cancelled);
+    return cancelled;
+  };
+  let running = job;
+  if (job.status === 'queued') {
+    const cancelled = await markCancelled(job);
+    // The loop re-reads a job right before claiming it, but a cancel landing
+    // between that read and its `running` write is overwritten. Watch for that
+    // flip briefly and stop the worker it started instead.
+    const settleBy = Date.now() + QUEUED_CANCEL_SETTLE_MS;
+    let flipped: QueueJob | null = null;
+    while (Date.now() < settleBy) {
+      await new Promise((r) => setTimeout(r, pollMs));
+      const now = await readJob(id);
+      if (now?.status === 'running') {
+        flipped = now;
+        if (typeof now.pid === 'number') break;
+      }
+    }
+    if (!flipped) return cancelled;
+    running = (await readJob(id)) ?? flipped;
+  }
+  const pid = running.pid;
+  if (typeof pid !== 'number' || !alive(pid, id)) return markCancelled(running);
+  try {
+    kill(pid, 'SIGTERM');
+  } catch {
+    return markCancelled(running);
+  }
+  const deadline = Date.now() + graceMs;
+  for (;;) {
+    const now = await readJob(id);
+    if (!now) return null;
+    if (TERMINAL_STATUSES.includes(now.status)) return now;
+    if (!alive(pid, id)) return markCancelled(now);
+    if (Date.now() >= deadline) {
+      try {
+        kill(pid, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+      return markCancelled(now);
+    }
+    await new Promise((r) => setTimeout(r, pollMs));
   }
 }
 
@@ -1262,11 +1444,12 @@ async function uncachedBoxStateCount(): Promise<{ boxCount: number; stateIds: Se
 
 /**
  * Whether a non-docker box occupies a queue slot: yes unless agentbox itself
- * paused it (`cloud.lastState`). Absent (a pre-feature record) counts as
- * running, matching that field's own default.
+ * paused or stopped it (`cloud.lastState`). Absent (a pre-feature record)
+ * counts as running, matching that field's own default.
  */
 export function cloudBoxCountsAsRunning(box: Pick<BoxRecord, 'cloud'>): boolean {
-  return box.cloud?.lastState !== 'paused';
+  const state = box.cloud?.lastState;
+  return state !== 'paused' && state !== 'stopped';
 }
 
 function inspectDockerState(containerName: string): Promise<'running' | 'other'> {
@@ -1340,6 +1523,35 @@ async function defaultSpawnWorker(job: QueueJob): Promise<number | null> {
     /* the child still holds its own fd */
   }
   return typeof child.pid === 'number' ? child.pid : null;
+}
+
+/**
+ * Default bake reaper: a detached `node <cliEntry> _run-queued-prepare <id> --reap`
+ * appending to the job's log. A separate CLI process because the cleanup needs
+ * the provider packages and their credentials, which the relay does not load.
+ */
+async function defaultReapBake(jobId: string): Promise<void> {
+  const entry = process.env.AGENTBOX_CLI_ENTRY;
+  if (!entry || !existsSync(entry)) {
+    throw new Error(`AGENTBOX_CLI_ENTRY not set or missing (${String(entry)})`);
+  }
+  await mkdir(QUEUE_LOGS_DIR, { recursive: true });
+  const fd = openSync(queueLogPath(jobId), 'a');
+  const child = spawn(process.execPath, [entry, '_run-queued-prepare', jobId, '--reap'], {
+    detached: true,
+    stdio: ['ignore', fd, fd],
+    env: process.env,
+    cwd: STATE_DIR,
+  });
+  try {
+    closeSync(fd);
+  } catch {
+    /* the child holds its own fd */
+  }
+  await new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', () => resolve());
+  });
 }
 
 /** Re-export the path for callers (CLI submit helper, tests). */

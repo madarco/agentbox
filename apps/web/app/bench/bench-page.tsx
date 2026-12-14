@@ -11,7 +11,7 @@ import {
   sourcesLabel,
   type BenchSources,
 } from '@agentbox/usage-view';
-import { BenchRanking } from '@agentbox/usage-view/react';
+import { BenchProviderLogo, BenchRanking } from '@agentbox/usage-view/react';
 import { ComparisonTable } from '@/components/bench/comparison-table';
 import { loadBench } from '@/lib/bench/load';
 import { benchTwitter } from '@/lib/bench/meta';
@@ -170,7 +170,7 @@ function Table({ head, children }: { head: ReactNode[]; children: ReactNode }) {
     <div className="overflow-x-auto rounded-lg border border-fd-border bg-fd-card">
       <table className="w-full min-w-[720px] border-collapse text-sm">
         <thead>
-          <tr className="border-b border-fd-border text-left font-mono text-[11px] uppercase tracking-wide text-fd-muted-foreground">
+          <tr className="border-b border-fd-border text-left text-[12px] text-fd-muted-foreground">
             {head.map((h, i) => (
               <th key={i} className="px-3 py-2 font-medium">
                 {h}
@@ -178,9 +178,7 @@ function Table({ head, children }: { head: ReactNode[]; children: ReactNode }) {
             ))}
           </tr>
         </thead>
-        <tbody className="[&>tr:last-child]:border-0 [&>tr]:border-b [&>tr]:border-fd-border">
-          {children}
-        </tbody>
+        <tbody>{children}</tbody>
       </table>
     </div>
   );
@@ -191,6 +189,31 @@ const Td = ({ children, mono }: { children: ReactNode; mono?: boolean }) => (
     {children}
   </td>
 );
+
+/**
+ * A provider's rows read as one group: its logo and name on the first row only, and a
+ * rule above the group rather than between its rows.
+ */
+function groups<T extends { provider: string }>(cells: readonly T[]): Array<[T, boolean]> {
+  return cells.map((c, i) => [c, i === 0 || cells[i - 1]!.provider !== c.provider]);
+}
+
+function Row({ first, children }: { first: boolean; children: ReactNode }) {
+  return <tr className={first ? 'border-t border-fd-border first:border-t-0' : ''}>{children}</tr>;
+}
+
+function ProviderCell({ id, first }: { id: string; first: boolean }) {
+  return (
+    <td className="px-3 py-2 align-middle">
+      {first ? (
+        <span className="flex items-center gap-2 whitespace-nowrap font-medium text-fd-foreground">
+          <BenchProviderLogo id={id} name={providerName(id)} size={22} />
+          {providerName(id)}
+        </span>
+      ) : null}
+    </td>
+  );
+}
 
 const Muted = ({ children }: { children: ReactNode }) => (
   <span className="text-fd-muted-foreground">{children}</span>
@@ -241,9 +264,9 @@ function BootTable({ cells }: { cells: BootCell[] }) {
         'Source · samples',
       ]}
     >
-      {cells.map((c) => (
-        <tr key={`${c.provider}|${c.size}|${c.location}`}>
-          <Td>{providerName(c.provider)}</Td>
+      {groups(cells).map(([c, first]) => (
+        <Row key={`${c.provider}|${c.size}|${c.location}`} first={first}>
+          <ProviderCell id={c.provider} first={first} />
           <Td mono>{place(c)}</Td>
           <Td>
             {c.boot ? (
@@ -266,7 +289,7 @@ function BootTable({ cells }: { cells: BootCell[] }) {
           <Td>
             <Samples n={c.creates} unit="creates" sources={c.sources} />
           </Td>
-        </tr>
+        </Row>
       ))}
     </Table>
   );
@@ -281,9 +304,9 @@ function FailureTable({ cells }: { cells: BootCell[] }) {
     <Table
       head={['Provider', 'Size · location', 'Failure rate', '', 'By category', 'Source · samples']}
     >
-      {cells.map((c) => (
-        <tr key={`${c.provider}|${c.size}|${c.location}`}>
-          <Td>{providerName(c.provider)}</Td>
+      {groups(cells).map(([c, first]) => (
+        <Row key={`${c.provider}|${c.size}|${c.location}`} first={first}>
+          <ProviderCell id={c.provider} first={first} />
           <Td mono>{place(c)}</Td>
           <Td>
             <RateBar v={c.failureRate} max={max} label="Create failure rate" />
@@ -297,7 +320,7 @@ function FailureTable({ cells }: { cells: BootCell[] }) {
           <Td>
             <Samples n={c.creates} unit="creates" sources={c.sources} />
           </Td>
-        </tr>
+        </Row>
       ))}
     </Table>
   );
@@ -311,12 +334,18 @@ function TurnTable({ cells }: { cells: TurnCell[] }) {
   return (
     <Table head={['Model', 'Where', 'Tokens/s p10-p90', 'Median', 'TTFT', 'Source · samples']}>
       {cells.map((c) => (
-        <tr key={`${c.agent}|${c.model}|${c.provider}|${c.location}`}>
+        <tr
+          key={`${c.agent}|${c.model}|${c.provider}|${c.location}`}
+          className="border-t border-fd-border first:border-t-0"
+        >
           <Td>
             <span className="font-mono text-[13px]">{c.model}</span> <Muted>({c.agent})</Muted>
           </Td>
           <Td>
-            {providerName(c.provider)} <Muted>{c.location ?? ''}</Muted>
+            <span className="flex items-center gap-2 whitespace-nowrap">
+              <BenchProviderLogo id={c.provider} name={providerName(c.provider)} size={18} />
+              {providerName(c.provider)} <Muted>{c.location ?? ''}</Muted>
+            </span>
           </Td>
           <Td>
             {c.tps ? (
@@ -354,12 +383,18 @@ function ErrorTable({ cells }: { cells: TurnCell[] }) {
       ]}
     >
       {cells.map((c) => (
-        <tr key={`${c.agent}|${c.model}|${c.provider}|${c.location}`}>
+        <tr
+          key={`${c.agent}|${c.model}|${c.provider}|${c.location}`}
+          className="border-t border-fd-border first:border-t-0"
+        >
           <Td>
             <span className="font-mono text-[13px]">{c.model}</span>
           </Td>
           <Td>
-            {providerName(c.provider)} <Muted>{c.location ?? ''}</Muted>
+            <span className="flex items-center gap-2 whitespace-nowrap">
+              <BenchProviderLogo id={c.provider} name={providerName(c.provider)} size={18} />
+              {providerName(c.provider)} <Muted>{c.location ?? ''}</Muted>
+            </span>
           </Td>
           <Td>
             <RateBar v={c.errorRate} max={max} label="Model API errors per turn" />
@@ -411,9 +446,9 @@ function ResourceTable({ cells }: { cells: ResourceCell[] }) {
         'Source · samples',
       ]}
     >
-      {cells.map((c) => (
-        <tr key={`${c.provider}|${c.size}|${c.location}|${c.state}`}>
-          <Td>{providerName(c.provider)}</Td>
+      {groups(cells).map(([c, first]) => (
+        <Row key={`${c.provider}|${c.size}|${c.location}|${c.state}`} first={first}>
+          <ProviderCell id={c.provider} first={first} />
           <Td mono>{place(c)}</Td>
           <Td>{STATE_LABEL[c.state]}</Td>
           <Td>{cell(c.steal, 'CPU steal %')}</Td>
@@ -423,7 +458,7 @@ function ResourceTable({ cells }: { cells: ResourceCell[] }) {
           <Td>
             <Samples n={c.minutes} unit="min" sources={c.sources} />
           </Td>
-        </tr>
+        </Row>
       ))}
     </Table>
   );
@@ -650,7 +685,8 @@ export async function BenchPage({ source }: { source: BenchSource }) {
         <BenchRanking
           rankings={view.rankings}
           minSubmitters={view.minSubmitters}
-          className="mt-4"
+          className="mt-8"
+          winners
           barRule="Each bar is one size: the provider's default size where it has data, else its busiest size and location."
           emptyNote={none}
           hiddenNotes={Object.fromEntries(

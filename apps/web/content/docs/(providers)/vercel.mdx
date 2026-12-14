@@ -1,0 +1,159 @@
+---
+title: Vercel
+description: Run your agents in a Vercel cloud sandbox with public preview URLs and free pause and resume
+---
+
+Run your agents in a Vercel cloud sandbox, a small VM in Vercel's cloud, with no local Docker needed. Pick it when you want a public HTTPS preview URL for each box and pause and resume that cost nothing. You drive the box with the same `agentbox` commands as a local one, and [Docker-in-Docker](/docs/docker-in-docker) works inside it.
+
+Use it for one box with `--provider vercel`, or for the whole project with `box.provider: vercel` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [daytona](/docs/daytona) and [e2b](/docs/e2b).
+
+## Set up
+
+Run the setup wizard and select vercel. It signs you in and bakes the base snapshot:
+
+```bash
+agentbox install
+```
+
+Approve the Vercel login in your browser when asked. AgentBox saves the credentials to `~/.agentbox/secrets.env` and never reads your project `.env` files. For CI or a script, run the two steps yourself:
+
+```bash
+agentbox vercel login
+agentbox prepare --provider vercel
+```
+
+<Callout title="WHICH AUTH">
+  OIDC dev tokens expire after about 12 hours and can't refresh on their own, so a long bake can outlive one. For `agentbox prepare` and CI, use an access token instead. The browser login refreshes itself.
+</Callout>
+
+On a hub, set the token in **Settings**, under the Vercel provider. Create it at [vercel.com/account/settings/tokens](https://vercel.com/account/settings/tokens), scoped to your project's team or to Full Account. A team-scoped token also needs the team ID. See [environment](/docs/environment) for where the `VERCEL_*` variables live.
+
+## Use it
+
+```bash
+agentbox vercel claude
+```
+
+`agentbox vercel <command>` is short for the same command with `--provider vercel`.
+
+## Prepare the base snapshot
+
+Vercel can't build from a Dockerfile, so `agentbox prepare --provider vercel` bakes a base snapshot once. It takes a few minutes and makes a snapshot of about 1.3 GB. Every new box boots from it.
+
+```bash
+agentbox prepare --provider vercel
+```
+
+The base has no agent in it. Bake one on top to skip the 30 to 60 second install on each new box:
+
+```bash
+agentbox prepare --provider vercel --agents claude
+```
+
+When you upgrade AgentBox and the base needs a rebake, `create` offers to do it. Run `agentbox prepare --help` for every flag.
+
+## Create a box
+
+AgentBox copies your repo, stash and untracked files into the box (see [teleport-a-project](/docs/teleport-a-project)). `/workspace` is on branch `agentbox/<box-name>`.
+
+```bash
+agentbox create --provider vercel
+```
+
+Then [run an agent](/docs/run-an-agent) and [access your box](/docs/access-your-box) as usual.
+
+## Limits
+
+| Limit             |                                                                     |
+| ----------------- | ------------------------------------------------------------------- |
+| Region            | `iad1` only                                                         |
+| Disk              | 32 GB fixed                                                         |
+| RAM               | 2048 MB per vCPU                                                    |
+| Exposed ports     | 4 at most, fixed at create, non-privileged only (about 1 free)     |
+| Session length    | 45 min (Hobby) or 5 hr (Pro+), renewed while the agent is working   |
+| Nested containers | Yes, Docker starts automatically                                    |
+| SSH               | None                                                                |
+
+<Callout title="SESSION KEEPALIVE">
+  While the agent is working, AgentBox keeps renewing the box's session so a long run isn't cut off. Once the agent goes idle, the session runs out. Your Vercel plan's maximum still applies: about 45 minutes on Hobby, 5 hours on Pro+.
+</Callout>
+
+<Callout title="IN-BOX DOCKER">
+  Docker runs in every Vercel box, so `image:` services in `agentbox.yaml`, like `postgres:16`, work. See [docker-in-docker](/docs/docker-in-docker).
+</Callout>
+
+## Sizing & network policy
+
+On Vercel, `--size` is the vCPU count: `1`, `2`, `4` or `8`. The default is 2. `box.vercelNetworkPolicy` limits which domains the box can reach. See [configuration](/docs/configuration) for the other Vercel keys.
+
+```bash
+agentbox create --provider vercel --size 4
+agentbox config set box.vercelNetworkPolicy "github.com,*.npmjs.org" --project
+```
+
+<Callout title="TIP">
+  Use `deny-all` plus a short allowlist to lock down egress. The box reaches only the domains you list.
+</Callout>
+
+## Memory and swap
+
+A Vercel box has no swap, so AgentBox adds a swap file to every new box. The default size depends on the box's RAM. Change it for new boxes with `box.swap`:
+
+```bash
+agentbox config set box.swap 4G
+agentbox config set box.swap off
+```
+
+## Pause / resume
+
+On Vercel, `pause` and `stop` are the same thing: the sandbox saves a snapshot and shuts down. `start` brings back the same `/workspace` on the same branch. A stopped box doesn't bill by the hour, and its `*.vercel.run` URL stays the same.
+
+```bash
+agentbox pause <box>
+agentbox start <box>
+```
+
+`destroy` deletes the sandbox and its own snapshot. It never touches the base snapshot or your checkpoints. See [checkpoints-and-pausing](/docs/checkpoints-and-pausing).
+
+## Checkpoints
+
+A checkpoint is a Vercel snapshot of the box. Boot a new box from it to skip setup:
+
+```bash
+agentbox checkpoint create --name setup
+agentbox create --provider vercel --checkpoint setup
+```
+
+Set `box.defaultCheckpointVercel` to boot every new box from it.
+
+<Callout type="warn" title="HEADS UP">
+  `checkpoint create` stops the box while it takes the snapshot, so a running box pauses briefly.
+</Callout>
+
+## Specs
+
+| Spec             |                                                    |
+| ---------------- | -------------------------------------------------- |
+| Base image       | Amazon Linux 2023                                  |
+| Build method     | Baked snapshot from `agentbox prepare`, no Dockerfile |
+| Docker-in-Docker | Yes                                                |
+| SSH              | None                                               |
+| Arch             | x86_64 (amd64)                                     |
+| Preview URL      | Public HTTPS `https://<box>.vercel.run`, up to 4 ports |
+
+## Caveats
+
+Keep these in mind on Vercel:
+
+- **No live stats**: `agentbox top` and `dashboard` show no usage numbers for cloud boxes.
+- **No privileged ports**: the web proxy runs on 8080, and `agentbox url` uses it.
+- **Push through the relay**: run `agentbox-ctl git push` in the box. See [sync-and-git](/docs/sync-and-git).
+- **Node 26 needs the `sandbox` CLI 4.x or newer** for interactive attach. `agentbox vercel login` offers to update it.
+
+## Related
+
+- [core-concepts](/docs/core-concepts): boxes, branches and worktrees
+- [web-apps-and-tunnels](/docs/web-apps-and-tunnels): preview URLs and exposed ports
+- [browser-and-screen](/docs/browser-and-screen): the box's screen over noVNC
+- [checkpoints-and-pausing](/docs/checkpoints-and-pausing): pause, resume and checkpoints
+- [cli](/docs/cli), [agentbox-yaml](/docs/agentbox-yaml), [configuration](/docs/configuration): reference

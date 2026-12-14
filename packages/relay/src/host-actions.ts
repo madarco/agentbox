@@ -21,6 +21,7 @@ import {
   repoNotInBoxMessage,
   resolveProjectWorktree,
   worktreeLabel,
+  toBoxWorkspacePath,
 } from './worktree.js';
 import { execa } from 'execa';
 import { toHttpsUrl } from './git-pat.js';
@@ -43,6 +44,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { boxFetchFromHost, parseFetchFlags } from './fetch-bundle.js';
 import {
   isResolvedBranch,
   isScratchBranch,
@@ -50,6 +52,7 @@ import {
   parseDownloadKind,
   pushDestructiveReason,
   realpathSafe,
+  realGit,
   remoteTrackingRef,
   resolveHostPath,
   resolveLandDest,
@@ -57,9 +60,10 @@ import {
   sanitizeGitArgs,
   upstreamRef,
 } from '@agentbox/core';
-import type { CloudBackend, CloudHandle, Provider } from '@agentbox/core';
+import type { AgentId, CloudBackend, CloudHandle, DownloadKind, Provider } from '@agentbox/core';
 import {
   buildAgentDescriptors,
+  DEFAULT_ENV_PATTERNS,
   findBox,
   isSupportedApiVersion,
   pluginForProvider,
@@ -83,7 +87,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
-import { gitAccountEnv } from './git-accounts.js';
+import { hubGitEnv, isGitHubCredentialError } from './github-credentials.js';
 import {
   boxBundleCommand,
   fillBundlePrerequisites,
@@ -123,9 +127,9 @@ import {
   runGrantedTool,
   toolRequestsEnabled,
 } from './host-tools.js';
-import { canAutoApproveTransfer, workspaceDownloadWarning } from './safe-transfer.js';
+import { canAutoApproveTransfer, downloadApprovalDetail } from './safe-transfer.js';
 import { recordAgents } from './registration-to-record.js';
-import { offerBrowserOpen } from './open-link.js';
+import { offerBrowserOpen, type BoxLinkOps } from './open-link.js';
 import type {
   CheckpointRpcParams,
   CpRpcParams,
@@ -150,6 +154,8 @@ export interface CloudActionRunHooks {
 }
 
 export interface CloudActionExecutorDeps {
+  /** See `RelayServerOptions.boxLinks` in ./server.ts. */
+  boxLinks?: BoxLinkOps;
   /** See {@link CloudActionRunHooks}. */
   run?: CloudActionRunHooks;
   /**
@@ -229,6 +235,12 @@ export interface CloudActionExecutorDeps {
    * invariant the lease path states in `lease.ts`.
    */
   originUrl?: string;
+  /**
+   * The box's CURRENT owner (`BoxRegistration.ownerUserId`, read when the
+   * action runs, so a reassign takes effect on the next call). Picks whose
+   * GitHub user token `gh` runs with on a hub with a credential resolver.
+   */
+  ownerUserId?: string;
   /**
    * The box's REGISTERED repos (`BoxRegistration.worktrees`), each with its own
    * origin. When present they alone decide which repo a git or gh RPC acts on
@@ -365,6 +377,28 @@ export async function resolveCloudBackend(name: string): Promise<CloudBackend> {
       pkg,
       async () =>
         ((await import(pkg)) as { remoteDockerBackend: CloudBackend }).remoteDockerBackend,
+    );
+  }
+  if (name === 'vz') {
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    return loadCloudBackend(
+      pkg,
+      async () => ((await import(pkg)) as { vzBackend: CloudBackend }).vzBackend,
+    );
+  }
+  if (name === 'vz-macos') {
+    // macOS guests ship in the vz package.
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    return loadCloudBackend(
+      pkg,
+      async () => ((await import(pkg)) as { vzMacosBackend: CloudBackend }).vzMacosBackend,
+    );
+  }
+  if (name === 'vz-omarchy') {
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    return loadCloudBackend(
+      pkg,
+      async () => ((await import(pkg)) as { vzOmarchyBackend: CloudBackend }).vzOmarchyBackend,
     );
   }
   // External provider plugins: not bundle-inlined, so resolve from the same
@@ -995,7 +1029,11 @@ async function runGhExecRpc(
     finalArgs = [...head, family, op, ...rest];
   }
   const run = ghRunContext(repoDir, ghOrigin, finalArgs);
-  return runHostGh(run.args, run.cwd, { host: ghTarget.host, accountFor: ghOrigin ?? '' });
+  return runHostGh(run.args, run.cwd, {
+    host: ghTarget.host,
+    accountFor: ghOrigin ?? '',
+    ...(deps.ownerUserId ? { ownerUserId: deps.ownerUserId } : {}),
+  });
 }
 
 /**
@@ -1127,6 +1165,7 @@ async function runBrowserOpenMirror(
         boxName: deps.boxName,
         autoApproveSafe: deps.autoApproveSafeHostActions !== false,
         controlPlane: deps.controlPlane === true,
+        ...(deps.boxLinks ? { links: deps.boxLinks } : {}),
         log: deps.log,
       },
       url,
@@ -1386,6 +1425,23 @@ export interface CloudCpModule {
     boxSrc: string,
     hostDst: string,
   ): Promise<{ finalPath: string }>;
+  /** `download env` / `download config`: files by basename, gitignore or not. */
+  pullCloudFilesByName(
+    backend: CloudBackend,
+    handle: CloudHandle,
+    boxSrc: string,
+    hostDst: string,
+    patterns: readonly string[],
+  ): Promise<{ finalPath: string; files: string[] }>;
+  /**
+   * `download claude`: the agent's registered pull, run in the loader's module
+   * graph (this bundle's own agent registry is empty in the standalone relay).
+   */
+  pullAgentConfigFromCloudBox(
+    backend: CloudBackend,
+    handle: CloudHandle,
+    agent: AgentId,
+  ): Promise<{ newItems: string[] }>;
 }
 
 let cloudCpModule: CloudCpModule | undefined;
@@ -1636,28 +1692,28 @@ async function runCheckpointRpc(
   };
 }
 
+/** The env/config file sets, as `agentbox download env` / `download config` pick them. */
+function downloadPatterns(kind: DownloadKind): readonly string[] | undefined {
+  if (kind === 'env') return DEFAULT_ENV_PATTERNS;
+  if (kind === 'config') return ['agentbox.yaml'];
+  return undefined;
+}
+
 async function runDownloadRpc(
   action: HostAction,
   deps: CloudActionExecutorDeps,
 ): Promise<HostActionResult> {
   const params = (action.params ?? {}) as Partial<DownloadRpcParams>;
   const kind = parseDownloadKind(action.method);
-  // Only `workspace` lands cleanly on cloud today — env/config/claude live in
-  // per-agent volumes and aren't routed yet (Phase 6 follow-up; see backlog
-  // 2.2). Surface a clear error instead of pretending to succeed.
-  if (kind !== 'workspace') {
-    return {
-      exitCode: 1,
-      stdout: '',
-      stderr: `download.${kind} is not yet supported for cloud boxes (only download.workspace is)\n`,
-    };
-  }
+  // `claude` lands in this computer's ~/.claude, not in the project, so it
+  // needs no checkout here; the other three write into the project folder.
+  const intoProject = kind !== 'claude';
   // A host-reach download names THIS machine's checkout (`hostFolder`); a box
   // it has not adopted yet has no record, and is adopted only once approved.
   // Only that path insists the folder exists: a plain download recreates a
   // moved project folder, as it always has.
   const { record, base } = await hostReachBase(deps);
-  if (deps.hostFolder !== undefined && !existsSync(base)) {
+  if (intoProject && deps.hostFolder !== undefined && !existsSync(base)) {
     return {
       exitCode: 69,
       stdout: '',
@@ -1675,15 +1731,15 @@ async function runDownloadRpc(
       ? resolveHostPath(lookup.workspacePath, params.hostPath)
       : lookup.workspacePath;
   // Always asked, even under `box.autoApproveSafeHostActions`: the landing is
-  // the user's own project, and the box decides what overwrites it. Being
-  // "contained in the project folder" is exactly what makes it destructive.
+  // the user's own project (or ~/.claude), and the box decides what is written.
+  // Being "contained in the project folder" is exactly what makes it destructive.
   if (deps.prompts && deps.subscribers) {
     const verdict = await askCloudApproval(
       { ...deps, prompts: deps.prompts, subscribers: deps.subscribers },
       {
         kind: 'confirm',
         message: `Allow download (${kind}) from ${deps.boxName ?? deps.boxId}?`,
-        detail: workspaceDownloadWarning(hostDst),
+        detail: downloadApprovalDetail(kind, hostDst),
         defaultAnswer: 'n',
         context: {
           command: action.method,
@@ -1721,6 +1777,37 @@ async function runDownloadRpc(
   const handle: CloudHandle = cloudHandleOf(resolved);
   const cp = await loadCloudCp();
   try {
+    if (kind === 'claude') {
+      const pulled = await cp.pullAgentConfigFromCloudBox(backend, handle, 'claude');
+      return {
+        exitCode: 0,
+        stdout:
+          pulled.newItems.length === 0
+            ? 'no new Claude extensions to download into ~/.claude\n'
+            : `downloaded ${String(pulled.newItems.length)} extension(s) into ~/.claude\n`,
+        stderr: '',
+      };
+    }
+    const patterns = downloadPatterns(kind);
+    if (patterns) {
+      const result = await cp.pullCloudFilesByName(
+        backend,
+        handle,
+        '/workspace',
+        hostDst,
+        patterns,
+      );
+      const noun = kind === 'env' ? 'env/config' : 'config';
+      return {
+        exitCode: 0,
+        stdout:
+          result.files.length === 0
+            ? `no ${noun} files to download into ${result.finalPath}\n`
+            : `downloaded ${String(result.files.length)} ${noun} file(s) into ${result.finalPath}\n` +
+              result.files.map((f) => `  ${f}\n`).join(''),
+        stderr: '',
+      };
+    }
     const result = await cp.pullCloudDirContents(backend, handle, '/workspace', hostDst);
     return { exitCode: 0, stdout: `${result.finalPath}\n`, stderr: '' };
   } catch (err) {
@@ -1813,7 +1900,7 @@ export async function resolveHostGitRepo(
   // side fails for every SSH-origin project.
   const origin = httpsOriginForScratchPush(rawOrigin);
   const dir = await mkdtemp(join(tmpdir(), 'agentbox-git-scratch-'));
-  const init = await execa('git', ['-C', dir, 'init', '--quiet'], { reject: false });
+  const init = await execa(realGit(), ['-C', dir, 'init', '--quiet'], { reject: false });
   if ((init.exitCode ?? 1) !== 0) {
     await rm(dir, { recursive: true, force: true });
     throw new Error(`could not initialize a scratch git repo: ${init.stderr ?? ''}`);
@@ -1885,7 +1972,7 @@ export function resolveCloudGitTarget(args: {
 }): CloudGitTarget {
   const top =
     args.probe && args.probe.exitCode === 0
-      ? posix.normalize(args.probe.top).replace(/(.)\/+$/, '$1')
+      ? toBoxWorkspacePath(posix.normalize(args.probe.top).replace(/(.)\/+$/, '$1'))
       : null;
   if (args.registered && args.registered.length > 0) {
     const trees = args.registered;
@@ -1958,7 +2045,7 @@ async function runGitRpc(
   // one, or its branch lands in the wrong repository (box-sources A10). The
   // path and the toplevel are the BOX's answers, so a nested repo is accepted
   // only when the host has it as a seeded repo (see resolveCloudGitTarget).
-  const requestedPath = params.path ?? '/workspace';
+  const requestedPath = toBoxWorkspacePath(params.path ?? '/workspace');
   const registered = listsEveryRepo(deps.worktrees) ? deps.worktrees : undefined;
   let probe: { exitCode: number; top: string } | null = null;
   // `/workspace` is the root repo, unless the box has none there (a folder of
@@ -2073,7 +2160,7 @@ async function runGitRpc(
       }
       await backend.downloadFile(handle, remoteBundleSave, hostBundleSave);
       const refspec = landRefspec(branch, dest, params.force);
-      const landed = await execa('git', ['-C', hostRepoDir, 'fetch', hostBundleSave, refspec], {
+      const landed = await execa(realGit(), ['-C', hostRepoDir, 'fetch', hostBundleSave, refspec], {
         reject: false,
       });
       if ((landed.exitCode ?? 1) !== 0) {
@@ -2221,6 +2308,18 @@ async function runGitRpc(
     );
   }
 
+  // The credential for this repo: its App installation, an account, or (on a
+  // hub without users) the default. Resolved before anything is staged.
+  let gitEnv: NodeJS.ProcessEnv;
+  try {
+    gitEnv = await hubGitEnv(process.env, repoOrigin ?? '');
+  } catch (err) {
+    await repo.cleanup();
+    if (isGitHubCredentialError(err)) {
+      return { exitCode: 1, stdout: '', stderr: `${err.message}\n` };
+    }
+    throw err;
+  }
   const stage = await mkdtemp(join(tmpdir(), 'agentbox-git-rpc-'));
   const hostBundle = join(stage, 'op.bundle');
   const remoteBundle = '/tmp/agentbox-rpc.bundle';
@@ -2263,7 +2362,7 @@ async function runGitRpc(
           remote: repo.remote,
           prerequisites: await readBundlePrerequisites(hostBundle),
           scratch: repo.scratch,
-          env: gitAccountEnv(process.env, deps.originUrl ?? ''),
+          env: gitEnv,
         });
         if (based.ok || !based.retryable) break;
         deps.log?.(`git.push: ${based.error}${thin ? '; retrying from the shallow boundary' : ''}`);
@@ -2274,7 +2373,7 @@ async function runGitRpc(
       // 3. Fast-forward the host repo's per-box branch ref to the sandbox tip.
       //    In a scratch repo this is what materializes the branch at all.
       const fetch = await execa(
-        'git',
+        realGit(),
         ['-C', repo.dir, 'fetch', hostBundle, `${branch}:${branch}`],
         { reject: false },
       );
@@ -2296,9 +2395,9 @@ async function runGitRpc(
       argv.push(...sanitizeGitArgs(params.args));
       // The GitHub account is the REGISTERED origin's, never one the args name
       // (docs/hub-git-accounts-plan.md).
-      const push = await execa('git', argv, {
+      const push = await execa(realGit(), argv, {
         reject: false,
-        env: gitAccountEnv(process.env, repoOrigin ?? ''),
+        env: gitEnv,
       });
       let pushStderr = push.stderr ?? '';
       // A scratch repo has no old tip to read, but git says what it moved; the
@@ -2316,7 +2415,9 @@ async function runGitRpc(
       // local-only by design.
       if ((push.exitCode ?? 1) === 0 && !isScratchBranch(branch)) {
         try {
-          const sha = await execa('git', ['-C', repo.dir, 'rev-parse', branch], { reject: false });
+          const sha = await execa(realGit(), ['-C', repo.dir, 'rev-parse', branch], {
+            reject: false,
+          });
           const shaText = (sha.stdout ?? '').trim();
           if (sha.exitCode === 0 && shaText.length > 0) {
             // These are refs INSIDE the box, so they must use the remote NAME —
@@ -2348,15 +2449,36 @@ async function runGitRpc(
         stderr: pushStderr,
       };
     }
-    // git.fetch: host fetches origin, bundles, uploads, sandbox fetches.
-    // A scratch repo has no configured remote, so fetch the registered URL
-    // straight into the remote-tracking namespace the bundle step reads back.
+    // git.fetch: the host fetches the remote, then the box's
+    // `refs/remotes/<remote>/*` are made to mirror the host's (fetch-bundle.ts).
+    // Both host shapes leave the remote's view in the same namespace: a
+    // checkout through its own remote, a scratch repo (no remotes) by mapping
+    // the registered URL's branches there. The box's argv never reaches the
+    // host's git: each supported flag is mapped here, anything else refused.
+    const flags = parseFetchFlags(params.args ?? []);
+    if ('error' in flags) return { exitCode: 2, stdout: '', stderr: `${flags.error}\n` };
     const fetchArgs = repo.scratch
-      ? ['-C', repo.dir, 'fetch', repo.remote, '+refs/heads/*:refs/remotes/origin/*', '--tags']
-      : ['-C', repo.dir, 'fetch', repo.remote];
-    const hostFetch = await execa('git', fetchArgs, {
+      ? [
+          '-C',
+          repo.dir,
+          'fetch',
+          ...(flags.dryRun ? ['--dry-run'] : []),
+          repo.remote,
+          `+refs/heads/*:refs/remotes/${remoteName}/*`,
+          '--tags',
+        ]
+      : [
+          '-C',
+          repo.dir,
+          'fetch',
+          ...(flags.prune ? ['--prune'] : []),
+          ...(flags.tags === 'all' ? ['--tags'] : []),
+          ...(flags.dryRun ? ['--dry-run'] : []),
+          repo.remote,
+        ];
+    const hostFetch = await execa(realGit(), fetchArgs, {
       reject: false,
-      env: gitAccountEnv(process.env, repoOrigin ?? ''),
+      env: gitEnv,
     });
     if (hostFetch.exitCode !== 0) {
       return {
@@ -2365,35 +2487,36 @@ async function runGitRpc(
         stderr: `host git fetch failed: ${hostFetch.stderr ?? ''}`,
       };
     }
-    // Bundle origin's remote-tracking refs so the sandbox sees the updates.
-    const bundle = await execa('git', ['-C', repo.dir, 'bundle', 'create', hostBundle, `--all`], {
-      reject: false,
-    });
-    if (bundle.exitCode !== 0) {
+    if (flags.dryRun) {
+      // What the host would fetch; the box is not touched.
       return {
-        exitCode: bundle.exitCode ?? 1,
-        stdout: '',
-        stderr: `host git bundle create failed: ${bundle.stderr ?? ''}`,
+        exitCode: 0,
+        stdout: hostFetch.stdout ?? '',
+        stderr: `${hostFetch.stderr ?? ''}${hostFetch.stderr ? '\n' : ''}(dry run: nothing changed in the box)\n`,
       };
     }
-    await backend.uploadFile(handle, hostBundle, remoteBundle);
-    const sandboxFetch = await backend.exec(
+    return await boxFetchFromHost({
+      backend,
       handle,
-      `git -C ${shellQuote(containerPath)} fetch ${shellQuote(remoteBundle)} '+refs/heads/*:refs/remotes/origin/*' --tags`,
-    );
-    return {
-      exitCode: sandboxFetch.exitCode,
-      stdout: sandboxFetch.stdout,
-      stderr: sandboxFetch.stderr,
-    };
+      repoDir: repo.dir,
+      containerPath,
+      remoteName,
+      scratch: repo.scratch,
+      flags,
+      stage,
+      log: deps.log,
+    });
   } finally {
     await rm(stage, { recursive: true, force: true });
     await repo.cleanup().catch(() => {
       /* best-effort */
     });
-    await backend.exec(handle, `rm -f ${shellQuote(remoteBundle)}`).catch(() => {
-      /* best-effort */
-    });
+    // Only a push used this path; a fetch cleans up its own per-RPC files.
+    if (action.method === 'git.push') {
+      await backend.exec(handle, `rm -f ${shellQuote(remoteBundle)}`).catch(() => {
+        /* best-effort */
+      });
+    }
   }
 }
 

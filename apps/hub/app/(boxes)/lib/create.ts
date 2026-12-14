@@ -21,6 +21,8 @@ import {
   type PromptAnswer,
   DEFAULT_TENANT_SCOPE,
   explicitTenant,
+  ownerStampOf,
+  type BoxOwnerStamp,
   type TenantScope,
 } from '@agentbox/core';
 import { enqueueQueueJob, type QueueAgentKind, type QueueJobCreateOpts } from '@agentbox/relay';
@@ -30,10 +32,16 @@ import { isMultiRepoProjectId } from '../../(projects)/lib/multi-repo-id';
 import { resolveCreateRepos, sameRepoSet } from '../../(projects)/lib/multi-repo-create';
 import { checkProjectConfig, overlayKeys } from '../../(projects)/lib/project-config';
 import { createMultiRepoStore, type MultiRepoStore } from '../../(projects)/lib/multi-repo-store';
+import type { RepoProjectStore } from '../../(projects)/lib/repo-project-store';
 import type { CreateJobRepo } from '@agentbox/relay/control-plane';
 import { resolveProjectPath } from '../../(projects)/lib/project-list';
 import { resolveCreateAccounts } from '../../(subscriptions)/lib/accounts';
-import { createGitIdentity } from '../../(system)/lib/git-identity';
+import {
+  firstOwnersOwnAccounts,
+  resolveOwnerWorkerAccounts,
+} from '../../(subscriptions)/lib/account-owners';
+import { firstOwnerId } from '../../(iam)/lib/people';
+import { boxCreateGitIdentity } from '../../(user)/lib/git-identity';
 import { isProviderConfigured } from '../../(system)/lib/provider-list';
 import type {
   CreateBoxInput,
@@ -54,10 +62,12 @@ import { runCreateGates } from './create-gates';
 export function createBoxCreateBackend({
   handle,
   multiRepoStore,
-}: Pick<BoxBackendDeps, 'handle'> & { multiRepoStore?: MultiRepoStore }): Pick<
-  HubBackend,
-  'create' | 'createPreflight'
-> {
+  repoProjects,
+}: Pick<BoxBackendDeps, 'handle'> & {
+  multiRepoStore?: MultiRepoStore;
+  /** Repos registered by URL (`hub project push`): a project id with nothing else behind it. */
+  repoProjects?: Pick<RepoProjectStore, 'get'>;
+}): Pick<HubBackend, 'create' | 'createPreflight'> {
   const projects = (): MultiRepoStore => (multiRepoStore ??= createMultiRepoStore());
 
   /**
@@ -121,6 +131,8 @@ export function createBoxCreateBackend({
     // recorded while it was there, then to a box registration's git identity.
     const entry = (await listProjectsConfigured()).find((e) => e.hash === projectId);
     if (entry?.originUrl) return entry.originUrl;
+    const registered = await repoProjects?.get(projectId, scope).catch(() => null);
+    if (registered) return registered.originUrl;
     const regs = await handle.store.listBoxes(scope).catch(() => []);
     for (const reg of regs) {
       if (!reg.originUrl) continue;
@@ -146,6 +158,7 @@ export function createBoxCreateBackend({
   async function createViaControlPlane(
     input: CreateBoxInput,
     scope: TenantScope,
+    owner: BoxOwnerStamp,
   ): Promise<CreateBoxResult> {
     if (process.env.AGENTBOX_HUB_WORKER !== 'on' || !handle.store.enqueueCreateJob) {
       const what = input.repoUrl ?? `project ${input.projectId ?? '(none)'}`;
@@ -216,6 +229,7 @@ export function createBoxCreateBackend({
         status: 'queued',
         request: mapped.request,
         createdAt: new Date().toISOString(),
+        ...ownerStampOf(owner),
       },
       scope,
     );
@@ -231,7 +245,7 @@ export function createBoxCreateBackend({
   }
 
   return {
-    async create(input, _meta, scope = DEFAULT_TENANT_SCOPE): Promise<CreateBoxResult> {
+    async create(input, _meta, scope = DEFAULT_TENANT_SCOPE, owner = {}): Promise<CreateBoxResult> {
       try {
         // The canonical fork (same route, behavior differs inside): a `repoUrl`
         // (or a projectId with no local folder — a control box's projects are
@@ -286,6 +300,7 @@ export function createBoxCreateBackend({
           return await createViaControlPlane(
             persistent === undefined ? input : { ...input, opts: { ...input.opts, persistent } },
             scope,
+            owner,
           );
         }
         // Provider gate (defense-in-depth: a client could bypass the disabled UI
@@ -412,16 +427,41 @@ export function createBoxCreateBackend({
         if (gated.cancelled) return { ok: false, error: 'create cancelled' };
         let accounts: Record<string, string> = {};
         try {
-          accounts = await resolveCreateAccounts({
-            workspace,
-            ...(input.agent ? { agent: input.agent } : {}),
-            ...(o.accounts ? { accounts: o.accounts } : {}),
-            borrowCredentials: gated.borrowCredentials,
+          // A box runs on its owner's subscriptions: a person other than the
+          // hub's first owner gets their own; the first owner's create keeps
+          // today's resolution, minus anyone else's account.
+          const seed = {
+            ownerUserId: owner.ownerUserId ?? null,
+            firstOwner: await firstOwnerId().catch(() => null),
+          };
+          const lenders = gated.borrowCredentials.filter((id) => !id.startsWith('env:'));
+          const owned = await resolveOwnerWorkerAccounts({
+            agents: [...(input.agent ? [input.agent] : []), ...lenders],
+            names: o.accounts,
+            seedOwner: seed,
+            startsSession: Boolean(input.prompt) || input.startAgent === true,
+            envAuth: gated.borrowCredentials.some((id) => id.startsWith('env:')),
           });
+          accounts =
+            owned ??
+            (await firstOwnersOwnAccounts(
+              await resolveCreateAccounts({
+                workspace,
+                ...(input.agent ? { agent: input.agent } : {}),
+                ...(o.accounts ? { accounts: o.accounts } : {}),
+                borrowCredentials: gated.borrowCredentials,
+              }),
+              seed,
+            ));
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
         }
-        const gitIdentity = await createGitIdentity(o.gitIdentity);
+        let gitIdentity: Awaited<ReturnType<typeof boxCreateGitIdentity>>;
+        try {
+          gitIdentity = await boxCreateGitIdentity(o.gitIdentity, owner);
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
         // The hub egress proxy (llm-accounts Phase 7): the mode is the client's
         // or the project's; port and URL are THIS hub's (global config only).
         let llmProxy: LlmProxyRecord | undefined;
@@ -489,7 +529,9 @@ export function createBoxCreateBackend({
             vnc: o.vnc,
             persistent,
             ...(o.skills ? { skills: o.skills } : {}),
+            ...(o.mcp ? { mcp: o.mcp } : {}),
             ...(explicitTenant(scope) ? { tenant: scope } : {}),
+            ...ownerStampOf(owner),
             resync: o.resync,
             sharedDockerCache: o.sharedDockerCache,
             portless: o.portless,

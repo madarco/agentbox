@@ -13,7 +13,7 @@ import {
   resolveDefaultCheckpoint,
   type UserConfig,
 } from '@agentbox/config';
-import { persistentRefusal, type SkillSelection } from '@agentbox/core';
+import { persistentRefusal, type McpSelection, type SkillSelection } from '@agentbox/core';
 import { detectEngine, listBoxes, type BoxRecord } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { spawnSync } from 'node:child_process';
@@ -68,14 +68,13 @@ import {
   skillSelectionFromFlags,
 } from '../lib/skills/selection.js';
 import { autoSeedSkills } from '../lib/skills/auto-seed.js';
+import { autoSeedMcp } from '../lib/mcp/auto-seed.js';
+import { runMcpRequestsGate } from '../lib/mcp/requests-gate.js';
+import { collectMcpNames, MCP_FLAG_HELP, mcpSelectionFromFlags } from '../lib/mcp/selection.js';
 import { checkSkillsDrift, printSkillsNotice, type SkillsDrift } from '../lib/skills/drift.js';
 import { workspaceHub } from '../lib/workspace-ref.js';
 import { readCurrentBranch } from '@agentbox/relay';
-import {
-  dockerProviderRefusal,
-  localDockerUnsupportedWarning,
-  remoteHubConfigured,
-} from '../control-plane/remote-hub.js';
+import { localBuildNotice, remoteHubConfigured } from '../control-plane/remote-hub.js';
 import { attachRelayOptions } from '../control-plane/box-plane.js';
 import { resolveBoxOrExit } from '../box-ref.js';
 import { assignTasksBestEffort, parseTaskIdsOrExit, preflightOrExit } from '../lib/tasks-assign.js';
@@ -88,12 +87,15 @@ import {
 } from './_restore.js';
 import { registerCurrentSession } from '../lib/host-session.js';
 import { LOCATION_OPTION, SIZE_OPTION, locationIgnoredWarning } from '../lib/cloud-sizing.js';
+import { OWNER_FLAG, OWNER_HELP, ownerFields } from '../lib/box-owner-flag.js';
 
 interface CreateOptions {
   workspace: string;
   name?: string;
   /** --tasks T-1,T-2: assign these workspace tasks to the box being created. */
   tasks?: string;
+  /** --owner <user-id|email>: create the box for another member of the hub (default: you). */
+  owner?: string;
   /** Override the sandbox backend. Resolved via the provider registry. */
   provider?: string;
   hostSnapshot?: boolean; // commander: --host-snapshot / --no-host-snapshot => true / false / undefined
@@ -161,6 +163,9 @@ interface CreateOptions {
   /** `--skills <names>` (or false for `--no-skills`) and `--skip-skills <names>`. */
   skills?: string[] | false;
   skipSkills?: string[];
+  /** `--mcp <names>` (or false for `--no-mcp`) and `--skip-mcp <names>`. */
+  mcp?: string[] | false;
+  skipMcp?: string[];
   /** --account <agent=name...>: the named LLM account per agent. */
   account?: string[];
   /** --via-hub: force enqueue the create on the control box instead of building locally. */
@@ -353,7 +358,7 @@ async function runCreateViaHubApi(
     if (taskIds.length > 0) {
       taskWorkspace =
         (await withHubClient(workspaceHub(), (hubClient) =>
-          preflightOrExit(hubClient, projectRoot, taskIds),
+          preflightOrExit(hubClient, projectRoot, taskIds, opts.owner?.trim() || undefined),
         )) ?? null;
       if (!taskWorkspace) {
         cmdLog.close();
@@ -362,6 +367,10 @@ async function runCreateViaHubApi(
     }
     const { jobId } = await client.createBox({
       ...(manager ? { managerId: manager.managerId } : {}),
+      ...ownerFields(opts.owner),
+      // Checked by the hub before anything is enqueued: each task must be on the
+      // box owner's list, and its author is recorded as what triggered the box.
+      ...(taskWorkspace ? { tasks: { workspaceId: taskWorkspace, ids: taskIds } } : {}),
       // A folder of clones: its project, repos and top file. Otherwise
       // `repoUrl` (alias-expanded), the alias form, and the key this machine
       // filed the seed under.
@@ -457,6 +466,7 @@ export const createCommand = new Command('create')
     '--tasks <ids>',
     'comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)',
   )
+  .option(OWNER_FLAG, OWNER_HELP)
   .option(
     '--provider <name>',
     "sandbox backend: docker (default), daytona, hetzner, digitalocean, vercel, e2b, remote-docker. `docker:<host>` runs the box on that machine's docker engine over SSH.",
@@ -495,6 +505,9 @@ export const createCommand = new Command('create')
   .option('--skills <names>', SKILL_FLAG_HELP.skills, collectSkillNames)
   .option('--no-skills', SKILL_FLAG_HELP.noSkills)
   .option('--skip-skills <names>', SKILL_FLAG_HELP.skipSkills, collectSkillNames)
+  .option('--mcp <names>', MCP_FLAG_HELP.mcp, collectMcpNames)
+  .option('--no-mcp', MCP_FLAG_HELP.noMcp)
+  .option('--skip-mcp <names>', MCP_FLAG_HELP.skipMcp, collectMcpNames)
   .option(
     '--no-resync',
     "when starting from a checkpoint, do not merge the host's current branch + overlay its uncommitted/untracked changes (default: do, keeping the box's version on conflict)",
@@ -653,6 +666,28 @@ export const createCommand = new Command('create')
       },
       debug: (line) => cmdLog.write(line),
     });
+    // The same for the MCP library: once per hub, this PC's servers and keys.
+    await autoSeedMcp({
+      skip: opts.mcp === false,
+      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && !opts.yes,
+      announce: (line) => {
+        log.info(line);
+        cmdLog.write(`mcp seed: ${line}`);
+      },
+      debug: (line) => cmdLog.write(line),
+    });
+    // The project's own MCP requests, answered against the hub that will own the box.
+    await runMcpRequestsGate({
+      projectRoot,
+      url: opts.url,
+      skip: opts.mcp === false,
+      interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && !opts.yes,
+      announce: (line) => {
+        log.info(line);
+        cmdLog.write(`mcp requests: ${line}`);
+      },
+      debug: (line) => cmdLog.write(line),
+    });
     // Started by each path once it knows it won't attach, and printed when the
     // box is ready, so the round trip overlaps the create instead of adding to it.
     const startSkillsDrift = (): Promise<SkillsDrift | null> =>
@@ -669,25 +704,6 @@ export const createCommand = new Command('create')
       provider: opts.provider,
       remoteHost: opts.remoteHost,
     });
-    // Docker off under a remote hub (Step 12): with a control box configured a
-    // docker box built here can't run with the laptop off, so it's refused unless
-    // hub.mode=local. Runs BEFORE routing so a control-box create can't slip past.
-    const dockerRefusal = await dockerProviderRefusal(
-      cfg.effective,
-      providerName,
-      remoteHost,
-      'create',
-    );
-    if (dockerRefusal) {
-      log.error(dockerRefusal);
-      cmdLog.close();
-      process.exit(1);
-    }
-    // Allowed but unsupported: `hub.mode=local` under a control box builds a box
-    // this machine's hub owns while every fleet read goes to the control box.
-    const localDockerWarning = await localDockerUnsupportedWarning(cfg.effective, providerName);
-    if (localDockerWarning) log.warn(localDockerWarning);
-
     // Always-on box on a provider whose platform session cap the host can only
     // extend, never remove. Runs BEFORE routing so a control-box create cannot
     // slip past it.
@@ -828,6 +844,8 @@ export const createCommand = new Command('create')
         `control box configured but ${target.fellBackReason}; building ${providerName} box locally.`,
       );
     }
+    const builtHere = await localBuildNotice(cfg.effective, providerName);
+    if (builtHere) log.info(builtHere);
 
     const checkpointRef = resolveCheckpointRef(
       opts,
@@ -1070,7 +1088,7 @@ export const createCommand = new Command('create')
     if (taskIds.length > 0) {
       taskWorkspace =
         (await withHubClient(workspaceHub(), (client) =>
-          preflightOrExit(client, projectRoot, taskIds),
+          preflightOrExit(client, projectRoot, taskIds, opts.owner?.trim() || undefined),
         )) ?? null;
       if (!taskWorkspace) {
         s.stop('failed');
@@ -1088,6 +1106,8 @@ export const createCommand = new Command('create')
     const outcome = await withHubClient({ preferLocal: true }, async (client) => {
       const { jobId } = await client.createBox({
         ...(sessionManagerId ? { managerId: sessionManagerId } : {}),
+        ...ownerFields(opts.owner),
+        ...(taskWorkspace ? { tasks: { workspaceId: taskWorkspace, ids: taskIds } } : {}),
         projectId: hashProjectPath(projectRoot),
         provider: opts.provider ?? providerName,
         agent: 'none',
@@ -1264,7 +1284,8 @@ export const createCommand = new Command('create')
   });
 
 /** `{ skills }` for a create request when a skill flag was given, else `{}`. */
-function skillsOpt(opts: CreateOptions): { skills?: SkillSelection } {
+function skillsOpt(opts: CreateOptions): { skills?: SkillSelection; mcp?: McpSelection } {
   const skills = skillSelectionFromFlags(opts);
-  return skills ? { skills } : {};
+  const mcp = mcpSelectionFromFlags(opts);
+  return { ...(skills ? { skills } : {}), ...(mcp ? { mcp } : {}) };
 }

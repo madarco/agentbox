@@ -3,8 +3,8 @@
  * remote hub with its own revocable token (multi-PC Phase 1b), instead of copying
  * the hub-wide shared secrets in `control-plane.env` onto every machine.
  *
- * `login` is a device-code flow: the hub opens a short code, the owner approves
- * it on the hub's Devices page (signed in with the admin password), and the poll
+ * `login` is a device-code flow: the hub opens a short code, the person approves
+ * it on the hub's Devices page (signed in as themselves), and the poll
  * here receives the token once. It lands in `~/.agentbox/control-plane/device.json`
  * (0600), which the CLI and the relay read wherever they used the shared keys.
  * A local single-PC hub needs none of this.
@@ -51,9 +51,9 @@ async function adoptHub(url: string): Promise<void> {
 /** Best-effort: an enrolled PC never fails over the hub's default identity. */
 async function offerGitIdentity(url: string, token: string): Promise<void> {
   try {
-    const { offerHubGitIdentity, describeHubGitIdentityOffer } =
+    const { offerOwnGitIdentity, describeOwnGitIdentityOffer } =
       await import('../control-plane/hub-git-identity.js');
-    const line = describeHubGitIdentityOffer(await offerHubGitIdentity({ url, bearer: token }));
+    const line = describeOwnGitIdentityOffer(await offerOwnGitIdentity({ url, bearer: token }));
     if (line) log.info(line);
   } catch {
     /* the hub's default identity is a convenience; the login already succeeded */
@@ -62,6 +62,19 @@ async function offerGitIdentity(url: string, token: string): Promise<void> {
 
 interface LoginOpts {
   browser?: boolean;
+}
+
+/**
+ * What `hub login` asks for. Each person approves their own computer, signed in
+ * as themselves (an owner or admin may approve anyone's), so it names no role.
+ */
+export function approvalNote(link: string, userCode: string, label: string): string {
+  return (
+    `Approve this computer on the hub's Devices page, signed in as yourself:\n\n` +
+    `  ${link}\n\n` +
+    `Code: ${userCode}   (${label})\n\n` +
+    'Check the code matches before approving. The link works from any machine.'
+  );
 }
 
 const loginSub = new Command('login')
@@ -106,13 +119,7 @@ const loginSub = new Command('login')
       }
       const { deviceCode, userCode, verificationPath, expiresIn, interval } = started.data;
       const link = `${url}${verificationPath}`;
-      note(
-        `Approve this computer on the hub's Devices page (signed in as the owner):\n\n` +
-          `  ${link}\n\n` +
-          `Code: ${userCode}   (${label})\n\n` +
-          'Check the code matches before approving. The link works from any machine.',
-        'Device login',
-      );
+      note(approvalNote(link, userCode, label), 'Device login');
       if (opts.browser !== false) openInBrowser(link);
 
       const s = spinner();
@@ -148,7 +155,7 @@ const loginSub = new Command('login')
         s.stop(code === 'access_denied' ? 'denied' : 'expired');
         log.error(
           code === 'access_denied'
-            ? 'The owner denied this computer.'
+            ? 'The hub denied this computer.'
             : 'The code expired or the hub restarted. Run `agentbox hub login` again.',
         );
         process.exitCode = 1;
@@ -287,7 +294,8 @@ const devicesListSub = new Command('list')
             ? `seen ${d.lastSeenAt}`
             : 'never used';
         const me = d.id === res.data.current ? '  (this computer)' : '';
-        process.stdout.write(`${d.id}  ${d.label}  ${state}${me}\n`);
+        const owner = d.user ? `  owner ${d.user.name}` : '';
+        process.stdout.write(`${d.id}  ${d.label}  ${state}${owner}${me}\n`);
       }
     } catch (err) {
       handleLifecycleError(err);
@@ -351,4 +359,153 @@ const devicesCmd = new Command('devices')
   .addCommand(devicesRevokeSub)
   .addCommand(devicesRenameSub);
 
-export const hubDeviceSubcommands = [loginSub, logoutSub, devicesCmd] as const;
+interface GitIdentityOpts {
+  name?: string;
+  email?: string;
+  fromGit?: boolean;
+  clear?: boolean;
+}
+
+/** The identity flags as a write: undefined = only read. Throws on a half-given pair. */
+export function gitIdentityWrite(
+  opts: GitIdentityOpts,
+  readGit: () => { name: string; email: string } | undefined,
+): { name: string; email: string } | null | undefined {
+  const given = [opts.name !== undefined || opts.email !== undefined, opts.fromGit, opts.clear];
+  if (given.filter(Boolean).length > 1) {
+    throw new Error('give --name with --email, --from-git, or --clear: one of them');
+  }
+  if (opts.clear) return null;
+  if (opts.fromGit) {
+    const id = readGit();
+    if (!id) throw new Error("this computer's git config has no user.name and user.email");
+    return id;
+  }
+  if (opts.name === undefined && opts.email === undefined) return undefined;
+  if (!opts.name?.trim() || !opts.email?.trim()) throw new Error('give both --name and --email');
+  return { name: opts.name.trim(), email: opts.email.trim() };
+}
+
+const gitIdentitySub = new Command('git-identity')
+  .description(
+    'Show or set the identity your boxes commit as, on a hub with users (your own, not the hub default)',
+  )
+  .option('--name <name>', 'set your commit name (with --email)')
+  .option('--email <email>', 'set your commit email (with --name)')
+  .option('--from-git', "set it from this computer's global git user.name/user.email")
+  .option(
+    '--clear',
+    'clear it: your boxes then commit as your name with your GitHub noreply address',
+  )
+  .action(async (opts: GitIdentityOpts) => {
+    try {
+      const { ownGitIdentity, readGlobalGitIdentity } =
+        await import('../control-plane/hub-git-identity.js');
+      const write = gitIdentityWrite(opts, readGlobalGitIdentity);
+      const { resolveHubApiTarget } = await import('./control-plane.js');
+      const target = await resolveHubApiTarget(undefined);
+      if (!target) {
+        process.exitCode = 1;
+        return;
+      }
+      const r = await ownGitIdentity({ url: target.url, bearer: target.apiKey }, write);
+      if (!r.ok) {
+        log.error(
+          r.status === 404
+            ? "This hub has no user accounts: its default commit identity is on the hub's Settings page."
+            : r.status === 401
+              ? 'This computer reaches the hub as no person (the shared API key): set your identity on your profile page on the hub, or enroll this computer with `agentbox hub login`.'
+              : `The hub answered ${String(r.status)}.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      if (write !== undefined)
+        log.success(write ? 'commit identity set' : 'commit identity cleared');
+      // An older hub answers `identity` only: no word on what resolves then.
+      if (r.effective) {
+        log.info(
+          `Your boxes commit as ${r.effective.name} <${r.effective.email}> (${r.effective.source}).`,
+        );
+      } else if (r.identity) {
+        log.info(`Your commit identity: ${r.identity.name} <${r.identity.email}>.`);
+      } else if (r.effective === null) {
+        log.warn(
+          'Nothing resolves for you: set one with `agentbox hub git-identity --name <name> --email <email>`, or your boxes cannot be created.',
+        );
+      }
+    } catch (err) {
+      handleLifecycleError(err);
+    }
+  });
+
+interface SignInLinkOpts {
+  ttl?: string;
+  redirect?: string;
+  json?: boolean;
+}
+
+/** The link to open: the hub's own full URL when it knows one, else this target's address. */
+export function signInLinkUrl(hubUrl: string, data: { url?: string; path: string }): string {
+  return data.url ?? `${hubUrl.replace(/\/+$/, '')}${data.path}`;
+}
+
+const signInLinkSub = new Command('sign-in-link')
+  .description(
+    'Mint a one-time sign-in link for a hub member (a testing aid; needs hub.signInLinks on the hub and its admin token)',
+  )
+  .argument('<user>', "the member's email or user id")
+  .option('--ttl <minutes>', 'how long the link works (default 10, at most 60)')
+  .option('--redirect <path>', 'the hub page to land on after signing in (default /)')
+  .option('--json', 'print JSON')
+  .action(async (user: string, opts: SignInLinkOpts) => {
+    try {
+      const ttlMinutes = opts.ttl === undefined ? undefined : Number(opts.ttl);
+      if (ttlMinutes !== undefined && !Number.isInteger(ttlMinutes)) {
+        log.error('--ttl takes a whole number of minutes');
+        process.exitCode = 64;
+        return;
+      }
+      const t = await ownerTarget();
+      const { hubApiClient, hubCall } = await contract();
+      const res = await hubCall(
+        hubApiClient(t.url, ownerOptions(t)).iam.signInLink({
+          user,
+          ...(ttlMinutes !== undefined ? { ttlMinutes } : {}),
+          ...(opts.redirect ? { redirect: opts.redirect } : {}),
+        }),
+      );
+      if (!res.ok) {
+        fail(res);
+        if (res.status === 404 && /sign-in links are off/i.test(res.message)) {
+          log.info(
+            "Turn them on where the hub runs: `agentbox config set hub.signInLinks true --global` on the hub's machine, or `agentbox hub update --sign-in-links` for a control box.",
+          );
+        } else if (res.status === 403) {
+          log.info(
+            'Run this on the machine that ran `agentbox hub setup` / `hub expose`: it holds the admin token.',
+          );
+        }
+        return;
+      }
+      const url = signInLinkUrl(t.url, res.data);
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify({ ...res.data, url }, null, 2)}\n`);
+        return;
+      }
+      process.stdout.write(`${url}\n`);
+      process.stderr.write(
+        `Signs in ${res.data.user.email} once, until ${res.data.expiresAt}. Anyone holding it can use it.\n`,
+      );
+    } catch (err) {
+      handleLifecycleError(err);
+    }
+  });
+
+export const hubDeviceSubcommands = [
+  loginSub,
+  logoutSub,
+  gitIdentitySub,
+  devicesCmd,
+  signInLinkSub,
+] as const;

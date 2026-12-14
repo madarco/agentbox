@@ -203,6 +203,12 @@ export async function stageAgentStaticForUpload(
      * this feeds IS the box's credential store.
      */
     target?: AgentPushTarget;
+    /**
+     * Rewrites the staged tree before it is packed (opencode drops the host's
+     * `mcp` table from its config here). Runs on the stage dir only, never on
+     * a host file.
+     */
+    transform?: (stageDir: string) => Promise<void>;
   } = {},
 ): Promise<StageResult> {
   const spec = resolveAgentSpec(agent);
@@ -249,6 +255,7 @@ export async function stageAgentStaticForUpload(
         `${dest}/`,
       ]);
     }
+    if (opts.transform) await opts.transform(stageDir);
     tarballPath = await tarballFromDir(stageDir, `${spec.id}-static`);
     return { tarballPath, cleanup: makeCleanup([stageDir, tarballPath]), warnings };
   } catch (err) {

@@ -11,6 +11,7 @@ import {
   type Fact,
   type FactSource,
 } from '@agentbox/usage-view';
+import { BenchProviderLogo, BenchRanking } from '@agentbox/usage-view/react';
 import { int, mbps, ms, noPrice, place, rate, score, usdHour, usdMonth } from '@/lib/bench/format';
 import { BENCH_SOURCES, SOURCE_LABEL, benchHref, providerHref } from '@/lib/bench/meta';
 import { sourceLine, type PlaceRow, type ProviderView } from '@/lib/bench/provider';
@@ -56,7 +57,7 @@ function Table({
     <div className="overflow-x-auto rounded-lg border border-fd-border bg-fd-card">
       <table className="w-full border-collapse text-sm" style={{ minWidth }}>
         <thead>
-          <tr className="border-b border-fd-border text-left font-mono text-[11px] uppercase tracking-wide text-fd-muted-foreground">
+          <tr className="border-b border-fd-border text-left text-[12px] text-fd-muted-foreground">
             {head.map((h, i) => (
               <th key={i} className="px-3 py-2 font-medium">
                 {h}
@@ -120,9 +121,7 @@ function SourceLink({ source }: { source: FactSource }) {
 function Stat({ label, value, note }: { label: string; value: string | null; note: string }) {
   return (
     <div className="rounded-lg border border-fd-border bg-fd-card px-4 py-3">
-      <div className="font-mono text-[11px] uppercase tracking-wide text-fd-muted-foreground">
-        {label}
-      </div>
+      <div className="text-[12.5px] text-fd-muted-foreground">{label}</div>
       <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-fd-foreground">
         {value ?? <span className="text-fd-muted-foreground">-</span>}
       </div>
@@ -138,7 +137,7 @@ function Headline({ v }: { v: ProviderView }) {
   return (
     <div className="mt-8 grid grid-cols-2 gap-3 md:grid-cols-4">
       <Stat
-        label="Boot p50"
+        label="Median boot"
         value={v.headline.boot ? ms(v.headline.boot.value) : null}
         note={at(v.headline.boot)}
       />
@@ -464,11 +463,13 @@ export function ProviderPage({
   view,
   views,
   window,
+  rankings,
 }: {
   id: BenchProviderId;
   view: ProviderView;
   views: readonly ProviderView[];
   window: Pick<BenchView, 'sinceDay' | 'untilDay' | 'lab'> | null;
+  rankings: BenchView['rankings'] | null;
 }) {
   const p = benchProvider(id);
   const source = view.source;
@@ -483,13 +484,14 @@ export function ProviderPage({
           methodology
         </Link>
       </div>
-      <h1 className="mt-10 text-4xl font-semibold tracking-tight text-fd-foreground sm:text-5xl">
+      <h1 className="mt-10 flex items-center gap-4 text-4xl font-semibold tracking-tight text-fd-foreground sm:text-5xl">
+        <BenchProviderLogo id={id} name={p.name} size={52} />
         {p.name}
       </h1>
       <p className="mt-3 max-w-[760px] text-lg text-fd-muted-foreground">{p.tagline}</p>
       {p.plugin ? (
         <p className="mt-3 text-sm text-fd-muted-foreground">
-          <span className="rounded-full border border-fd-border px-2 py-0.5 font-mono text-[11px] uppercase tracking-wide">
+          <span className="rounded-full border border-fd-border px-2 py-0.5 text-[12px]">
             Community plugin
           </span>{' '}
           Maintained outside AgentBox, installed with{' '}
@@ -501,6 +503,15 @@ export function ProviderPage({
       ) : null}
       <SourceSwitch id={id} current={source} />
       <Headline v={view} />
+      {rankings ? (
+        <BenchRanking
+          rankings={rankings}
+          focus={id}
+          className="mt-6"
+          barRule="Each bar is one size: the provider's default size where it has data, else its busiest size and location."
+          emptyNote="No provider has numbers for this metric here yet."
+        />
+      ) : null}
       <div className="mt-8 max-w-[760px] space-y-3 text-[15px] leading-7 text-fd-foreground">
         <p>{p.description[0]}</p>
         <p>{p.description[1]}</p>

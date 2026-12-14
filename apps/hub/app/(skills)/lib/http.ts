@@ -17,7 +17,9 @@ import {
   skillMachineCompareAuthorized,
 } from './skill-auth';
 
-export const CUSTODY_UNAVAILABLE = 'custody is not enabled on this hub';
+import { CUSTODY_UNAVAILABLE } from '@/lib/envelope';
+
+export { CUSTODY_UNAVAILABLE };
 export const BACKEND_UNAVAILABLE = 'hub backend unavailable (run the hub server)';
 
 function gateArgs(actor: RequestActor, headers: Headers) {

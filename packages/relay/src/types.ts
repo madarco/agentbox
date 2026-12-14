@@ -114,6 +114,11 @@ export interface BoxRegistration {
    */
   skills?: SkillSelection;
   /**
+   * Which of the hub's library MCP servers this box gets (`--mcp`, `--skip-mcp`,
+   * `--no-mcp` at create), on top of the MCP bindings. Absent = its bindings alone.
+   */
+  mcp?: SkillSelection;
+  /**
    * The box repo's origin remote URL (any git URL shape). The hosted control
    * plane resolves owner/repo from THIS registered value when leasing a
    * GitHub-App token (never from box-supplied RPC params). Absent for boxes
@@ -190,6 +195,15 @@ export interface BoxRegistration {
    * the first registration, like the origin stamp.
    */
   projectId?: string;
+  /**
+   * Whose box it is, on a hub with users. Kept from the first registration that
+   * names one (`mergeRegistrationOrigin`): only a reassign changes it.
+   */
+  ownerUserId?: string;
+  /** Who asked for the box, on a hub with users. Kept like `ownerUserId`. */
+  createdByUserId?: string;
+  /** Whose tasks the box was created for, when not the creator's. Kept like `ownerUserId`. */
+  triggeredByUserId?: string;
 }
 
 export interface BoxWorktree {
@@ -290,6 +304,8 @@ export interface RegisterBoxBody {
   autoApproveSafeHostActions?: boolean;
   /** Library skill selection (see `BoxRegistration.skills`). */
   skills?: SkillSelection;
+  /** Library MCP server selection (see `BoxRegistration.mcp`). */
+  mcp?: SkillSelection;
   /**
    * The organization and team a new box registers under; absent = the default.
    * Ignored on a re-register: a box never moves.
@@ -325,6 +341,9 @@ export interface RegisterBoxBody {
   originFolder?: string;
   /** The multi-repo project a hub built the box for (see `BoxRegistration.projectId`). */
   projectId?: string;
+  /** See `BoxRegistration.ownerUserId`; read only when the box has no owner yet. */
+  ownerUserId?: string;
+  createdByUserId?: string;
 }
 
 /**
@@ -361,7 +380,7 @@ export interface HostAction {
   route?: {
     repoKey?: string;
     folder?: string;
-    role?: 'origin' | 'has-repo';
+    role?: 'origin' | 'has-repo' | 'owner';
     box?: {
       name: string;
       backend?: string;
@@ -482,6 +501,24 @@ export interface PromptAskEvent {
    */
   autoOpen?: boolean;
   /**
+   * `kind: 'open-link'` only: where the link may open. Present (and then always
+   * `['host', 'box']`) when the box has a desktop of its own a browser can open
+   * on (a vz-macos / vz-omarchy screen, an Xvnc box with VNC on); absent means
+   * the human's machine is the only choice, which is the pre-choice behavior.
+   * Answer `openIn: 'box'` to open it in the box. See docs/plans/box-links-plan.md.
+   */
+  targets?: OpenLinkTarget[];
+  /**
+   * `kind: 'open-link'` only, with {@link targets}: the pick `box.openLinksIn`
+   * makes when nobody chooses. A surface draws it as the primary button.
+   */
+  preferredTarget?: OpenLinkTarget;
+  /**
+   * `kind: 'open-link'` only: the link is an authorize URL whose `redirect_uri`
+   * is the box's own loopback (a CLI login). Absent for any other link.
+   */
+  callback?: OpenLinkCallback;
+  /**
    * Structured content a client MAY render richly (a file table, a credential
    * card) instead of the flat `detail` line. Shared with the create-time prompt
    * schema so the hub web and the tray need ONE renderer for both surfaces. No
@@ -504,6 +541,39 @@ export interface PromptAnswerBody {
    * rather than the human's laptop on a remote hub.
    */
   openedByClient?: boolean;
+  /**
+   * `kind: 'open-link'` only, with `answer: 'y'`: where the human chose to open
+   * it. `box` makes the relay launch the box's own desktop browser (the client
+   * opens nothing); absent or `host` is the classic open-on-this-machine.
+   */
+  openIn?: OpenLinkTarget;
+}
+
+/** Where an `open-link` offer opens: the human's machine, or the box's own desktop. */
+export type OpenLinkTarget = 'host' | 'box';
+
+/**
+ * The loopback callback an `open-link` URL redirects to, and whether opening it
+ * on the human's machine will work.
+ */
+export interface OpenLinkCallback {
+  /** The box port the redirect names (`http://localhost:<port><path>`). */
+  port: number;
+  path: string;
+  /**
+   * True when the hub listens on its own `127.0.0.1:<port>` and carries the
+   * callback into the box, so "open here" completes the login. False when it
+   * could not (see {@link reason}): "open here" then strands the redirect, and a
+   * surface should steer to the box or say so.
+   */
+  forwarded: boolean;
+  /**
+   * Why it is not forwarded: `port-in-use` (something on this machine already
+   * has the port), `remote-hub` (the hub is a control box, not the machine the
+   * browser runs on), `unsupported` (this provider cannot carry a box port yet),
+   * `failed` (the listener could not start for another reason).
+   */
+  reason?: 'port-in-use' | 'remote-hub' | 'unsupported' | 'failed';
 }
 
 /**
@@ -573,6 +643,20 @@ export interface CpRpcParams {
 export interface BrowserOpenRpcParams {
   /** Absolute http(s) URL to open in the host's default browser. */
   url: string;
+}
+
+/**
+ * The relay's 200 for `browser.open`. `routed: true` means the relay now owns
+ * where the link opens (the human's machine, the box's own screen, or a choice
+ * of the two, per `box.openLinksIn`), so the box must not also open it itself.
+ * Absent (an older relay, or one that mirrors nothing): the box opens it in its
+ * own browser as it always did.
+ */
+export interface BrowserOpenRpcResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+  routed?: boolean;
 }
 
 export type { DownloadKind };

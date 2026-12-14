@@ -13,8 +13,8 @@ import {
 import { mintHostInitiatedToken } from '@agentbox/sandbox-docker';
 import { Command } from 'commander';
 import { resolveBoxOrExit } from '../box-ref.js';
-import type { HubApiOpResult } from '../control-plane/hub-api-client.js';
-import { withHubClient } from '../control-plane/with-hub.js';
+import { HubApiError, type HubApiOpResult } from '../control-plane/hub-api-client.js';
+import { reportBoxNotOnAnyHub, reportHubError, withOwningHub } from '../control-plane/with-hub.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 import {
@@ -36,9 +36,10 @@ import {
  * against a specific box.
  *
  * The branch-mutating ops (`push`, `pull`, `checkout`, `branch`,
- * `push --host-only`) go through the hub's public `/api/v1`
- * (`POST /boxes/:id/git/:op` via {@link withHubClient}), so they work
- * identically against a local hub and a remote control box — the hub owns the
+ * `push --host-only`) go through the public `/api/v1` of the hub that OWNS the
+ * box (`POST /boxes/:id/git/:op` via {@link onOwningHub}), so a box this machine
+ * runs beside a control box (a vz VM, a local docker box) reaches this machine's
+ * hub and a control box's box reaches the control box — the hub owns the
  * host-initiated-token mint + branch sanctioning that used to live here. The
  * box command's own exit code is carried faithfully through the error envelope
  * (`error.details.exitCode`), so e.g. `push --host-only` against a box whose
@@ -155,6 +156,39 @@ function repoField(repo: string | undefined): { repo?: string } {
   return repo !== undefined ? { repo } : {};
 }
 
+/**
+ * Run a git op on the hub that owns `box` (see `withOwningHub`). A hub error is
+ * already reported with its exit code; a box no hub knows exits 2.
+ *
+ * The hub maps a box command's "not found" (a branch or ref git could not find)
+ * to `not_found` too. That is the op's own failure on the right hub, so it is
+ * kept from `withOwningHub`'s retry, which would run the op again on a hub that
+ * may hold an adopted copy of the box, and then call the box unknown.
+ */
+export async function onOwningHub(
+  box: BoxRecord,
+  op: Parameters<typeof withOwningHub>[1],
+): Promise<void> {
+  let opFailure: HubApiError | undefined;
+  const outcome = await withOwningHub(box, async (client) => {
+    try {
+      await op(client);
+    } catch (err) {
+      if (
+        err instanceof HubApiError &&
+        err.code === 'not_found' &&
+        err.message !== `box ${box.id} not found`
+      ) {
+        opFailure = err;
+        return;
+      }
+      throw err;
+    }
+  });
+  if (opFailure) reportHubError(opFailure, '');
+  else if (outcome === 'not-found') reportBoxNotOnAnyHub(box);
+}
+
 async function exitWith(code: number): Promise<never> {
   process.exit(code);
 }
@@ -202,7 +236,7 @@ const pushCommand = new Command('push')
           await exitWith(64);
         }
         const box = await resolveBoxOrExit(boxRef);
-        await withHubClient({}, async (client) => {
+        await onOwningHub(box, async (client) => {
           // No `mode` pre-check for --host-only: a `hub expose`d machine reports
           // mode 'remote' yet IS the host with the checkout, so host-only
           // succeeds there. The real condition — does this box's host have a
@@ -279,7 +313,7 @@ const pullCommand = new Command('pull')
     ) => {
       try {
         const box = await resolveBoxOrExit(boxRef);
-        await withHubClient({}, async (client) => {
+        await onOwningHub(box, async (client) => {
           if (branch && opts.repo === undefined && isMultiRepoBox(box)) {
             // One call: the hub switches only the repos that have <branch> and
             // names the rest, which two calls (checkout, pull) cannot express.
@@ -330,7 +364,7 @@ const checkoutCommand = new Command('checkout')
       if (opts.repo === undefined && isMultiRepoBox(box)) throw needsRepoError(box, 'checkout');
       // The hub sanctions <branch> after a 0-exit checkout, so pushing this
       // branch skips the confirm prompt (an in-box agent's own checkout does not).
-      await withHubClient({}, async (client) => {
+      await onOwningHub(box, async (client) => {
         streamOp(await client.git(box.id, 'checkout', { branch, args, ...repoField(opts.repo) }));
       });
     } catch (err) {
@@ -351,7 +385,7 @@ const branchCommand = new Command('branch')
       const box = await resolveBoxOrExit(boxRef);
       // The hub records the new `agentbox/*` scratch branch as sanctioned (it's
       // already gate-exempt, but kept for consistency + a future prefix policy).
-      await withHubClient({}, async (client) => {
+      await onOwningHub(box, async (client) => {
         streamOp(
           await client.git(box.id, 'branch', { name, from: opts.from, ...repoField(opts.repo) }),
         );

@@ -1,5 +1,7 @@
 import { existsSync } from 'node:fs';
 import { ALL_ORGANIZATIONS } from '@agentbox/core';
+import type { BoxMcpStateView } from '@agentbox/hub-api';
+import { authMode } from './auth-config';
 import {
   configureBoxPushStat,
   listWorkspaces as listWorkspaceRecords,
@@ -18,26 +20,34 @@ import {
   type BoxBackendDeps,
   type HydrateFn,
 } from '../app/(boxes)/lib/box-access';
-import { createBoxAgentBackend } from '../app/(boxes)/lib/box-agent-backend';
+import { boxTokenOps, createBoxAgentBackend } from '../app/(boxes)/lib/box-agent-backend';
+import { createBoxAssignBackend } from '../app/(boxes)/lib/assign-backend';
+import { createBoxRemovalBackend } from '../app/(boxes)/lib/box-removal';
+import { createHubRemovalSlice } from '../app/(iam)/lib/removal-backend';
 import { createBoxCheckpointBackend } from '../app/(boxes)/lib/box-checkpoint';
 import { createBoxFactSeams } from '../app/(boxes)/lib/box-facts';
 import { createBoxGitBackend } from '../app/(boxes)/lib/box-git';
 import { createBoxLinksBackend } from '../app/(boxes)/lib/box-links';
+import { createBoxDisplayBackend } from '../app/(boxes)/lib/box-display';
 import { createBoxScope } from '../app/(boxes)/lib/box-scope';
 import { createBoxPrLookup } from '../app/(boxes)/lib/box-prs';
 import { createBoxServicesBackend } from '../app/(boxes)/lib/box-services';
 import { createBoxTransferBackend } from '../app/(boxes)/lib/box-transfer';
+import { createBoxShellBackend } from '../app/(boxes)/lib/box-shell';
+import { createBoxInstructionsBackend } from '../app/(boxes)/lib/box-instructions-backend';
 import { localFolderOf } from '../app/(boxes)/lib/box-view';
 import { createBoxCreateBackend } from '../app/(boxes)/lib/create';
 import { createDashboardState } from '../app/(boxes)/lib/dashboard-state';
 import { createJobsBackend } from '../app/(boxes)/lib/jobs';
 import { createLifecycleBackend } from '../app/(boxes)/lib/lifecycle';
 import { createLiveStatus } from '../app/(boxes)/lib/live-status';
+import { createVzMemory } from '../app/(boxes)/lib/vz-memory';
 import { openInBackend } from '../app/(boxes)/lib/open-in';
 import { lifecycleHistoryFlush } from '../app/(history)/lib/history-flush';
 import { createHostSessionsBackend } from '../app/(history)/lib/history-host';
 import { createCheckoutBackend } from '../app/(projects)/lib/checkouts';
 import { createProjectCustodySlugs } from '../app/(projects)/lib/project-custody';
+import { createBoxMcpBackend } from '../app/(mcp)/lib/box-mcp-backend';
 import { isHubWorkerClone } from '../app/(projects)/lib/project-key';
 import { resolveProjectPath } from '../app/(projects)/lib/project-list';
 import { createProjectsBackend } from '../app/(projects)/lib/projects-backend';
@@ -59,6 +69,8 @@ import { createSystemBackend } from '../app/(system)/lib/system-backend';
 import { refreshUsageAfterFlush } from '../app/(usage)/lib/usage-stats';
 import { createMultiRepoProjectsBackend } from '../app/(projects)/lib/multi-repo-projects';
 import { createMultiRepoStore } from '../app/(projects)/lib/multi-repo-store';
+import { createRepoProjectsBackend } from '../app/(projects)/lib/repo-projects';
+import { createRepoProjectStore } from '../app/(projects)/lib/repo-project-store';
 import { createGithubPrSync } from '../app/(workspaces)/lib/github-prs';
 import { createManagerBackend } from '../app/(workspaces)/lib/managers';
 import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/timeline';
@@ -128,6 +140,25 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       },
     }),
     boxTenant: (id) => boxScope.tenantOf(id),
+    async boxOwner(id) {
+      const reg = await handle.store.getBox(id, ALL_ORGANIZATIONS).catch(() => undefined);
+      if (reg?.ownerUserId) return reg.ownerUserId;
+      const rec = (
+        await readState().catch(() => ({ boxes: [] as { id: string; ownerUserId?: string }[] }))
+      ).boxes.find((b) => b.id === id);
+      return rec?.ownerUserId;
+    },
+    async storeCreateJob(id) {
+      return (await handle.store.getCreateJob?.(id, ALL_ORGANIZATIONS).catch(() => null)) ?? null;
+    },
+    async userNames(ids) {
+      if (authMode() !== 'password') return new Map();
+      const [{ getAuthDb }, { userNames }] = await Promise.all([
+        import('./db/index'),
+        import('./user-names'),
+      ]);
+      return userNames(await getAuthDb(), ids);
+    },
     pendingApprovalBoxIds: () => handle.prompts.all().map((p) => p.boxId),
     // The hub's own machinery (timeline, managers): every organization's projects.
     async projectBranch(projectId) {
@@ -151,28 +182,76 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     allCloudBackends,
     cloudProviderForBackend,
   });
-  const skills = createHubSkillsBackend(handle, {
-    boxIds: async () => [...(await backendDeps.liveBoxIds())],
-    async probeState(id) {
+  const skillBoxOps = {
+    async probeState(id: string) {
       const rp = await resolveBoxProvider(id, hydrate);
       return rp ? rp.provider.probeState(rp.box) : 'missing';
     },
-    async exec(id, argv) {
+    async exec(id: string, argv: string[]) {
       const rp = await resolveBoxProvider(id, hydrate);
       if (!rp) throw new Error(`box ${id} not found`);
       return rp.provider.exec(rp.box, argv, { user: 'vscode' });
     },
+  };
+  const skills = createHubSkillsBackend(handle, {
+    boxIds: async () => [...(await backendDeps.liveBoxIds())],
+    ...skillBoxOps,
   });
-  const subscriptions = createSubscriptionsBackend(handle);
+  const boxMcp = createBoxMcpBackend({
+    store: () => globalThis.__AGENTBOX_HUB_CUSTODY ?? null,
+    registration: (id) => handle.store.getBox(id, ALL_ORGANIZATIONS),
+    boxIds: async () => [...(await backendDeps.liveBoxIds())],
+    probeState: (id) => skillBoxOps.probeState(id),
+    exec: (id, argv) => skillBoxOps.exec(id, argv),
+    lastCalls: (id) => {
+      const out = new Map<string, NonNullable<BoxMcpStateView['lastCall']>>();
+      const ring = globalThis.__AGENTBOX_HUB_MCP_PROXY?.proxy.lastCallsOfBox(id);
+      for (const [server, c] of ring ?? []) {
+        out.set(server, {
+          at: c.at,
+          tool: c.tool,
+          decision: c.decision,
+          durationMs: c.durationMs,
+          ...(c.error ? { error: c.error } : {}),
+        });
+      }
+      return out;
+    },
+    log: (m) => console.warn(`[hub] ${m}`),
+  });
+  // A resumed box's ctl daemon was frozen, not restarted, so it never re-reads
+  // its MCP set on its own: the hub syncs it after every resume it makes.
+  globalThis.__AGENTBOX_HUB_BOX_RESUMED = (id) => {
+    void boxMcp.syncMcpBox(id).then((r) => {
+      if (r.status === 'synced') console.warn(`[hub] mcp: ${id} synced after resume`);
+    });
+  };
+  const subscriptions = createSubscriptionsBackend(handle, { tokenBoxes: boxTokenOps(boxDeps) });
+  const multiRepoStore = createMultiRepoStore();
+  const repoProjects = createRepoProjectStore();
   const gitAccounts = createGitAccountsBackend({
     // The repos an access check may probe: what boxes registered and what
-    // workspaces name, never anything a client sends.
-    knownRepoUrls: async () => {
+    // workspaces and projects name, never anything a client sends.
+    knownRepoUrls: async (scope) => {
       const regs = await handle.store.listBoxes(ALL_ORGANIZATIONS).catch(() => []);
+      // One person's repos: workspaces and multi-repo projects carry no owner.
+      if (scope) {
+        return regs
+          .filter((r) => (r.ownerUserId ?? r.createdByUserId) === scope.ownerUserId)
+          .flatMap((r) => [r.originUrl ?? '', ...(r.worktrees ?? []).map((w) => w.originUrl ?? '')])
+          .filter((u) => u.length > 0);
+      }
       const ws = await listWorkspaceRecords().catch(() => []);
+      const projects = await multiRepoStore.list().catch(() => []);
+      const repoRecords = await repoProjects.list().catch(() => []);
       return [
-        ...regs.map((r) => r.originUrl ?? ''),
+        ...regs.flatMap((r) => [
+          r.originUrl ?? '',
+          ...(r.worktrees ?? []).map((w) => w.originUrl ?? ''),
+        ]),
         ...ws.flatMap((w) => w.projects.map((p) => p.repoUrl ?? '')),
+        ...projects.flatMap((p) => p.repos.map((r) => r.url)),
+        ...repoRecords.map((r) => r.originUrl),
       ].filter((u) => u.length > 0);
     },
   });
@@ -180,7 +259,6 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     save: (input, opts) => gitAccounts.saveGitAccount(input, opts),
     inactiveReason: async () => (await gitAccounts.listGitAccounts()).reason ?? 'unavailable',
   });
-  const multiRepoStore = createMultiRepoStore();
   const workspaces = createWorkspaceBackend(backendDeps, { multiRepoStore });
   const custodySlugs = createProjectCustodySlugs();
   const prSync = createGithubPrSync(backendDeps);
@@ -190,12 +268,15 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     workspaceView: (id) => workspaces.getWorkspace(id),
   });
 
+  const lifecycle = createLifecycleBackend({ ...boxDeps, flushHistoryBefore });
   const hub: HubBackend = {
     ...createSystemBackend({ pokeQueue: () => handle.pokeQueue(), resolveProjectPath }),
     ...checkouts,
     ...projectRegistry,
     ...createMultiRepoProjectsBackend(backendDeps, multiRepoStore),
+    ...createRepoProjectsBackend(backendDeps, repoProjects),
     ...skills,
+    ...boxMcp,
     ...createHostSessionsBackend(),
     ...subscriptions,
     ...createGitIdentityBackend(),
@@ -213,21 +294,30 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       boxPrs,
       custodySlugs,
       liveStatus,
+      vzMemory: createVzMemory(),
       multiRepoStore,
+      repoProjects,
+      boxMcpServers: () => boxMcp.boxMcpServers(),
     }),
     boxInOrganization: (id, filter) => boxScope.owns(id, filter),
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),
     ...createPruneBackend({ handle, boxGone: (id) => workspaces.boxGone(id) }),
     ...openTargetsBackend,
-    ...createLifecycleBackend({ ...boxDeps, flushHistoryBefore }),
-    ...createBoxCreateBackend({ ...boxDeps, multiRepoStore }),
+    ...lifecycle,
+    ...createBoxCreateBackend({ ...boxDeps, multiRepoStore, repoProjects }),
     ...createJobsBackend(boxDeps),
     ...createBoxGitBackend(boxDeps),
     ...createBoxLinksBackend(boxDeps),
+    ...createBoxDisplayBackend(boxDeps),
     ...createBoxServicesBackend(boxDeps),
     ...createBoxCheckpointBackend(boxDeps),
     ...createBoxAgentBackend(boxDeps),
+    ...createBoxAssignBackend(boxDeps),
+    ...createBoxRemovalBackend({ start: (id) => lifecycle.start(id) }),
+    ...createHubRemovalSlice({ notify: () => handle.hubNotifier.notify() }),
     ...createBoxTransferBackend(boxDeps),
+    ...createBoxShellBackend(boxDeps),
+    ...createBoxInstructionsBackend(boxDeps),
     ...openInBackend,
     listApprovals: (filter) => listApprovals(handle, filter),
     answerApproval: (...args) => answerApproval(handle, ...args),
@@ -237,8 +327,8 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
   // Wrapped here rather than threaded through create()'s many return paths, and
   // best-effort — a bookkeeping miss must never fail a create that succeeded.
   const createBox = hub.create;
-  hub.create = async (input, meta, scope) => {
-    const res = await createBox(input, meta, scope);
+  hub.create = async (input, meta, scope, owner) => {
+    const res = await createBox(input, meta, scope, owner);
     if (res.ok && input.managerId) {
       const attached = await managers
         .attachManagerBox(input.managerId, { boxJobId: res.jobId })

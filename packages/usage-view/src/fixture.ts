@@ -1,4 +1,6 @@
-import { maxOf } from './aggregate.js';
+import { maxOf, peakOverlap } from './aggregate.js';
+import { buildCost } from './cost.js';
+import type { CostInput } from './cost.js';
 import type {
   AgentId,
   DailyStats,
@@ -15,7 +17,11 @@ import type {
  * mockup's own seeded generator so the components can be compared with it side by side.
  * Sample data only: the totals in the hero are the mockup's, not sums of the days.
  */
-export function usageFixture(): UsageStats {
+/**
+ * The design mockup's numbers as UsageStats. `ganttDay` adds that day's lanes, as the hub
+ * does for the day a page picked.
+ */
+export function usageFixture(opts: { ganttDay?: string } = {}): UsageStats {
   let seed = 7;
   const rnd = (): number => {
     seed = (seed * 16807) % 2147483647;
@@ -178,13 +184,68 @@ export function usageFixture(): UsageStats {
     l[3].map(([a, b]) => [a + i * 0.9, a + i * 0.9 + (b - a) * 0.7] as [number, number]),
     i % 2 ? l[4] : null,
   ]);
+  // Which project and manager session each box belongs to: the tray boxes in their own
+  // project, two manager sessions in agentbox, the rest loose.
+  const MANAGERS: Record<string, { id: string; title: string }> = {
+    subs: { id: 'mgr-subs', title: 'Subscriptions: switch at the limit' },
+    e2e: { id: 'mgr-e2e', title: 'Release e2e fixes' },
+  };
+  const placeOf = (box: string): { project: string; manager: string | null } => {
+    if (box.startsWith('tray-') || box === 'brand-icons')
+      return { project: 'agentbox-tray', manager: null };
+    if (['fix-account-switch', 'skills-upload', 'hub-usage-page', 'timeline-lanes'].includes(box))
+      return { project: 'agentbox', manager: 'subs' };
+    if (['e2e-run', 'release-notes', 'node-pty-bundle'].includes(box))
+      return { project: 'agentbox', manager: 'e2e' };
+    if (box === 'docs-search') return { project: 'agent-box.sh', manager: null };
+    return { project: 'agentbox', manager: null };
+  };
   const lanes = (ls: L[]): LaneStats[] =>
-    ls.map(([box, agent, provider, intervals, pr]) => ({ box, agent, provider, intervals, pr }));
-  const gantt: GanttDayStats[] = [
-    { date: '2026-11-19', lanes: lanes(DAY19) },
-    { date: '2026-11-18', lanes: lanes(DAY18) },
+    ls.map(([box, agent, provider, intervals, pr], i) => {
+      const place = placeOf(box);
+      const m = place.manager ? MANAGERS[place.manager]! : null;
+      return {
+        box,
+        agent,
+        provider,
+        intervals,
+        pr,
+        boxId: `b-${box}`,
+        project: place.project,
+        manager: m,
+        tokens: 180_000 + ((i * 7919) % 11) * 95_000,
+      };
+    });
+  // Quieter days, so the day picker has more than the busiest three to step through.
+  const quiet = (n: number, shift: number): L[] =>
+    DAY16.filter((_, i) => (i + n) % 3 !== 0).map((l) => [
+      l[0],
+      l[1],
+      l[2],
+      l[3].map(([a, b]) => [a + shift, b + shift] as [number, number]),
+      l[4],
+    ]);
+  const allDays: GanttDayStats[] = [
+    { date: '2026-11-03', lanes: lanes(quiet(0, 0.5)) },
+    { date: '2026-11-05', lanes: lanes(quiet(1, -1)) },
+    { date: '2026-11-10', lanes: lanes(quiet(2, 1.5)) },
+    { date: '2026-11-12', lanes: lanes(quiet(0, -0.5)) },
     { date: '2026-11-16', lanes: lanes(DAY16) },
+    { date: '2026-11-18', lanes: lanes(DAY18) },
+    { date: '2026-11-19', lanes: lanes(DAY19) },
+    { date: '2026-11-24', lanes: lanes(quiet(1, 0)) },
+    { date: '2026-11-26', lanes: lanes(quiet(2, -2)) },
   ];
+  const ganttDays = allDays.map((g) => {
+    const spans = g.lanes.flatMap((l) => l.intervals.map(([start, end]) => ({ start, end })));
+    return {
+      date: g.date,
+      peak: peakOverlap(spans).peak,
+      agentHours: Math.round(spans.reduce((a, x) => a + x.end - x.start, 0) * 10) / 10,
+    };
+  });
+  const busiest = ['2026-11-16', '2026-11-18', '2026-11-19'];
+  const gantt = allDays.filter((g) => busiest.includes(g.date) || g.date === opts.ganttDay);
 
   // The mockup's punchcard rows run Mon..Sun; UsageStats indexes by weekday, 0 = Sunday.
   const order = [1, 2, 3, 4, 5, 6, 0];
@@ -201,8 +262,56 @@ export function usageFixture(): UsageStats {
     punchcard[dow] = raw[ri]!.map((v) => Math.round((v / max) * 90) / 10);
   });
 
+  // Token kinds as agents record them: mostly cache reads, a little fresh input, some
+  // output. Claude on Opus 5.5 and Sonnet 5.5, codex on GPT-5.3-Codex, opencode reporting
+  // its own cost on a model the table does not price.
+  const costRows: CostInput[] = daily.flatMap((d) => {
+    const k = (t: number, input: number, out: number, cr: number, cw: number) => ({
+      input: Math.round(t * input),
+      output: Math.round(t * out),
+      cacheRead: Math.round(t * cr),
+      cacheWrite: Math.round(t * cw),
+    });
+    const t = d.tokens;
+    return [
+      {
+        day: d.date,
+        agent: 'claude',
+        model: 'claude-opus-5-5',
+        tokens: t * 0.6,
+        kinds: k(t * 0.6, 0.01, 0.05, 0.88, 0.06),
+      },
+      {
+        day: d.date,
+        agent: 'claude',
+        model: 'claude-sonnet-5-5',
+        tokens: t * 0.28,
+        kinds: k(t * 0.28, 0.01, 0.04, 0.9, 0.05),
+      },
+      {
+        day: d.date,
+        agent: 'codex',
+        model: 'gpt-5.3-codex',
+        tokens: t * 0.1,
+        kinds: k(t * 0.1, 0.15, 0.05, 0.8, 0),
+      },
+      {
+        day: d.date,
+        agent: 'opencode',
+        model: 'kimi-k2',
+        tokens: t * 0.02,
+        reportedCostUsd: 31.4 / TODAY,
+      },
+    ];
+  });
+  const cost = buildCost(
+    costRows,
+    daily.map((d) => d.date),
+  );
+  const claudeCost = cost.byAgent.claude ?? 0;
+
   return {
-    version: 1,
+    version: 2,
     generatedAt: '2026-11-26T15:30:00.000Z',
     range: {
       id: 'month',
@@ -214,10 +323,10 @@ export function usageFixture(): UsageStats {
     hero: {
       agentHours: 612,
       wallHours: 211,
-      speedup: 2.9,
+      speedup: 3.39,
       peakAtOnce: 9,
       peakDate: '2026-11-19',
-      parallelHours: 401,
+      parallelHours: 168,
       maxPrsInSession: 6,
       sessionsWith3Plus: 14,
       streakDays: 19,
@@ -233,7 +342,7 @@ export function usageFixture(): UsageStats {
     },
     kpis: {
       peak: { value: 9, delta: 4, runningNow: 4 },
-      speedup: { value: 2.9, delta: 0.8 },
+      speedup: { value: 3.39, delta: 0.8 },
       hoursSaved: { value: 401, delta: 132 },
       prs: { value: 47, delta: 9, waitingReview: 3 },
       boxHours: { value: 612, deltaPct: 24, boxes: 64, tokens: 126.4e6 },
@@ -251,6 +360,7 @@ export function usageFixture(): UsageStats {
       bestDay: { date: '2026-11-19', commits: 94 },
     },
     gantt,
+    ganttDays,
     sessions: [
       {
         title: 'Subscriptions: switch at the limit',
@@ -456,10 +566,43 @@ export function usageFixture(): UsageStats {
       { name: 'docs-site', prs: 2, commits: 40, additions: 2500 },
     ],
     subscriptions: [
-      { agent: 'claude', label: 'personal · max', tokens: 93.5e6, cost: null },
-      { agent: 'claude', label: 'work · max', tokens: 21.5e6, cost: null },
-      { agent: 'codex', label: 'personal · pro', tokens: 8.6e6, cost: null },
-      { agent: 'opencode', label: 'API key', tokens: 2.8e6, cost: 31.4 },
+      {
+        agent: 'claude',
+        label: 'personal · ultra',
+        tokens: 93.5e6,
+        cost: null,
+        apiCost: r2(claudeCost * (93.5 / 115)),
+        plan: 'ultra',
+        planMonthlyUsd: 200,
+      },
+      {
+        agent: 'claude',
+        label: 'work · pro',
+        tokens: 21.5e6,
+        cost: null,
+        apiCost: r2(claudeCost * (21.5 / 115)),
+        plan: 'pro',
+        planMonthlyUsd: 20,
+      },
+      {
+        agent: 'codex',
+        label: 'personal · pro',
+        tokens: 8.6e6,
+        cost: null,
+        apiCost: cost.byAgent.codex ?? null,
+        plan: 'pro',
+        planMonthlyUsd: null,
+      },
+      {
+        agent: 'opencode',
+        label: 'API key',
+        tokens: 2.8e6,
+        cost: 31.4,
+        apiCost: 31.4,
+        plan: null,
+        planMonthlyUsd: null,
+      },
     ],
+    cost,
   };
 }

@@ -1,0 +1,101 @@
+---
+title: Host tools
+description: Let a box run your host's CLIs (gh, terraform, aws, ntn, linear) without putting their credentials in the box
+---
+
+Your agent may need `terraform`, `aws`, `gh` or the Notion CLI, and those tools hold credentials you don't want in a sandbox. With host tools, the box gets a small shim, your machine runs the real binary with its own auth, and only the output goes back to the box.
+
+<Callout title="HOW IT WORKS">
+  The box calls `terraform plan`. The shim forwards the arguments to the **host relay**, which
+  checks the tool is granted, refuses anything that would print a credential, and runs your real
+  `terraform` in the project directory. The box never sees a token.
+</Callout>
+
+## Granting a tool
+
+```bash
+agentbox tools add terraform          # this project
+agentbox tools add aws --global       # every project
+agentbox tools list
+agentbox tools rm terraform
+```
+
+The binary must exist on the host. `agentbox doctor` warns you if it doesn't. Running boxes pick up a new grant right away, with no restart.
+
+`gh` is granted by default. Turn it off with `agentbox config set tools.gh.enabled false`.
+
+## Declaring tools in `agentbox.yaml`
+
+A project can list the tools it needs, so a teammate who clones the repo is offered the same setup:
+
+```yaml
+tools:
+  aws:
+    allow: ['^s3 ls', '^sts '] # run with no approval prompt
+    deny: ['^s3 rm', '^iam '] # refused outright
+```
+
+<Callout type="warn" title="A YAML ENTRY IS A REQUEST, NOT A GRANT">
+  A repo you clone can't wire its box to your AWS credentials by declaring a tool. AgentBox asks
+  you once at create time and records your answer on the host. If you decline, the box is still
+  created without the tool.
+</Callout>
+
+## Asking for a tool from inside a box
+
+An agent that needs a tool can ask for it:
+
+```bash
+agentbox-ctl tool request terraform --reason "plan the infra changes"
+```
+
+You get an approval prompt naming the box, the binary and the reason. Approve it and the command works in that box right away. `agentbox-ctl tool list` shows only the tools you've granted.
+
+## Approvals
+
+A granted tool runs without a prompt for each call, and the relay logs every call. To make every call ask first:
+
+```bash
+agentbox config set --project box.autoApproveSafeHostActions false
+```
+
+Each call then shows the exact arguments and waits for your answer. Use `allow:` patterns to let read-only subcommands through.
+
+## Credentials can't leak back
+
+AgentBox always refuses commands that print a credential, such as `gh auth token`, `linear auth token`, `aws configure get` or `gcloud auth print-access-token`. They're refused before any prompt and before the binary runs. Add your own with `deny:` patterns.
+
+## Notion and Linear
+
+Both are ordinary host tools. Install and sign in on the host, then grant them:
+
+```bash
+brew install notion-cli && ntn login
+agentbox tools add ntn
+
+npm i -g @schpet/linear-cli && linear auth login
+agentbox tools add linear
+```
+
+In the box, `ntn api v1/users/me` or `linear issue list` then runs against your signed-in host CLI.
+
+## The GitHub CLI
+
+The whole `gh` CLI is available, with two exceptions:
+
+- **Refused**: anything that reads or moves the host's GitHub credential or runs code on the host, such as `gh auth token`, `gh config set`, `gh alias set`, `gh extension install` and `gh ssh-key add`.
+- **Always asks first**: destructive commands, such as `gh repo delete`, `gh release delete`, `gh secret set` and `gh api -X DELETE`.
+
+Everything else runs, including `gh pr merge`. AgentBox points `gh pr` commands at the box's branch, not the branch you have checked out on the host.
+
+## Limits
+
+Host tools suit short, non-interactive commands. There's no TTY and no stdin, and each call times out after 120 seconds by default (raise it with `timeoutMs`). A tool never replaces a binary already installed in the box.
+
+## With a deployed hub
+
+The tool runs on the machine that granted it, your laptop, not on the control box. Your machine must be on and running AgentBox (`agentbox relay start`). If it's off, the box is told so and nothing runs.
+
+## MCP servers on your PC
+
+An MCP server that only works on your computer, such as a desktop app's server or a database on `localhost`, works the same way. See [MCP servers](/docs/mcp-servers#servers-on-your-pc-pc-placement) and `agentbox mcp grant`.

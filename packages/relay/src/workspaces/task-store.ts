@@ -21,6 +21,7 @@ export interface TaskFilter {
   boxId?: string;
   status?: WorkTaskStatus;
   managerId?: string;
+  assigneeUserId?: string;
 }
 
 export interface AddTaskInput {
@@ -33,6 +34,8 @@ export interface AddTaskInput {
   boxId?: string;
   boxJobId?: string;
   managerId?: string;
+  assigneeUserId?: string;
+  authorUserId?: string;
 }
 
 export interface UpdateTaskInput {
@@ -45,6 +48,8 @@ export interface UpdateTaskInput {
   externalRef?: WorkTaskExternalRef;
   /** `null` clears the manager; `undefined` leaves it alone. */
   managerId?: string | null;
+  /** `null` clears the assignee; `undefined` leaves it alone. */
+  assigneeUserId?: string | null;
 }
 
 /** Which box (or pending create job) a task is assigned to. */
@@ -110,6 +115,7 @@ export function filterTasks(tasks: WorkTask[], f: TaskFilter = {}): WorkTask[] {
     if (f.boxId !== undefined && t.boxId !== f.boxId) return false;
     if (f.status !== undefined && t.status !== f.status) return false;
     if (f.managerId !== undefined && t.managerId !== f.managerId) return false;
+    if (f.assigneeUserId !== undefined && t.assigneeUserId !== f.assigneeUserId) return false;
     return true;
   });
 }
@@ -167,6 +173,8 @@ export async function addTask(wsId: string, input: AddTaskInput): Promise<WorkTa
       ...(input.dependsOn?.length ? { dependsOn: input.dependsOn } : {}),
       ...(input.externalRef ? { externalRef: input.externalRef } : {}),
       ...(managerId ? { managerId } : {}),
+      ...(input.assigneeUserId ? { assigneeUserId: input.assigneeUserId } : {}),
+      ...(input.authorUserId ? { authorUserId: input.authorUserId } : {}),
       ...(input.boxId ? { boxId: input.boxId, status: 'in_progress' as const } : {}),
       ...(input.boxJobId ? { boxJobId: input.boxJobId, status: 'in_progress' as const } : {}),
     };
@@ -205,6 +213,10 @@ export async function patchTask(
     if (patch.managerId !== undefined) {
       if (patch.managerId === null) delete next.managerId;
       else next.managerId = patch.managerId;
+    }
+    if (patch.assigneeUserId !== undefined) {
+      if (patch.assigneeUserId === null) delete next.assigneeUserId;
+      else next.assigneeUserId = patch.assigneeUserId;
     }
     if (patch.status !== undefined) applyStatus(next, patch.status);
     const out = [...tasks];

@@ -78,6 +78,7 @@ describe('history scoped by organization', () => {
         boxName: 'b',
         provider: 'docker',
         hostId: null,
+        userId: null,
         createdAt: t,
       },
       Buffer.from('b'),
@@ -142,6 +143,12 @@ describe('history scoped by organization', () => {
     expect(new Set(spans.map((s) => s.sessionKey))).toEqual(new Set([`claude:${SA}`]));
     const tokens = await repo.usageTokens({ ...window, scope: A, zone: [] });
     expect(tokens.reduce((n, r) => n + r.tokens, 0)).toBe(125);
+    // Each row carries its model and the four kinds, which add up to its total.
+    for (const r of tokens) {
+      expect(r.input + r.output + r.cacheRead + r.cacheWrite).toBe(r.tokens);
+      expect(r.promptTier).toBe(0);
+    }
+    expect(new Set(tokens.map((r) => r.model)).size).toBeGreaterThan(0);
     const memKey = { repoKey: 'github.com/o/r', agent: 'claude', scope: 'project' as const };
     expect((await memory.versions(memKey, 'MEMORY.md', A)).map((v) => v.origin.boxId)).toEqual([
       'box-a',
@@ -189,6 +196,7 @@ describe('history scoped by organization', () => {
         hostId: null,
         projectRepoUrl: null,
         account: null,
+        userId: null,
         parentSessionId: null,
         firstTs: null,
         lastTs: null,

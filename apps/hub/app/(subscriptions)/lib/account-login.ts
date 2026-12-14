@@ -448,12 +448,12 @@ export function createAccountLoginBackend(deps: AccountLoginDeps): AccountLoginB
         return {
           ok: false,
           code: 'invalid_request',
-          error: `${spec.id}/${id} is a ${existing.kind}: replace its token instead`,
+          error: `${spec.id} ${id} is a ${existing.kind}: replace its token instead`,
         };
       }
       const mode: AccountLoginMode = existing ? 'renew' : 'add';
       if (body.mode === 'add' && existing) {
-        return { ok: false, code: 'conflict', error: `${spec.id}/${id} already exists; renew it` };
+        return { ok: false, code: 'conflict', error: `${spec.id} ${id} already exists; renew it` };
       }
       if (body.mode === 'renew' && !existing) {
         return { ok: false, code: 'not_found', error: `no ${spec.id} account '${id}'` };
@@ -471,7 +471,7 @@ export function createAccountLoginBackend(deps: AccountLoginDeps): AccountLoginB
         return {
           ok: false,
           code: 'conflict',
-          error: `a sign-in of ${spec.id}/${id} is already in flight without replace; cancel it first`,
+          error: `a sign-in of ${spec.id} ${id} is already in flight without replace; cancel it first`,
         };
       }
       if (live) {
@@ -522,7 +522,7 @@ export function createAccountLoginBackend(deps: AccountLoginDeps): AccountLoginB
       const s = session ?? sessionsOf(agent, id)[0];
       const v = s ? viewOf(s) : null;
       if (!s || !v || v.agent !== agent || v.account !== id) {
-        return { ok: false, code: 'not_found', error: `no sign-in for ${agent}/${id}` };
+        return { ok: false, code: 'not_found', error: `no sign-in for ${agent} ${id}` };
       }
       // Restart-safe and client-independent: any live session is watched, so
       // the fan-out runs even if nobody polls after the code is taken.
@@ -547,7 +547,7 @@ export function createAccountLoginBackend(deps: AccountLoginDeps): AccountLoginB
       const s = (b.session as string | undefined) ?? sessionsOf(agent, id).find(isLive);
       const v = s ? viewOf(s) : null;
       if (!s || !v || v.agent !== agent || v.account !== id) {
-        return { ok: false, code: 'not_found', error: `no sign-in in flight for ${agent}/${id}` };
+        return { ok: false, code: 'not_found', error: `no sign-in in flight for ${agent} ${id}` };
       }
       if (v.state !== 'awaiting-code') {
         return {
@@ -587,7 +587,7 @@ export function createAccountLoginBackend(deps: AccountLoginDeps): AccountLoginB
           : undefined
         : sessionsOf(agent, id).find(isLive);
       if (!s)
-        return { ok: false, code: 'not_found', error: `no sign-in in flight for ${agent}/${id}` };
+        return { ok: false, code: 'not_found', error: `no sign-in in flight for ${agent} ${id}` };
       writeAccountLoginCancel(s, stateDir);
       const st = readAccountLoginState(s, stateDir);
       if (st) signal(s, st.pid, 'SIGTERM');

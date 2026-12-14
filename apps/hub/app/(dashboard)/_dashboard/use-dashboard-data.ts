@@ -27,15 +27,24 @@ function browserZone(): string {
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** A manager session's display name, for grouping the lanes. */
+export interface DashManager {
+  id: string;
+  label: string;
+}
+
 export function useDashboardData(): {
   stats: Loaded<UsageStats>;
   activity: Loaded<DashActivity[]>;
+  /** Manager sessions by id; empty when the hub has none or could not say. */
+  managers: ReadonlyMap<string, DashManager>;
   /** When the activity was read: the lanes' "now". */
   readAt: number;
 } {
   const [stats, setStats] = useState<Loaded<UsageStats>>({ data: null, error: null });
   const [activity, setActivity] = useState<Loaded<DashActivity[]>>({ data: null, error: null });
   const [readAt, setReadAt] = useState(() => Date.now());
+  const [managers, setManagers] = useState<ReadonlyMap<string, DashManager>>(() => new Map());
   // Loads overlap (mount, the interval, a tab coming back); only the newest
   // one may land, and none after unmount.
   const seq = useRef(0);
@@ -43,10 +52,11 @@ export function useDashboardData(): {
   const load = useCallback(async () => {
     const mine = ++seq.current;
     const tz = browserZone();
-    const [s, a] = await Promise.allSettled([
+    const [s, a, m] = await Promise.allSettled([
       hubRpc.usage.stats({ range: '7d', since: '7d', tz }),
       // 48 h back so the lanes know the state the 12 h window opens in.
       hubRpc.activity.list({ since: '48h', order: 'desc', limit: '2000' }),
+      hubRpc.managers.list({}),
     ]);
     if (mine !== seq.current) return;
     setStats(
@@ -59,6 +69,17 @@ export function useDashboardData(): {
         ? { data: a.value.events, error: null }
         : (prev) => ({ data: prev.data, error: fail(a.reason) }),
     );
+    // Without the managers the lanes still group by project.
+    if (m.status === 'fulfilled') {
+      setManagers(
+        new Map(
+          m.value.managers.map((x) => [
+            x.id,
+            { id: x.id, label: x.title?.trim() || `${x.agent} in ${x.workspaceName}` },
+          ]),
+        ),
+      );
+    }
     setReadAt(Date.now());
   }, []);
 
@@ -78,5 +99,5 @@ export function useDashboardData(): {
     };
   }, [load]);
 
-  return { stats, activity, readAt };
+  return { stats, activity, managers, readAt };
 }

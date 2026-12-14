@@ -33,9 +33,11 @@ import {
 } from '@agentbox/core';
 import {
   IDENTITY_MISMATCH,
+  IDENTITY_UNVERIFIABLE,
   parseCredentialsUpdate,
   readCredentialBackup,
   resolveAgentSpec,
+  shouldAcceptBoxCredentialUpdate,
   shouldAcceptCredentialUpdate,
   STATE_DIR,
   writeCredentialBackup,
@@ -64,12 +66,32 @@ export interface CredentialsFanoutDeps {
     agent: CredentialAgentKind,
     sourceBoxId: string,
     account: string,
+    registered?: Readonly<Record<string, string>>,
+    extraArgs?: readonly string[],
   ) => Promise<void>;
   /**
    * Put `account`'s stored login back into box `boxId` (it shipped another
    * login's blob). Override for tests; default: `credentials propagate --box`.
    */
-  runRepush?: (agent: CredentialAgentKind, boxId: string, account: string) => Promise<void>;
+  runRepush?: (
+    agent: CredentialAgentKind,
+    boxId: string,
+    account: string,
+    registered?: Readonly<Record<string, string>>,
+    extraArgs?: readonly string[],
+  ) => Promise<void>;
+  /**
+   * On a hub with users: the propagate flags that keep a login to boxes whose
+   * owner owns the account (`--account-owner`, `--first-owner`, `--box-owner`).
+   */
+  ownerArgs?: (agent: CredentialAgentKind, account: string) => Promise<string[]>;
+  /**
+   * The account each registered box runs `agent` on (box id -> account). The
+   * fan-out routes a refresh by the registration, while the propagate run
+   * reads `state.json`; a box the hub built may not name its account there.
+   * The map is handed to the run, where it wins over the record both ways.
+   */
+  registeredAccounts?: (agent: CredentialAgentKind) => Promise<Record<string, string>>;
   /** Least time between two re-pushes to one box (default 60s), so a loop can't spin. */
   repushIntervalMs?: number;
   /**
@@ -111,6 +133,25 @@ export interface CredentialsFanoutDeps {
    * (#444 (b)). Default: the machine-id file.
    */
   machineId?: () => string | undefined;
+  /**
+   * On a hub with users: whether `account` belongs to box `boxId`'s owner.
+   * `foreign` drops the update (a box never writes another person's login);
+   * `unknown` (no owner can be read) drops it too. Absent: a hub without users,
+   * every account is everyone's.
+   */
+  accountOwnership?: (
+    boxId: string,
+    agent: CredentialAgentKind,
+    account: string,
+  ) => Promise<'owned' | 'foreign' | 'unknown'>;
+  /**
+   * Whether box `boxId` must lose its `agent` login (its person was removed
+   * while it was out of reach): its post is never stored or fanned out, and
+   * since the post shows the box is running, `onPendingLoginClear` is told to
+   * delete the login now. Absent: no box is ever marked.
+   */
+  pendingLoginClear?: (boxId: string, agent: CredentialAgentKind) => Promise<boolean>;
+  onPendingLoginClear?: (boxId: string, agent: CredentialAgentKind) => void;
 }
 
 /**
@@ -173,7 +214,8 @@ async function stateLastSwitch(boxId: string, agent: string): Promise<LastSwitch
 
 /** The single write this needs from a custody store (structural: no import cycle). */
 export interface CredentialCustodyWriter {
-  put(path: string, data: Buffer): Promise<unknown>;
+  /** `sourceBoxId`: the box whose refresh this is, so a hub with users can file it by owner. */
+  put(path: string, data: Buffer, sourceBoxId?: string): Promise<unknown>;
 }
 
 export interface CredentialsHandleResult {
@@ -184,11 +226,7 @@ export interface CredentialsHandleResult {
 export class CredentialsFanout {
   private readonly log: (msg: string) => void;
   private readonly debounceMs: number;
-  private readonly runPropagate: (
-    agent: CredentialAgentKind,
-    sourceBoxId: string,
-    account: string,
-  ) => Promise<void>;
+  private readonly runPropagate: NonNullable<CredentialsFanoutDeps['runPropagate']>;
   private readonly backupPathFor?: (agent: CredentialAgentKind) => string;
   private readonly accountBackupPathFor: (agent: CredentialAgentKind, account: string) => string;
   private readonly machineId: () => string | undefined;
@@ -197,15 +235,18 @@ export class CredentialsFanout {
     account: string,
   ) => Promise<string | undefined>;
   private readonly custody: CredentialCustodyWriter | null;
+  private readonly accountOwnership: CredentialsFanoutDeps['accountOwnership'];
+  private readonly pendingLoginClear: NonNullable<CredentialsFanoutDeps['pendingLoginClear']>;
+  private readonly onPendingLoginClear: CredentialsFanoutDeps['onPendingLoginClear'];
+  private readonly registeredAccounts: NonNullable<CredentialsFanoutDeps['registeredAccounts']>;
+  private readonly ownerArgs: NonNullable<CredentialsFanoutDeps['ownerArgs']>;
+  /** Boxes holding another login than their account's, per agent, since when (ms epoch). */
+  private readonly mismatches = new Map<string, Map<string, number>>();
   private readonly boxAccountFor: (
     boxId: string,
     agent: CredentialAgentKind,
   ) => Promise<string | undefined>;
-  private readonly runRepush: (
-    agent: CredentialAgentKind,
-    boxId: string,
-    account: string,
-  ) => Promise<void>;
+  private readonly runRepush: NonNullable<CredentialsFanoutDeps['runRepush']>;
   private readonly repushIntervalMs: number;
   private readonly lastRepush = new Map<string, number>();
   private readonly lastSwitch: (
@@ -221,6 +262,8 @@ export class CredentialsFanout {
     this.debounceMs = deps.debounceMs ?? 3_000;
     this.runPropagate = deps.runPropagate ?? defaultRunPropagate;
     this.runRepush = deps.runRepush ?? defaultRunRepush;
+    this.registeredAccounts = deps.registeredAccounts ?? (() => Promise.resolve({}));
+    this.ownerArgs = deps.ownerArgs ?? (() => Promise.resolve([]));
     this.repushIntervalMs = deps.repushIntervalMs ?? 60_000;
     this.lastSwitch = deps.lastSwitch ?? stateLastSwitch;
     this.backupPathFor = deps.backupPathFor;
@@ -235,6 +278,10 @@ export class CredentialsFanout {
         return path;
       });
     this.custody = deps.custody ?? null;
+    this.accountOwnership = deps.accountOwnership;
+    this.pendingLoginClear = deps.pendingLoginClear ?? (() => Promise.resolve(false));
+    this.onPendingLoginClear = deps.onPendingLoginClear;
+
     this.accountsLock = deps.accountsLock ?? ((fn) => withAccountsLock(fn));
     this.boxAccountFor = deps.boxAccountFor ?? stateBoxAccount;
     this.machineId = deps.machineId ?? tryGetMachineId;
@@ -247,6 +294,13 @@ export class CredentialsFanout {
   async handle(sourceBoxId: string, payload: unknown): Promise<CredentialsHandleResult> {
     const update = parseCredentialsUpdate(payload);
     if (!update) return { accepted: false, reason: 'invalid payload' };
+    if (await this.pendingLoginClear(sourceBoxId, update.agent).catch(() => false)) {
+      this.log(
+        `credentials: box ${sourceBoxId} posted a ${update.agent} login it must lose (its person was removed); not stored, clearing it`,
+      );
+      this.onPendingLoginClear?.(sourceBoxId, update.agent);
+      return { accepted: false, reason: 'login being removed' };
+    }
     // Route by the SOURCE box's account (llm-accounts Phase 4): a box on a
     // named account holds that account's login, so it updates that account's
     // copy and fans out to that account's boxes only. ctl never names the
@@ -259,11 +313,64 @@ export class CredentialsFanout {
       return { accepted: false, reason: 'account unverifiable' };
     }
     const account = named ?? DEFAULT_ACCOUNT_ID;
+    if (!(await this.ownedByBoxOwner(sourceBoxId, update.agent, account))) {
+      return { accepted: false, reason: "account not the box owner's" };
+    }
     const verdict = await this.acceptFor(update.agent, account, update.content, sourceBoxId);
     if (verdict.reason === IDENTITY_MISMATCH) {
       await this.onIdentityMismatch(update.agent, sourceBoxId, account, update.content);
+    } else if (verdict.reason === IDENTITY_UNVERIFIABLE) {
+      // A login that does not say whose it is: never stored. No re-push either:
+      // the box's refresh may already have revoked the stored copy, and putting
+      // it back would sign the box out. The flag shows on the box.
+      this.log(
+        `credentials: box ${sourceBoxId} posted a ${update.agent} login that does not say whose it is; not stored`,
+      );
+      this.flagLoginMismatch(sourceBoxId, update.agent, true);
+    } else if (verdict.accepted || verdict.reason === 'unchanged') {
+      this.flagLoginMismatch(sourceBoxId, update.agent, false);
     }
     return verdict;
+  }
+
+  /**
+   * The agents box `boxId` holds another login for than its account's, and
+   * since when. Kept until a matching update arrives (in memory: after a
+   * restart the next mismatching post flags it again).
+   */
+  loginMismatchesOf(boxId: string): { agent: string; since: string }[] {
+    return [...(this.mismatches.get(boxId) ?? new Map<string, number>())].map(([agent, at]) => ({
+      agent,
+      since: new Date(at).toISOString(),
+    }));
+  }
+
+  private flagLoginMismatch(boxId: string, agent: string, on: boolean): void {
+    const byAgent = this.mismatches.get(boxId) ?? new Map<string, number>();
+    if (on) {
+      if (!byAgent.has(agent)) byAgent.set(agent, Date.now());
+    } else {
+      byAgent.delete(agent);
+    }
+    if (byAgent.size > 0) this.mismatches.set(boxId, byAgent);
+    else this.mismatches.delete(boxId);
+  }
+
+  /** Whether `account` is the source box owner's (always, on a hub without users). */
+  private async ownedByBoxOwner(
+    boxId: string,
+    agent: CredentialAgentKind,
+    account: string,
+  ): Promise<boolean> {
+    if (!this.accountOwnership) return true;
+    const verdict = await this.accountOwnership(boxId, agent, account).catch(
+      () => 'unknown' as const,
+    );
+    if (verdict === 'owned') return true;
+    this.log(
+      `credentials: ignored ${agent} update from box ${boxId} (account '${account}' is ${verdict === 'foreign' ? "not its owner's" : 'of an owner that cannot be read'})`,
+    );
+    return false;
   }
 
   /**
@@ -294,7 +401,7 @@ export class CredentialsFanout {
     const stored = lockPath ? await withFileLock(lockPath, store) : await store();
     if (!stored.accepted) return stored;
     const verdict = stored;
-    await this.recordInCustody(agent, account, content);
+    await this.recordInCustody(agent, account, content, sourceBoxId);
     const label = isDefault ? agent : `${agent} account '${account}'`;
     this.log(
       `credentials: accepted ${label} update from box ${sourceBoxId} (${verdict.reason}); fan-out in ${String(this.debounceMs)}ms`,
@@ -330,7 +437,12 @@ export class CredentialsFanout {
       ? this.backupPathFor?.(agent)
       : this.accountBackupPathFor(agent, account);
     const existing = await readCredentialBackup(agent, { backupPath });
-    const verdict = shouldAcceptCredentialUpdate(agent, content, existing);
+    // On a hub with users (owners known), the strict gate: a login must say
+    // whose it is. Only reached for an account the source box's owner owns
+    // (handle checks). A hub without users keeps the plain gate.
+    const verdict = this.accountOwnership
+      ? shouldAcceptBoxCredentialUpdate(agent, content, existing, { ownerOwnsAccount: true })
+      : shouldAcceptCredentialUpdate(agent, content, existing);
     if (!verdict.accept) return { accepted: false, reason: verdict.reason };
     if (!isDefault && backupPath) {
       // The account store's dir is owner-only, like `writeAccountSecret`'s.
@@ -358,6 +470,7 @@ export class CredentialsFanout {
     agent: CredentialAgentKind,
     account: string,
     content: string,
+    sourceBoxId: string,
   ): Promise<void> {
     if (!this.custody) return;
     try {
@@ -371,6 +484,7 @@ export class CredentialsFanout {
       await this.custody.put(
         accountCustodyPath(agent, account, spec.credential.boxRelPath, machine),
         Buffer.from(content, 'utf8'),
+        sourceBoxId,
       );
     } catch (err) {
       this.log(
@@ -395,7 +509,12 @@ export class CredentialsFanout {
     content: string,
   ): Promise<void> {
     const last = await this.lastSwitch(boxId, agent).catch(() => undefined);
-    if (last && Date.now() - last.at <= SWITCH_RACE_WINDOW_MS && last.from !== account) {
+    if (
+      last &&
+      Date.now() - last.at <= SWITCH_RACE_WINDOW_MS &&
+      last.from !== account &&
+      (await this.ownedByBoxOwner(boxId, agent, last.from))
+    ) {
       const r = await this.acceptFor(agent, last.from, content, boxId);
       // Accepted, unchanged or older: it is the left account's login either way.
       if (r.reason !== IDENTITY_MISMATCH && !r.reason.startsWith('account ')) {
@@ -403,9 +522,16 @@ export class CredentialsFanout {
         return;
       }
     }
+    // Outside the switch window the box simply holds another login than its
+    // account's. It is never stored or fanned out; the account's own login goes
+    // back into the box (rate-limited), and the box is flagged until a matching
+    // update arrives, so a later refresh of the foreign login cannot reach any
+    // other account's copies.
     this.log(
       `credentials: box ${boxId} signed in another ${agent} login than account '${account}'; not fanned out`,
     );
+    this.flagLoginMismatch(boxId, agent, true);
+    this.repush(agent, boxId, account);
   }
 
   private repush(agent: CredentialAgentKind, boxId: string, account: string): void {
@@ -416,11 +542,13 @@ export class CredentialsFanout {
     this.log(
       `credentials: box ${boxId} holds another ${agent} login than account '${account}'; putting the account's back`,
     );
-    this.runRepush(agent, boxId, account).catch((err: unknown) => {
-      this.log(
-        `credentials: ${agent} re-push to box ${boxId} failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
+    Promise.all([this.registeredAccounts(agent).catch(() => ({})), this.ownerArgs(agent, account)])
+      .then(([registered, extra]) => this.runRepush(agent, boxId, account, registered, extra))
+      .catch((err: unknown) => {
+        this.log(
+          `credentials: ${agent} re-push to box ${boxId} failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
   }
 
   /** Debounce + serialize per (agent, account): two accounts never share a chain. */
@@ -432,7 +560,15 @@ export class CredentialsFanout {
       this.pending.delete(key);
       const prev = this.chains.get(key) ?? Promise.resolve();
       const next = prev
-        .then(() => this.runPropagate(agent, sourceBoxId, account))
+        .then(async () =>
+          this.runPropagate(
+            agent,
+            sourceBoxId,
+            account,
+            await this.registeredAccounts(agent).catch(() => ({})),
+            await this.ownerArgs(agent, account),
+          ),
+        )
         .catch((err: unknown) => {
           this.log(
             `credentials: ${agent} (${account}) fan-out failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -486,20 +622,37 @@ export class CredentialsFanout {
  * started with — the CLI owns provider resolution and per-box transports
  * (same pattern as the checkpoint/cp host actions).
  */
+/** `--registered box=account` flags: each registration's account for the agent. */
+function registeredArgs(registered: Readonly<Record<string, string>> | undefined): string[] {
+  return Object.entries(registered ?? {}).flatMap(([id, a]) => ['--registered', `${id}=${a}`]);
+}
+
 async function defaultRunPropagate(
   agent: CredentialAgentKind,
   sourceBoxId: string,
   account: string,
+  registered?: Readonly<Record<string, string>>,
+  extraArgs: readonly string[] = [],
 ): Promise<void> {
-  await runPropagateCli(agent, ['--source-box', sourceBoxId], account);
+  await runPropagateCli(
+    agent,
+    ['--source-box', sourceBoxId, ...registeredArgs(registered), ...extraArgs],
+    account,
+  );
 }
 
 async function defaultRunRepush(
   agent: CredentialAgentKind,
   boxId: string,
   account: string,
+  registered?: Readonly<Record<string, string>>,
+  extraArgs: readonly string[] = [],
 ): Promise<void> {
-  await runPropagateCli(agent, ['--box', boxId], account);
+  await runPropagateCli(
+    agent,
+    ['--box', boxId, ...registeredArgs(registered), ...extraArgs],
+    account,
+  );
 }
 
 async function runPropagateCli(

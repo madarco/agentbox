@@ -16,6 +16,7 @@
 // reads as logged out, with nothing saying why.
 import {
   accountConfigVolume,
+  accountTokenProblem,
   agentConfigVolume,
   isDefaultAccount,
   primaryAgent,
@@ -32,6 +33,21 @@ export interface AccountSwitchDeps {
   agentSpec(agent: string): AgentSyncSpec | undefined;
   /** The account's kind, or null when the store has no such account. */
   accountKind(agent: string, account: string): Promise<LlmAccountKind | null>;
+  /**
+   * On a hub with users: whether `account` belongs to the box's owner (a box
+   * runs on its owner's subscriptions only). Absent: no owners.
+   */
+  ownedByBoxOwner?(box: BoxRecord, agent: string, account: string): Promise<boolean>;
+  /**
+   * On a hub with users: the box owner's own account a requested name means
+   * (`work` -> their `work_2`, `default` -> their own default login), or why
+   * there is none. Absent: names are taken as given.
+   */
+  resolveForBoxOwner?(
+    box: BoxRecord,
+    agent: string,
+    requested: string,
+  ): Promise<{ id: string } | { problem: string }>;
   /** The env a box on `account` gets for `agent` (the token, for a pasted kind). */
   accountInject(agent: string, account: string): Promise<Record<string, string>>;
   /** The box's runtime state (`running`, `paused`, `stopped`, ...). */
@@ -52,6 +68,12 @@ export interface AccountSwitchDeps {
   rewriteCloudEnv(box: BoxRecord): Promise<void>;
   /** Kill the agent's session and start it again, resuming its conversation. */
   restartAgent(box: BoxRecord, agent: string): Promise<void>;
+  /**
+   * Before a running box's agent restarts onto a pasted token: make the box's
+   * own config take it (claude asks before using a key it has not seen, and
+   * defaults to No). Absent: nothing to do.
+   */
+  prepareToken?(box: BoxRecord, agent: string, account: string): Promise<void>;
   recordSwitch(boxId: string, entry: AccountSwitchRecord): Promise<BoxRecord | undefined>;
   /** Undo the last `recordSwitch`: `accounts` back to `previous`, the entry dropped. */
   revertSwitch(
@@ -138,17 +160,10 @@ export function tokenShapeProblem(
   token: string | undefined,
 ): string | null {
   if (!token) return `the ${kind} for this ${spec.id} account is missing; paste it again`;
-  const pattern = spec.accountTokenPattern?.[kind];
-  if (!pattern) return null;
-  let re: RegExp;
-  try {
-    re = new RegExp(pattern);
-  } catch {
-    return null;
-  }
-  return re.test(token)
-    ? null
-    : `the stored ${kind} does not look like a ${spec.id} ${kind} (${spec.id} would ignore it); paste it again`;
+  const problem = accountTokenProblem(spec, kind, token);
+  return problem
+    ? `the stored ${kind} does not look like a ${spec.id} ${kind} (${spec.id} would ignore it); paste it again`
+    : null;
 }
 
 /**
@@ -204,14 +219,25 @@ async function switchLocked(
   if (box.agents && !box.agents.includes(agent)) {
     return { kind: 'invalid', error: `${box.name} does not run ${agent}` };
   }
-  const to = req.account.trim();
-  if (!to) return { kind: 'invalid', error: 'account is required' };
+  const asked = req.account.trim();
+  if (!asked) return { kind: 'invalid', error: 'account is required' };
+  const meant = deps.resolveForBoxOwner
+    ? await deps.resolveForBoxOwner(box, agent, asked)
+    : { id: asked };
+  if ('problem' in meant) return { kind: 'refused', error: meant.problem };
+  const to = meant.id;
   const from = box.accounts?.[agent] ?? 'default';
-  if (from === to) return { kind: 'invalid', error: `${agent} already runs on ${to}` };
+  if (from === to) return reapply(deps, box, agent, spec, to);
 
   // `default` is a login even when the store has no row for it yet.
   const kind = (await deps.accountKind(agent, to)) ?? (isDefaultAccount(to) ? 'login' : null);
   if (!kind) return { kind: 'invalid', error: `no ${agent} account '${to}'` };
+  if (deps.ownedByBoxOwner && !(await deps.ownedByBoxOwner(box, agent, to))) {
+    return {
+      kind: 'refused',
+      error: `${agent} ${to} is not an account of ${box.name}'s owner; a box runs on its owner's subscriptions (reassign the box first)`,
+    };
+  }
 
   const provider = box.provider ?? 'docker';
   const isDocker = provider === 'docker';
@@ -300,6 +326,7 @@ async function switchLocked(
     let restarted = false;
     if (running && restart) {
       try {
+        if (how === 'env' && kind !== 'login') await deps.prepareToken?.(current, agent, to);
         if (!isDocker) await deps.rewriteCloudEnv(current);
         await deps.restartAgent(current, agent);
       } catch (err) {
@@ -315,6 +342,49 @@ async function switchLocked(
   } catch (err) {
     return { kind: 'error', error: errText(err) };
   }
+}
+
+/**
+ * A switch to the account the box already runs on. A pasted token is an env var
+ * the box may hold an old copy of (the account's token was replaced): it is
+ * written again and the agent restarts on it. A login has nothing to re-apply
+ * here; `credentials renew` pushes it.
+ */
+async function reapply(
+  deps: AccountSwitchDeps,
+  box: BoxRecord,
+  agent: string,
+  spec: AgentSyncSpec,
+  to: string,
+): Promise<SwitchResult> {
+  const kind = (await deps.accountKind(agent, to)) ?? (isDefaultAccount(to) ? 'login' : null);
+  if (kind === null) return { kind: 'invalid', error: `no ${agent} account '${to}'` };
+  if (kind === 'login') {
+    return {
+      kind: 'invalid',
+      error: `${agent} already runs on ${to}; to push its login again, run \`agentbox credentials renew ${agent} ${to} --skip-sign-in --box ${box.name}\``,
+    };
+  }
+  const envKey = spec.accountEnv?.[kind];
+  if (!envKey) return { kind: 'invalid', error: `${agent} has no ${kind} accounts` };
+  const problem = tokenShapeProblem(spec, kind, (await deps.accountInject(agent, to))[envKey]);
+  if (problem) return { kind: 'invalid', error: problem };
+  const state = await deps.boxState(box);
+  if (state === 'missing') return { kind: 'refused', error: 'the box is missing' };
+  // A paused box keeps its agent's process and the old token with it.
+  if (state === 'paused') {
+    return { kind: 'refused', error: `${box.name} is paused; resume it, then switch again` };
+  }
+  const done = { kind: 'ok' as const, boxId: box.id, agent, from: to, to, how: 'env' as const };
+  if (state !== 'running') return { ...done, restarted: false };
+  try {
+    await deps.prepareToken?.(box, agent, to);
+    if ((box.provider ?? 'docker') !== 'docker') await deps.rewriteCloudEnv(box);
+    await deps.restartAgent(box, agent);
+  } catch (err) {
+    return { kind: 'error', error: `could not restart ${agent} on ${to}: ${errText(err)}` };
+  }
+  return { ...done, restarted: true };
 }
 
 function errText(err: unknown): string {

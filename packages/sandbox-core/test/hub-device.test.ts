@@ -10,6 +10,8 @@ import {
   removeDeviceCredential,
   writeDeviceCredential,
   hubBearerFor,
+  sharedKeyIssuer,
+  sharedKeyMayGoTo,
 } from '../src/hub-device.js';
 import { scrubControlPlaneHubEnv } from '../src/hub-expose.js';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -93,6 +95,30 @@ describe('hubBearerFor (#4, #6)', () => {
     writeDeviceCredential({ ...cred, hubUrl: B }, home);
     writeFileEnv('AGENTBOX_HUB_API_KEY=shared\n');
     expect(hubBearerFor(B, 'api', { configuredUrl: B, env: {}, home })).toBe('abdev_tok');
+  });
+  it('a recorded issuer binds the shared key to that hub, whatever config names now', () => {
+    writeFileEnv(
+      'AGENTBOX_HUB_API_KEY=shared\nAGENTBOX_RELAY_ADMIN_TOKEN=admin\nAGENTBOX_HUB_KEY_ISSUER=https://hub.example.com/\n',
+    );
+    // The configured URL moved to A (set-url, or a repo before the URL became
+    // global-only): the keys stay with B.
+    const env = { AGENTBOX_HUB_API_KEY: 'shared', AGENTBOX_RELAY_ADMIN_TOKEN: 'admin' };
+    expect(hubBearerFor(A, 'api', { configuredUrl: A, env, home })).toBe('');
+    expect(hubBearerFor(A, 'admin', { configuredUrl: A, env, home })).toBe('');
+    expect(hubBearerFor(B, 'api', { configuredUrl: A, env, home })).toBe('shared');
+    expect(hubBearerFor(B, 'admin', { env: {}, home })).toBe('admin');
+  });
+
+  it('sharedKeyMayGoTo: the recorded issuer, else the legacy configured hub', () => {
+    writeFileEnv('AGENTBOX_HUB_API_KEY=shared\n');
+    expect(sharedKeyIssuer(home)).toBe('');
+    expect(sharedKeyMayGoTo(B, { legacyUrl: B, home })).toBe(true);
+    expect(sharedKeyMayGoTo(A, { legacyUrl: B, home })).toBe(false);
+    expect(sharedKeyMayGoTo(B, { home })).toBe(false);
+    writeFileEnv('AGENTBOX_HUB_API_KEY=shared\nAGENTBOX_HUB_KEY_ISSUER=https://hub.example.com\n');
+    expect(sharedKeyIssuer(home)).toBe(B);
+    expect(sharedKeyMayGoTo(`${B}/`, { home })).toBe(true);
+    expect(sharedKeyMayGoTo(A, { legacyUrl: A, home })).toBe(false);
   });
 });
 

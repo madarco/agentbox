@@ -210,7 +210,7 @@ describe('verifyDetachedSession', () => {
     }));
     await expect(
       verifyDetachedSession(provider, box, 'claude', 'claude', { windowMs: 0 }),
-    ).rejects.toThrow(/credentials were rejected.*agentbox claude login/s);
+    ).rejects.toThrow(/credentials were rejected.*agentbox credentials renew claude/s);
   });
 
   it('resolves for a live, authenticated session', async () => {

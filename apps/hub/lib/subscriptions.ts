@@ -25,6 +25,20 @@ export function subscriptionKey(a: { agent: string; id: string }): string {
   return `${a.agent}/${a.id}`;
 }
 
+/**
+ * An account as a person reads it and types it into the CLI: `claude work`,
+ * never the key form `claude/work`.
+ */
+export function accountRefText(agent: string, id: string): string {
+  return `${agent} ${id}`;
+}
+
+/** A subscription key (`claude/work`) as a person reads it (`claude work`); else as is. */
+export function subscriptionText(key: string): string {
+  const slash = key.indexOf('/');
+  return slash > 0 ? accountRefText(key.slice(0, slash), key.slice(slash + 1)) : key;
+}
+
 /** `personal · Anthropic`; an API key says so, since it bills per token, not a plan. */
 export function subscriptionLabel(a: SubscriptionAccount): string {
   const name = a.id;
@@ -35,11 +49,11 @@ export function subscriptionLabel(a: SubscriptionAccount): string {
 
 /**
  * The label for a usage key, from the account list; a key with no stored
- * account (a default never captured, a removed one) reads as the key itself.
+ * account (a default never captured, a removed one) reads as `agent account`.
  */
 export function usageKeyLabel(key: string, accounts: readonly SubscriptionAccount[]): string {
   const a = accounts.find((x) => subscriptionKey(x) === key);
-  return a ? subscriptionLabel(a) : key;
+  return a ? subscriptionLabel(a) : subscriptionText(key);
 }
 
 export interface SubscriptionGroup<A extends SubscriptionAccount> {

@@ -70,6 +70,9 @@ export const BENCH_PROVIDER_IDS: readonly BenchProviderId[] = [
   'daytona',
   'e2b',
   'vercel',
+  'vz',
+  'vz-macos',
+  'vz-omarchy',
   ...BENCH_PLUGIN_IDS,
 ];
 
@@ -335,6 +338,87 @@ export const BENCH_PROVIDER_OVERLAY: Record<BenchProviderId, BenchProviderOverla
         url: 'https://www.digitalocean.com/pricing/droplets',
       },
     },
+  },
+  vz: {
+    name: 'Apple VZ',
+    tagline: 'A local Linux VM per box, on your own Apple silicon Mac.',
+    description: [
+      "Apple VZ runs each box as an Ubuntu VM on your own Mac, through Apple's Virtualization framework. Each box has its own kernel, full root and Docker inside, and nothing leaves the machine.",
+      'AgentBox bakes a base disk once with agentbox prepare and clones it per box with an APFS copy-on-write clone, then seeds the workspace from a git bundle the way it does for the clouds. All traffic goes over one SSH connection per box.',
+    ],
+    facts: {
+      bake: {
+        value: 'Base disk baked once by agentbox prepare (no Dockerfile)',
+        source: docs('vz', 'how-it-works'),
+      },
+      preview: {
+        value: 'SSH port forward to https://<box>.localhost, on your machine only',
+        source: docs('vz', 'how-it-works'),
+      },
+      ports: { value: 'Any, over SSH', source: docs('vz', 'how-it-works') },
+      session: { value: 'None', source: docs('vz') },
+      storage: {
+        value: 'A sparse disk file on your Mac, kept across stop and start',
+        source: docs('vz', 'how-it-works'),
+      },
+      root: { value: 'Full root', source: docs('vz', 'how-it-works') },
+    },
+    billing: { model: OWN_MACHINE, priced: false, source: docs('vz') },
+  },
+  'vz-macos': {
+    name: 'Apple VZ macOS',
+    tagline: 'A local macOS VM per box, on your own Apple silicon Mac.',
+    description: [
+      "Apple VZ macOS runs each box as a macOS VM on your own Mac, through Apple's Virtualization framework. macOS allows two macOS VMs running at once, and only on your own Mac.",
+      "AgentBox installs macOS from Apple's restore image once with agentbox prepare and clones the result per box with an APFS copy-on-write clone. All traffic goes over one SSH connection per box.",
+    ],
+    facts: {
+      bake: {
+        value: "Base installed once from Apple's restore image by agentbox prepare",
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+      preview: {
+        value: 'SSH port forward on your machine only',
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+      ports: { value: 'Any, over SSH', source: docs('vz', 'macos-boxes-vz-macos') },
+      session: { value: 'None', source: docs('vz', 'macos-boxes-vz-macos') },
+      storage: {
+        value: 'A sparse disk file on your Mac, kept across stop and start',
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+      root: {
+        value: 'Admin user with passwordless sudo',
+        source: docs('vz', 'macos-boxes-vz-macos'),
+      },
+    },
+    billing: { model: OWN_MACHINE, priced: false, source: docs('vz', 'macos-boxes-vz-macos') },
+  },
+  'vz-omarchy': {
+    name: 'Omarchy on Apple VZ',
+    tagline: 'A local Omarchy desktop VM per box, on your own Apple silicon Mac.',
+    description: [
+      "Omarchy on Apple VZ runs each box as an Omarchy VM (Arch Linux with the Hyprland desktop) on your own Mac, through Apple's Virtualization framework. Each box has its own kernel, full root, Docker inside and a desktop you can open in a native window or over VNC.",
+      'AgentBox installs Omarchy once from its pinned ISO with agentbox prepare and clones that disk per box with an APFS copy-on-write clone, then seeds the workspace from a git bundle. All traffic goes over one SSH connection per box.',
+    ],
+    facts: {
+      bake: {
+        value: 'Omarchy installed once from its ISO by agentbox prepare (no Dockerfile)',
+        source: docs('vz', 'omarchy-boxes'),
+      },
+      preview: {
+        value: 'SSH port forward to https://<box>.localhost, on your machine only',
+        source: docs('vz', 'how-it-works'),
+      },
+      ports: { value: 'Any, over SSH', source: docs('vz', 'how-it-works') },
+      session: { value: 'None', source: docs('vz') },
+      storage: {
+        value: 'A sparse disk file on your Mac, encrypted with LUKS, kept across stop and start',
+        source: docs('vz', 'omarchy-boxes'),
+      },
+      root: { value: 'Full root', source: docs('vz', 'omarchy-boxes') },
+    },
+    billing: { model: OWN_MACHINE, priced: false, source: docs('vz', 'omarchy-boxes') },
   },
   daytona: {
     name: 'Daytona',

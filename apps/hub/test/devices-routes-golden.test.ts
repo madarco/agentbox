@@ -78,6 +78,7 @@ async function scenario(): Promise<Recorded[]> {
     if (c.actor === 'session') {
       headers.set('x-agentbox-organization', 'org_default');
       headers.set('x-agentbox-role', 'owner');
+      headers.set('x-agentbox-user', 'user_owner');
     }
     let body: string | undefined;
     if (c.rawBody !== undefined) body = c.rawBody;

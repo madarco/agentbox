@@ -1,0 +1,226 @@
+---
+title: Apple VZ (preview)
+description: Run your agents in Linux, macOS or Omarchy VMs on your own Mac, through Apple's Virtualization framework
+---
+
+<Callout title="PREVIEW">
+  The vz providers are in preview. `vz` (Linux) works end to end. `vz-macos` and `vz-omarchy` are earlier previews, with the limits listed in their sections.
+</Callout>
+
+Run each box in its own Linux virtual machine on your Mac, through Apple's Virtualization framework. Every box is a real VM with its own kernel, its own Docker engine and full root. You don't need Docker Desktop, an account or a bill. A box boots in a few seconds from a base disk you prepare once.
+
+```bash
+agentbox prepare --provider vz
+agentbox vz claude
+```
+
+Pick vz when you want a VM's isolation without a cloud: an agent that runs `docker`, changes kernel settings, or shouldn't share a kernel with your Mac. To compare, see [local-docker](/docs/local-docker), [remote-docker](/docs/remote-docker) and [hetzner](/docs/hetzner).
+
+Three providers share the same commands:
+
+| Provider                            | Guest                                  | In-box Docker | Checkpoints | `stop`                | Running at once   |
+| ----------------------------------- | -------------------------------------- | ------------- | ----------- | --------------------- | ----------------- |
+| `vz`                                | Ubuntu 24.04 arm64, headless           | yes           | yes         | saves the VM's memory | as memory allows  |
+| [`vz-macos`](#macos-boxes-vz-macos) | macOS, with Xcode shared from your Mac | no            | no          | shuts the guest down  | 2 (macOS's limit) |
+| [`vz-omarchy`](#omarchy-boxes)      | Omarchy (Arch Linux with Hyprland)     | yes           | no          | saves the VM's memory | as memory allows  |
+
+Every box has a desktop you can open in the browser. `vz-macos` and `vz-omarchy` boxes also get a window on the Mac (see [The screen](#the-screen)). This page covers `vz` first, then what differs for macOS and Omarchy.
+
+## Requirements
+
+You need:
+
+- A Mac with Apple silicon, on macOS 14 or later
+- The Xcode Command Line Tools (`xcode-select --install`), to compile AgentBox's small VM helper
+- About 3 GB of free disk for the base, plus what each box writes
+
+Run `agentbox doctor` to check all three.
+
+## Set up
+
+There's no login. Prepare the base once:
+
+```bash
+agentbox prepare --provider vz
+```
+
+`prepare` downloads a prebuilt base, about 1 GB. If none matches your AgentBox version, it bakes one on your Mac in 3 to 5 minutes instead. Pass `--build` to always bake locally. After an AgentBox upgrade, run `prepare` again to get the new base.
+
+The base has no agent in it. Each box installs its agent at create, which takes about 10 seconds for Claude, and gets your agent settings, skills and login.
+
+vz bases and boxes always live on this Mac, even when you have a [control box](/docs/deployed-hub).
+
+## Use it
+
+```bash
+agentbox vz claude
+agentbox create --provider vz --size 8x16
+```
+
+Or make it the project default with `box.provider: vz` in [`agentbox.yaml`](/docs/agentbox-yaml). Every other command works as for any box: `list`, `attach`, `git push`, `url`, `pause`, `stop`, checkpoints and `destroy`.
+
+## How it works
+
+Each box is a folder under `~/.agentbox/vz/boxes/<id>/` with the VM's disk, a copy-on-write clone of the base. A helper process runs each VM and keeps running when the hub restarts. AgentBox reaches each box over SSH, like [Hetzner](/docs/hetzner). With [Portless](/docs/web-apps-and-tunnels#same-url-inside--out), box web apps get the same `https://<box>.localhost` address inside and outside the box.
+
+| Action           | What happens                                    | Typical time |
+| ---------------- | ----------------------------------------------- | ------------ |
+| create           | clone the base, boot, wait for SSH              | 6-8 s        |
+| `pause`/`resume` | the VM freezes in memory                        | instant      |
+| `stop`           | the VM's memory is saved to a file              | 1-2 s        |
+| `start`          | the saved memory comes back, processes carry on | about 1 s    |
+| `checkpoint`     | the box's disk is cloned                        | under 0.1 s  |
+| `destroy`        | the VM stops and its folder is deleted          | under 1 s    |
+
+### Stop and start
+
+`agentbox stop` saves the box's memory to a file and frees its RAM. `agentbox start` restores it, so the agent and anything you left running come back as they were.
+
+macOS sometimes refuses the restore: while the screen is locked, after a macOS update, or for another user. The box then boots from its disk. Your files are there, but running processes aren't. `agentbox doctor` lists boxes whose last start came back cold.
+
+### After a hub restart or a reboot
+
+VMs keep running when the hub restarts, and the next command reconnects to them. A Mac reboot stops every VM. Run `agentbox start` or `agentbox recover` to bring them back, from saved memory where you stopped them with `agentbox stop`.
+
+## Checkpoints
+
+```bash
+agentbox checkpoint create warm --set-default
+agentbox vz claude
+```
+
+A checkpoint clones the box's disk in milliseconds while the box keeps running. It shares blocks with the box, so it only costs what changes afterward. A box created from a checkpoint is a new machine, and it boots from the disk, not from saved memory. Set `box.defaultCheckpointVz` to start every new box from one.
+
+## Sizes
+
+Use `--size <cpus>x<memory GB>[x<disk GB>]`, or set `box.sizeVz`. The default is `4x8` with a 64 GB disk. The disk only takes the space the box writes.
+
+AgentBox refuses to start a box that doesn't fit in your Mac's memory, keeping 20% of RAM (at least 4 GB) for macOS.
+
+## Memory
+
+A box takes memory from the Mac as the guest uses it, and doesn't give it back while it runs. After a build, a box usually holds its full size. Only `agentbox stop` frees the memory. A paused box keeps it.
+
+Check memory with `agentbox status <box>`, the MEM column of `agentbox ls`, or `agentbox top`. `agentbox doctor` shows the total for every running VM against your Mac's RAM.
+
+## Disk and cleanup
+
+`agentbox doctor` shows what vz keeps on disk: bases, boxes, saved memory, checkpoints and downloads. `agentbox prune --provider vz` finds box folders no box owns, like ones left by a crash, and deletes them after you confirm.
+
+## Caveats
+
+Keep these in mind on vz:
+
+- **The VMs use your Mac's memory** while they run. See [Memory](#memory).
+- **A refused restore loses processes, not files.** See [Stop and start](#stop-and-start).
+- **Arm64 only.** Images and binaries need an arm64 build. The in-box browser is Chromium, since Google Chrome has no arm64 Linux build.
+
+## macOS boxes (vz-macos)
+
+<Callout title="PREVIEW">
+  macOS boxes are an early preview. Claude Code, Codex, OpenCode and Pi run in them. There are no checkpoints yet.
+</Callout>
+
+`vz-macos` runs each box in its own macOS VM, for agents that need Xcode, Swift or anything else that only runs on macOS.
+
+```bash
+agentbox prepare --provider vz-macos
+agentbox vz-macos claude
+```
+
+### Requirements
+
+You need:
+
+- A Mac with Apple silicon on macOS 27 or later
+- About 70 GB of free disk for Apple's restore image and the base
+- No more than two macOS VMs running at once, counting ones from other apps like UTM or Parallels. Stopped boxes don't count.
+
+<Callout title="Licence" type="warn">
+  Apple's macOS licence allows up to two macOS VMs on a Mac you own, for software development, testing or personal non-commercial use. It doesn't allow offering them to others. AgentBox bakes the base on your Mac and never uploads it. Staying within those terms is up to you.
+</Callout>
+
+### Bake the base
+
+```bash
+agentbox prepare --provider vz-macos
+```
+
+The bake downloads Apple's restore image, about 26 GB, and installs macOS in a new VM. It then adds the Command Line Tools, Node, tmux, Screen Sharing and the AgentBox tools. Once the image is downloaded, the bake takes about 10 minutes. The base has no agent: each box installs its agent on first use.
+
+### Use it
+
+```bash
+agentbox vz-macos claude
+agentbox create --provider vz-macos --size 8x16
+```
+
+Each box gets its own machine identity, SSH key and host name. A create takes 22 to 24 seconds. `stop` shuts macOS down and keeps the disk, and `start` boots it again in about 7 seconds.
+
+When both macOS slots are in use, `create` and `start` refuse and name the boxes holding them. Stop one with `agentbox stop <box>` and try again.
+
+### Xcode
+
+The base has no `xcodebuild`. To use full Xcode in a box, share the Xcode on your Mac:
+
+```bash
+sudo xcodebuild -license
+agentbox config set --global box.vzMacosXcode /Applications/Xcode.app
+agentbox vz-macos claude
+```
+
+New boxes mount that Xcode read-only, so it takes no space in the box. AgentBox reads this key from your global config only, so a project can't share a folder of your Mac into a box. If you move or delete that Xcode, recreate the box.
+
+### A clean Mac, for testing a first install
+
+To test a first install on a Mac nobody has set up, turn off Node and the AgentBox instructions for Claude Code in new boxes:
+
+```bash
+agentbox config set --global box.vzMacosClean true
+```
+
+Unset it with `agentbox config unset --global box.vzMacosClean`.
+
+### Caveats
+
+Keep these in mind on vz-macos:
+
+- **Only Claude Code, Codex, OpenCode and Pi.** Use `vz` for other agents.
+- **No Git LFS, no in-box Docker, no checkpoints.**
+- **`stop` shuts macOS down.** Files survive, processes don't.
+- **Bigger than a Linux box**: 8 GB of memory by default, and a 64 GB disk.
+
+## Omarchy boxes
+
+<Callout title="PREVIEW">
+  `vz-omarchy` is a preview on top of the vz preview, and Omarchy itself calls its aarch64 build experimental.
+</Callout>
+
+`vz-omarchy` runs each box as an [Omarchy](https://omarchy.org) desktop, Arch Linux with the Hyprland compositor, instead of headless Ubuntu. It works like `vz`, including `stop`, but has no checkpoints yet. It adds a screen your agent can use and you can watch.
+
+```bash
+agentbox prepare --provider vz-omarchy
+agentbox vz-omarchy claude
+```
+
+The bake downloads Omarchy's 4.6.0 ISO, about 6 GB, and installs it unattended. The disk is encrypted, as in every Omarchy install, and unlocks itself at boot.
+
+**The screen.** In the box's window on your Mac, the Command key works as Super, so Omarchy's shortcuts like Command-Return work.
+
+**Caveats.** The idle lock is off. Terminals open in `/workspace`. Omarchy's tmux binds a few keys, like Alt-Return, that an agent may want. There are no checkpoints.
+
+## The screen
+
+Every vz box has a desktop you open in the browser. `vz-macos` and `vz-omarchy` boxes also have a window on the Mac.
+
+```bash
+agentbox screen <box>
+agentbox screen <box> --native
+agentbox screen <box> --screenshot shot.png
+```
+
+**In the browser.** `agentbox screen`, the hub's Screen button and the tray's Open Screen open the box's desktop with your mouse and keyboard. To open it from another device, use the hub web UI on the Mac that runs the box. A [control box](/docs/deployed-hub) can't show a vz box's screen yet.
+
+**The native window.** `--native` opens the VM's own window on the Mac, called **AgentBox Screen**. Closing it never stops the box. The toolbar switches between control and view only, scales the screen, takes screenshots and opens the box's web URL. Press Control-Command to take your keyboard back from the box.
+
+**Clipboard.** On a `vz-omarchy` box, text copies both ways while the box's window has focus. A `vz-macos` box shares no clipboard. A `vz` box has no screen device, so `--native` and `--screenshot` refuse it.

@@ -1,0 +1,186 @@
+---
+title: Access your box
+description: Reach into a running box with a shell, your IDE, the web URL, the live screen, files, and the dashboard
+---
+
+A box is a full computer, not only an agent session. You can open a shell in it, its web app, its live desktop, your IDE, or its files.
+
+Every command below takes an optional `<box>`: an index (`1`, `2`), a name, or an id prefix. Leave it out when the project has one box. Run [`agentbox list`](/docs/cli) to see them.
+
+<Callout title="NOTE">
+  `shell`, `code`, `url`, `screen` and `open` wake a paused or stopped box before they connect.
+</Callout>
+
+## Shell
+
+`agentbox shell` opens a shell in `/workspace` inside a tmux session. Press `Ctrl+a d` to detach and `agentbox shell attach` to come back.
+
+<ViaSwitch web />
+
+<ViaApp>
+
+In the box's submenu, open **Open In…** and pick iTerm2, cmux or Herdr. The same submenu opens the box in VS Code, Cursor, the Claude or Codex app, or Finder.
+
+<Figure src="/screenshots/app/tray-box-open-in.webp" width={865} alt="A box submenu with Open In open" caption="Open In, in a box's submenu" />
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox shell mybox
+agentbox shell mybox -n logs           # a second, named shell
+agentbox shell mybox -- npm run build  # one command, no tmux
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+Click the box to open its page. On a Mac, the **Apps** row of the **Access** card opens the box in iTerm2, cmux or Herdr, or in Claude, Codex, VS Code, Cursor or Finder.
+
+<Figure src="/screenshots/app/hub-box-access.webp" alt="The Access card of a box page" caption="The Access card on a box's page: Open web, Copy URL, Open VNC and the apps" />
+
+</ViaWeb>
+
+A one-shot command (`-- <cmd>`) prints clean output and returns the command's exit code, so you can use it in scripts.
+
+While attached to a box, the footer shows your services' state, such as `starting 1/2…` or `ready`. Press `Ctrl+a t` to open another shell in the same box in a new tab, or `Ctrl+a k` to destroy the box after a confirmation. See [iTerm2](/docs/integrations-iterm2), [tmux](/docs/integrations-tmux) and [cmux](/docs/integrations-cmux) for each terminal's setup.
+
+## Web app URL
+
+`agentbox url` opens the box's web app in your browser. Every box reserves the web port, so the URL always opens, though you'll get a connection error until a service listens.
+
+<ViaApp>
+
+Choose **Open Web** in the box's submenu, or select the box's row and press Return. To copy the address, choose **Open In…** > **Copy Web URL**.
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox url mybox
+agentbox url mybox --print   # print the URL instead
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, click **Open web** in the **Access** card, or **Copy URL** to copy the address.
+
+</ViaWeb>
+
+The URL is the same inside the box and on your host. See [Web apps and tunnels](/docs/web-apps-and-tunnels).
+
+## Live screen
+
+`agentbox screen` opens the box's desktop in your browser over noVNC. Use it to watch the browser the agent drives, or any other GUI app.
+
+<ViaApp>
+
+Click the window icon on the box's row to open its screen in the app's Screen window. **Open Screen** in the box's submenu opens it in your browser.
+
+</ViaApp>
+
+<ViaCli>
+
+```bash
+agentbox screen mybox
+agentbox screen mybox --print   # print the noVNC URL
+```
+
+</ViaCli>
+
+<ViaWeb>
+
+On the box's page, click **Open VNC** in the **Access** card.
+
+</ViaWeb>
+
+The desktop has a dock with a Terminal button, a Browser button and one icon per open window. A box created with `--no-vnc` has no screen.
+
+{/* SCREENSHOT /screenshots/novnc-desktop.png — REPRO: agentbox screen <box> --print to get the noVNC URL (https://<box>.localhost/vnc.html?autoconnect=1&password=...), open it in a headless browser, wait for the canvas to connect, screenshot the ~1044x800 canvas, then wrap that capture in a fake browser chrome (browser-in-browser). Full recipe in apps/web/images.md → Phase A. */}
+
+<Figure
+  src="/screenshots/novnc-desktop.png"
+  caption="noVNC view of a box's desktop: the in-box browser above the icon dock."
+/>
+
+See [Browser and screen](/docs/browser-and-screen) for more.
+
+## Dashboard
+
+`agentbox dashboard` is a terminal UI with your boxes on the left and the selected box's agent session on the right.
+
+```bash
+agentbox dashboard
+agentbox dashboard --project   # only this project's boxes
+```
+
+Switch boxes with `Ctrl+a` then `↑`/`↓`. Press `Ctrl+a` to see every shortcut in the footer, such as `s` for the screen or `u` for the URL.
+
+{/* SCREENSHOT /screenshots/dashboard.png — REPRO: drive the TUI via the PTY harness — pnpm drive start --cols 96 --rows 19 --cwd <project> -- agentbox dashboard <box> ; pnpm drive screen <id> ; strip the pnpm/tsx wrapper lines ; render via /tmp/gen-term.js and screenshot headlessly. */}
+
+<Figure
+  src="/screenshots/dashboard.png"
+  caption="The dashboard: box sidebar on the left, actions for the selected box on the right, chord hints in the footer."
+/>
+
+See [Background and parallel](/docs/background-and-parallel) for running many boxes at once.
+
+## VS Code / Cursor
+
+`agentbox code` opens VS Code or Cursor attached to the box through the Dev Containers extension, with `/workspace` open. It also opens a terminal per service log.
+
+```bash
+agentbox code mybox
+agentbox code mybox --ide cursor
+```
+
+<Callout type="warn" title="HEADS UP">
+  The first attach to a box downloads the IDE server, about 70 MB. Later attaches skip it.
+</Callout>
+
+<Figure
+  src="/screenshots/cursor.png"
+  caption="Cursor attached to a box's /workspace via Dev Containers, with service-log terminal panels auto-opened"
+/>
+
+## Open files
+
+`agentbox open` mounts the box's `/workspace` on your host over SSH and shows it in Finder. Edits go both ways live. It needs `sshfs` (`brew install macfuse sshfs` on macOS).
+
+```bash
+agentbox open mybox
+agentbox open mybox --unmount
+```
+
+You can also add the box to the Claude or Codex desktop app as an SSH connection:
+
+```bash
+agentbox open mybox --in claude
+agentbox open mybox --in codex
+```
+
+`ssh <box>` works too, landing in `/workspace`. `open` works on Docker, Hetzner and Daytona. Vercel and E2B boxes have no SSH, so use `agentbox download` there.
+
+<Callout type="warn" title="HEADS UP">
+  The box's SSH server listens on your host's loopback only. The mount isn't a backup: take a [checkpoint](/docs/checkpoints-and-pausing) before you destroy a box.
+</Callout>
+
+## Use a box with your laptop offline
+
+Hetzner and DigitalOcean boxes keep running when you close your laptop. You can pick up a long run from your phone over SSH:
+
+```bash
+agentbox claude -n mybox --provider digitalocean --inbound open --dangerously-with-credentials
+agentbox connect mybox --add-key @~/phone.pub
+```
+
+`--inbound open` lets any device reach the box over SSH, with keys only. `--dangerously-with-credentials` copies a git credential into the box so it can push without your laptop. For a box that's already running, use `agentbox inbound mybox open` and `agentbox connect mybox --dangerously-git-credentials`. See [independent boxes](/docs/sync-and-git#independent-boxes--dangerously-with-credentials).
+
+<Callout type="warn" title="open exposes SSH to the internet">
+  `agentbox inbound open` makes port 22 public. Access stays key-only. Run `agentbox inbound mybox lock` when you're done.
+</Callout>

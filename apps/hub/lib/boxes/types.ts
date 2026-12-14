@@ -99,6 +99,36 @@ export interface AgentStatusWire {
   usage?: AgentLiveUsage;
 }
 
+/** A person as a payload names them: their id and display name. */
+export interface UserRef {
+  id: string;
+  name: string;
+}
+
+/**
+ * What the caller may do with a box, computed by the hub so clients do not
+ * repeat the rules (lib/authz.ts decides them).
+ */
+export interface BoxAccess {
+  /** Open a terminal on the box: its owner, a box with no owner, or an operator key. */
+  attach: boolean;
+  /** Reassign it: any signed-in member (the owner too, to hand it over). */
+  reassign: boolean;
+  /** Start, stop, pause, resume, rename, services, checkpoints. Absent from older hubs. */
+  manage?: boolean;
+  /** Git push, pull and branch ops. Absent from older hubs. */
+  push?: boolean;
+  /** Destroy the box. Absent from older hubs. */
+  destroy?: boolean;
+}
+
+export interface BoxMemory {
+  usedMiB: number;
+  sizeMiB: number;
+  /** What the guest itself has in use, from its latest resource sample. */
+  guestUsedMiB?: number;
+}
+
 export interface Box {
   id: string;
   projectId: string;
@@ -184,6 +214,18 @@ export interface Box {
   // created this box. Like `tasks`, silence means "no data": a box made from the
   // web UI or the tray has no manager, and the hosted path holds none at all.
   managerId?: string;
+  // Whose box it is and who asked for it, as user ids, on a hub with users.
+  // Internal: the boxes procedures turn them into `owner`, `createdBy` and
+  // `access` for the caller (`app/(boxes)/lib/box-owner.ts`) and drop them.
+  ownerUserId?: string;
+  createdByUserId?: string;
+  triggeredByUserId?: string;
+  owner?: UserRef;
+  createdBy?: UserRef;
+  triggeredBy?: UserRef;
+  access?: BoxAccess;
+  // A reassign that failed part-way: the box refuses attach until one finishes.
+  assignIncomplete?: { to: UserRef; step?: string; error: string };
   // The box's pull request, from the workspace timeline (matched by box id, else
   // by branch) and the last GitHub sync. Like `tasks`, silence means "no data":
   // no known PR, no workspace, or the hosted path.
@@ -197,6 +239,20 @@ export interface Box {
   // True for a service bot (openclaw); absent for a coding-agent box, whose
   // backup would be a directory copy nobody asked for.
   supportsBackup?: boolean;
+  // This hub owns and runs the box itself (`boxOwningHubIsLocal`): docker or a vz
+  // VM it built. A PC reads it from its own hub to tell its boxes from adopted
+  // control-box copies. Absent on the hosted plane.
+  hostedHere?: boolean;
+  // The box's web/VNC URLs are SSH forwards on the resolving hub's loopback
+  // (hetzner, DO): a client on another machine resolves them through its own hub.
+  sshForwardLinks?: boolean;
+  // The box opens in a native window on the hub's Mac (`POST /boxes/{id}/display`):
+  // vz-macos and vz-omarchy. Absent for everything else.
+  nativeScreen?: boolean;
+  // A running vz box's memory on the hub's Mac (vz-memory-plan Phase 1): what the
+  // VM holds, counted as the plan says, against its configured size. Absent for
+  // any other box and when the helper does not answer.
+  memory?: BoxMemory;
   // Every reporting agent's activity + session title, keyed by agent id. THE
   // source; the five named fields below are its derived projection, kept because
   // the macOS tray decodes the three title keys BY NAME and a client older than
@@ -273,6 +329,8 @@ export interface Box {
    * extra read, so `agentbox ls` can show it. Read-only. (credentials-tui Phase 1.)
    */
   subscriptions?: Record<string, string>;
+  /** The library MCP servers the box was served, with placement and `behind`. */
+  mcpServers?: { name: string; placement: 'box' | 'hub' | 'pc'; behind?: boolean }[];
   /**
    * The box's account switches, newest last, at most 10 (hub settings 3c):
    * `how` is `env` (restarted with the token) or `file` (the login written into
@@ -391,6 +449,21 @@ export interface Approval {
   url?: string;
   /** `open-link` only: the host already approved it — open without asking. */
   autoOpen?: boolean;
+  /** `open-link` only: present when the box has a desktop, so "open in the box" is a choice. */
+  targets?: ('host' | 'box')[];
+  /** `open-link` only, with `targets`: the `box.openLinksIn` pick, drawn as the primary button. */
+  preferredTarget?: 'host' | 'box';
+  /** `open-link` only: the link's login callback on the box's loopback, and whether it is forwarded here. */
+  callback?: {
+    port: number;
+    path: string;
+    forwarded: boolean;
+    reason?: 'port-in-use' | 'remote-hub' | 'unsupported' | 'failed';
+  };
+  /** The box owner's, on a hub with users. */
+  owner?: UserRef;
+  /** The box is the viewer's; absent on a hub without users or for a box with no owner. */
+  mine?: boolean;
 }
 
 // A provider the box could be created on. `configured` = usable on this host
@@ -461,6 +534,8 @@ export interface ProviderOption {
     pauseSemantics: 'freeze' | 'stop';
     hubRoutable: boolean;
     timeoutModel?: 'absolute' | 'inactivity';
+    /** A desktop the hub's Mac can open in a window (vz-macos, vz-omarchy). */
+    nativeScreen?: boolean;
   };
   sizes?: readonly { key: string; label: string }[];
   /**

@@ -4,6 +4,7 @@
  * for everything provider-agnostic (workspace seeding, ctl launch, state).
  */
 
+import { daytonaPreparedBaseExists } from './base-exists.js';
 import type { Provider } from '@agentbox/core';
 import type { ProviderModule } from '@agentbox/sandbox-core';
 import { createCloudProvider } from '@agentbox/sandbox-cloud';
@@ -14,7 +15,7 @@ import {
   DEFAULT_BOX_IMAGE_REF,
 } from './backend.js';
 import { makeDaytonaCheckpoint } from './checkpoint.js';
-import { prepareDaytona } from './prepare.js';
+import { cleanupDaytonaBakeResources, prepareDaytona } from './prepare.js';
 import { currentDaytonaBaseFingerprintLive } from './prepared-state.js';
 import { ensureDaytonaCredentials, setDaytonaCredentials } from './credentials.js';
 import { doctorChecks, readCredStatusSummary, sizeIgnoredReason } from './provider-module.js';
@@ -26,6 +27,7 @@ const cloudProvider = createCloudProvider(daytonaBackend, {
 export const daytonaProvider: Provider = {
   ...cloudProvider,
   prepare: prepareDaytona,
+  cleanupBakeResources: (resources, opts) => cleanupDaytonaBakeResources(resources, opts),
   // Overrides the generic cloud checkpoint: a Daytona cold snapshot needs the
   // sandbox stopped, which kills the in-box daemons, so the capture has to
   // reconnect the box afterwards. See `makeDaytonaCheckpoint`.
@@ -39,6 +41,7 @@ export const providerModule: ProviderModule = {
   backend: daytonaBackend,
   ensureCredentials: ensureDaytonaCredentials,
   readCredStatus: readCredStatusSummary,
+  preparedBaseExists: daytonaPreparedBaseExists,
   setCredentials: setDaytonaCredentials,
   currentBaseFingerprintLive: () => currentDaytonaBaseFingerprintLive(),
   sizeIgnoredReason,

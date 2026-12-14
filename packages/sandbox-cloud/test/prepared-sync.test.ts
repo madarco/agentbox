@@ -80,6 +80,22 @@ describe('pushPreparedToCustody', () => {
     expect(puts).toHaveLength(1);
     expect(puts[0]!.path).toBe('prepared/hetzner.json');
     expect(puts[0]!.body).toMatchObject({ base: { imageRef: 42, contextSha256: FINGERPRINT } });
+    // The control box may boot it now: this machine's later bakes must keep it.
+    expect(readPreparedStateRaw('hetzner')).toMatchObject({ base: { imageRef: 42, shared: true } });
+    // ...but the record the control box got does not carry the mark.
+    expect((puts[0]!.body as { base: Record<string, unknown> }).base.shared).toBeUndefined();
+  });
+
+  it('marks every variant that travelled as shared: the control box may boot any of them', async () => {
+    writePreparedStateRaw('hetzner', {
+      ...record(FINGERPRINT, 42),
+      variants: { '': { imageRef: 42 }, claude: { imageRef: 43 } },
+    });
+    const { fetchImpl } = fakeCustody();
+    await pushPreparedToCustody('hetzner', target(fetchImpl));
+    expect(readPreparedStateRaw('hetzner')).toMatchObject({
+      variants: { '': { shared: true }, claude: { imageRef: 43, shared: true } },
+    });
   });
 
   it('uploads nothing when this machine has no bake', async () => {
@@ -103,6 +119,41 @@ describe('pullPreparedFromCustody', () => {
     expect(res.adopted).toBe(true);
     // Written locally, so the provider's own ensure-base gate now passes.
     expect(readPreparedStateRaw('hetzner')).toMatchObject({ base: { imageRef: 99 } });
+  });
+
+  it('never adopts a record whose base is gone at the provider; the caller bakes', async () => {
+    const { fetchImpl } = fakeCustody({ 'prepared/hetzner.json': record(FINGERPRINT, 99) });
+    const res = await pullPreparedFromCustody('hetzner', FINGERPRINT, {
+      ...target(fetchImpl),
+      baseExists: async () => false,
+    });
+    expect(res).toMatchObject({ adopted: false, gone: true });
+    expect(readPreparedStateRaw('hetzner')).toBeNull();
+  });
+
+  it('adopts the base but leaves out an agent variant whose snapshot is gone', async () => {
+    const withVariants = {
+      ...record(FINGERPRINT, 99),
+      variants: { '': { imageRef: 99 }, claude: { imageRef: 100 }, codex: { imageRef: 101 } },
+    };
+    const { fetchImpl } = fakeCustody({ 'prepared/hetzner.json': withVariants });
+    const res = await pullPreparedFromCustody('hetzner', FINGERPRINT, {
+      ...target(fetchImpl),
+      baseExists: async (_r, v) => v !== 'claude',
+    });
+    expect(res.adopted).toBe(true);
+    expect(
+      Object.keys((readPreparedStateRaw('hetzner') as { variants: object }).variants).sort(),
+    ).toEqual(['', 'codex']);
+  });
+
+  it('adopts when the provider cannot tell (no credential here): only a definite "gone" refuses', async () => {
+    const { fetchImpl } = fakeCustody({ 'prepared/hetzner.json': record(FINGERPRINT, 99) });
+    const res = await pullPreparedFromCustody('hetzner', FINGERPRINT, {
+      ...target(fetchImpl),
+      baseExists: async () => undefined,
+    });
+    expect(res.adopted).toBe(true);
   });
 
   it('ignores a record baked from a different build context', async () => {

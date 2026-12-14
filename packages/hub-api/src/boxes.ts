@@ -20,6 +20,8 @@ import { apiErrors } from './errors.js';
 import { boxDisplayNameInput } from './forms.js';
 import { branchListSchema, PROJECT_CONFIG_MAX_BYTES } from './projects.js';
 import { gitIdentitySchema } from './system.js';
+import { boxMcpServerSchema, boxMcpStatusSchema, boxMcpSyncSchema } from './mcp.js';
+import { accessSchema, ownerFields, triggeredByField, userRefSchema } from './owners.js';
 
 const isoDate = z.iso.datetime();
 
@@ -253,12 +255,73 @@ export const boxSchema = z.object({
       'Does the box workspace have a git repo at all? `false` means there is no worktree and no branch, and a client should HIDE its git UI (pull/push/checkout would all fail). Derived host-side on read from the recorded worktrees, else a `.git` probe of the project root, so cloud boxes — which record no worktrees — answer correctly. ABSENT is not `false`: the hosted plane and synthetic creating/error rows say nothing, and silence must be read as "show".',
     )
     .optional(),
+  hostedHere: z
+    .boolean()
+    .describe(
+      "This hub owns and runs the box itself, whether or not a control box is configured: a docker or remote-docker box it built, or a vz VM on its Mac. `false` for a cloud-provider box, a copy adopted from a control box, and a box known only through its registration. Read it only from the local hub's listing (a PC listing its own boxes beside a control box's). Absent on older hubs and on the hosted plane.",
+    )
+    .optional(),
+  sshForwardLinks: z
+    .boolean()
+    .describe(
+      "The box's web and VNC URLs are SSH forwards on the loopback of the machine whose hub resolves them (hetzner, digitalocean). A client on another machine than this hub must not open this hub's `GET /boxes/{id}/web` or `/vnc` answer: it asks the hub on ITS OWN machine (`agentbox hub target --json --all`, the `onThisMachine` entry) for the same box id, which opens its own forward and Portless route, and on `not_found` (no adopted copy there yet) runs `agentbox url <id> --print` / `agentbox screen <id> --print`, which adopt the box first. Absent for every other provider.",
+    )
+    .optional(),
+  nativeScreen: z
+    .boolean()
+    .describe(
+      "The box can open in a native window on the hub's Mac (`POST /boxes/{id}/display`) and be captured (`GET /boxes/{id}/screenshot`): a vz-macos or vz-omarchy box. Absent for every other box, a Linux vz box included (it is headless; its desktop is web VNC).",
+    )
+    .optional(),
+  memory: z
+    .object({
+      usedMiB: z
+        .number()
+        .describe(
+          "What the VM holds on the hub's Mac: its footprint, capped at the size plus 600 MiB of VZ overhead; a box restored from a save counts as that cap (a restore commits the whole guest).",
+        ),
+      sizeMiB: z.number().describe('The size the box was started with (`--size`).'),
+      guestUsedMiB: z
+        .number()
+        .describe(
+          "What the guest itself has in use (its total minus available memory), from the box's latest resource sample. Usually well under `usedMiB`: VZ does not take memory back from a guest. Absent when the box sent no sample in the last 3 minutes.",
+        )
+        .optional(),
+    })
+    .describe(
+      "A running vz box's memory on the hub's Mac (vz, vz-omarchy, vz-macos). Nothing is given back until the box stops. Absent for every other box, a paused or stopped one, and when the box's helper does not answer.",
+    )
+    .optional(),
   supportsBackup: z
     .boolean()
     .describe(
       "The box's agent declares a state backup, so `POST /boxes/{id}/backup` captures its IDENTITY (gateway token, pairings, history) and not just a workspace. Present for a service bot (openclaw); absent for a coding-agent box.",
     )
     .optional(),
+  ...ownerFields,
+  ...triggeredByField,
+  access: accessSchema.optional(),
+  assignIncomplete: z
+    .object({
+      to: userRefSchema.describe('Who the reassign was moving the box to (already its `owner`).'),
+      step: z
+        .string()
+        .describe(
+          'The step that failed (`subscriptions`, `skills (check)`, ...). Absent when the hub stopped while it ran.',
+        )
+        .optional(),
+      error: z.string().describe("The step's error."),
+    })
+    .optional()
+    .describe(
+      "A reassign of the box that did not finish every step: the owner has moved but the box may still run on the previous owner's subscriptions. Nobody attaches (`access.attach` false, `409 reassigning` from POST /boxes/{id}/attach) until a reassign finishes: assigning it to the same person again resumes the failed steps. Absent for every other box.",
+    ),
+  loginMismatch: z
+    .array(z.object({ agent: z.string(), since: z.string() }))
+    .optional()
+    .describe(
+      "Agents whose login in the box is not its account's (another person's or another subscription's). The hub never stores or fans out that login and puts the account's own back; the mark clears when the box reports a matching login.",
+    ),
   pr: z
     .object({
       repo: z.string().describe('`owner/name`.'),
@@ -419,10 +482,16 @@ export const boxSchema = z.object({
       "The box's account switches, newest last, at most 10. `how`: `env` (the agent restarted with the token) or `file` (the login was written into the box's own credential file). `reason`: `manual` or `limit` (`accounts.onLimit`).",
     )
     .optional(),
+  mcpServers: z
+    .array(boxMcpServerSchema)
+    .describe(
+      'The library MCP servers resolved for the box at create (or its last MCP sync), with their placement. Absent on a box created before MCP servers, or when the library holds none for it.',
+    )
+    .optional(),
   subscriptions: z
     .record(z.string(), z.string())
     .describe(
-      'The subscription each of the box\'s agents runs on, `<agent>/<account>` (e.g. `{ "claude": "claude/work", "openclaw": "codex/default" }`; an agent on a borrowed login counts under its lender). Derived from `accounts` and the borrowed logins.',
+      'The subscription each of the box\'s agents runs on, `<agent>/<account>` (e.g. `{ "claude": "claude/work", "openclaw": "codex/default" }`; an agent on a borrowed login counts under its lender). Derived from `accounts` and the borrowed logins. `none` when the box\'s account was deleted from the hub (a removed member\'s): the box has no subscription until it is reassigned or switched.',
     )
     .optional(),
   accountsInfo: z
@@ -565,6 +634,34 @@ export const createBoxSchema = z.object({
       'The manager session this create came from (`POST /managers/detect` returns it). The job is attached to it, so the box reports that `managerId`.',
     )
     .optional(),
+  tasks: z
+    .object({
+      workspaceId: z.string().min(1),
+      ids: z
+        .array(z.string().regex(/^T-\d+$/))
+        .min(1)
+        .max(100),
+    })
+    .describe(
+      "The workspace tasks this box is created for (`agentbox create --tasks`). Each must exist (404) and, on a hub with users, be on the box owner's list (409 otherwise, before anything is enqueued). The author of the first task who is not the caller is recorded as the box's `triggeredBy`. The client still assigns the tasks to the job afterwards.",
+    )
+    .optional(),
+  ownerUserId: z
+    .string()
+    .min(1)
+    .max(128)
+    .describe(
+      "The member the box is for, on a hub with users: it runs in that person's context. Default: the caller (with `managerId`, the manager's owner). A user who is not a member of the caller's organization is refused. Who asked is recorded as `createdBy` from the caller, never from the body.",
+    )
+    .optional(),
+  ownerEmail: z
+    .string()
+    .min(3)
+    .max(320)
+    .describe(
+      "The same member as `ownerUserId`, named by email (any case), as `agentbox <agent> --owner a@example.com` sends it. Give one of the two. An email that is no member of the caller's organization is refused (400).",
+    )
+    .optional(),
   opts: z
     .looseObject({
       snapshot: z
@@ -647,17 +744,28 @@ export const createBoxSchema = z.object({
         .optional(),
     })
     .describe(
-      "Box-shaping knobs the caller already resolved (image, snapshot, limits, size/location, carry, credential-sync, ...), so a hub-routed create builds the same box an inline one would. Absent keys fall back to the hub's own config.",
+      "Box-shaping knobs the caller already resolved (image, snapshot, limits, size/location, carry, credential-sync, ...), so a hub-routed create builds the same box an inline one would. Absent keys fall back to the hub's own config. `mcp` (`{include?, exclude?, none?}`, the `--mcp` / `--skip-mcp` / `--no-mcp` flags) picks the library MCP servers on top of the box's bindings, as `skills` does for skills.",
     )
     .optional(),
   provider: z
     .string()
     .describe(
-      'Sandbox provider: docker (default), daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a `docker:<host>` spec.',
+      'Sandbox provider: docker (default), daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz (a Linux VM on the hub Mac), vz-macos (a macOS VM on the hub Mac), vz-omarchy (an Omarchy desktop VM on the hub Mac, preview), a registered plugin provider, or a `docker:<host>` spec.',
     )
     .meta({
       default: 'docker',
-      examples: ['docker', 'daytona', 'hetzner', 'vercel', 'e2b', 'digitalocean', 'remote-docker'],
+      examples: [
+        'docker',
+        'daytona',
+        'hetzner',
+        'vercel',
+        'e2b',
+        'digitalocean',
+        'remote-docker',
+        'vz',
+        'vz-macos',
+        'vz-omarchy',
+      ],
     })
     .optional(),
   name: z.string().optional(),
@@ -848,6 +956,8 @@ export const jobSchema = z.object({
     .enum(LIFECYCLE_ERROR_CATEGORY_NAMES)
     .describe("A failed job's error category, beside the free-text error.")
     .optional(),
+  ...ownerFields,
+  ...triggeredByField,
 });
 
 export const jobListItemSchema = z
@@ -879,8 +989,42 @@ export const jobListItemSchema = z
       .describe("A failed job's error category, beside the free-text error.")
       .optional(),
     warnings: z.array(z.string()).optional(),
+    ...ownerFields,
+    ...triggeredByField,
   })
   .describe('One row of GET /jobs — the Job shape without the streamable log path.');
+
+export const assignJobSchema = z
+  .object({
+    jobId: z.string(),
+    boxId: z.string(),
+    status: z.enum(['running', 'done', 'failed']),
+    from: userRefSchema.describe('The previous owner.').optional(),
+    to: userRefSchema.describe('The new owner.'),
+    by: userRefSchema.describe('Who reassigned it (absent for an operator key).').optional(),
+    startedAt: isoDate,
+    finishedAt: isoDate.optional(),
+    error: z.string().describe("A failed step's reason.").optional(),
+    incomplete: z
+      .boolean()
+      .describe(
+        'On a failed reassign: whether the box is left half-moved (`assignIncomplete` on the box), refusing attach until a reassign finishes. False when nothing changed.',
+      )
+      .optional(),
+    steps: z.array(
+      z.object({
+        name: z
+          .string()
+          .describe(
+            '`owner`, `activity`, `notify`, `detach`; later releases add more (login, git identity, skills).',
+          ),
+        ok: z.boolean(),
+        ms: z.int(),
+        note: z.string().describe('What the step did, or why it did nothing.').optional(),
+      }),
+    ),
+  })
+  .describe('A reassign of a box: a job of steps.');
 
 export const boxesContract = {
   list: hubContract
@@ -1137,6 +1281,40 @@ export const boxesContract = {
       ),
     )
     .output(asReturned(z.object({ url: z.string(), ttl: z.int().optional() }))),
+  display: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/display',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: "Open or close the box's native window on the hub's Mac",
+      description:
+        "`show` opens the VM's window on the Mac that runs this hub (keyboard captured; a second `show` brings it to the front), `hide` closes it. The VM keeps running either way. Only boxes whose payload carries `nativeScreen` (vz-macos, vz-omarchy): any other box, and a box that is not running, is refused with 409. The window is local to the hub's Mac; to see the screen from another device use the web VNC (`GET /boxes/{id}/vnc`).",
+      successDescription: 'Whether the window is open now',
+    })
+    .errors(
+      apiErrors('invalid_request', 'unauthorized', 'not_found', 'conflict', 'backend_unavailable'),
+    )
+    .input(
+      asReturned(
+        z.object({
+          params: z.object({ id: z.string() }),
+          body: z.object({ action: z.enum(['show', 'hide']) }),
+        }),
+        { check: z.object({ params: z.object({ id: z.string() }) }) },
+      ),
+    )
+    .output(
+      asReturned(
+        z.object({
+          windowOpen: z.boolean(),
+          opened: z
+            .boolean()
+            .describe('`show` opened a new window (false: the open one came to the front).')
+            .optional(),
+        }),
+      ),
+    ),
   web: hubContract
     .route({
       method: 'GET',
@@ -1187,6 +1365,109 @@ export const boxesContract = {
       ),
     )
     .output(asReturned(z.object({ ok: z.literal(true) }))),
+  loginRefused: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/login-refused',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: "Report that a box's agent refused its login",
+      description:
+        "Records the refusal as evidence on the account the box runs `agent` on, so `agentbox credentials ls` and Settings > Subscriptions mark it revoked until it is renewed or a box gets a reply on it. Sent by the create worker when the agent's first screen says its login expired, which happens before any transcript line exists.",
+      successDescription: 'Recorded, or nothing to record (`recorded: false`)',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'not_found', 'backend_unavailable'))
+    .input(
+      asReturned(
+        z.object({
+          params: z.object({ id: z.string() }),
+          body: z.object({
+            agent: z.string().describe('The agent whose login was refused (`claude`).'),
+          }),
+        }),
+        { check: z.object({ params: z.object({ id: z.string() }) }) },
+      ),
+    )
+    .output(asReturned(z.object({ recorded: z.boolean() }))),
+  assign: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/assign',
+      inputStructure: 'detailed',
+      successStatus: 202,
+      tags: ['Boxes'],
+      summary: 'Reassign a box to a member',
+      description:
+        "Makes the box `userId`'s (default: you), so it runs in that person's context and only they attach. Any member of the box's organization may reassign any box; it is logged (`box.assigned` in GET /activity). Runs as a job of steps: change the owner, record it, tell clients, then detach every terminal attached to the box (a box that is not running has none). Follow it with GET /boxes/{id}/assign. Attach is refused until every step has finished. Assigning a box to its current owner does nothing.",
+      successDescription: 'The reassign started',
+    })
+    .errors(
+      apiErrors(
+        'invalid_request',
+        'unauthorized',
+        'forbidden',
+        'not_found',
+        'conflict',
+        'reassigning',
+        'backend_unavailable',
+      ),
+    )
+    .input(
+      asReturned(
+        z.object({
+          params: z.object({ id: z.string() }),
+          body: z
+            .object({
+              userId: z
+                .string()
+                .min(1)
+                .max(128)
+                .describe('The member who gets the box. Default: the caller.')
+                .optional(),
+            })
+            .optional(),
+        }),
+        { check: z.object({ params: z.object({ id: z.string() }) }) },
+      ),
+    )
+    .output(asReturned(assignJobSchema)),
+  assignStatus: hubContract
+    .route({
+      method: 'GET',
+      path: '/boxes/{id}/assign',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: "The box's latest reassign",
+      description:
+        'The last reassign of the box this hub ran since it started, with each step. `404` when there was none.',
+      successDescription: 'The reassign',
+    })
+    .errors(apiErrors('unauthorized', 'not_found', 'backend_unavailable'))
+    .input(z.object({ params: z.object({ id: z.string() }) }))
+    .output(asReturned(assignJobSchema)),
+  attach: hubContract
+    .route({
+      method: 'POST',
+      path: '/boxes/{id}/attach',
+      inputStructure: 'detailed',
+      tags: ['Boxes'],
+      summary: 'May I attach to this box?',
+      description:
+        "Asked by `agentbox attach`, `shell` and `open` before they open a terminal. Only the box's owner attaches (a box with no owner: anyone). `403 not_box_owner` names the owner in `details.owner`; reassign the box first. `409 reassigning` while a reassign is moving it. A box that still holds a removed person's login is started first, which deletes it (`409 conflict` when it cannot be). Members share the hub's keys, so this keeps two people out of one session; it is not a security boundary.",
+      successDescription: 'Yes',
+    })
+    .errors(
+      apiErrors(
+        'unauthorized',
+        'not_found',
+        'not_box_owner',
+        'reassigning',
+        'conflict',
+        'backend_unavailable',
+      ),
+    )
+    .input(z.object({ params: z.object({ id: z.string() }) }))
+    .output(z.object({ ok: z.literal(true) })),
   account: hubContract
     .route({
       method: 'POST',
@@ -1565,6 +1846,34 @@ export const boxesContract = {
       ),
     )
     .output(asReturned(z.object({ ok: z.literal(true) }))),
+  instructions: {
+    apply: hubContract
+      .route({
+        method: 'POST',
+        path: '/boxes/{id}/instructions/apply',
+        inputStructure: 'detailed',
+        tags: ['Boxes'],
+        summary: "Write the box owner's instructions into the box now",
+        description:
+          "Writes the box OWNER's current box instructions (`GET /settings/box-instructions`) into the running box, whoever asks; an owner with none removes the block. Answers `{boxId, status: applied|not-running, detail?}`; a box that is not running is not woken. Boxes get them at create and at a reassign on their own; this is for an edit made after.",
+        successDescription: 'The outcome',
+      })
+      .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+      .input(
+        asReturned(z.object({ params: z.object({ id: z.string().describe('Box id') }) }), {
+          check: z.object({ params: z.object({ id: z.string() }) }),
+        }),
+      )
+      .output(
+        asReturned(
+          z.object({
+            boxId: z.string(),
+            status: z.enum(['applied', 'not-running']),
+            detail: z.string().optional(),
+          }),
+        ),
+      ),
+  },
   skills: {
     status: hubContract
       .route({
@@ -1603,6 +1912,44 @@ export const boxesContract = {
       )
       .output(asReturned(z.record(z.string(), z.any()))),
   },
+  mcp: {
+    status: hubContract
+      .route({
+        method: 'GET',
+        path: '/boxes/{id}/mcp',
+        inputStructure: 'detailed',
+        tags: ['MCP'],
+        summary: 'Library MCP servers on a box',
+        description:
+          "What the box was last served against what its bindings give it now: every server it holds plus every library server its owner can use, each with `placement`, `held`, `wanted`, `behind`, the box-scope `binding` and the box's last proxied call. Names and placements only: no url, command, env or secret state.",
+        successDescription: 'The box MCP servers',
+      })
+      .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+      .input(
+        asReturned(z.object({ params: z.object({ id: z.string().describe('Box id') }) }), {
+          check: z.object({ params: z.object({ id: z.string() }) }),
+        }),
+      )
+      .output(asReturned(boxMcpStatusSchema)),
+    sync: hubContract
+      .route({
+        method: 'POST',
+        path: '/boxes/{id}/mcp/sync',
+        inputStructure: 'detailed',
+        tags: ['MCP'],
+        summary: "Sync a box's MCP servers now",
+        description:
+          "Runs `agentbox-ctl mcp sync` in the box over the provider's exec: the box re-reads its set, and running agent sessions refresh their tool lists. Answers `{boxId, status: synced|failed|not-running, detail?}`; a box that is not running is not woken (a stopped box re-reads its set when it starts, and the hub syncs a box after resuming it). A second sync while one still runs in the box answers `failed`. Backs `agentbox mcp sync <box>`.",
+        successDescription: 'The outcome',
+      })
+      .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+      .input(
+        asReturned(z.object({ params: z.object({ id: z.string().describe('Box id') }) }), {
+          check: z.object({ params: z.object({ id: z.string() }) }),
+        }),
+      )
+      .output(asReturned(boxMcpSyncSchema)),
+  },
 };
 
 export const jobsContract = {
@@ -1634,6 +1981,36 @@ export const jobsContract = {
       }),
     )
     .output(asReturned(jobSchema)),
+  cancel: hubContract
+    .route({
+      method: 'POST',
+      path: '/jobs/{id}/cancel',
+      inputStructure: 'detailed',
+      tags: ['Jobs'],
+      summary: 'Cancel a create job',
+      description:
+        "Stops a queued or running create. A queued job is dropped. A running one is stopped: the worker tears down the sandbox it had provisioned, and a box the create had already registered is destroyed. Waits for that (up to about two minutes) and returns the job's final status; a job already finished is returned unchanged. Backs `agentbox queue cancel` and `agentbox destroy` of a box that is still creating. A control-plane create job cannot be cancelled yet (`conflict`).",
+      successDescription: 'The job after the cancel',
+    })
+    .errors(apiErrors('unauthorized', 'not_found', 'conflict', 'backend_unavailable'))
+    .input(
+      asReturned(z.object({ params: z.object({ id: z.string() }) }), {
+        check: z.object({ params: z.object({ id: z.string() }) }),
+      }),
+    )
+    .output(
+      asReturned(
+        z.object({
+          id: z.string(),
+          status: z.enum(['queued', 'running', 'done', 'failed', 'cancelled']),
+          boxId: z
+            .string()
+            .optional()
+            .describe('The box the create had registered; destroyed by the cancel when present.'),
+          boxDestroyed: z.boolean().optional(),
+        }),
+      ),
+    ),
   loginCode: hubContract
     .route({
       method: 'POST',

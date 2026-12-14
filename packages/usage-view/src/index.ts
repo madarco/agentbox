@@ -1,6 +1,6 @@
 export * from './schema.js';
 export * from './aggregate.js';
-export { parseShareBody, toShare } from './share.js';
+export { parseShareBody, toShare, upgradeShare } from './share.js';
 export { decodeDaily, decodeWall, encodeDaily, encodeWall } from './columns.js';
 export { usageFixture } from './fixture.js';
 export * from './contribution.js';
@@ -9,3 +9,6 @@ export * from './bench-catalog.js';
 export * from './bench-prices.js';
 export * from './bench-rank.js';
 export * from './bench-providers.js';
+export * from './lanes.js';
+export * from './api-prices.js';
+export * from './cost.js';

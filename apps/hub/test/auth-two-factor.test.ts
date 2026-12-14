@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 // A user with TOTP on must not get a session by password alone through any hub
 // sign-in path. The plugin hooks `/sign-in/email`; the rest of this file pins
 // that no other endpoint on the hub's instance can mint a session for someone
-// who was not already signed in (no magic link, no social provider, no email
-// verification sign-in), so that hook is the only gate there is to keep.
+// who was not already signed in (no self-service magic link, no social provider,
+// no email verification sign-in), so that hook is the only gate there is to keep.
+// The owner-minted sign-in link starts the same challenge itself.
 //
 // Device approval and the Bearer flows (API key, device token) never mint a
 // better-auth session at all: `canApproveDevices` wants a `session` actor, which
@@ -150,9 +151,12 @@ describe('two-factor on the hub', () => {
       .sort();
     // `/sign-in/social` and `/callback/:id` are better-auth core; with no social
     // provider configured they refuse every caller. `/sign-up/email` refuses too
-    // (`disableSignUp`, pinned in auth-seed.test.ts).
+    // (`disableSignUp`, pinned in auth-seed.test.ts). `/sign-in-link` is the
+    // owner-minted one-time link, off unless `hub.signInLinks` is set, which
+    // starts the same challenge for a member with TOTP (sign-in-links.test.ts).
     expect(signInFamily).toEqual([
       '/callback/:id',
+      '/sign-in-link',
       '/sign-in/email',
       '/sign-in/social',
       '/sign-up/email',

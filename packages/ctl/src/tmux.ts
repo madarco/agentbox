@@ -25,6 +25,16 @@ export function sanitizePaneTitle(
   return t.length > MAX_TITLE_LEN ? t.slice(0, MAX_TITLE_LEN) : t;
 }
 
+/**
+ * Whether a failed `tmux has-session` means the session is really gone: tmux
+ * ran and said there is no such session, or no server to ask. A spawn failure
+ * (127) or any other answer under, say, memory pressure proves nothing.
+ */
+export function isSessionGone(exitCode: number, stderr: string): boolean {
+  if (exitCode !== 1) return false;
+  return /can't find session|no server running|error connecting to/i.test(stderr);
+}
+
 interface ToolResult {
   exitCode: number;
   stdout: string;
@@ -52,23 +62,53 @@ function runTool(cmd: string, args: string[]): Promise<ToolResult> {
  * Shared by the `agent-session` wire op (socket.ts) and the status reporter
  * so both report the same thing.
  */
-export async function probeAgentSession(sessionName: string): Promise<AgentSessionStatus> {
-  const has = await runTool('tmux', ['has-session', '-t', sessionName]);
-  if (has.exitCode !== 0) return { running: false, sessionName, startedAt: null, title: null };
+export async function probeAgentSession(
+  sessionName: string,
+  knownSessionId?: string,
+): Promise<AgentSessionStatus> {
+  let target = sessionName;
+  let has = await runTool('tmux', ['has-session', '-t', target]);
+  // A `rename-session` makes the name miss while the agent runs on: the
+  // session's id ($N) is rename-proof, so ask by the id seen last time.
+  if (has.exitCode !== 0 && knownSessionId && isSessionGone(has.exitCode, has.stderr)) {
+    const byId = await runTool('tmux', ['has-session', '-t', knownSessionId]);
+    if (byId.exitCode === 0) {
+      target = knownSessionId;
+      has = byId;
+    }
+  }
+  if (has.exitCode !== 0) {
+    return {
+      running: false,
+      sessionName,
+      startedAt: null,
+      title: null,
+      ...(isSessionGone(has.exitCode, has.stderr) ? {} : { probeFailed: true as const }),
+    };
+  }
   const ts = await runTool('tmux', [
     'display-message',
     '-p',
     '-t',
-    sessionName,
-    '#{session_created}',
+    target,
+    '#{session_created}\t#{session_id}',
   ]);
   let startedAt: string | null = null;
+  let tmuxSessionId: string | undefined;
   if (ts.exitCode === 0) {
-    const secs = Number.parseInt(ts.stdout.trim(), 10);
+    const [created, id] = ts.stdout.trim().split('\t');
+    const secs = Number.parseInt(created ?? '', 10);
     if (Number.isFinite(secs) && secs > 0) startedAt = new Date(secs * 1000).toISOString();
+    if (id?.startsWith('$')) tmuxSessionId = id;
   }
-  const pt = await runTool('tmux', ['display-message', '-p', '-t', sessionName, '#{pane_title}']);
+  const pt = await runTool('tmux', ['display-message', '-p', '-t', target, '#{pane_title}']);
   const title =
     pt.exitCode === 0 ? sanitizePaneTitle(pt.stdout, { hostname: hostname(), sessionName }) : null;
-  return { running: true, sessionName, startedAt, title };
+  return {
+    running: true,
+    sessionName,
+    startedAt,
+    title,
+    ...(tmuxSessionId ? { tmuxSessionId } : {}),
+  };
 }

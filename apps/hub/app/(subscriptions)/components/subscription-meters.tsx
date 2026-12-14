@@ -7,7 +7,7 @@
 import { agentIcon, Icons, type Icon } from '@/components/icons';
 import { Badge } from '@/components/ui/badge';
 import { agoText, resetText, type Account } from '@/app/(subscriptions)/lib/accounts-client';
-import { vendorOf } from '@/lib/subscriptions';
+import { accountRefText, vendorOf } from '@/lib/subscriptions';
 import { cn } from '@/lib/utils';
 
 export const toneOf = (pct: number): string =>
@@ -161,9 +161,15 @@ export function subLine(a: Account): string {
   const vendor = vendorOf(a.agent);
   if (a.kind === 'api-key') return `${vendor} · API key · pay as you go`;
   const who = a.identity?.email ?? a.identity?.org;
-  return `${vendor} · ${who ?? `${a.agent}/${a.id}`}`;
+  return `${vendor} · ${who ?? accountRefText(a.agent, a.id)}`;
 }
 
-export function subName(a: Account): string {
-  return a.id === 'default' ? 'Default login' : a.id;
+/** `meId`: the viewer, whose own personal default reads "Your default". */
+export function subName(a: Account, meId?: string): string {
+  if (a.personalDefault) {
+    if (!a.owner || a.owner.id === meId) return 'Your default';
+    return `${a.owner.name.trim().split(/\s+/)[0] || a.owner.name}'s default`;
+  }
+  if (a.id === 'default') return 'Default login';
+  return a.name ?? a.id;
 }

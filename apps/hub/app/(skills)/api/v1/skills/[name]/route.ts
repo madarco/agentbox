@@ -5,7 +5,9 @@
 //        Under the skill's `auto` policy the version becomes current and every
 //        running box behind on it syncs; under `manual` it waits as pending.
 //        A skipped name (`/api/v1/skill-skips`) is refused with 409: this is how
-//        a PC uploads (the TUI, the automatic first seed).
+//        a PC uploads (the TUI, the automatic first seed). A new skill belongs
+//        to the caller's person (a device's owner); another person's skill, or
+//        a team skill from a non-admin, is refused with 409.
 // PATCH and DELETE: served by the skills contract (packages/hub-api/src/skills.ts).
 // PUT stays a plain handler: its body is a tarball stream, not JSON.
 import { Readable } from 'node:stream';
@@ -14,7 +16,9 @@ import { fail, ok } from '@/lib/envelope';
 import { CUSTODY_UNAVAILABLE, failFromSkills } from '@/app/(skills)/lib/http';
 import { importSkill, parseImportMeta } from '@/app/(skills)/lib/skills';
 import { assertNotSkipped } from '@/app/(skills)/lib/skill-skips';
+import { skillWriterOf } from '@/app/(skills)/lib/skill-owners';
 import { restRoute } from '@/lib/orpc-handlers';
+import { requireOrg } from '@/lib/request-scope';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -50,6 +54,7 @@ export async function PUT(
       name,
       meta,
       body: Readable.fromWeb(webBody),
+      writer: skillWriterOf(requireOrg(req)),
       ...(Number.isSafeInteger(declared) && declared >= 0 ? { expectedBytes: declared } : {}),
       ...(globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES !== undefined
         ? { maxBytes: globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES }

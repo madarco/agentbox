@@ -38,3 +38,32 @@ export function fmtAgo(iso: string | null | undefined): string | null {
   }
   return 'just now';
 }
+
+/** GiB from MiB: whole numbers bare, the rest to one decimal (`3.6`, `8`). */
+function gibOf(mib: number): string {
+  const t = (mib / 1024).toFixed(1);
+  return t.endsWith('.0') ? t.slice(0, -2) : t;
+}
+
+type VzMemory = { usedMiB: number; sizeMiB: number; guestUsedMiB?: number };
+
+/**
+ * A vz box's memory: `2.1 GB in use, 8.1 / 8 GB held on this Mac`, or `3.6 / 8 GB`
+ * (what the VM holds / its size) when the guest sent no reading.
+ */
+export function fmtMemory(m: VzMemory): string {
+  const held = `${gibOf(m.usedMiB)} / ${gibOf(m.sizeMiB)} GB`;
+  return m.guestUsedMiB === undefined
+    ? held
+    : `${gibOf(m.guestUsedMiB)} GB in use, ${held} held on this Mac`;
+}
+
+/**
+ * The same, compact for a table cell: `2.1/8G (Mac 8.1)` (in use / size, then
+ * what the Mac holds, which VZ never takes back), or `3.6/8G` (held / size).
+ */
+export function fmtMemoryShort(m: VzMemory): string {
+  return m.guestUsedMiB === undefined
+    ? `${gibOf(m.usedMiB)}/${gibOf(m.sizeMiB)}G`
+    : `${gibOf(m.guestUsedMiB)}/${gibOf(m.sizeMiB)}G (Mac ${gibOf(m.usedMiB)})`;
+}

@@ -312,18 +312,41 @@ describe('host-reach routing on the control box', () => {
     expect((await rpc).body.exitCode).toBe(0);
   });
 
-  it('does not broker the download kinds a cloud box cannot do (they fail at once, as before)', async () => {
-    await poll(handle, 'pa', PC_A, 50);
+  it.each(['env', 'config', 'claude'])(
+    'brokers download.%s to the origin instead of running it on the hub',
+    async (kind) => {
+      await poll(handle, 'pa', PC_A, 50);
+      const rpc = req(handle, 'POST', '/rpc', {
+        token: 't1',
+        body: { method: `download.${kind}`, params: { kind } },
+      });
+      const a = await poll(handle, 'pa', PC_A);
+      expect(a.body.actions?.[0]?.route).toMatchObject({ role: 'origin' });
+      // Nothing was asked on the hub: the PC that executes it asks.
+      expect(handle.prompts.size()).toBe(0);
+      await req(handle, 'POST', '/admin/hostreach/result', {
+        token: ADMIN,
+        device: PC_A,
+        body: { id: a.body.actions![0]!.id, poller: 'pa', exitCode: 0, stdout: 'ok\n', stderr: '' },
+      });
+      expect((await rpc).body).toMatchObject({ exitCode: 0, stdout: 'ok\n' });
+    },
+  );
+
+  it('fails download.env clearly when the origin is offline, writing nothing on the hub', async () => {
+    await poll(handle, 'pb', PC_B, 50);
     const rpc = req(handle, 'POST', '/rpc', {
       token: 't1',
       body: { method: 'download.env', params: { kind: 'env' } },
     });
-    expect((await poll(handle, 'pa', PC_A, 300)).body.actions).toEqual([]);
-    // Handled on the hub as before (it asks there); deny it so the call ends.
-    for (let i = 0; i < 50 && handle.prompts.size() === 0; i++) {
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    for (const p of handle.prompts.all()) handle.prompts.resolve(p.id, 'n');
-    await rpc;
+    expect((await poll(handle, 'pb', PC_B, 600)).body.actions).toEqual([]);
+    const answer = await rpc;
+    expect(answer.status).toBe(500);
+    expect(answer.body.exitCode).toBe(69);
+    expect(answer.body.stderr).toMatch(
+      /download could not run: the computer it was created from \(laptop\)/,
+    );
+    expect(answer.body.stderr).toContain('`agentbox relay start`) and retry.');
+    expect(handle.prompts.size()).toBe(0);
   });
 });

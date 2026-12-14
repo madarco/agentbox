@@ -348,6 +348,11 @@ export interface PerfService {
    * probe by its end (measured once per boot, so possibly before the window).
    */
   machines(sinceMs: number, untilMs: number, filter?: TenantFilter): Promise<PerfMachine[]>;
+  /**
+   * The guest's own memory in use (total minus available) from the box's newest
+   * sample, or null when it sent none in the last {@link GUEST_MEMORY_FRESH_MS}.
+   */
+  guestMemory(boxId: string): { usedMiB: number; totalMiB: number } | null;
   /** Delete what is past retention. */
   sweep(): number;
   /** Retry the writes that failed (every minute while started). */
@@ -355,6 +360,9 @@ export interface PerfService {
   start(): void;
   stop(): void;
 }
+
+/** How old a box's last memory sample may be for {@link PerfService.guestMemory}. */
+export const GUEST_MEMORY_FRESH_MS = 3 * 60_000;
 
 interface OpenMinute {
   minute: number;
@@ -382,6 +390,8 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
    * nothing, and its `lastT` keeps a resent sample out after one.
    */
   const open = new Map<string, OpenMinute>();
+  /** Each box's newest memory sample, at the hub's clock. */
+  const lastMem = new Map<string, { at: number; usedMiB: number; totalMiB: number }>();
   let timer: NodeJS.Timeout | null = null;
   const fail = (boxId: string, e: unknown): void =>
     opts.log?.(`perf ingest failed box=${boxId}: ${e instanceof Error ? e.message : String(e)}`);
@@ -423,6 +433,15 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
 
   return {
     retentionDays: opts.retentionDays,
+    guestMemory(boxId) {
+      const m = lastMem.get(boxId);
+      if (!m) return null;
+      if (now() - m.at > GUEST_MEMORY_FRESH_MS) {
+        lastMem.delete(boxId);
+        return null;
+      }
+      return { usedMiB: m.usedMiB, totalMiB: m.totalMiB };
+    },
     ingest(boxId, snapshot, scope = DEFAULT_TENANT_SCOPE) {
       const s = parseBoxResources(snapshot.resources);
       if (!s) return;
@@ -452,6 +471,13 @@ export function createPerfService(opts: PerfServiceOptions): PerfService {
         return;
       }
       if (base && (base.lastT ?? 0) >= s.t) return;
+      if (s.mem) {
+        lastMem.set(boxId, {
+          at: t,
+          usedMiB: Math.max(0, s.mem.total - s.mem.avail),
+          totalMiB: s.mem.total,
+        });
+      }
       const entry: OpenMinute = {
         minute,
         scope,

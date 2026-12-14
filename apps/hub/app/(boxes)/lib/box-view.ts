@@ -1,10 +1,13 @@
 // How a box is shown: a listed box, a Store registration or an in-flight create
 // job, as the `Box` every client reads.
 import path from 'node:path';
-import { hashProjectPath, repoKey } from '@agentbox/config';
+import { hasNativeScreen, hashProjectPath, repoKey } from '@agentbox/config';
 import {
   LEGACY_AGENT_STATUS_KEYS,
+  boxOwningHubIsLocal,
+  isSshForwardProvider,
   normalizeLastAgent,
+  ownerStampOf,
   registrationFromRecord,
   type BoxRecord,
 } from '@agentbox/core';
@@ -146,6 +149,16 @@ export function withRegisteredAgent(
   return agents ? { ...box, agents: [...agents] } : box;
 }
 
+/**
+ * The owner fields of the Box payload, from a registration when it names an
+ * owner: the hub's copy is the one a reassign changes.
+ */
+export function ownerOfRegistration(
+  reg: { ownerUserId?: string; createdByUserId?: string; triggeredByUserId?: string } | undefined,
+): Pick<Box, 'ownerUserId' | 'createdByUserId' | 'triggeredByUserId'> {
+  return reg?.ownerUserId ? ownerStampOf(reg) : {};
+}
+
 /** The origin-machine fields of the Box payload, from a registration. */
 export function originOfRegistration(
   reg: { originMachineId?: string; originMachineLabel?: string } | undefined,
@@ -255,6 +268,9 @@ export function mapBox(
       findAgentSpec(b.lastAgent ?? b.agents?.[0] ?? '')?.stateBackup !== undefined
         ? true
         : undefined,
+    hostedHere: boxOwningHubIsLocal(b),
+    ...(hasNativeScreen(b.provider ?? 'docker') ? { nativeScreen: true } : {}),
+    ...(isSshForwardProvider(b.provider ?? 'docker') ? { sshForwardLinks: true } : {}),
     // The keyed map is the source; the five named fields below are its derived
     // projection, kept because the macOS tray decodes the three title keys BY
     // NAME (as optional strings, so dropping one would silently blank its box
@@ -289,6 +305,7 @@ export function mapBox(
       ? { accountSwitches: b.accountSwitches.map((x) => ({ ...x })) }
       : {}),
     ...(b.llmProxy ? { llmProxy: { ...b.llmProxy } } : {}),
+    ...ownerStampOf(b),
     topology: b.cloud?.topology,
   };
 }
@@ -372,6 +389,10 @@ export function mapRegistrationToBox(reg: BoxRegistration): Box {
     // through the relay. Silence is the honest answer, and clients read it as
     // "show" by contract.
     hasGit: (reg.worktrees?.length ?? 0) > 0 ? true : undefined,
+    // The hub knows this box only through its registration (no record, so no
+    // recorded plane to apply the ownership predicate to): it does not run it.
+    hostedHere: false,
+    ...(isSshForwardProvider(reg.backend ?? 'docker') ? { sshForwardLinks: true } : {}),
     supportsBackup: findAgentSpec(reg.agent ?? '')?.stateBackup !== undefined ? true : undefined,
     task: reg.name,
     displayName: null,
@@ -406,6 +427,7 @@ export function mapRegistrationToBox(reg: BoxRegistration): Box {
     ...(reg.agent && reg.agent !== 'none' ? { agents: [reg.agent] } : {}),
     ...(reg.accounts ? { accounts: { ...reg.accounts } } : {}),
     ...(reg.llmProxy ? { llmProxy: { ...reg.llmProxy } } : {}),
+    ...ownerStampOf(reg),
     // A control box only knows a registered box through the plane, so it is by
     // definition a control-plane-topology box.
     topology: 'control-plane',
@@ -441,6 +463,9 @@ export function mapJobToBox(job: QueueJob, status: BoxStatus): Box {
     lastActivity: createdAt,
     host: job.providerName === 'docker' ? 'local · docker' : job.providerName,
     provider: job.providerName ?? 'docker',
+    // A job on this hub's queue is a create this hub runs; the provider says
+    // whether the box it builds stays here (docker, vz) or is a cloud box.
+    hostedHere: boxOwningHubIsLocal({ provider: job.providerName ?? 'docker' }),
     commits: null,
     filesTouched: null,
     error: status === 'error' ? (job.reason ?? 'create failed') : null,
@@ -448,5 +473,6 @@ export function mapJobToBox(job: QueueJob, status: BoxStatus): Box {
     // `state` is deliberately absent — that's the synthetic-box marker.
     name: job.boxName,
     projectRoot: root,
+    ...ownerStampOf(job.createOpts),
   };
 }

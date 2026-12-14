@@ -396,6 +396,38 @@ describe('upsertDetectedManager', () => {
     expect(await readManagers(id)).toHaveLength(1);
   });
 
+  it('stamps the owner on the record it creates, and never changes it', async () => {
+    const { id, root } = await makeWorkspace();
+    const first = await upsertDetectedManager(id, {
+      agent: 'claude',
+      sessionId: S1,
+      cwd: root,
+      host: 'laptop',
+      ownerUserId: 'u-a',
+      createdByUserId: 'u-a',
+    });
+    expect(first.manager).toMatchObject({ ownerUserId: 'u-a', createdByUserId: 'u-a' });
+    const again = await upsertDetectedManager(id, {
+      agent: 'claude',
+      sessionId: S1,
+      cwd: root,
+      host: 'laptop',
+      ownerUserId: 'u-x',
+    });
+    expect(again.manager.ownerUserId).toBe('u-a');
+    // A registration of the same record (a resume) keeps it too.
+    const rec = await fileManagerStore().registerManager(id, {
+      id: first.manager.id,
+      agent: 'claude',
+      kind: 'tmux',
+      host: 'laptop',
+      cwd: root,
+      tmuxSession: 'agentbox-manager-x',
+      ownerUserId: 'u-x',
+    });
+    expect(rec?.ownerUserId).toBe('u-a');
+  });
+
   it('joins a hub-run manager to the session id its agent reports', async () => {
     const { id, root } = await makeWorkspace();
     const hub = await startAndRecord({

@@ -54,6 +54,7 @@ async function session(
       hostId: o.boxId ? null : 'pc-1',
       projectRepoUrl: o.project ?? 'https://github.com/acme/api.git',
       account: o.account ?? `${agent}/default`,
+      userId: null,
       parentSessionId: null,
       firstTs: null,
       lastTs: null,
@@ -169,6 +170,14 @@ describe('parseUsageStatsQuery', () => {
     });
     const y = parseUsageStatsQuery({ since: '365d', tz: 'Europe/Rome' }, NOW);
     expect(y.ok && y.query.id).toBe('year');
+  });
+
+  it('takes a Gantt day inside the window only', () => {
+    const r = parseUsageStatsQuery({ since: '7d', day: '2026-11-18' }, NOW);
+    expect(r.ok && r.query.day).toBe('2026-11-18');
+    for (const day of ['2026-11-01', '2026-11-22', 'tuesday']) {
+      expect(parseUsageStatsQuery({ since: '7d', day }, NOW).ok).toBe(false);
+    }
   });
 
   it('refuses a year 9999, a window over a year, a bad zone and free text', () => {

@@ -63,6 +63,8 @@ const PROVIDER_CREDENTIAL_KEYS: ReadonlySet<string> = new Set([
 
 /** The hub's own GitHub token, shipped next to the provider credentials. */
 export const HUB_GIT_TOKEN_KEY = 'GH_TOKEN';
+/** Its GitHub Enterprise Server host; absent for github.com. */
+export const HUB_GIT_HOST_KEY = 'GH_HOST';
 
 const ENV_KEY_RE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/;
 
@@ -112,6 +114,8 @@ export function filterProviderSecrets(body: string): string {
  * Providers are grouped by key prefix (`DAYTONA_*`, `VERCEL_*`, …).
  */
 function replacedGroup(key: string): readonly string[] {
+  // A github.com token uploaded over a GHES one must not keep the old host.
+  if (key === HUB_GIT_TOKEN_KEY) return [HUB_GIT_TOKEN_KEY, HUB_GIT_HOST_KEY];
   if (!(PROVIDER_SECRET_KEYS as readonly string[]).includes(key)) return [key];
   const prefix = providerPrefix(key);
   return PROVIDER_SECRET_KEYS.filter((k) => k.startsWith(prefix));

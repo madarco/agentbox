@@ -82,6 +82,8 @@ export interface ControlPlaneDigitalOceanDeployOptions {
   size?: string;
   region?: string;
   serverImage?: string;
+  /** Hub config keys merged into the control box's `config.yaml` (see `applyControlPlaneConfig`). */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
   /**
    * Fired as soon as the Droplet exists and its IP + SSH key are known — BEFORE
@@ -247,6 +249,7 @@ export async function deployControlPlaneToDigitalOcean(
     stamp,
     onLog: log,
     requireClonedRepo: true,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
 
   return provisioned;
@@ -259,6 +262,8 @@ export interface ControlPlaneDigitalOceanUpdateOptions {
   source: HubDeploySource;
   /** Contents of `control-plane.env`. */
   envContent: string;
+  /** Hub config keys merged into the control box's `config.yaml` (see `applyControlPlaneConfig`). */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
 }
 
@@ -347,6 +352,7 @@ export async function updateControlPlaneOnDigitalOcean(
     hostCidr,
     stamp,
     onLog: log,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
 }
 

@@ -4,10 +4,8 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { loadEffectiveConfig } from '@agentbox/config';
 import type { QueueJob } from '@agentbox/relay';
 import {
-  controlPlaneDeployPath,
   listProviderDescriptors,
   readPreparedStateRaw,
   resolveProviderDescriptor,
@@ -15,7 +13,7 @@ import {
 } from '@agentbox/sandbox-core';
 import type { ProviderOption } from '../../../lib/boxes/types';
 import { fetchRemoteProviders, resolveRemoteHub } from '../../../lib/remote-hub';
-import { mergeRemoteProviders, withoutLocalDocker } from './provider-origin';
+import { hostRunsProvider, mergeRemoteProviders, withoutLocalDocker } from './provider-origin';
 import { loadRemoteDockerHostViews } from './system-backend';
 
 const execFileAsync = promisify(execFile);
@@ -107,53 +105,56 @@ export async function binOnPath(name: string): Promise<boolean> {
  */
 export function listProviders(jobs: QueueJob[]): ProviderOption[] {
   const keys = readSecretsKeys();
-  return listProviderDescriptors().map((d) => {
-    const id = d.name;
-    // Keep "Docker (local)" but drop the "(cloud …)" qualifier from cloud labels
-    // — the picker just wants the provider name.
-    const label = id === 'docker' ? d.label : d.label.replace(/\s*\(.*\)$/, '');
-    const configured = isProviderConfigured(id);
-    const hasCredentials = hasProviderCredentials(id, keys);
-    // An in-flight bake for this provider (queued or running) — lets the UI show
-    // a live progress stream and disable a second bake.
-    const bake = jobs.find(
-      (j) =>
-        j.kind === 'prepare' &&
-        j.providerName === id &&
-        (j.status === 'queued' || j.status === 'running'),
-    );
-    let reason: string | undefined;
-    if (!configured) {
-      reason =
-        id === 'remote-docker'
-          ? 'Add a host in Settings to run boxes on your own machine over SSH.'
-          : hasCredentials
-            ? 'Credentials set — bake the base image to finish setup.'
-            : 'Not set up — add credentials, then bake the base image.';
-    }
-    return {
-      id,
-      label,
-      configured,
-      hasCredentials,
-      jobId: bake?.id,
-      reason,
-      // The declarative half of the descriptor, straight through to the client.
-      // It comes from a sync snapshot (the config table, or plugins.json for a
-      // plugin), so serving it costs nothing and needs no opt-in flag — clients
-      // use it to render credential forms, pace progress bars, and gate
-      // capability-specific UI without hardcoding provider names.
-      kind: d.kind,
-      credentials: d.credentials,
-      bake: d.bake,
-      capabilities: d.capabilities,
-      ...(d.sizes ? { sizes: d.sizes } : {}),
-      ...(d.sizeHint ? { sizeHint: d.sizeHint } : {}),
-      ...(d.sizeAppliesAt ? { sizeAppliesAt: d.sizeAppliesAt } : {}),
-      ...(d.regions ? { regions: d.regions } : {}),
-      ...(d.regionHint ? { regionHint: d.regionHint } : {}),
-    };
-  });
+  const host = { platform: process.platform, arch: process.arch };
+  return listProviderDescriptors()
+    .filter((d) => hostRunsProvider(d.name, host))
+    .map((d) => {
+      const id = d.name;
+      // Keep "Docker (local)" but drop the "(cloud …)" qualifier from cloud labels
+      // — the picker just wants the provider name.
+      const label = id === 'docker' ? d.label : d.label.replace(/\s*\(.*\)$/, '');
+      const configured = isProviderConfigured(id);
+      const hasCredentials = hasProviderCredentials(id, keys);
+      // An in-flight bake for this provider (queued or running) — lets the UI show
+      // a live progress stream and disable a second bake.
+      const bake = jobs.find(
+        (j) =>
+          j.kind === 'prepare' &&
+          j.providerName === id &&
+          (j.status === 'queued' || j.status === 'running'),
+      );
+      let reason: string | undefined;
+      if (!configured) {
+        reason =
+          id === 'remote-docker'
+            ? 'Add a host in Settings to run boxes on your own machine over SSH.'
+            : hasCredentials
+              ? 'Credentials set — bake the base image to finish setup.'
+              : 'Not set up — add credentials, then bake the base image.';
+      }
+      return {
+        id,
+        label,
+        configured,
+        hasCredentials,
+        jobId: bake?.id,
+        reason,
+        // The declarative half of the descriptor, straight through to the client.
+        // It comes from a sync snapshot (the config table, or plugins.json for a
+        // plugin), so serving it costs nothing and needs no opt-in flag — clients
+        // use it to render credential forms, pace progress bars, and gate
+        // capability-specific UI without hardcoding provider names.
+        kind: d.kind,
+        credentials: d.credentials,
+        bake: d.bake,
+        capabilities: d.capabilities,
+        ...(d.sizes ? { sizes: d.sizes } : {}),
+        ...(d.sizeHint ? { sizeHint: d.sizeHint } : {}),
+        ...(d.sizeAppliesAt ? { sizeAppliesAt: d.sizeAppliesAt } : {}),
+        ...(d.regions ? { regions: d.regions } : {}),
+        ...(d.regionHint ? { regionHint: d.regionHint } : {}),
+      };
+    });
 }
 
 /**
@@ -169,33 +170,13 @@ export async function withRemoteProviders(local: ProviderOption[]): Promise<Prov
 }
 
 /**
- * Whether plain docker is off on this hub — the same rule the CLI applies to
- * `create` and its provider lists (`dockerProvidersHidden`), plus the case the
- * CLI never sees: a hub with no docker engine at all, which is every deployed
- * control box (the hub runs in a container; its engine is the `hub` host).
- * A control box that is THIS machine (`hub expose`) keeps docker: its engine is
- * this engine.
+ * Whether plain docker is off on this hub: only when it has no docker engine at
+ * all, which is every deployed control box (the hub runs in a container; its
+ * engine is the `hub` host). A machine with a control box elsewhere still builds
+ * docker boxes on its own hub (docs/plans/local-hub-exception-plan.md).
  */
 async function localDockerHidden(): Promise<boolean> {
-  if (!(await binOnPath('docker'))) return true;
-  try {
-    const { effective } = await loadEffectiveConfig(os.homedir());
-    if (effective.hub.mode === 'local') return false;
-    if (effective.hub.mode === 'thin') return true;
-    if (!effective.relay.controlPlaneUrl) return false;
-    return !(await controlBoxIsThisMachine());
-  } catch {
-    return false;
-  }
-}
-
-async function controlBoxIsThisMachine(): Promise<boolean> {
-  try {
-    const raw = readFileSync(controlPlaneDeployPath(), 'utf8');
-    return (JSON.parse(raw) as { provider?: string }).provider === 'local';
-  } catch {
-    return false;
-  }
+  return !(await binOnPath('docker'));
 }
 
 /**

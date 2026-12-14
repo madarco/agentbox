@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AGENT_IDS,
+  PRICED_MODEL_IDS,
   PROVIDER_IDS,
   UsageRange,
   UsageShare,
@@ -29,7 +30,7 @@ describe('fixture', () => {
     expect(f.hero.peakAtOnce).toBe(9);
     expect(f.daily).toHaveLength(26);
     expect(f.daily.find((d) => d.date === '2026-11-19')!.peak).toBe(9);
-    expect(f.gantt[0]!.lanes).toHaveLength(13);
+    expect(f.gantt.find((g) => g.date === '2026-11-19')!.lanes).toHaveLength(13);
     expect(f.wall[0]!.date).toBe('2025-11-23');
     expect(f.wall.at(-1)!.date).toBe('2026-11-26');
   });
@@ -51,15 +52,29 @@ describe('toShare', () => {
       'this Mac',
       'checkout-api',
       'personal',
+      'agentbox-tray',
+      'agent-box.sh',
+      'mgr-subs',
+      'b-fix',
     ]) {
       expect(json).not.toContain(name);
     }
-    expect(share.gantt[0]!.lanes[0]).toEqual({
+    const first = share.gantt.find((g) => g.date === '2026-11-19')!.lanes[0]!;
+    expect(first).toMatchObject({
       agent: 'claude',
       provider: 'hetzner',
       intervals: [[8.5, 15.2]],
       merged: true,
     });
+    // Its project and manager session, as numbers only.
+    expect(first.group).toEqual([expect.any(Number), expect.any(Number)]);
+    expect(Object.keys(first).sort()).toEqual([
+      'agent',
+      'group',
+      'intervals',
+      'merged',
+      'provider',
+    ]);
     expect(Object.keys(share.sessions[0]!).sort()).toEqual([
       'agent',
       'boxes',
@@ -94,6 +109,8 @@ describe('toShare', () => {
       'digitalocean',
       'host',
       'month',
+      // The price table's model ids: a closed set, never a recorded name.
+      ...PRICED_MODEL_IDS,
     ]);
     for (const s of strings) {
       const value = s.slice(s.indexOf('=') + 1);
@@ -158,7 +175,10 @@ describe('toShare', () => {
   it('rejects a bad display name, and leaves it out when there is none', () => {
     expect('name' in toShare(usageFixture())).toBe(false);
     expect(() => toShare(usageFixture(), '')).toThrow();
-    expect(() => toShare(usageFixture(), 'Marco D')).toThrow();
+    expect(() => toShare(usageFixture(), '-marco')).toThrow();
+    expect(() => toShare(usageFixture(), 'Marco  D')).toThrow();
+    expect(() => toShare(usageFixture(), 'Marco ')).toThrow();
+    expect(toShare(usageFixture(), "Marco D'Alia").name).toBe("Marco D'Alia");
     expect(() => toShare(usageFixture(), 'a'.repeat(40))).toThrow();
   });
 });
@@ -332,6 +352,7 @@ describe('share size', () => {
       provider: 'remote-docker' as const,
       intervals: fill(SHARE_LIMITS.intervalsPerLane, [47.9, 47.9] as [number, number]),
       merged: false,
+      group: [SHARE_LIMITS.lanes, SHARE_LIMITS.lanes] as [number, number],
     };
     const base = toShare(usageFixture(), 'a'.repeat(39));
     const max = {
@@ -383,6 +404,34 @@ describe('share size', () => {
       }),
       punchcard: fill(7, fill(24, 99_998.9)),
       providers: PROVIDER_IDS.map((id) => ({ id, hours: 999_998.9, boxes: 99_999 })),
+      cost: {
+        asOf: '2026-12-09',
+        total: 999_999_999.99,
+        reported: 999_999_999.99,
+        estimated: 999_999_999.99,
+        byKind: {
+          input: 99_999_999.99,
+          output: 99_999_999.99,
+          cacheRead: 99_999_999.99,
+          cacheWrite: 99_999_999.99,
+        },
+        pricedTokens: 9_999_999_999_999,
+        unpricedTokens: 9_999_999_999_999,
+        byModel: PRICED_MODEL_IDS.slice(0, SHARE_LIMITS.costModels).map((model) => ({
+          model,
+          tokens: 9_999_999_999_999,
+          usd: 99_999_999.99,
+          reported: 99_999_999.99,
+          byKind: {
+            input: 99_999_999.99,
+            output: 99_999_999.99,
+            cacheRead: 99_999_999.99,
+            cacheWrite: 99_999_999.99,
+          },
+        })),
+        byAgent: Object.fromEntries(AGENT_IDS.map((a) => [a, 99_999_999.99])),
+        daily: fill(SHARE_LIMITS.dailyDays, 99_999_999.99),
+      },
     };
     const parsed = UsageShare.parse(max);
     const bytes = new TextEncoder().encode(JSON.stringify(parsed)).length;
@@ -406,6 +455,10 @@ describe('share size', () => {
       intervals: i === 0 ? many : [[i % 20, (i % 20) + 1 + i / 100]],
       box: `b${i}`,
       pr: null,
+      boxId: null,
+      project: null,
+      manager: null,
+      tokens: 0,
     }));
     const share = toShare(f, 'me');
     const lanes = share.gantt[0]!.lanes;

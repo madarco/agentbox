@@ -26,6 +26,7 @@ export function usageStatsQuery(
   today: string,
   tz: string,
   subscription?: string,
+  day?: string,
 ): URLSearchParams {
   const q = new URLSearchParams({ tz, range });
   if (range === 'month') {
@@ -37,6 +38,7 @@ export function usageStatsQuery(
     q.set('since', range === 'year' ? '365d' : range);
   }
   if (subscription) q.set('subscription', subscription);
+  if (day) q.set('day', day);
   return q;
 }
 

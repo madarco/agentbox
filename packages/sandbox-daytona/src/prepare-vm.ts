@@ -32,7 +32,7 @@
  * snapshot, so every box booted from this base has working sudo from the start.
  */
 import { createHash } from 'node:crypto';
-import type { CloudBackend, CloudHandle } from '@agentbox/core';
+import type { BakeResourceEvent, CloudBackend, CloudHandle } from '@agentbox/core';
 import type { Daytona } from '@daytona/sdk';
 import { SandboxClass } from '@daytona/sdk';
 import { seedAgentStaticIntoCloudBox } from '@agentbox/sandbox-cloud';
@@ -102,6 +102,8 @@ export interface VmBaseBakeOptions {
   /** Host path to the daytona `/etc/claude-code/CLAUDE.md` overlay. */
   claudeMdOverlay: string;
   onLog?: (line: string) => void;
+  /** Resource ledger hook; the caller stamps the region. */
+  onResource?: (event: BakeResourceEvent) => void;
 }
 
 /**
@@ -264,6 +266,8 @@ export interface VmVariantBakeOptions {
   /** Each agent's declared settings — selects its recipe, not whether to install. */
   agentSettings?: AgentSettingsMap;
   onLog?: (line: string) => void;
+  /** Resource ledger hook; the caller stamps the region. */
+  onResource?: (event: BakeResourceEvent) => void;
 }
 
 /**
@@ -287,6 +291,7 @@ export async function bakeDaytonaVmVariant(
   const log = opts.onLog ?? (() => {});
   log(`booting the agentless base '${opts.baseSnapshot}' to add ${opts.agents.join(', ')}…`);
   const sandbox = await opts.client.create({ snapshot: opts.baseSnapshot }, { timeout: 900 });
+  opts.onResource?.({ type: 'created', resource: { kind: 'sandbox', id: sandbox.id } });
   const handle: CloudHandle = { sandboxId: sandbox.id, sandboxClass: 'linux-vm' };
   try {
     for (const id of opts.agents) {
@@ -328,6 +333,8 @@ export async function bakeDaytonaVmVariant(
     // report `active` yet fail to boot. Same rule as the base bake.
     const finalName = `${opts.snapshotName}-${nonce()}`;
     log(`capturing variant snapshot '${finalName}'…`);
+    // Released by the caller once the snapshot is recorded in prepared state.
+    opts.onResource?.({ type: 'created', resource: { kind: 'snapshot', id: finalName } });
     await sandbox._experimental_createSnapshot(finalName, 900);
     await waitForSnapshotActive(opts.client, finalName);
     log(`snapshot '${finalName}' is active`);
@@ -335,6 +342,7 @@ export async function bakeDaytonaVmVariant(
   } finally {
     try {
       await sandbox.delete(120);
+      opts.onResource?.({ type: 'released', resource: { kind: 'sandbox', id: sandbox.id } });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log(`warning: could not delete the temporary bake sandbox ${sandbox.id}: ${msg}`);
@@ -399,6 +407,7 @@ export async function bakeDaytonaVmBase(opts: VmBaseBakeOptions): Promise<VmBase
     vmBaseName = await createVmBaseSnapshot(opts, `${vmBaseStem}-${nonce()}`, imageRef, log);
     sandbox = await opts.client.create({ snapshot: vmBaseName }, { timeout: 900 });
   }
+  opts.onResource?.({ type: 'created', resource: { kind: 'sandbox', id: sandbox.id } });
   const handle: CloudHandle = { sandboxId: sandbox.id, sandboxClass: 'linux-vm' };
   try {
     // These two run BEFORE the repair, so they must stay as root. `exec`
@@ -461,6 +470,7 @@ export async function bakeDaytonaVmBase(opts: VmBaseBakeOptions): Promise<VmBase
     // pinned, and that's what the skip-rebuild check reads.
     const finalName = `${opts.snapshotName}-${nonce()}`;
     log(`capturing base snapshot '${finalName}'…`);
+    opts.onResource?.({ type: 'created', resource: { kind: 'snapshot', id: finalName } });
     await sandbox._experimental_createSnapshot(finalName, 900);
     await waitForSnapshotActive(opts.client, finalName);
     log(`snapshot '${finalName}' is active`);
@@ -469,6 +479,7 @@ export async function bakeDaytonaVmBase(opts: VmBaseBakeOptions): Promise<VmBase
     // Always reap the throwaway — an orphan VM bills by the hour.
     try {
       await sandbox.delete(120);
+      opts.onResource?.({ type: 'released', resource: { kind: 'sandbox', id: sandbox.id } });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       log(`warning: could not delete the temporary bake sandbox ${sandbox.id}: ${msg}`);

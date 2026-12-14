@@ -30,6 +30,7 @@ import {
 } from '../docker-sync.js';
 import { confirm, log, spinner } from '@agentbox/cli-kit';
 import { codexAccountIdentity } from './account-identity.js';
+import { runCodexBrowserLogin } from './browser-login.js';
 import { codexLoginBinding } from './login-binding.js';
 import { codexAuthAvailable } from './host-creds.js';
 import { runGuidedLogin } from '@agentbox/cli-kit';
@@ -71,8 +72,23 @@ async function runCodexLoginContainer(
 async function signInToCodex(
   image: string,
   extraArgs: string[],
-  opts: { passthrough?: boolean; volume?: string } = {},
+  opts: { passthrough?: boolean; volume?: string; browser?: boolean } = {},
 ): Promise<SignInResult> {
+  if (opts.browser === true) {
+    // The browser flow is its own method: no device-code fallback, no args.
+    if (extraArgs.length > 0 || opts.passthrough === true) {
+      return {
+        ok: false,
+        error:
+          "--browser runs codex's own browser sign-in; it takes no login args and no --interactive",
+      };
+    }
+    const res = await runCodexBrowserLogin({ image, volume: opts.volume ?? SHARED_CODEX_VOLUME });
+    if (res.ok) return { ok: true };
+    return res.reason === 'cancelled'
+      ? { ok: false, cancelled: true, error: res.error }
+      : { ok: false, error: res.error };
+  }
   const passthrough = async (): Promise<SignInResult> => {
     const exitCode = await runCodexLoginContainer(image, extraArgs, opts.volume);
     return exitCode === 0
@@ -178,6 +194,7 @@ export const codexRuntime: AgentRuntime = {
     }),
   accountIdentity: codexAccountIdentity,
   supportsAccountLogin: true,
+  browserLogin: true,
   buildAttachArgv: (container, sessionName) => buildCodexAttachArgv(container, sessionName),
 
   resolveConfigVolume: (box: BoxRecord) => box.codexConfigVolume,

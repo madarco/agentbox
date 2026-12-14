@@ -1,18 +1,25 @@
 import { spawn } from 'node:child_process';
-import { existsSync, openSync } from 'node:fs';
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { scrubAgentSessionEnv } from './agent-session-env.js';
+import { ensurePrivateDir, openPrivateAppend } from './private-files.js';
 import {
   buildExposedHubEnv,
   EXPOSED_HUB_PROFILE,
+  isDeployedHubProcess,
   parseEnvFileBody,
   scrubControlPlaneHubEnv,
 } from './hub-expose.js';
 import { controlPlaneDeployPath, type ControlPlaneDeployRecord } from './ssh-config.js';
+import {
+  adoptDeployedHubPort,
+  DeployedHubLifecycleError,
+  refuseOnDeployedHub,
+} from './deployed-hub.js';
 import { resolveStagedRuntimeRoot, RUNTIME_ROOT_ENV } from './runtime-root.js';
 import { isValidRelayPort, relayPort, setRelayPort } from './relay-port.js';
 import {
@@ -284,8 +291,10 @@ async function reclaimPort(
  */
 export async function ensureHub(opts: EnsureHubOptions = {}): Promise<HubEndpoint> {
   const log = opts.onLog ?? (() => {});
+  if (isDeployedHubProcess()) return attachToDeployedHub();
   assertNodeSupported();
-  await mkdir(STATE_DIR, { recursive: true });
+  // The hub's log and tokens live here: owner-only, also on an older install.
+  ensurePrivateDir(STATE_DIR);
 
   // Exposed? Resolve the flip from disk so this call (whoever made it) brings the
   // hub up in the machine's configured mode. `desiredProfile` defaults to
@@ -376,6 +385,28 @@ export async function ensureHub(opts: EnsureHubOptions = {}): Promise<HubEndpoin
   return spawnHub(hubServer, cliEntry, log, opts.portlessEnabled, exposed?.env);
 }
 
+/**
+ * `ensureHub` inside a deployed control box: the hub there is whatever the
+ * container runs, in whatever profile and version it runs. Reuse it as is and
+ * never reclaim or spawn (see deployed-hub.ts). No token: a deployed hub has
+ * no `~/.agentbox/hub/token` gate, and a stale file must not be handed out.
+ */
+async function attachToDeployedHub(): Promise<HubEndpoint> {
+  adoptDeployedHubPort();
+  for (let i = 0; i < 10; i++) {
+    if ((await fetchHealthz(500)) !== null) {
+      const hostUrl = `http://${LOOPBACK_HOST}:${String(relayPort())}`;
+      return { hostUrl, openUrl: hostUrl, port: relayPort(), token: null };
+    }
+    await delay(300);
+  }
+  throw new DeployedHubLifecycleError(
+    `the hub of this control box is not answering on :${String(relayPort())}. It is the ` +
+      "container's own process, so agentbox will not start another one here: restart the " +
+      'container (`agentbox hub update` from your PC, or `docker compose restart` on the server).',
+  );
+}
+
 async function spawnHub(
   hubServer: string,
   cliEntry: string,
@@ -383,7 +414,7 @@ async function spawnHub(
   portlessEnabled: boolean | undefined,
   exposedEnv?: Record<string, string>,
 ): Promise<HubEndpoint> {
-  const logFd = openSync(HUB_LOG_FILE, 'a');
+  const logFd = openPrivateAppend(HUB_LOG_FILE);
   const child = spawn(process.execPath, [...nodeFlags(), hubServer], {
     detached: true,
     stdio: ['ignore', logFd, logFd],
@@ -484,6 +515,7 @@ export interface StopHubResult {
 
 /** Stop the hub process + clear its pidfile. SIGTERM then SIGKILL. Idempotent. */
 export async function stopHub(): Promise<StopHubResult> {
+  refuseOnDeployedHub('stop the hub');
   const pid = await readPid(HUB_PID_FILE);
   if (pid === null) {
     await hubPortlessTeardown();

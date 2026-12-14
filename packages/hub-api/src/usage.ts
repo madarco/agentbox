@@ -12,7 +12,7 @@ import { apiErrors } from './errors.js';
 import { shareNameInput } from './forms.js';
 
 const optionalQuery = asReturned(z.string().optional());
-const RANGE_IDS = ['7d', '30d', 'month', '90d', 'year'] as const;
+const RANGE_IDS = ['1d', '7d', '30d', 'month', '90d', 'year'] as const;
 
 const usageTotalsShape = {
   inputTokens: z.int(),
@@ -86,6 +86,8 @@ export const usageStatsSchema = z.object({
   wall: objectArray,
   streaks: z.record(z.string(), z.unknown()),
   gantt: objectArray,
+  ganttDays: objectArray.optional(),
+  cost: z.record(z.string(), z.unknown()).optional(),
   sessions: objectArray,
   punchcard: z.array(z.array(z.number())),
   providers: objectArray,
@@ -169,12 +171,19 @@ export const usageContract = {
       tags: ['History'],
       summary: 'Usage dashboard stats',
       description:
-        "The usage dashboard's `UsageStats` for a window (the shape `@agentbox/usage-view` defines). Agent-hours, wall hours, speed-up and peak at once come from the recorded sessions' busy intervals: each turn counts from its prompt to its last reply or tool call, plus one minute, and a pause over 10 minutes inside it cuts it. The wait for the next prompt never counts, and a turn started by an automated wakeup (a task notification, a scheduled tick) counts only when it stays busy for 30 seconds or more. A session with no box counts as provider `host`. Commits, lines, files, merged PRs and box-hours come from the activity ledger; a host-only landing counts only when no published push of the same box follows it. Intervals outlive transcript retention. Cached for a minute per window, zone and subscription.",
+        "The usage dashboard's `UsageStats` for a window (the shape `@agentbox/usage-view` defines). Agent-hours, wall hours, speed-up and peak at once come from the recorded sessions' busy intervals: each turn counts from its prompt to its last reply or tool call, plus one minute, and a pause over 10 minutes inside it cuts it. The wait for the next prompt never counts, and a turn started by an automated wakeup (a task notification, a scheduled tick) counts only when it stays busy for 30 seconds or more. A session with no box counts as provider `host`. Commits, lines, files, merged PRs and box-hours come from the activity ledger; a host-only landing counts only when no published push of the same box follows it. Intervals outlive transcript retention. The speed-up counts only the time with two or more boxes running (`version` 2). Cached for a minute per window, zone, subscription and day.",
       successDescription:
-        'The UsageStats: `range`, `hero`, `kpis`, `daily`, `wall`, `streaks`, `gantt`, `sessions`, `punchcard`, `providers`, `feed`, `feedTotal`, `boxes`, `projects`, `subscriptions`.',
+        'The UsageStats: `range`, `hero`, `kpis`, `daily`, `wall`, `streaks`, `gantt`, `ganttDays`, `cost`, `sessions`, `punchcard`, `providers`, `feed`, `feedTotal`, `boxes`, `projects`, `subscriptions`.',
     })
     .errors(apiErrors('invalid_request', 'backend_unavailable'))
-    .input(z.object(windowQuery))
+    .input(
+      z.object({
+        ...windowQuery,
+        day: optionalQuery.describe(
+          'A local day (`YYYY-MM-DD`) of the window whose Gantt lanes to add to the busiest three; `ganttDays` lists every day with work.',
+        ),
+      }),
+    )
     .output(usageStatsSchema),
 
   contributions: hubContract
@@ -285,6 +294,34 @@ export const usageContract = {
             .describe('Posted: `{ url, id, createdAt }`'),
         }),
       ]),
+    ),
+
+  shareImage: hubContract
+    .route({
+      method: 'POST',
+      path: '/usage/share/image',
+      tags: ['History'],
+      summary: "A usage share's card as a PNG",
+      description:
+        "Renders a `UsageShare` (a `/usage/share` preview's `share`, its `name` set) as the card the Share dialog copies: `format: wide` is the link-preview card (1200x630), `square` a 1080x1080 one for posts. Made on this hub; nothing is posted. The PNG comes back base64-encoded.",
+      successDescription: '`{ format, width, height, png }`',
+    })
+    .errors(apiErrors('invalid_request', 'backend_unavailable'))
+    .input(
+      z.object({
+        share: z
+          .record(z.string(), z.unknown())
+          .describe('A `UsageShare` from a preview, its `name` set.'),
+        format: z.enum(['wide', 'square']).optional(),
+      }),
+    )
+    .output(
+      z.object({
+        format: z.enum(['wide', 'square']),
+        width: z.number().int(),
+        height: z.number().int(),
+        png: z.string().describe('The PNG, base64'),
+      }),
     ),
 
   deleteShare: hubContract

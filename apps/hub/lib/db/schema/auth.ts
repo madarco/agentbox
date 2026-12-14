@@ -39,6 +39,8 @@ export const sqliteUser = sq.sqliteTable('user', {
   createdAt: sqDate('createdAt').notNull(),
   updatedAt: sqDate('updatedAt').notNull(),
   twoFactorEnabled: sq.integer('twoFactorEnabled', { mode: 'boolean' }).default(false),
+  // ISO time the person was removed; the row stays so their name stays on their work.
+  deactivatedAt: sq.text('deactivatedAt'),
 });
 
 export const sqliteSession = sq.sqliteTable('session', {
@@ -164,6 +166,7 @@ export const pgUser = pg.pgTable('user', {
   createdAt: pgDate('createdAt').notNull(),
   updatedAt: pgDate('updatedAt').notNull(),
   twoFactorEnabled: pg.boolean('twoFactorEnabled').default(false),
+  deactivatedAt: pg.text('deactivatedAt'),
 });
 
 export const pgSession = pg.pgTable('session', {

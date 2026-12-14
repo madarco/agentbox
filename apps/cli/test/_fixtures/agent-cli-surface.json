@@ -35,6 +35,13 @@
         "negate": false
       },
       {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--host-snapshot",
         "description": "APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)",
         "defaultValue": null,
@@ -170,6 +177,27 @@
       {
         "flags": "--skip-skills <names>",
         "description": "give the box every library skill except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -420,7 +448,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start a Claude Code tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start a Claude Code tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",
@@ -566,6 +594,13 @@
         "negate": false
       },
       {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--host-snapshot",
         "description": "APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)",
         "defaultValue": null,
@@ -701,6 +736,27 @@
       {
         "flags": "--skip-skills <names>",
         "description": "give the box every library skill except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -944,7 +1000,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start a Codex tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start a Codex tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",
@@ -1028,6 +1084,13 @@
           }
         ],
         "options": [
+          {
+            "flags": "--browser",
+            "description": "sign in with Codex's own browser login on this computer (its localhost callback is forwarded into the login container) instead of a device code",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
           {
             "flags": "--interactive",
             "description": "attach your terminal to codex's own login TUI (legacy passthrough; needs an interactive terminal)",
@@ -1137,6 +1200,13 @@
         "defaultValue": null,
         "mandatory": false,
         "negate": true
+      },
+      {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
       },
       {
         "flags": "--timeout <seconds>",
@@ -1353,6 +1423,13 @@
         "negate": false
       },
       {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--host-snapshot",
         "description": "APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)",
         "defaultValue": null,
@@ -1474,6 +1551,27 @@
       {
         "flags": "--skip-skills <names>",
         "description": "give the box every library skill except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -1724,7 +1822,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start an OpenCode tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start an OpenCode tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",
@@ -1856,6 +1954,13 @@
         "negate": false
       },
       {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--host-snapshot",
         "description": "APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)",
         "defaultValue": null,
@@ -1977,6 +2082,27 @@
       {
         "flags": "--skip-skills <names>",
         "description": "give the box every library skill except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -2227,7 +2353,7 @@
       {
         "name": "start",
         "aliases": [],
-        "description": "Start a Pi tmux session in an already-existing box (auto-unpause/start). If a session is already running, just attach.",
+        "description": "Start a Pi tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
         "arguments": [
           {
             "name": "box",

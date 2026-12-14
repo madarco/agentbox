@@ -2,7 +2,7 @@ import { ALL_ORGANIZATIONS, type TenantFilter, type TenantScope } from '@agentbo
 import type { BoxRegistry, EventBuffer } from '../registry.js';
 import type { BoxStatusSnapshot, BoxStatusStore } from '../status-store.js';
 import type { BoxRegistration, GitRpcResult, RelayEvent } from '../types.js';
-import type { CreateJobResult, CreateJobRow, PromptRow, Store } from './store.js';
+import type { CreateJobResult, CreateJobRow, PromptRow, Store, UnownedAssigned } from './store.js';
 
 export interface WriteThroughParts {
   registry: BoxRegistry;
@@ -98,6 +98,16 @@ export class WriteThroughStore implements Store {
 
   async boxTenant(boxId: string): Promise<TenantScope | undefined> {
     return this.inner.boxTenant?.(boxId);
+  }
+
+  async assignUnowned(userId: string): Promise<UnownedAssigned> {
+    if (!this.inner.assignUnowned) return { boxes: 0, jobs: 0, prompts: 0 };
+    const done = await this.inner.assignUnowned(userId);
+    // The mirror holds registrations too: refresh the ones that changed.
+    for (const reg of await this.inner.listBoxes(ALL_ORGANIZATIONS)) {
+      if (this.registry.get(reg.boxId)) this.registry.register(reg);
+    }
+    return done;
   }
 
   countBoxes(filter?: TenantFilter): Promise<number> {

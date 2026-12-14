@@ -153,7 +153,7 @@ export function SignInDialog({
         </DialogIcon>
         <div className="min-w-0">
           <DialogTitle>
-            {mode === 'add' ? 'Add' : 'Renew'} {agent}/{account}
+            {mode === 'add' ? 'Add' : 'Renew'} {agent} {account}
           </DialogTitle>
           <DialogDescription>
             Signs in on the hub&apos;s machine; the login replaces the stored one and goes to every
@@ -247,7 +247,7 @@ export function SignInDialog({
               The browser signed in{' '}
               <span className="font-mono">{identityText(view.mismatch.signedIn)}</span>, but{' '}
               <span className="font-mono">
-                {agent}/{account}
+                {agent} {account}
               </span>{' '}
               is <span className="font-mono">{identityText(view.mismatch.stored)}</span>. Nothing
               was changed.

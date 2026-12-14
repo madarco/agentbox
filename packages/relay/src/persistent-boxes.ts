@@ -211,7 +211,7 @@ async function defaultListPersistentBoxes(): Promise<BoxRecord[]> {
  * tree, then the plugin registry. Returns null rather than throwing — a box on a
  * provider this relay cannot load is skipped, not fatal.
  */
-async function defaultResolveProvider(name: string): Promise<Provider | null> {
+export async function defaultResolveProvider(name: string): Promise<Provider | null> {
   const loader = currentCloudBackendLoader();
   if (loader?.resolveProvider) {
     const injected = await loader.resolveProvider(name);
@@ -219,6 +219,16 @@ async function defaultResolveProvider(name: string): Promise<Provider | null> {
   }
   // Legacy fallback: computed specifier so esbuild leaves it alone (the relay
   // bundle carries no provider packages).
+  // vz-omarchy lives in the vz package, as its second module.
+  if (name === 'vz-omarchy') {
+    try {
+      const pkg = '@agentbox/sandbox-' + 'vz';
+      const mod = (await import(pkg)) as { omarchyProviderModule?: { provider?: Provider } };
+      return mod.omarchyProviderModule?.provider ?? null;
+    } catch {
+      return null;
+    }
+  }
   const builtIn = [
     'docker',
     'daytona',
@@ -227,7 +237,18 @@ async function defaultResolveProvider(name: string): Promise<Provider | null> {
     'e2b',
     'digitalocean',
     'remote-docker',
+    'vz',
   ];
+  if (name === 'vz-macos') {
+    // macOS guests ship in the vz package.
+    const pkg = '@agentbox/sandbox-' + 'vz';
+    try {
+      const mod = (await import(pkg)) as { vzMacosProviderModule?: { provider?: Provider } };
+      return mod.vzMacosProviderModule?.provider ?? null;
+    } catch {
+      return null;
+    }
+  }
   if (builtIn.includes(name)) {
     const pkg = '@agentbox/sandbox-' + name;
     try {

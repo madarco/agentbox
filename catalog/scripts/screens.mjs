@@ -10,12 +10,17 @@
  *   pnpm screens serve         # build and serve it at http://127.0.0.1:3124/screens/
  *   pnpm screens retake [id]   # run the shoot commands again: every entry, one id, or an id prefix (hub/, tray/, cli/)
  *   pnpm screens retake [id] --scenario simple   # only the files of one scenario
+ *   pnpm screens upload [prefix]       # put the shots that changed into the blob store, update shots.manifest.json
+ *   pnpm screens pull [prefix]         # download the shots missing here (--force: also replace ones changed here)
+ *
+ * The pictures are not in git: shots.manifest.json is (scripts/shots-store.mjs).
  */
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, normalize, relative } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
+import { localSha, localShots, pull, readManifest, upload } from "./shots-store.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const shots = join(root, "shots");
@@ -31,6 +36,7 @@ const urlOf = (file) => (file.startsWith("docs:") ? "../../apps/web/public/scree
 const repoPath = (file) => (file.startsWith("docs:") ? "apps/web/public/screenshots/" + file.slice(5) : "catalog/shots/" + file);
 
 const argv = process.argv.slice(2);
+const force = argv.includes("--force") && argv.splice(argv.indexOf("--force"), 1).length > 0;
 const at = argv.indexOf("--scenario");
 const onlyScenario = at === -1 ? null : argv.splice(at, 2)[1];
 if (onlyScenario !== null && !SCENARIOS[onlyScenario]) throw new Error(`unknown scenario "${onlyScenario}": ${Object.keys(SCENARIOS).join(", ")}`);
@@ -38,6 +44,9 @@ const mode = argv[0];
 /* A file not taken on purpose yet (a tray scenario the tray repo has to add). */
 const pending = (f) => f.check?.startsWith("Not taken yet");
 const scenarioOf = (f) => f.scenario ?? "full";
+
+if (mode === "upload") await upload(argv[1]);
+if (mode === "pull") await pull(argv[1], { force });
 
 if (mode === "retake") {
   const want = argv[1];
@@ -64,6 +73,7 @@ function size(path) {
   return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
 }
 
+const manifest = readManifest();
 const problems = [];
 const ids = new Set();
 const listed = new Set();
@@ -80,28 +90,31 @@ for (const s of SCREENS) {
     const dotted = /\.([\w-]+)\.\w+$/.exec(f.file)?.[1];
     const suffix = dotted && SCENARIOS[dotted] ? dotted : "full";
     if (!f.file.startsWith("docs:") && suffix !== sc) problems.push(`${s.id}: ${f.file} is scenario ${sc}, so its name should end .${sc === "full" ? "png" : sc + ".png"}`);
-    if (!existsSync(pathOf(f.file))) {
-      if (!pending(f)) problems.push(`${s.id}: ${repoPath(f.file)} does not exist`);
-    } else Object.assign(f, size(pathOf(f.file)));
+    const here = existsSync(pathOf(f.file));
+    if (f.file.startsWith("docs:")) {
+      if (here) Object.assign(f, size(pathOf(f.file)));
+      else if (!pending(f)) problems.push(`${s.id}: ${repoPath(f.file)} does not exist`);
+    } else {
+      /* The manifest is the picture of record; a local copy only has to match it. */
+      const m = manifest[f.file];
+      if (m) Object.assign(f, { w: m.width, h: m.height, remote: m.url });
+      else if (here) Object.assign(f, size(pathOf(f.file)));
+      if (!m && !pending(f)) problems.push(`${s.id}: ${repoPath(f.file)} ${here ? "is not in shots.manifest.json" : "does not exist"}: run pnpm screens upload`);
+      else if (m && here && localSha(f.file) !== m.sha256) problems.push(`${s.id}: ${repoPath(f.file)} not uploaded: run pnpm screens upload`);
+    }
     if (listed.has(f.file)) problems.push(`${s.id}: ${f.file} is in two entries`);
     listed.add(f.file);
   }
 }
 for (const s of SCREENS) if (s.from && !ids.has(s.from)) problems.push(`${s.id}: from "${s.from}" is not a screen`);
 
-/* Every picture under shots/ belongs to an entry. */
-const walk = (dir) =>
-  existsSync(dir)
-    ? readdirSync(dir).flatMap((name) => {
-        const p = join(dir, name);
-        return statSync(p).isDirectory() ? walk(p) : /\.(png|jpe?g|webp)$/.test(name) ? [relative(shots, p)] : [];
-      })
-    : [];
-for (const file of walk(shots)) if (!listed.has(file)) problems.push(`shots/${file} is not in the catalog`);
+/* Every picture under shots/, and in the manifest, belongs to an entry. */
+for (const file of localShots()) if (!listed.has(file)) problems.push(`shots/${file} is not in the catalog`);
+for (const file of Object.keys(manifest)) if (!listed.has(file) && !existsSync(pathOf(file))) problems.push(`shots.manifest.json: ${file} is not in the catalog`);
 
 const screens = SCREENS.map((s) => ({
   ...s,
-  files: s.files.map((f) => ({ ...f, scenario: scenarioOf(f), missing: !existsSync(pathOf(f.file)), url: urlOf(f.file), path: repoPath(f.file) })),
+  files: s.files.map((f) => ({ ...f, scenario: scenarioOf(f), missing: !f.remote && !existsSync(pathOf(f.file)), url: urlOf(f.file), path: repoPath(f.file) })),
 }));
 const scenarios = Object.entries(SCENARIOS).map(([name, x]) => ({ name, about: x.about }));
 const data = { screens, setups: SETUPS, topics: TOPICS, scenarios };
@@ -112,7 +125,7 @@ const out = join(root, "screens/index.html");
 writeFileSync(out, page);
 
 const files = SCREENS.reduce((n, s) => n + s.files.length, 0);
-const notYet = SCREENS.reduce((n, s) => n + s.files.filter((f) => pending(f) && !existsSync(pathOf(f.file))).length, 0);
+const notYet = SCREENS.reduce((n, s) => n + s.files.filter((f) => pending(f) && !f.remote && !existsSync(pathOf(f.file))).length, 0);
 console.log(`screens/index.html: ${SCREENS.length} screens, ${files} files${notYet ? ` (${notYet} not taken yet)` : ""}`);
 for (const p of problems) console.error(`  ! ${p}`);
 

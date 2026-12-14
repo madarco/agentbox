@@ -50,6 +50,7 @@ import {
   jobDurationMs,
   recordActivity,
   timelineSink,
+  activeGitHubCredentials,
   gitAccountForRemote,
   type GitHubAppConfig,
 } from '@agentbox/relay';
@@ -70,6 +71,7 @@ import {
   recordBoxReady,
   STATE_DIR,
 } from '@agentbox/sandbox-core';
+import { reportLoginRefused } from '../app/(boxes)/lib/login-refused.js';
 import {
   applyProjectSeedForRepo,
   startDetachedCloudAgent,
@@ -84,11 +86,24 @@ import {
   explicitTenant,
   findAccount,
   isDefaultAccount,
+  custodyStoragePath,
+  ownerStampOf,
   resolveAgentLauncher,
+  realGit,
   toQueueKind,
+  type BoxOwnerStamp,
   type ResolvedCarryEntry,
+  type TenantScope,
 } from '@agentbox/core';
-import { createGitIdentity } from '../app/(system)/lib/git-identity.js';
+import { custodyFirstOwner } from '../app/(system)/lib/custody-slots.js';
+import { boxCreateGitIdentity } from '../app/(user)/lib/git-identity.js';
+import {
+  firstOwnersOwnAccounts,
+  resolveOwnerWorkerAccounts,
+  storePersonalDefaultLogin,
+} from '../app/(subscriptions)/lib/account-owners.js';
+
+export { firstOwnersOwnAccounts, resolveOwnerWorkerAccounts };
 import {
   projectScopeInfo,
   rememberRepoScope,
@@ -113,12 +128,18 @@ import type { QueueAgentKind, TenantFilter } from '@agentbox/core';
 
 const execFileAsync = promisify(execFile);
 
+function stringEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(env)) if (typeof v === 'string') out[k] = v;
+  return out;
+}
+
 async function runGit(
   args: string[],
   env?: Record<string, string>,
   timeoutMs?: number,
 ): Promise<void> {
-  await execFileAsync('git', args, {
+  await execFileAsync(realGit(), args, {
     maxBuffer: 64 * 1024 * 1024,
     env: env ? { ...process.env, ...env } : process.env,
     ...(timeoutMs ? { timeout: timeoutMs } : {}),
@@ -126,10 +147,32 @@ async function runGit(
 }
 
 /**
+ * Whose custody login a hub-built box is seeded from. `firstOwner` is null on a
+ * hub without users: the logins are then stored as named.
+ */
+export interface SeedOwner {
+  /** The box's owner (the job's stamp); absent means the first owner. */
+  ownerUserId?: string | null;
+  /** The hub's first owner, whose slot the shared host backup files mirror. */
+  firstOwner?: string | null;
+}
+
+/** The person a hub-built box's default logins come from, or null with no users. */
+export function seedSlotUser(owner: SeedOwner): string | null {
+  if (!owner.firstOwner) return null;
+  return owner.ownerUserId || owner.firstOwner;
+}
+
+/**
  * Materialize the custody `agents/` scope into the host credential-backup files
  * `provider.create`'s seed step reads (`~/.agentbox/<id>-credentials.json`). So a
  * PC `credentials push` (phase 2) is what logs hub-created boxes in — one code
  * path, no second credential list.
+ *
+ * On a hub with users each person's login is in their own custody slot. The
+ * first owner's lands in the shared backup files, as before; another owner's
+ * in their own default login row (`personalDefault`), the account their boxes
+ * run on.
  */
 export async function seedHostBackupsFromCustody(
   custody: Pick<FsCustodyStore, 'get' | 'list'>,
@@ -138,16 +181,36 @@ export async function seedHostBackupsFromCustody(
   stateDir: string = STATE_DIR,
   /** This hub's machine id (tests); default: the machine-id file. */
   machine: string | undefined = tryGetMachineId(),
+  owner: SeedOwner = {},
 ): Promise<void> {
   await seedAccountSecretsFromCustody(custody, log, stateDir, machine);
+  const slotUser = seedSlotUser(owner);
+  const ownBackups = slotUser !== null && slotUser !== owner.firstOwner;
   for (const spec of AGENT_SYNC_SPECS) {
     // Nothing was ever uploaded for an agent that declares no credential.
     if (!spec.credential) continue;
-    const custodyPath = `agents/${spec.id}/${spec.credential.boxRelPath}`;
+    const named = `agents/${spec.id}/${spec.credential.boxRelPath}`;
+    const custodyPath = slotUser ? `users/${slotUser}/${named}` : named;
+    const backupPath = spec.credential.hostBackup;
+    const label = ownBackups
+      ? `${spec.id} credentials of user ${slotUser}`
+      : `${spec.id} credentials`;
     try {
       const found = await custody.get(custodyPath);
       if (!found) continue;
       const incoming = found.data.toString('utf8');
+      if (ownBackups) {
+        const r = await storePersonalDefaultLogin(spec.id, slotUser, incoming, {
+          stateDir,
+          path: join(stateDir, 'accounts.json'),
+        });
+        log(
+          r.accept
+            ? `seeded ${label} from custody into ${r.row.id} (${r.reason})`
+            : `kept the local ${label} (custody copy ${r.reason})`,
+        );
+        continue;
+      }
       // NEVER downgrade. This used to overwrite unconditionally, which is how a
       // box came up logged out: a box's refreshed token had just landed in the
       // host backup (via CredentialsFanout), and the next create replaced it with
@@ -157,21 +220,19 @@ export async function seedHostBackupsFromCustody(
       // Under the credential's own lock, the one the relay's fan-out and the
       // account import take: a rotation landing between this read and this
       // write must not be replaced by custody's older copy.
-      const verdict = await withFileLock(spec.credential.hostBackup, async () => {
-        const existing = await readCredentialBackup(spec.id);
+      const verdict = await withFileLock(backupPath, async () => {
+        const existing = await readCredentialBackup(spec.id, { backupPath });
         const v = shouldAcceptCredentialUpdate(spec.id, incoming, existing);
-        if (v.accept) await writeCredentialBackup(spec.id, incoming);
+        if (v.accept) await writeCredentialBackup(spec.id, incoming, { backupPath });
         return v;
       });
       if (!verdict.accept) {
-        log(`kept the local ${spec.id} credentials (custody copy ${verdict.reason})`);
+        log(`kept the local ${label} (custody copy ${verdict.reason})`);
         continue;
       }
-      log(`seeded ${spec.id} credentials from custody (${verdict.reason})`);
+      log(`seeded ${label} from custody (${verdict.reason})`);
     } catch (err) {
-      log(
-        `seed ${spec.id} from custody failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      log(`seed ${label} from custody failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }
@@ -383,6 +444,14 @@ export async function hubCloneUrl(
     leaseToken?: (cfg: GitHubAppConfig, owner: string, repo: string) => Promise<string>;
   } = {},
 ): Promise<string> {
+  // A hub with a credential resolver checks that it can reach the repo at all
+  // (App installation, account, or the default on a hub without users) and
+  // hands the token to the clone through its env, never the URL.
+  const resolver = activeGitHubCredentials();
+  if (resolver) {
+    await resolver.reach(repoUrl);
+    return toHttpsUrl(repoUrl);
+  }
   if (gitAccountForRemote(repoUrl)) return toHttpsUrl(repoUrl);
   const appCfg = (deps.appConfig ?? loadGitHubAppConfig)();
   if (!appCfg) return toHttpsUrl(repoUrl);
@@ -527,6 +596,7 @@ async function applySeedFromCustody(
   log: (l: string) => void,
   repoKey?: string,
   carryStageDir = `${dest}.carry`,
+  tenant?: TenantScope,
 ): Promise<{
   files: number;
   capturedAt?: string;
@@ -541,7 +611,16 @@ async function applySeedFromCustody(
   return applyProjectSeedForRepo({
     repoUrl,
     repoKeys: [repoKey],
-    get: async (slug, rel) => (await custody.get(`projects/${slug}/seed/${rel}`))?.data ?? null,
+    // Filed under the job's organization (the default one keeps `projects/<slug>`).
+    get: async (slug, rel) =>
+      (
+        await custody.get(
+          custodyStoragePath(`projects/${slug}/seed/${rel}`, {
+            userId: null,
+            organizationId: (tenant ?? DEFAULT_TENANT_SCOPE).organizationId,
+          }),
+        )
+      )?.data ?? null,
     dest,
     carryStageDir,
     log,
@@ -588,6 +667,12 @@ export function boxNameSlug(name: string): string | null {
   return slug || null;
 }
 
+/** Whose custody login a job's box is seeded from (the job's owner, on a hub with users). */
+async function seedOwnerOf(owner: BoxOwnerStamp | undefined): Promise<SeedOwner> {
+  const firstOwner = await custodyFirstOwner();
+  return { ownerUserId: owner?.ownerUserId ?? null, firstOwner };
+}
+
 /** Build the worker's `CreateBoxFn` (exported for the offline smoke/tests). */
 export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
   const { log } = opts;
@@ -624,10 +709,24 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
     // Before the lease and the clone: a box whose account this hub cannot seed
     // fails here at no cost. The logins are seeded from custody first, so a
     // default login pushed since the last create counts.
-    preflight: async (request) => {
-      await seedHostBackupsFromCustody(custody, log);
-      return resolveWorkerAccounts({
-        agentId: request.agent ? resolveCreateAgentSpec(request.agent)?.id : undefined,
+    preflight: async (request, job) => {
+      const seedOwner = await seedOwnerOf(job?.owner);
+      await seedHostBackupsFromCustody(custody, log, undefined, undefined, seedOwner);
+      const agentId = request.agent ? resolveCreateAgentSpec(request.agent)?.id : undefined;
+      // A box of anyone but the first owner runs on that person's accounts.
+      const owned = await resolveOwnerWorkerAccounts({
+        agents: [
+          ...(agentId ? [agentId] : []),
+          ...agentSourceIds(request.opts?.borrowCredentials ?? []),
+        ],
+        names: request.opts?.accounts,
+        seedOwner,
+        startsSession: Boolean(request.prompt) || request.startAgent === true,
+        envAuth: (request.opts?.borrowCredentials ?? []).some((id) => id.startsWith('env:')),
+      });
+      if (owned) return owned;
+      const accounts = await resolveWorkerAccounts({
+        agentId,
         names: request.opts?.accounts,
         borrowCredentials: request.opts?.borrowCredentials ?? [],
         requesterMachine: request.requester?.machineId,
@@ -635,6 +734,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         provider: request.provider,
         log,
       });
+      return firstOwnersOwnAccounts(accounts, seedOwner);
     },
     /**
      * Resolve a clone URL the worker can authenticate with.
@@ -661,8 +761,14 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
     // the registered origin when there is no host checkout). Leave it on HTTPS
     // for the same reason the clone URL is: the hub can authenticate that, and
     // cannot authenticate ssh.
-    cloneRepo: (authedUrl, repoUrl, dest, branch) =>
-      cloneRepoWithLfs(runGit, authedUrl, toHttpsUrl(repoUrl), dest, branch, log),
+    cloneRepo: async (authedUrl, repoUrl, dest, branch) => {
+      const resolver = activeGitHubCredentials();
+      const credEnv = resolver ? (await resolver.gitEnv(process.env, repoUrl)).env : null;
+      const run: typeof runGit = credEnv
+        ? (args, env, timeoutMs) => runGit(args, { ...stringEnv(credEnv), ...env }, timeoutMs)
+        : runGit;
+      await cloneRepoWithLfs(run, authedUrl, toHttpsUrl(repoUrl), dest, branch, log);
+    },
     createBox: async ({
       preflight,
       workspacePath,
@@ -677,6 +783,7 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       carry,
       provider,
       tenant,
+      owner,
       agent,
       prompt,
       agentArgs,
@@ -774,16 +881,31 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // seed failed the job there. A caller without one (a test) does it here.
       let accounts = preflight as Record<string, string> | undefined;
       if (!accounts) {
-        await seedHostBackupsFromCustody(custody, log);
-        accounts = await resolveWorkerAccounts({
-          agentId: agentSpec?.id,
-          names: createOpts?.accounts,
-          borrowCredentials: createOpts?.borrowCredentials ?? [],
-          requesterMachine: requester?.machineId,
-          startsSession: Boolean(prompt) || startAgent === true,
-          provider,
-          log,
-        });
+        const seedOwner = await seedOwnerOf(owner);
+        await seedHostBackupsFromCustody(custody, log, undefined, undefined, seedOwner);
+        accounts =
+          (await resolveOwnerWorkerAccounts({
+            agents: [
+              ...(agentSpec?.id ? [agentSpec.id] : []),
+              ...agentSourceIds(createOpts?.borrowCredentials ?? []),
+            ],
+            names: createOpts?.accounts,
+            seedOwner,
+            startsSession: Boolean(prompt) || startAgent === true,
+            envAuth: (createOpts?.borrowCredentials ?? []).some((id) => id.startsWith('env:')),
+          })) ??
+          (await firstOwnersOwnAccounts(
+            await resolveWorkerAccounts({
+              agentId: agentSpec?.id,
+              names: createOpts?.accounts,
+              borrowCredentials: createOpts?.borrowCredentials ?? [],
+              requesterMachine: requester?.machineId,
+              startsSession: Boolean(prompt) || startAgent === true,
+              provider,
+              log,
+            }),
+            seedOwner,
+          ));
       }
       if (Object.keys(accounts).length > 0) {
         log(
@@ -795,7 +917,13 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
       // Likewise the base image: the deploy seeds `prepared/<provider>.json`
       // into custody, but the provider's baked-or-not gate only reads local
       // prepared-state — so without this a fresh control box refuses to create.
-      await hydratePreparedFromCustody(custody, providerName, mod.provider, log);
+      await hydratePreparedFromCustody(
+        custody,
+        providerName,
+        mod.provider,
+        log,
+        mod.preparedBaseExists,
+      );
       // `workspacePath` is the per-job clone deleted on the way out, so leaving
       // the provider to derive a default name from it produces
       // `agentbox-hub-worker-<uuid>-<id>` — a box named after a directory that no
@@ -856,8 +984,11 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         // here; without this the box registers with no selection and gets the
         // whole library.
         ...(createOpts?.skills ? { skills: createOpts.skills } : {}),
+        ...(createOpts?.mcp ? { mcp: createOpts.mcp } : {}),
         // The job's organization: the box registers, and its record says so.
         ...(explicitTenant(tenant) ? { tenant } : {}),
+        // Whose box it is and who asked: recorded and registered with the box.
+        ...ownerStampOf(owner),
         ...(createOpts?.bundleDepth !== undefined ? { bundleDepth: createOpts.bundleDepth } : {}),
         ...(createOpts?.build ? { allowPull: false } : {}),
         ...(createOpts?.credentialSync !== undefined
@@ -874,11 +1005,15 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
         // Resolved at enqueue against this hub's own address.
         ...(createOpts?.llmProxy ? { llmProxy: createOpts.llmProxy } : {}),
-        // The requester's identity, else this hub's default. This machine's own
-        // git config is the hub's, not the user's, so it only comes after both
-        // (the provider reads it when this is absent).
+        // The box owner's identity on a hub with users (the create fails when
+        // none resolves); otherwise the requester's, else this hub's default.
+        // This machine's own git config is the hub's, not the user's, so it
+        // only comes after both (the provider reads it when this is absent).
         ...(await (async () => {
-          const gitIdentity = await createGitIdentity(createOpts?.gitIdentity);
+          const gitIdentity = await boxCreateGitIdentity(
+            createOpts?.gitIdentity,
+            ownerStampOf(owner),
+          );
           return gitIdentity ? { gitIdentity } : {};
         })()),
         // Everything provider-shaped comes from the machine that HAS the project
@@ -955,13 +1090,14 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`agent start failed (box was created): ${msg}`);
+          await reportLoginRefused(err, created.record);
           return { id: created.record.id, agentStartError: msg, ...warned };
         }
       }
       return { id: created.record.id, ...warned };
     },
-    fetchSeedMaterial: (repoUrl, dest, repoKey, carryStageDir) =>
-      applySeedFromCustody(custody, repoUrl, dest, log, repoKey, carryStageDir),
+    fetchSeedMaterial: (repoUrl, dest, repoKey, carryStageDir, tenant) =>
+      applySeedFromCustody(custody, repoUrl, dest, log, repoKey, carryStageDir, tenant),
     // A committed `repos:` in the cloned primary (multi-repo plan §4.1): extras
     // the organization already has pass; any other URL asks the approvals queue.
     committedRepos: (dir, repoUrl) => readCommittedRepos(dir, repoUrl, (m) => log(`warning: ${m}`)),

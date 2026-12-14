@@ -7,7 +7,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { agentIcon, Icons, type Icon } from '@/components/icons';
 import { Px } from '@/components/pixel';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ import { Tabs } from '@/components/ui/tabs';
 import { useAccounts } from '@/app/(subscriptions)/lib/accounts-client';
 import { useDenied } from '@/app/(iam)/components/identity';
 import { useStore } from '@/lib/boxes/store';
-import type { Box, BoxStatus } from '@/lib/boxes/types';
+import type { Box, BoxStatus, UserRef } from '@/lib/boxes/types';
 import {
   buildLanes,
   plural,
@@ -25,6 +25,7 @@ import {
   lastDays,
   runningAtOnce,
   type FeedEntry,
+  type Lane,
 } from '@/lib/dashboard-view';
 import {
   formatTokenCount,
@@ -38,11 +39,15 @@ import { ApprovalBanner } from '@/app/(approvals)/components/approval-banner';
 import { AddProjectButton } from '../../(projects)/components/add-project-button';
 import { DeleteProjectButton } from '../../(projects)/components/delete-project-button';
 import { BoxTable } from '../../(boxes)/components/box-table';
+import { OwnerChip, ScopeToggle, useBoxScope, useMeId } from '../../(boxes)/components/owners';
+import { hubNamesOwners, inScope } from '../../(boxes)/lib/owner-view';
 import { CreateBoxButton } from '../../(boxes)/components/create-box-modal';
 import { EmptyBox } from '../../../components/empty-box';
 import { Legend, Lanes, MiniBars, Sparkline, WeekBars } from './charts';
+import type { LaneGrouping } from './charts';
 import { Facet } from './facet';
 import { useDashboardData } from './use-dashboard-data';
+import type { DashManager } from './use-dashboard-data';
 
 const SPAN_H = 12;
 const VIEW_KEY = 'hub-boxes-view';
@@ -149,7 +154,7 @@ export function Dashboard() {
   const { state, boxesFor } = useStore();
   const projectsDenied = useDenied('manageProjects');
   const { accounts } = useAccounts();
-  const { stats, activity, readAt } = useDashboardData();
+  const { stats, activity, managers, readAt } = useDashboardData();
   const boxes = state.boxes;
 
   // The date line and the view choice depend on the browser: set after mount
@@ -188,6 +193,8 @@ export function Dashboard() {
               agent: b.agent,
               status: b.status,
               lastActivity: b.lastActivity,
+              projectId: b.projectId,
+              ...(b.managerId ? { managerId: b.managerId } : {}),
             })),
             readAt,
             SPAN_H,
@@ -196,6 +203,22 @@ export function Dashboard() {
     [activity.data, boxes, readAt],
   );
   const load = useMemo(() => runningAtOnce(lanes, SPAN_H, 10), [lanes]);
+  // Lanes group by project, then by the manager session that made the box.
+  const projectName = useMemo(
+    () => new Map(state.projects.map((p) => [p.id, p.name])),
+    [state.projects],
+  );
+  const groupOf = useCallback(
+    (l: Lane): LaneGrouping => {
+      const pid = l.box?.projectId;
+      const mid = l.box?.managerId;
+      return {
+        project: pid && projectName.has(pid) ? { key: pid, label: projectName.get(pid)! } : null,
+        manager: mid ? { key: mid, label: managers.get(mid)?.label ?? 'Manager session' } : null,
+      };
+    },
+    [projectName, managers],
+  );
   const peak = Math.max(0, ...load);
   const feed = useMemo(() => (activity.data ? feedEntries(activity.data, 5) : []), [activity.data]);
 
@@ -218,8 +241,14 @@ export function Dashboard() {
   }, [accounts, boxes]);
   const attention = boxes.filter((b) => b.status === 'error' || limited.has(b.id));
 
+  // A hub with users names owners: the list can be the viewer's own or the team's.
+  const owned = hubNamesOwners(boxes);
+  const [scope, setScope] = useBoxScope();
+  const meId = useMeId();
+  const scoped = owned ? boxes.filter((b) => inScope(b, scope, meId)) : boxes;
+  const team = owned && scope === 'team';
   const needle = q.trim().toLowerCase();
-  const filtered = boxes.filter(
+  const filtered = scoped.filter(
     (b) =>
       (!needle || `${b.task} ${b.id} ${b.name ?? ''} ${b.branch}`.toLowerCase().includes(needle)) &&
       (!status.length || status.includes(b.status)) &&
@@ -227,7 +256,7 @@ export function Dashboard() {
   );
   const filtering = needle !== '' || status.length > 0 || projects.length > 0;
   const statusOpts = (['running', 'paused', 'creating', 'stopped', 'error'] as BoxStatus[])
-    .map((s) => ({ value: s, label: s, count: boxes.filter((b) => b.status === s).length }))
+    .map((s) => ({ value: s, label: s, count: scoped.filter((b) => b.status === s).length }))
     .filter((o) => o.count || status.includes(o.value));
   // A lab benchmark box, or one whose folder is gone, belongs to no listed project.
   const listedProjects = new Set(state.projects.map((p) => p.id));
@@ -235,7 +264,7 @@ export function Dashboard() {
   const projOpts = state.projects.map((p) => ({
     value: p.id,
     label: p.name,
-    count: boxesFor(p.id).length,
+    count: scoped.filter((b) => b.projectId === p.id).length,
   }));
 
   // A create in flight or one that failed (`job:` rows) is not a box at rest.
@@ -420,7 +449,13 @@ export function Dashboard() {
           <div className="px-3 pb-3">
             {activity.data ? (
               lanes.length ? (
-                <Lanes lanes={lanes} span={SPAN_H} onOpen={(id) => router.push('/boxes/' + id)} />
+                <Lanes
+                  lanes={lanes}
+                  span={SPAN_H}
+                  now={readAt}
+                  groupOf={groupOf}
+                  onOpen={(id) => router.push('/boxes/' + id)}
+                />
               ) : (
                 <div className="px-2 pb-3 text-sm text-muted-foreground">
                   No box ran in the last {SPAN_H} hours.
@@ -449,7 +484,7 @@ export function Dashboard() {
             {live.length ? (
               <div className="divide-y divide-border">
                 {live.slice(0, 6).map((b) => (
-                  <LiveRow key={b.id} box={b} />
+                  <LiveRow key={b.id} box={b} meId={owned ? meId : undefined} />
                 ))}
               </div>
             ) : (
@@ -468,6 +503,8 @@ export function Dashboard() {
                       entry={e}
                       now={readAt}
                       known={!!e.boxId && boxes.some((b) => b.id === e.boxId)}
+                      owner={owned ? boxes.find((b) => b.id === e.boxId)?.owner : undefined}
+                      meId={meId}
                     />
                   ))}
                 </div>
@@ -583,7 +620,8 @@ export function Dashboard() {
 
       {/* every box */}
       <div className="mb-3 mt-9 flex flex-wrap items-center gap-2">
-        <h2 className="mr-2 text-[15px] font-semibold">Your boxes</h2>
+        <h2 className="mr-2 text-[15px] font-semibold">{team ? 'Team boxes' : 'Your boxes'}</h2>
+        {owned ? <ScopeToggle value={scope} onChange={setScope} /> : null}
         <div className="relative">
           <Icons.search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -637,11 +675,16 @@ export function Dashboard() {
                     : 'Add a project first, or run `agentbox create` in a folder.'}
             </div>
           </EmptyBox>
+        ) : scoped.length === 0 ? (
+          <EmptyBox>
+            <div className="font-medium text-foreground">No boxes of yours</div>
+            <div className="mt-1">Switch to Team to see everyone&rsquo;s boxes.</div>
+          </EmptyBox>
         ) : filtered.length ? (
           <Card className="overflow-hidden">
-            <BoxTable boxes={filtered} showProject bare />
+            <BoxTable boxes={filtered} showProject showOwner={team} bare />
             <div className="flex items-center border-t border-border px-4 py-2.5 font-mono text-[11px] text-muted-foreground">
-              {filtered.length} of {plural(boxes.length, 'box', 'boxes')}
+              {filtered.length} of {plural(scoped.length, 'box', 'boxes')}
             </div>
           </Card>
         ) : (
@@ -693,10 +736,14 @@ export function Dashboard() {
                     <CreateBoxButton project={p} variant="outline" size="sm" label="New box" />
                   </div>
                   {bs.length ? (
-                    <BoxTable boxes={bs} />
+                    <ManagerGroups boxes={bs} managers={managers} showOwner={team} />
                   ) : (
                     <div className="rounded-xl border border-dashed border-border px-4 py-5 text-center text-sm text-muted-foreground">
-                      No boxes{filtering ? ' match' : ' yet'}.
+                      {filtering
+                        ? 'No boxes match.'
+                        : all > 0
+                          ? 'No boxes of yours: switch to Team to see everyone’s.'
+                          : 'No boxes yet.'}
                     </div>
                   )}
                 </div>
@@ -705,7 +752,7 @@ export function Dashboard() {
           {unlisted.length ? (
             <div className="mb-6">
               <div className="mb-2.5 text-sm font-semibold">Other boxes</div>
-              <BoxTable boxes={unlisted} />
+              <BoxTable boxes={unlisted} showOwner={team} />
             </div>
           ) : null}
         </>
@@ -714,7 +761,57 @@ export function Dashboard() {
   );
 }
 
-function LiveRow({ box }: { box: Box }) {
+/**
+ * A project's boxes, those a manager session made grouped under it (collapsible), the
+ * rest after them. With no manager in the project, just the table.
+ */
+function ManagerGroups({
+  boxes,
+  managers,
+  showOwner,
+}: {
+  boxes: Box[];
+  managers: ReadonlyMap<string, DashManager>;
+  showOwner: boolean;
+}) {
+  const byManager = new Map<string, Box[]>();
+  const loose: Box[] = [];
+  for (const b of boxes) {
+    if (b.managerId) byManager.set(b.managerId, [...(byManager.get(b.managerId) ?? []), b]);
+    else loose.push(b);
+  }
+  if (byManager.size === 0) return <BoxTable boxes={boxes} showOwner={showOwner} />;
+  return (
+    <div className="flex flex-col gap-3">
+      {[...byManager].map(([id, bs]) => {
+        const running = bs.filter((b) => b.status === 'running').length;
+        return (
+          <details key={id} open className="group/mgr">
+            <summary className="mb-2 flex cursor-pointer list-none items-center gap-2 text-[12.5px] text-muted-foreground">
+              <Icons.chevR className="size-3.5 transition-transform group-open/mgr:rotate-90" />
+              <span className="font-medium text-foreground">
+                {managers.get(id)?.label ?? 'Manager session'}
+              </span>
+              <span className="font-mono text-[11px]">
+                {plural(bs.length, 'box', 'boxes')}
+                {running ? ` · ${String(running)} running` : ''}
+              </span>
+            </summary>
+            <BoxTable boxes={bs} showOwner={showOwner} />
+          </details>
+        );
+      })}
+      {loose.length ? (
+        <div>
+          <div className="mb-2 text-[12.5px] text-muted-foreground">Not from a manager session</div>
+          <BoxTable boxes={loose} showOwner={showOwner} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function LiveRow({ box, meId }: { box: Box; meId?: string }) {
   const live = primaryLive(box);
   const tokens = usageTotal(live?.entry.usage);
   const doing = live ? liveActivity(live.entry) : undefined;
@@ -729,6 +826,14 @@ function LiveRow({ box }: { box: Box }) {
       <div className="flex items-center gap-2">
         <Glyph className="size-3.5 flex-none" />
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{box.task}</span>
+        {box.owner && meId !== undefined ? (
+          <OwnerChip
+            user={box.owner}
+            meId={meId}
+            size={16}
+            className="text-[11.5px] text-muted-foreground"
+          />
+        ) : null}
         {tokens !== undefined ? (
           <span className="font-mono text-[11px] text-muted-foreground">
             {formatTokenCount(tokens)}
@@ -743,7 +848,20 @@ function LiveRow({ box }: { box: Box }) {
   );
 }
 
-function FeedRow({ entry, now, known }: { entry: FeedEntry; now: number; known: boolean }) {
+function FeedRow({
+  entry,
+  now,
+  known,
+  owner,
+  meId,
+}: {
+  entry: FeedEntry;
+  now: number;
+  known: boolean;
+  /** Whose box the row is about, on a hub that names owners. */
+  owner?: UserRef;
+  meId?: string;
+}) {
   const { icon: Ic, tone } = FEED_ICON[entry.kind];
   const body = (
     <>
@@ -761,6 +879,14 @@ function FeedRow({ entry, now, known }: { entry: FeedEntry; now: number; known: 
           ) : null}
         </span>
       </span>
+      {owner ? (
+        <OwnerChip
+          user={owner}
+          meId={meId}
+          size={16}
+          className="text-[11px] text-muted-foreground"
+        />
+      ) : null}
       <span className="flex-none font-mono text-[10.5px] text-muted-foreground">
         {relShort(entry.at, now)}
       </span>

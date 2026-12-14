@@ -391,6 +391,17 @@ const gitIdentitySettingSchema = z.object({
   unchanged: z.literal(true).optional(),
 });
 
+export const boxInstructionsSchema = z.object({
+  text: z.string().nullable().describe('The Markdown, or null when there is none.'),
+  scope: z
+    .enum(['user', 'hub'])
+    .describe(
+      "`user`: the caller's own (a hub with users). `hub`: the one text of a hub without users.",
+    ),
+  maxBytes: z.number().int().describe('The size cap, in UTF-8 bytes (16384).'),
+});
+export type BoxInstructionsView = z.infer<typeof boxInstructionsSchema>;
+
 const gitAccessSchema = z.object({
   mode: z.enum(['local', 'gh', 'app']),
   host: z.string().describe('`github.com` unless `GH_HOST` is set.'),
@@ -416,7 +427,7 @@ export const gitAccountSchema = z.object({
   host: z.string(),
   login: z.string(),
   owners: z.array(z.string()),
-  source: z.enum(['device', 'token', 'gh-user']),
+  source: z.enum(['device', 'token', 'gh-user', 'hub-default']),
   addedAt: isoDate,
   lastCheck: z
     .object({
@@ -853,10 +864,10 @@ export const systemContract = {
         tags: ['Custody'],
         summary: 'List the custody manifest (metadata only)',
         description:
-          'What the hub holds so a box created from either side is usable from both: agent credentials, project seeds, provider bake records, and per-box SSH keys. Returns paths, hashes, sizes and mtimes ONLY — value bytes never leave the box (same contract as `agentbox hub custody list`). Optional `?prefix=` scopes the listing to a custody scope (`agents` | `projects` | `prepared` | `boxes` | `skills`) or a `scope/subject`.',
+          "What the hub holds so a box created from either side is usable from both: agent credentials, project seeds, provider bake records, and per-box SSH keys. Returns paths, hashes, sizes and mtimes ONLY — value bytes never leave the box (same contract as `agentbox hub custody list`). Optional `?prefix=` scopes the listing to a custody scope (`agents` | `projects` | `prepared` | `boxes` | `skills` | `users` | `orgs`) or a `scope/subject`. On a hub with users, `agents/<agent>/<file>` is the caller's own login: their slot is listed under those names, and another person's shows as `users/<id>/...`.",
         successDescription: 'Custody manifest',
       })
-      .errors(apiErrors('invalid_request', 'unauthorized'))
+      .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden'))
       .input(
         asReturned(
           z.object({
@@ -901,6 +912,40 @@ export const systemContract = {
         ),
       )
       .output(asReturned(gitIdentitySettingSchema)),
+
+    boxInstructions: hubContract
+      .route({
+        method: 'GET',
+        path: '/settings/box-instructions',
+        tags: ACCOUNTS,
+        summary: 'Your own box instructions',
+        description:
+          "The Markdown appended to the system prompt of every agent (claude's `/etc/claude-code/CLAUDE.md`, codex's `developer_instructions`, opencode's `instructions`, a pi extension, openclaw's box facts) in every box you own, under `## Your own instructions`, after the provider's text. On a hub with users it is the caller's own (the API key, the hub token and a device with no owner act for the hub's first owner); a hub without users has one.",
+        successDescription: 'Your instructions',
+      })
+      .errors(apiErrors('unauthorized', 'not_found'))
+      .output(asReturned(boxInstructionsSchema)),
+
+    setBoxInstructions: hubContract
+      .route({
+        method: 'PUT',
+        path: '/settings/box-instructions',
+        tags: ACCOUNTS,
+        summary: 'Set your own box instructions',
+        description:
+          'Plain text (Markdown), at most 16 KiB; `text: null` or empty clears it. New boxes you own get it at create; a box you own now gets it with `POST /boxes/{id}/instructions/apply`.',
+        successDescription: 'Your instructions now',
+      })
+      .errors(apiErrors('invalid_request', 'unauthorized', 'not_found'))
+      .input(
+        asReturned(
+          z.object(
+            { text: z.string().nullable() },
+            { error: 'body must be {text: string | null}' },
+          ),
+        ),
+      )
+      .output(asReturned(boxInstructionsSchema)),
 
     gitAccess: hubContract
       .route({
@@ -952,9 +997,16 @@ export const systemContract = {
         asReturned(
           z.object({
             host: hostField,
-            owners: ownersSchema,
+            owners: ownersSchema.describe(
+              'Required, except with `source: hub-default`, where the hub adds the owners the token serves.',
+            ),
             token: z.string().describe('A classic or fine-grained token. Write-only.'),
-            source: z.enum(['token', 'gh-user']).optional(),
+            source: z
+              .enum(['token', 'gh-user', 'hub-default'])
+              .optional()
+              .describe(
+                "`hub-default`: the hub's own default token (`hub setup`). The hub adds the token's login, its organizations and the owners of known repos it can push to, and skips every owner another account holds instead of refusing.",
+              ),
             replace: z.boolean().optional(),
           }),
         ),

@@ -4,8 +4,22 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { authMode, cookieSecure, hubProfile, HUB_TOKEN_COOKIE } from '@/lib/auth-config';
 import { requiredLevel, roleAllows, twoFactorOwedDecision } from '@/lib/access-policy';
 import { API_PUBLIC, isApiSurface } from '@/lib/api-surface';
-import { getRoleDisplayName, LEAST_PRIVILEGED_ROLE, toMemberRole } from '@/lib/permissions';
-import { DEVICE_ID_HEADER, DEVICE_ORGANIZATION_HEADER, DEVICE_TEAM_HEADER } from '@/lib/peer';
+import {
+  getRoleDisplayName,
+  isValidRole,
+  LEAST_PRIVILEGED_ROLE,
+  toMemberRole,
+} from '@/lib/permissions';
+import {
+  DEVICE_ID_HEADER,
+  DEVICE_ORGANIZATION_HEADER,
+  DEVICE_TEAM_HEADER,
+  DEVICE_USER_HEADER,
+  DEVICE_ROLE_HEADER,
+  MCP_GRANT_HEADER,
+  parseMcpGrantStamp,
+} from '@/lib/peer';
+import { hubOrigin, mcpChallenge, MCP_RESOURCE_PATH } from '@/app/(mcp-clients)/lib/oauth';
 import { ACTOR_HEADER } from '@/lib/request-actor';
 import {
   gateScope,
@@ -48,7 +62,10 @@ function bearerOf(request: NextRequest): string {
   return m ? m[1].trim() : '';
 }
 
-function apiUnauthorized(): NextResponse {
+function apiUnauthorized(request?: NextRequest): NextResponse {
+  // An MCP client discovers the OAuth server from this header (RFC 9728).
+  // Not on vercel: the grant service runs only in the embedded server.
+  const mcp = request?.nextUrl.pathname === MCP_RESOURCE_PATH && hubProfile() !== 'vercel';
   return NextResponse.json(
     {
       error: {
@@ -56,8 +73,35 @@ function apiUnauthorized(): NextResponse {
         message: 'Missing or invalid credentials. Send Authorization: Bearer <hub token>.',
       },
     },
-    { status: 401 },
+    {
+      status: 401,
+      ...(mcp
+        ? {
+            headers: {
+              'www-authenticate': mcpChallenge(hubOrigin(request, process.env.BETTER_AUTH_URL)),
+            },
+          }
+        : {}),
+    },
   );
+}
+
+/** The MCP grant server.ts verified for this request, on `/api/mcp` only. */
+function mcpGrantTenantOf(request: NextRequest): DeviceTenant | null {
+  if (hubProfile() === 'vercel' || request.nextUrl.pathname !== MCP_RESOURCE_PATH) return null;
+  const stamp = parseMcpGrantStamp(request.headers.get(MCP_GRANT_HEADER));
+  if (!stamp) return null;
+  return {
+    organizationId: stamp.organizationId,
+    teamId: stamp.teamId,
+    userId: stamp.userId,
+    ...(isValidRole(stamp.role) ? { role: stamp.role } : {}),
+  };
+}
+
+function deviceRoleOf(request: NextRequest): Pick<DeviceTenant, 'role'> {
+  const role = (request.headers.get(DEVICE_ROLE_HEADER) ?? '').trim();
+  return isValidRole(role) ? { role } : {};
 }
 
 /** The organization server.ts stamped for the verified device, if any. */
@@ -68,6 +112,8 @@ function deviceTenantOf(request: NextRequest): DeviceTenant | null {
   return {
     organizationId,
     teamId: (request.headers.get(DEVICE_TEAM_HEADER) ?? '').trim() || null,
+    userId: (request.headers.get(DEVICE_USER_HEADER) ?? '').trim() || null,
+    ...deviceRoleOf(request),
   };
 }
 
@@ -88,6 +134,10 @@ function readGateInput(request: NextRequest): GateInput {
   // sets it after verifying the Bearer (lib/peer.ts). Vercel has no such server.
   const deviceId =
     hubProfile() === 'vercel' ? '' : (request.headers.get(DEVICE_ID_HEADER) ?? '').trim();
+  const mcpGrantId =
+    hubProfile() === 'vercel' || pathname !== MCP_RESOURCE_PATH
+      ? ''
+      : (parseMcpGrantStamp(request.headers.get(MCP_GRANT_HEADER))?.id ?? '');
 
   return {
     mode,
@@ -95,6 +145,7 @@ function readGateInput(request: NextRequest): GateInput {
     publicPath: API_PUBLIC.has(pathname),
     bearerApiKeyOk: Boolean(apiKey) && tokenEq(bearer, apiKey),
     ...(deviceId ? { deviceId } : {}),
+    ...(mcpGrantId ? { mcpGrantId } : {}),
     hubTokenOk:
       Boolean(expectedToken) &&
       (tokenEq(bearer, expectedToken) || tokenEq(cookieToken, expectedToken) || queryTokenOk),
@@ -161,7 +212,7 @@ async function probeSession(
 }
 
 /**
- * The signed-in caller's organization, team and role, from `/api/auth/hub-scope`
+ * The signed-in caller's user id, organization, team and role, from `/api/auth/hub-scope`
  * (lib/auth-scope.ts) over the same loopback as {@link probeSession}. Runs on
  * every request of a session, never cached here: the cookie cache would keep a
  * removed member's role for five minutes. `null` is a user in no organization,
@@ -193,6 +244,7 @@ async function sessionMembership(request: NextRequest): Promise<{
     const membership =
       body && typeof body.organizationId === 'string' && body.organizationId
         ? {
+            ...(typeof body.userId === 'string' && body.userId ? { userId: body.userId } : {}),
             organizationId: body.organizationId,
             teamId: typeof body.teamId === 'string' && body.teamId ? body.teamId : null,
             role: toMemberRole(body.role),
@@ -272,7 +324,7 @@ function csrfCheck(request: NextRequest, input: GateInput): 'ok' | 'cross-site' 
 }
 
 /**
- * An allowed request: resolve the caller's organization, team and role, refuse
+ * An allowed request: resolve the caller's organization, team, role and person, refuse
  * it when the role is below what the route needs (lib/access-policy.ts), and
  * forward it with the actor and the scope stamped. The stamps always overwrite,
  * so a client-sent copy of any of them never reaches a route.
@@ -314,16 +366,17 @@ async function forward(
       if (decision === 'refuse') {
         return forbidden(
           request,
-          'Your organization requires two-step sign-in. Set it up in Settings > Security first.',
+          'Your organization requires two-step sign-in. Set it up in My profile > Security first.',
         );
       }
       if (decision === 'as-member') scope = { ...scope, role: 'member' };
     }
   } else {
-    scope = gateScope({ actor, device: deviceTenant }) ?? {
+    scope = gateScope({ actor, device: deviceTenant, mcpGrant: mcpGrantTenantOf(request) }) ?? {
       organizationId: DEFAULT_ORGANIZATION_ID,
       teamId: DEFAULT_TEAM_ID,
       role: LEAST_PRIVILEGED_ROLE,
+      userId: null,
     };
   }
   if (!roleAllows(scope.role, level)) {
@@ -350,7 +403,7 @@ function render(request: NextRequest, outcome: GateOutcome): NextResponse {
       return apiUnauthorized();
     }
     case 'api-401':
-      return apiUnauthorized();
+      return apiUnauthorized(request);
     case 'signin-redirect':
       return NextResponse.redirect(
         new URL(signinRedirectPath(request.nextUrl.pathname, request.nextUrl.search), request.url),
@@ -437,6 +490,6 @@ export const config = {
   // that path would make the probe recurse into itself. The PROBE_HEADER guard
   // catches it, but only by denying.
   matcher: [
-    '/((?!api/auth|signin|invite/|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
+    '/((?!api/auth|api/oauth/|\\.well-known/|signin|invite/|healthz|admin|rpc|events|bridge|remote|_next/static|_next/image|favicon.ico|logo.svg).*)',
   ],
 };

@@ -35,6 +35,8 @@ export interface PromptRow {
   createdAt: string;
   /** ISO-8601 auto-expiry; a poll past this resolves as denied. */
   expiresAt?: string;
+  /** The box owner's user id when the prompt was asked, on a hub with users. */
+  ownerUserId?: string;
 }
 
 /** One repo of a several-repo create (docs/plans/multi-repo-plan.md §4.3). */
@@ -166,6 +168,7 @@ export const PORTABLE_CREATE_OPT_KEYS = [
   'credentialSync',
   'borrowCredentials',
   'skills',
+  'mcp',
   'accounts',
   'size',
   'location',
@@ -212,6 +215,8 @@ export interface CreateJobRequestOpts {
   borrowCredentials?: string[];
   /** Library skill selection (`--skills`, `--skip-skills`, `--no-skills`). Portable. */
   skills?: SkillSelection;
+  /** Library MCP server selection (`--mcp`, `--skip-mcp`, `--no-mcp`). Portable. */
+  mcp?: SkillSelection;
   /**
    * Named LLM account per agent, resolved by the hub at enqueue against its own
    * account store (llm-accounts Phase 3). Becomes `CreateBoxRequest.accounts`.
@@ -285,6 +290,13 @@ export interface CreateJobResult {
   warnings?: string[];
 }
 
+/** What {@link Store.assignUnowned} changed. */
+export interface UnownedAssigned {
+  boxes: number;
+  jobs: number;
+  prompts: number;
+}
+
 /** A durable box-creation job (the hosted plane's create queue). */
 export interface CreateJobRow {
   id: string;
@@ -299,6 +311,12 @@ export interface CreateJobRow {
   finishedAt?: string;
   /** The organization and team the job was enqueued for, so its box registers there. */
   tenant?: TenantScope;
+  /** Whose box it builds, on a hub with users; the box registers with it. */
+  ownerUserId?: string;
+  /** Who enqueued it (the caller's own identity, never a request field). */
+  createdByUserId?: string;
+  /** Whose tasks it builds the box for, when not the creator's (set by the hub). */
+  triggeredByUserId?: string;
 }
 
 /**
@@ -352,6 +370,12 @@ export interface Store {
    * remote plane may predate it (`tenantOfBox` then answers the default).
    */
   boxTenant?(boxId: string): Promise<TenantScope | undefined>;
+  /**
+   * Give every box, create job and prompt with no owner to `userId`, in every
+   * organization: the one-time upgrade of a hub that gained users. Durable
+   * stores only; a box's registration `data` is updated with its column.
+   */
+  assignUnowned?(userId: string): Promise<UnownedAssigned>;
 
   // --- events (was EventBuffer) ---
   /**

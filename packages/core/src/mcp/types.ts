@@ -1,6 +1,7 @@
 import type { TenantScope } from '../tenant.js';
 import type { SkillSelection } from '../box-record.js';
 import type { MemoryOrigin } from '../history/types.js';
+import type { McpServerDef } from './server-def.js';
 
 /** A human approval the MCP server asks for (a `memory_propose`). */
 export interface McpApprovalRequest {
@@ -17,6 +18,15 @@ export interface McpApprovalRequest {
    * proposal or install, which no box may approve for itself.
    */
   noAutoApprove?: boolean;
+  /**
+   * A read-only action (a `readOnlyHint: true` MCP tool): the box's
+   * `autoApproveSafeHostActions` may answer it.
+   */
+  safe?: boolean;
+  /** Unanswered after this long = no. Default: a day. */
+  ttlMs?: number;
+  /** Aborted = the caller stopped waiting: the approval is withdrawn as a no. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -31,6 +41,8 @@ export interface McpBoxSkills {
   workspaceId?: () => Promise<string | undefined>;
   /** The create flags (`--skills`, `--skip-skills`, `--no-skills`). */
   selection?: SkillSelection;
+  /** The box's owner: their own library skills join the team ones. */
+  ownerUserId?: string;
 }
 
 /**
@@ -60,3 +72,43 @@ export interface McpBoxScope {
 
 /** The hub's MCP server, called by the relay with one JSON-RPC message. */
 export type McpBoxHandler = (scope: McpBoxScope, message: unknown) => Promise<unknown>;
+
+/**
+ * A library server proxied for a box (`hub` placement, Phase 2; `pc`, Phase 3):
+ * one JSON-RPC message in, at most one out. The relay has already checked that
+ * the server exists, is enabled and is bound to the box, and aborts `signal` at
+ * the server's forward timeout.
+ */
+export type McpProxyHandler = (
+  scope: McpBoxScope,
+  def: McpServerDef,
+  message: unknown,
+  opts: {
+    signal: AbortSignal;
+    /**
+     * Which client connection in the box sent it (one per agent process). Its
+     * request ids are its own, so a server shared by several clients keys them
+     * by this. Absent from an older box: one client assumed.
+     */
+    client?: string;
+  },
+) => Promise<unknown>;
+
+/** What became of a proxied `tools/call`. */
+export type McpCallDecision = 'allowed' | 'approved' | 'refused' | 'denied';
+
+/**
+ * One audited `tools/call` of a proxied server (`hub` or `pc` placement):
+ * never its arguments or result. `why` is the policy rule behind the decision
+ * (`McpToolPolicyResult['why']`), `unknown-tool`, or `pc-grant` (the PC's own
+ * tool policy refused it).
+ */
+export interface McpCallAudit {
+  server: string;
+  tool: string;
+  decision: McpCallDecision;
+  why: string;
+  durationMs: number;
+  /** The server failed (transport or upstream), not the tool. */
+  error?: string;
+}

@@ -5,7 +5,9 @@
 // /api/rpc/skills/* (lib/orpc-handlers.ts).
 //
 // Skills live in custody files (`~/.agentbox` on the hub), which stay hub-wide:
-// nothing here reads `context.tenant`.
+// nothing here reads `context.tenant`. A skill may belong to a person (it then
+// reaches only their boxes); writes go through `skillWriterOf(context)`, which
+// the library checks against the skill's owner.
 import { ORPCError } from '@orpc/server';
 import { apiError } from '@agentbox/hub-api';
 import { bindingsAt, scopeIdProblem } from '@agentbox/core';
@@ -19,12 +21,21 @@ import {
   skillMachineCompareAllowed,
   skillsErrorParts,
 } from './http';
-import { discardSkill, listSkills, parsePolicy, setSkillPolicy } from './skills';
+import {
+  discardSkill,
+  listSkills,
+  parsePolicy,
+  publishSkillToTeam,
+  setSkillPolicy,
+  withdrawTeamRequest,
+} from './skills';
+import { skillWriterOf, withSkillOwnerNames } from './skill-owners';
 import { listSkippedSkills, setSkillSkipped } from './skill-skips';
 import {
   getSkillBindings,
   parseBindingChanges,
   parseBindingTarget,
+  parseBindingsKind,
   previewSkillSet,
   putSkillBindings,
 } from './skill-bindings';
@@ -108,9 +119,12 @@ const nameList = (v: unknown): string[] =>
 const s = hub.skills;
 
 export const skillsRouter = hub.skills.router({
-  list: s.list
-    .use(withStore)
-    .handler(({ context }) => skillsCall('skills list failed', () => listSkills(context.store))),
+  list: s.list.use(withStore).handler(({ context }) =>
+    skillsCall('skills list failed', async () => {
+      const listing = await listSkills(context.store);
+      return { ...listing, skills: await withSkillOwnerNames(listing.skills) };
+    }),
+  ),
 
   add: s.add.use(withBackend).handler(({ context, input }) => {
     const body = input;
@@ -130,7 +144,10 @@ export const skillsRouter = hub.skills.router({
         ...(b.allowFindings === true ? { allowFindings: true } : {}),
         ...(b.dryRun === true ? { dryRun: true } : {}),
       };
-      const allowFile = { allowFile: fileGitAllowed(context.headers) };
+      const allowFile = {
+        allowFile: fileGitAllowed(context.headers),
+        writer: skillWriterOf(context),
+      };
       if (git && sourceStr(git.url)) {
         return context.backend.addSkills(
           {
@@ -172,7 +189,7 @@ export const skillsRouter = hub.skills.router({
 
   discard: s.discard.use(withStore).handler(({ context, input }) =>
     skillsCall('skill discard failed', async () => {
-      const res = await discardSkill(context.store, input.name);
+      const res = await discardSkill(context.store, input.name, skillWriterOf(context));
       // Boxes holding it are now behind (the skill is gone): sync removes it.
       globalThis.__AGENTBOX_HUB_BACKEND?.skillsChanged([input.name]);
       return { name: input.name, ...res };
@@ -227,8 +244,27 @@ export const skillsRouter = hub.skills.router({
         content: input.content,
         ...(input.base !== undefined ? { base: input.base } : {}),
         ...(input.allowFindings === true ? { allowFindings: true } : {}),
+        writer: skillWriterOf(context),
       }),
     ),
+  ),
+
+  team: s.team.use(withStore).handler(({ context, input }) =>
+    skillsCall('skill team move failed', async () => {
+      const res = await publishSkillToTeam(context.store, input.name, skillWriterOf(context));
+      // Every box may now take it: the ones its bindings select get it at once.
+      if (res.result === 'published') globalThis.__AGENTBOX_HUB_BACKEND?.skillUnskipped(input.name);
+      const [skill] = await withSkillOwnerNames([res.skill]);
+      return { result: res.result, skill: skill! };
+    }),
+  ),
+
+  teamWithdraw: s.teamWithdraw.use(withStore).handler(({ context, input }) =>
+    skillsCall('skill team request failed', async () => {
+      const res = await withdrawTeamRequest(context.store, input.name, skillWriterOf(context));
+      const [skill] = await withSkillOwnerNames([res.skill]);
+      return { result: res.result, skill: skill! };
+    }),
   ),
 
   status: s.status
@@ -259,6 +295,7 @@ export const skillsRouter = hub.skills.router({
       return skillsCall('pull failed', async () => ({
         results: await context.backend.pullSkills(input.id, names, {
           ...(input.allowFindings === true ? { allowFindings: true } : {}),
+          writer: skillWriterOf(context),
         }),
       }));
     }),
@@ -292,7 +329,7 @@ export const skillsRouter = hub.skills.router({
 
   bindings: s.bindings.use(withStore).handler(({ context, input }) =>
     skillsCall('skill bindings read failed', async () => {
-      const doc = await getSkillBindings(context.store);
+      const doc = await getSkillBindings(context.store, parseBindingsKind(input.kind));
       if (!input.scope) return doc;
       const target = parseBindingTarget(input.scope, input.scopeId ?? null);
       return { ...target, bindings: bindingsAt(doc, target.scope, target.scopeId) };
@@ -303,9 +340,13 @@ export const skillsRouter = hub.skills.router({
     // An empty or unparseable body reaches the handler as undefined.
     if (input.body === undefined) throw apiError('invalid_request', 'body must be JSON');
     return skillsCall('skill bindings write failed', async () => {
+      const kind = parseBindingsKind(input.query.kind);
       const target = parseBindingTarget(input.query.scope ?? null, input.query.scopeId ?? null);
-      const changes = parseBindingChanges(input.body);
-      return { ...target, bindings: await putSkillBindings(context.store, target, changes) };
+      const changes = parseBindingChanges(input.body, kind);
+      return {
+        ...target,
+        bindings: await putSkillBindings(context.store, target, changes, kind),
+      };
     });
   }),
 
@@ -316,6 +357,7 @@ export const skillsRouter = hub.skills.router({
       projectKey: pick(input.projectKey),
       workspaceId: pick(input.workspaceId),
       boxId: pick(input.boxId),
+      ownerUserId: pick(input.ownerUserId) ?? context.userId ?? undefined,
     };
     const bad =
       (q.projectKey && scopeIdProblem('project', q.projectKey)) ||
@@ -323,13 +365,19 @@ export const skillsRouter = hub.skills.router({
       (q.boxId && scopeIdProblem('box', q.boxId)) ||
       (q.repo && q.repo.length > 1024 ? 'repo is too long' : null);
     if (bad) throw apiError('invalid_request', bad);
+    const kind = parseBindingsKind(input.kind);
     return skillsCall('skill set preview failed', () =>
-      previewSkillSet(context.store, {
-        ...(q.repo ? { repo: q.repo } : {}),
-        ...(q.projectKey ? { projectKey: q.projectKey } : {}),
-        ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
-        ...(q.boxId ? { boxId: q.boxId } : {}),
-      }),
+      previewSkillSet(
+        context.store,
+        {
+          ...(q.repo ? { repo: q.repo } : {}),
+          ...(q.projectKey ? { projectKey: q.projectKey } : {}),
+          ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
+          ...(q.boxId ? { boxId: q.boxId } : {}),
+          ...(q.ownerUserId ? { ownerUserId: q.ownerUserId } : {}),
+        },
+        kind,
+      ),
     );
   }),
 });

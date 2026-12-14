@@ -1683,7 +1683,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "version": 1,
+      "version": 2,
       "generatedAt": "2026-11-22T12:00:00.000Z",
       "range": {
         "id": "7d",
@@ -5247,6 +5247,48 @@
         "bestDay": null
       },
       "gantt": [],
+      "ganttDays": [],
+      "cost": {
+        "asOf": "2026-12-09",
+        "total": 0,
+        "reported": 0,
+        "estimated": 0,
+        "byKind": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "pricedTokens": 375,
+        "unpricedTokens": 0,
+        "byModel": [
+          {
+            "model": "claude-opus-5-5",
+            "tokens": 375,
+            "usd": 0,
+            "reported": 0,
+            "byKind": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ],
+        "byAgent": {
+          "claude": 0
+        },
+        "daily": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unpricedModels": []
+      },
       "sessions": [],
       "punchcard": [
         [
@@ -5470,7 +5512,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "version": 1,
+      "version": 2,
       "generatedAt": "2026-11-22T12:00:00.000Z",
       "range": {
         "id": "7d",
@@ -9034,6 +9076,48 @@
         "bestDay": null
       },
       "gantt": [],
+      "ganttDays": [],
+      "cost": {
+        "asOf": "2026-12-09",
+        "total": 0,
+        "reported": 0,
+        "estimated": 0,
+        "byKind": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "pricedTokens": 375,
+        "unpricedTokens": 0,
+        "byModel": [
+          {
+            "model": "claude-opus-5-5",
+            "tokens": 375,
+            "usd": 0,
+            "reported": 0,
+            "byKind": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ],
+        "byAgent": {
+          "claude": 0
+        },
+        "daily": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unpricedModels": []
+      },
       "sessions": [],
       "punchcard": [
         [
@@ -9285,7 +9369,7 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "message": "range must be one of 7d, 30d, month, 90d, year"
+        "message": "range must be one of 1d, 7d, 30d, month, 90d, year"
       }
     }
   },
@@ -10018,7 +10102,7 @@
       "content-type": "application/json"
     },
     "body": {
-      "version": 1,
+      "version": 2,
       "generatedAt": "2026-11-22T12:00:00.000Z",
       "range": {
         "id": "7d",
@@ -10030,7 +10114,7 @@
       "hero": {
         "agentHours": 1,
         "wallHours": 1,
-        "speedup": 1,
+        "speedup": 0,
         "peakAtOnce": 1,
         "peakDate": "2026-11-21",
         "parallelHours": 0,
@@ -10054,7 +10138,7 @@
           "runningNow": 0
         },
         "speedup": {
-          "value": 1,
+          "value": 0,
           "delta": null
         },
         "hoursSaved": {
@@ -13594,12 +13678,72 @@
                   10
                 ]
               ],
+              "on": [
+                [
+                  9,
+                  10
+                ]
+              ],
               "box": "pcbox",
-              "pr": null
+              "pr": null,
+              "boxId": null,
+              "project": null,
+              "manager": null,
+              "tokens": 9
             }
           ]
         }
       ],
+      "ganttDays": [
+        {
+          "date": "2026-11-21",
+          "peak": 1,
+          "agentHours": 1
+        }
+      ],
+      "cost": {
+        "asOf": "2026-12-09",
+        "total": 0,
+        "reported": 0,
+        "estimated": 0,
+        "byKind": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "pricedTokens": 375,
+        "unpricedTokens": 9,
+        "byModel": [
+          {
+            "model": "claude-opus-5-5",
+            "tokens": 375,
+            "usd": 0,
+            "reported": 0,
+            "byKind": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0
+            }
+          }
+        ],
+        "byAgent": {
+          "claude": 0
+        },
+        "daily": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "unpricedModels": [
+          "other PCs (totals only)"
+        ]
+      },
       "sessions": [
         {
           "agent": "claude",
@@ -13960,7 +14104,7 @@
     },
     "body": {
       "share": {
-        "version": 1,
+        "version": 2,
         "range": {
           "id": "7d",
           "since": "2026-11-16",
@@ -13971,7 +14115,7 @@
         "hero": {
           "agentHours": 1,
           "wallHours": 1,
-          "speedup": 1,
+          "speedup": 0,
           "peakAtOnce": 1,
           "peakDate": "2026-11-21",
           "parallelHours": 0,
@@ -13995,7 +14139,7 @@
             "runningNow": 0
           },
           "speedup": {
-            "value": 1,
+            "value": 0,
             "delta": null
           },
           "prs": {
@@ -16702,10 +16846,50 @@
             "hours": 1,
             "boxes": 1
           }
-        ]
+        ],
+        "cost": {
+          "asOf": "2026-12-09",
+          "total": 0,
+          "reported": 0,
+          "estimated": 0,
+          "byKind": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "pricedTokens": 375,
+          "unpricedTokens": 9,
+          "byModel": [
+            {
+              "model": "claude-opus-5-5",
+              "tokens": 375,
+              "usd": 0,
+              "reported": 0,
+              "byKind": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0
+              }
+            }
+          ],
+          "byAgent": {
+            "claude": 0
+          },
+          "daily": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        }
       },
       "endpoint": "https://agent-box.sh/api/share",
-      "bytes": 6685
+      "bytes": 7032
     }
   },
   {
@@ -16730,7 +16914,7 @@
     "body": {
       "error": {
         "code": "invalid_request",
-        "message": "share is not a valid usage share: [\n  {\n    \"code\": \"invalid_value\",\n    \"values\": [\n      1\n    ],\n    \"path\": [\n      \"version\"\n    ],\n    \"message\": \"Invalid input: expected 1\"\n  },\n  {\n    \"expected\": \"object\",\n    \"code\": \"invalid_type\",\n    \"path\": [\n      \"range\"\n    ],\n    \"message\": \"Invalid input: expected object, received"
+        "message": "share is not a valid usage share: [\n  {\n    \"code\": \"invalid_union\",\n    \"errors\": [\n      [\n        {\n          \"code\": \"invalid_value\",\n          \"values\": [\n            1\n          ],\n          \"path\": [],\n          \"message\": \"Invalid input: expected 1\"\n        }\n      ],\n      [\n        {\n          \"code\": \"invalid_value\",\n    "
       }
     }
   },

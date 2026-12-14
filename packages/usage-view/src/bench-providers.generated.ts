@@ -323,5 +323,95 @@ export const GENERATED_PROVIDERS = {
     ],
     "regions": [],
     "sizeAppliesAt": "create"
+  },
+  "vz": {
+    "label": "Ubuntu (Apple VZ VM, preview)",
+    "kind": "cloud",
+    "capabilities": {
+      "checkpoints": true,
+      "checkpointReboots": false,
+      "ssh": true,
+      "dind": true,
+      "vnc": true,
+      "pauseSemantics": "freeze",
+      "timeoutModel": null,
+      "inbound": false
+    },
+    "sizes": [
+      {
+        "key": "4x8",
+        "label": "4 vCPU / 8 GB (default)"
+      },
+      {
+        "key": "2x4",
+        "label": "2 vCPU / 4 GB"
+      },
+      {
+        "key": "8x16",
+        "label": "8 vCPU / 16 GB"
+      }
+    ],
+    "regions": [],
+    "sizeAppliesAt": "create"
+  },
+  "vz-macos": {
+    "label": "macOS (Apple VZ VM, preview)",
+    "kind": "cloud",
+    "capabilities": {
+      "checkpoints": false,
+      "checkpointReboots": false,
+      "ssh": true,
+      "dind": false,
+      "vnc": true,
+      "pauseSemantics": "freeze",
+      "timeoutModel": null,
+      "inbound": false
+    },
+    "sizes": [
+      {
+        "key": "4x8",
+        "label": "4 vCPU / 8 GB (default)"
+      },
+      {
+        "key": "8x16",
+        "label": "8 vCPU / 16 GB"
+      },
+      {
+        "key": "6x12",
+        "label": "6 vCPU / 12 GB"
+      }
+    ],
+    "regions": [],
+    "sizeAppliesAt": "create"
+  },
+  "vz-omarchy": {
+    "label": "Omarchy (Apple VZ VM, preview)",
+    "kind": "cloud",
+    "capabilities": {
+      "checkpoints": false,
+      "checkpointReboots": false,
+      "ssh": true,
+      "dind": true,
+      "vnc": true,
+      "pauseSemantics": "freeze",
+      "timeoutModel": null,
+      "inbound": false
+    },
+    "sizes": [
+      {
+        "key": "4x8",
+        "label": "4 vCPU / 8 GB (default)"
+      },
+      {
+        "key": "2x4",
+        "label": "2 vCPU / 4 GB"
+      },
+      {
+        "key": "8x16",
+        "label": "8 vCPU / 16 GB"
+      }
+    ],
+    "regions": [],
+    "sizeAppliesAt": "create"
   }
 } as const;

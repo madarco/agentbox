@@ -22,6 +22,7 @@ import {
   SkillsError,
   type ImportResult,
   type SkillsStore,
+  type SkillWriter,
 } from './skills';
 
 /** SKILL.md bodies above this are refused: it is instructions, not a payload. */
@@ -40,6 +41,8 @@ export interface SkillMdSaveInput {
   /** The version the editor opened. A save over a skill whose current moved since is refused. */
   base?: string;
   allowFindings?: boolean;
+  /** Who saves: a new skill becomes theirs, and another person's skill is refused. */
+  writer?: SkillWriter;
 }
 
 export interface SkillMdSaveResult extends ImportResult {
@@ -159,6 +162,7 @@ export async function saveSkillMd(
     apply: true,
     ...(opts.maxTarballBytes !== undefined ? { maxBytes: opts.maxTarballBytes } : {}),
     ...(opts.now ? { now: opts.now } : {}),
+    ...(input.writer ? { writer: input.writer } : {}),
   });
   return { ...result, findings };
 }

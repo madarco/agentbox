@@ -58,6 +58,7 @@ describe('Box payload repos', () => {
         ],
         "hasGit": true,
         "host": "local · docker",
+        "hostedHere": true,
         "id": "b1",
         "image": undefined,
         "lastActivity": 1796119200000,

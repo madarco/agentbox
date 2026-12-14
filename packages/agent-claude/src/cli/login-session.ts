@@ -258,7 +258,7 @@ export function describeSessionAccount(account: { id: string } | undefined): str
  */
 export function finishLoginCommand(account: { id: string } | undefined): string {
   return account
-    ? `agentbox credentials add claude/${account.id} --login --code <CODE>`
+    ? `agentbox credentials add claude ${account.id} --login --code <CODE>`
     : 'agentbox claude login --code <CODE>';
 }
 

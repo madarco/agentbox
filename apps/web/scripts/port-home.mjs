@@ -1,5 +1,6 @@
 // Ports the marketing home from the sibling design folder (which lives outside
-// this repo) into public/: home.html, the hub demo it frames, and its icons.
+// this repo) into public/: home.html, the hub demo it frames, its icons and the
+// install SKILL.md the page links to.
 //
 //   node scripts/port-home.mjs [path/to/agentbox-design]
 //
@@ -15,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const design = resolve(process.argv[2] ?? join(web, '../../../agentbox-design'));
-const PAGE = 'AgentBox Home v7.html';
+const PAGE = 'AgentBox Home v8.html';
 const DMG = 'https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg';
 const read = (p) => readFileSync(join(design, p), 'utf8');
 const pub = (p) => join(web, 'public', p);
@@ -53,6 +54,8 @@ try {
   const icons = await downloadIcons();
   await home(require, icons);
   hubDemo(require);
+  // The home's Prompt tab asks an agent to read agent-box.sh/SKILL.md.
+  copyFileSync(join(design, 'SKILL.md'), pub('SKILL.md'));
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
@@ -86,11 +89,11 @@ async function home(require, icons) {
   const { PurgeCSS } = require('purgecss');
   const widgetsJs = widgets(read('feature-widgets.js'));
   const [purged] = await new PurgeCSS().purge({
-    content: [{ raw: html + widgetsJs + read('home-v7.js'), extension: 'html' }],
+    content: [{ raw: html + widgetsJs + read('home-v8.js'), extension: 'html' }],
     css: [{ raw: read('feature-widgets.css') }],
     keyframes: true,
   });
-  const css = `${purged.css.trim()}\n\n${read('home-v7.css').trim()}\n\n${read('game-v7.css').trim()}`;
+  const css = `${purged.css.trim()}\n\n${read('home-v8.css').trim()}\n\n${read('game-v7.css').trim()}`;
 
   const head = `<title>${title}</title>
 <meta name="description" content="${description}" />
@@ -133,7 +136,15 @@ ${css}
 
   for (const [url, path] of icons) html = swap(html, `src="${url}"`, `src="${path}"`);
   html = swap(html, 'src="assets/', 'src="/assets/');
-  html = swap(html, 'data-src="hub-embed-v7.html"', 'data-src="/hub-demo/index.html"');
+  if (html.includes('srcset="assets/')) html = swap(html, 'srcset="assets/', 'srcset="/assets/');
+  for (const file of new Set(
+    [...(html + read('home-v8.js')).matchAll(/"\/?assets\/([\w.-]+)(?:\?[^"]*)?"/g)].map(
+      (m) => m[1],
+    ),
+  )) {
+    copyFileSync(join(design, 'assets', file), pub(`assets/${file}`));
+  }
+  html = swap(html, 'data-src="hub-embed-v8.html"', 'data-src="/hub-demo/index.html"');
   // The button says .dmg, so it downloads the file instead of opening the release page.
   html = swap(html, 'href="https://github.com/madarco/agentbox/releases/latest"', `href="${DMG}"`);
 
@@ -141,13 +152,15 @@ ${css}
   const scripts = {
     'feature-widgets.js': widgetsJs,
     'pixels-v7.js': read('pixels-v7.js'),
-    'home-v7.js': swap(read('home-v7.js'), 'src="assets/', 'src="/assets/'),
+    'home-v8.js': read('home-v8.js').replaceAll('src="assets/', 'src="/assets/'),
     'game-v7.js': read('game-v7.js'),
   };
   for (const [src, js] of Object.entries(scripts)) {
-    html = swap(html, `<script src="${src}"></script>`, inline(js));
+    // The design may load a script with a ?v= cache-buster.
+    const tag = new RegExp(`<script src="${src.replaceAll('.', '\\.')}(?:\\?[^"]*)?"></script>`);
+    html = swap(html, tag.exec(html)?.[0] ?? `<script src="${src}"></script>`, inline(js));
   }
-  const left = /(?:src|href)="(?!https?:|\/|#|data:|mailto:)[^"]+"/.exec(
+  const left = /(?:src|srcset|href)="(?!https?:|\/|#|data:|mailto:)[^"]+"/.exec(
     html.replace(/<script>[\s\S]*?<\/script>/g, ''),
   );
   if (left) throw new Error(`port-home: unported local reference ${left[0]}`);
@@ -172,7 +185,7 @@ function widgets(js) {
 }
 
 function hubDemo(require) {
-  const page = read('hub-embed-v7.html');
+  const page = read('hub-embed-v8.html');
   const dir = pub('hub-demo');
   mkdirSync(dir, { recursive: true });
 

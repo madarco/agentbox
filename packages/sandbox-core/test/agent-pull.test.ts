@@ -1,3 +1,4 @@
+import { BOX_INSTRUCTIONS_EXTENSION_REL } from '@agentbox/core';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -180,6 +181,26 @@ describe('flat inventory (codex/opencode)', () => {
         { group: 'codex', kind: 'dir', name: 'prompts' },
       ],
     );
+  });
+});
+
+describe('pullFlatConfigViaTransport — pi', () => {
+  it("never offers agentbox's own extensions back to the PC", async () => {
+    const home = await mkdtemp(join(tmpdir(), 'agent-pull-pi-'));
+    try {
+      const stdout = [
+        'extensions FILE agentbox-state.js',
+        'extensions FILE agentbox-box-instructions.js',
+        'extensions FILE mine.js',
+      ].join('\n');
+      const t = makeRecordingTransport({ execResult: () => ({ exitCode: 0, stdout, stderr: '' }) });
+      const result = await pullFlatConfigViaTransport('pi', t, { hostHome: home, dryRun: true });
+      expect(result.newItems).toEqual(['extensions/mine.js']);
+      // The row and the in-box program name the same file.
+      expect(resolveAgentSpec('pi').ownedFiles).toContain(BOX_INSTRUCTIONS_EXTENSION_REL);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
 

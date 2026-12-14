@@ -1,0 +1,86 @@
+---
+title: Docker-in-Docker
+description: Run containers inside a box, cache their layers, and use Docker on cloud providers
+---
+
+Every box has its own Docker daemon, so an agent can `docker build`, `docker run` and start Compose stacks without seeing your host's Docker. Anything it starts stays inside the box. See [core-concepts](/docs/core-concepts).
+
+## Running Docker inside a box
+
+Docker-in-Docker is on by default. The box includes Docker with Compose v2 and buildx, and its daemon starts with the box, before your [services](/docs/services-and-tasks). So a `docker compose` service in `agentbox.yaml` never starts before Docker is ready. The agent runs `docker` without `sudo`.
+
+```bash
+agentbox shell mybox -- docker run --rm hello-world
+agentbox shell mybox -- bash -lc 'cd /workspace && docker compose up -d'
+```
+
+If a non-root image fails with `bind-mount /proc/<pid>/ns/net ...: permission denied`, the box comes from an older AgentBox release. Recreate it; `stop`/`start` isn't enough.
+
+<Callout title="WHY">
+  AgentBox never runs the outer container with `--privileged`. It grants only the capabilities DinD
+  needs, which is why the same setup works on cloud providers that reject privileged containers.
+</Callout>
+
+## Storage driver
+
+AgentBox picks the storage driver for you: `overlay2` when the kernel supports it, `fuse-overlayfs` otherwise. There's nothing to configure.
+
+```bash
+agentbox shell mybox -- docker info --format '{{.Driver}}'
+```
+
+<Callout type="warn" title="HEADS UP">
+  Don't force `fuse-overlayfs`. It's broken on recent kernels, including Docker Desktop's, where an
+  inner `docker run` fails. See [local-docker](/docs/local-docker).
+</Callout>
+
+## Shared build cache
+
+By default, each box keeps its Docker data in its own volume, deleted on `agentbox destroy`.
+
+<Callout type="warn" title="HEADS UP">
+  [Checkpoints](/docs/checkpoints-and-pausing) don't include that volume. A database you run as a
+  container starts empty in every new box made from a checkpoint, though it survives `stop`/`start`.
+  Check for real data before you skip a seed task, not for a marker file. To keep the data, run the
+  database as a native process, or mount a `/workspace` path as its data volume.
+</Callout>
+
+To keep image layers and build cache across boxes, use the shared cache. It survives `destroy`.
+
+```bash
+agentbox create --shared-docker-cache   # uses agentbox-docker-cache volume
+# or set it as the default for every box
+agentbox config set box.dockerCacheShared true --global
+```
+
+<Callout type="warn" title="HEADS UP">
+  Only one box at a time can use the shared cache. It suits boxes you run one after another, not in
+  [parallel](/docs/background-and-parallel).
+</Callout>
+
+## Cloud parity & limits
+
+[Daytona](/docs/daytona), [Hetzner](/docs/hetzner), [Vercel](/docs/vercel) and [E2B](/docs/e2b) run Docker the same way, started with the box, with Compose and buildx. The Docker data is deleted with the box.
+
+<Callout type="warn" title="EXISTING CLOUD BASES">
+If you baked a hetzner, vercel or e2b base before Compose and buildx were added, run `agentbox prepare --provider <name>` again.
+</Callout>
+
+| Provider         | DinD                                            |
+| ---------------- | ----------------------------------------------- |
+| docker (default) | Yes, with `--shared-docker-cache` available     |
+| daytona          | Yes                                             |
+| hetzner          | Yes                                             |
+| vercel           | Yes, and pulled images survive pause/resume     |
+| e2b              | Yes, and pulled images survive pause/resume     |
+| vz, vz-omarchy   | Yes                                             |
+| vz-macos         | No, a macOS guest gets no nested virtualization |
+
+```bash
+agentbox shell <cloud-box> -- docker info
+```
+
+<Callout title="NOTE">
+  `--shared-docker-cache` is a docker-provider feature only. Every other provider still gets a
+  working in-box `docker`, without the shared cache.
+</Callout>

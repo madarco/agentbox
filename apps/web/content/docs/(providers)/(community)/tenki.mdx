@@ -1,0 +1,111 @@
+---
+title: Tenki
+description: Run your agents in Tenki Firecracker microVMs, a community provider with in-box Docker, public preview URLs and free pause and resume
+---
+
+Run your agents in a [Tenki](https://tenki.cloud) sandbox, a Firecracker microVM with its own kernel, using the same `agentbox` commands as a local box. You get in-box Docker, a public HTTPS preview URL per port, free pause and resume, and checkpoints, with no local Docker needed. Tenki is a community provider: a [plugin](/docs/build-a-provider) published as its own package (`@tenkicloud/agentbox-provider`), not bundled with AgentBox.
+
+Use it for one box with `--provider tenki`, or for the whole project with `box.provider: tenki` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see the built-in [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [daytona](/docs/daytona), [vercel](/docs/vercel) and [e2b](/docs/e2b).
+
+<Callout type="info" title="Community provider">
+  Maintained outside AgentBox at [`LuxorLabs/tenki-agentbox-provider`](https://github.com/LuxorLabs/tenki-agentbox-provider) ([npm](https://www.npmjs.com/package/@tenkicloud/agentbox-provider)). Report bugs at the [issue tracker](https://github.com/LuxorLabs/tenki-agentbox-provider/issues).
+</Callout>
+
+<Callout type="warn" title="Needs AgentBox 0.29.2 or earlier for now">
+  The published plugin targets provider SDK v2, and AgentBox 0.30.0 accepts only v4, so `agentbox plugin add` refuses it. Stay on AgentBox 0.29.2 to use tenki until a v4 build is out. `agentbox self-update` then picks it up. Track it at the [issue tracker](https://github.com/LuxorLabs/tenki-agentbox-provider/issues).
+</Callout>
+
+## Install
+
+Install and register the plugin:
+
+```bash
+npm i -g @tenkicloud/agentbox-provider
+agentbox plugin add @tenkicloud/agentbox-provider
+```
+
+A plugin runs with full access to your machine and credentials, so only add plugins you trust. See [build-a-provider](/docs/build-a-provider).
+
+## Credentials
+
+Create a workspace auth token in your [Tenki dashboard](https://tenki.cloud). On a terminal, your first `create` asks for it and saves it to `~/.agentbox/secrets.env`. Or set it yourself:
+
+```bash
+export TENKI_AUTH_TOKEN=your_tenki_token_here
+agentbox doctor
+```
+
+AgentBox never reads your project `.env` files for it. See [environment](/docs/environment).
+
+## Base image
+
+Tenki boots boxes from a snapshot, so bake one once:
+
+```bash
+agentbox prepare --provider tenki
+```
+
+The snapshot has the AgentBox runtime, Docker, the coding agents and your agent settings. Credentials aren't baked in: AgentBox adds them to each box at create. New boxes are ready in seconds.
+
+## Use it
+
+```bash
+agentbox tenki claude
+```
+
+AgentBox copies your repo, stash and untracked files into the box (see [teleport-a-project](/docs/teleport-a-project)), on branch `agentbox/<box-name>`. Then [run an agent](/docs/run-an-agent) and [access your box](/docs/access-your-box) as usual.
+
+## Pause / resume
+
+Pause and resume are free on Tenki. While the agent works, AgentBox extends the session so a long run isn't cut off.
+
+```bash
+agentbox pause <box>
+agentbox start <box>
+```
+
+## Checkpoints
+
+A checkpoint is a Tenki snapshot of the box. Boot a new box from it to skip setup:
+
+```bash
+agentbox checkpoint create --name setup
+agentbox create --provider tenki --snapshot setup
+```
+
+Set `box.defaultCheckpoint` to boot every new box from it.
+
+## Specs
+
+| Spec             |                                                    |
+| ---------------- | -------------------------------------------------- |
+| Box              | One Firecracker microVM per box                    |
+| Base image       | Snapshot baked by `agentbox prepare`               |
+| Docker-in-Docker | Yes, `docker build` and `docker run` work          |
+| Live snapshots   | Free pause and resume, plus checkpoints            |
+| Preview URL      | Public HTTPS per exposed port; web proxy on 8080   |
+
+## Configuration
+
+Tenki uses the generic keys:
+
+| Setting            | Where                   | Notes                                    |
+| ------------------ | ----------------------- | ---------------------------------------- |
+| VM size            | `--size` / `box.size`   | `cpu-memory[-disk]` in GB, like `4-8-20` |
+| Default checkpoint | `box.defaultCheckpoint` | No per-provider variant                  |
+
+## Caveats
+
+Keep these in mind on Tenki:
+
+- **No live stats**: `agentbox top` and `dashboard` show no usage numbers for cloud boxes.
+- **No `prune`**: clean up leftover sessions in the Tenki dashboard.
+- **No privileged ports**: the web proxy runs on 8080, and `agentbox url` uses it.
+- **Push through the relay**: run `agentbox-ctl git push` in the box. See [sync-and-git](/docs/sync-and-git).
+
+## Related
+
+- [core-concepts](/docs/core-concepts): boxes, branches and worktrees
+- [web-apps-and-tunnels](/docs/web-apps-and-tunnels): preview URLs and exposed ports
+- [checkpoints-and-pausing](/docs/checkpoints-and-pausing): pause, resume and checkpoints
+- [build-a-provider](/docs/build-a-provider): how provider plugins work

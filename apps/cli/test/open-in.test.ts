@@ -162,13 +162,16 @@ describe('detectOpenTargets', () => {
 // user-visible behavior (which boxes the tray's Open In… menu offers).
 describe('provider eligibility from capabilities', () => {
   it('codex/persistent-ssh covers the providers with a per-box key that outlives the call', () => {
-    // digitalocean joins hetzner here for the same reason: a cloud-init-injected
+    // digitalocean and the vz kinds join hetzner here for the same reason: a seeded
     // per-box identity file that survives across sessions.
     expect(persistentSshProviders()).toEqual([
       'docker',
       'hetzner',
       'digitalocean',
       'remote-docker',
+      'vz',
+      'vz-macos',
+      'vz-omarchy',
     ]);
   });
 
@@ -182,6 +185,9 @@ describe('provider eligibility from capabilities', () => {
       'hetzner',
       'digitalocean',
       'remote-docker',
+      'vz',
+      'vz-macos',
+      'vz-omarchy',
     ]);
   });
 

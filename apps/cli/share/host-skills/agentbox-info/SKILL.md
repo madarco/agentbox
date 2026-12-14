@@ -80,6 +80,11 @@ A workspace has a task list (`T-n`). When the user asks to split or parallelize 
 tasks first (`agentbox tasks add "…"`), then start boxes with them (`agentbox claude -i --tasks T-1,T-2`)
 or hand one to a running box (`agentbox tasks assign T-3 --box <box>`).
 
+On a hub with users every task is on one person's list, and a box runs as its owner. As a manager you
+work your owner's list only: plan from `agentbox tasks list --for-me`, and leave a teammate's tasks to
+their own manager (the hub refuses to put a task in a box of someone else). To hand work to a teammate,
+add it to their list: `agentbox tasks add "…" --for <their email>`.
+
 A claude or codex session running `agentbox` in a workspace is one of its managers: its tasks, boxes and
 pushes land on the timeline, stamped with its turn. The timeline can't see your reasoning, so when you
 re-plan (reorder, hold, split, move work between boxes), say why in the same call:
@@ -334,9 +339,89 @@ For **Claude desktop**, there's no deep link — tell the user to add an SSH con
 4. **Use `-i` whenever the user asks for parallel agent work** rather than spawning multiple foreground sessions. Then point them at `agentbox dashboard` to watch progress.
 5. **Pick the provider deliberately.** `docker` is the fast default. `--provider hetzner` gives a real VPS (heavier, isolated, requires `agentbox prepare --provider hetzner` once). `--provider vercel` is the managed cloud option.
 6. **Cross-check before recommending a command.** If a flag isn't listed here, run `agentbox <command> --help` (it's safe and read-only) before suggesting it to the user.
-7. **`/agentbox-setup` is a different skill.** It runs *inside* a box to generate `/workspace/agentbox.yaml`. Don't conflate it with `/agentbox` (host-side fork) or this reference skill. When authoring `agentbox.yaml`, prefer the declarative `run_once: true` / `run_once: { check }` task field over hand-rolled marker/probe guards, and `agentbox-ctl render` / carry `replaceEnvs` over `sed` for pinning env URLs to `{{AGENTBOX_BOX_HOST}}`.
+7. **A vz box (`--provider vz`, `vz-omarchy`, `vz-macos`) is a stock system.** Global installs need `sudo` there (`npm install -g` when `npm prefix -g` is root's, and the system package manager), as on any fresh Ubuntu, Arch or Mac. Tell an agent you drive in one so it doesn't learn it from an EACCES.
+8. **`/agentbox-setup` is a different skill.** It runs *inside* a box to generate `/workspace/agentbox.yaml`. Don't conflate it with `/agentbox` (host-side fork) or this reference skill. When authoring `agentbox.yaml`, prefer the declarative `run_once: true` / `run_once: { check }` task field over hand-rolled marker/probe guards, and `agentbox-ctl render` / carry `replaceEnvs` over `sed` for pinning env URLs to `{{AGENTBOX_BOX_HOST}}`.
 
 ## Reference
 
-- Full docs live in the repo at `docs/` — start with `docs/architecture.md` and `docs/create-and-checkpoints.md` for the model, `docs/host-relay.md` for the relay, `docs/cloud-providers.md` for the cloud paths.
 - npm package: `@madarco/agentbox` — `npm -g install @madarco/agentbox` (or `npx @madarco/agentbox <command>`).
+
+## Docs pages
+
+The `docs/` folder next to this file has one reference page per topic, more detailed than
+the public docs at https://agent-box.sh/docs. Open one when you need more than this skill covers, for example every flag of a
+command, a provider's setup, or how a feature works. The reference pages (CLI commands,
+REST API, configuration) are long: search them for the command or key you need rather than
+reading them whole.
+
+### Get started
+
+- [Quickstart](docs/quickstart.md): Install AgentBox, pick where your boxes run, and sign in your agent. It takes about five minutes.
+- [Use it from your agent](docs/use-from-your-agent.md): Ask the coding agent you already use to split work across parallel boxes. It works from Claude Code, Codex, and any agent that can run shell commands.
+- [Full install guide](docs/install.md): Spin up your first isolated agent box and launch Claude Code inside it — from a single terminal command. This guide takes about three minutes end to end.
+- [Core concepts](docs/core-concepts.md): How AgentBox works. An isolated machine per agent run, parallel runs and fast switching, with credentials kept on your machine
+
+### Hub (Web UI)
+
+- [Hub (Web UI)](docs/hub.md): A local dashboard for your boxes — served by the host relay at https://agentbox.localhost
+
+### Work in a box
+
+- [Teleport a project](docs/teleport-a-project.md): How agentbox create copies your project into an isolated box, and how the setup wizard configures it for you
+- [Run an agent](docs/run-an-agent.md): Launch Claude Code, Codex, OpenCode, or Pi in a box and attach or detach sessions
+- [Access your box](docs/access-your-box.md): Reach into a running box with a shell, your IDE, the web URL, the live screen, files, and the dashboard
+- [Web apps & tunnels](docs/web-apps-and-tunnels.md): Expose a box web app at the same URL inside the box and on your host
+- [Checkpoints & pausing](docs/checkpoints-and-pausing.md): Freeze a live box for sub-second context switches, and capture warm state new boxes can start from
+- [Sync & git push](docs/sync-and-git.md): Get untracked work back to the host and reach remotes through the host relay with explicit approval
+- [Services & tasks](docs/services-and-tasks.md): Declare dev servers and setup steps in agentbox.yaml and let the supervisor run them
+
+### Scale up
+
+- [Orchestration & queue boxes](docs/background-and-parallel.md): Run many boxes at once, queue background runs with -i, and drive a fleet of agents programmatically
+- [Run boxes from a deployed hub](docs/deployed-hub.md): Deploy the hub to an always-on VPS so cloud boxes keep working — and you can spawn and manage them from a browser — with your laptop off
+- [Work as a team on one hub](docs/teams.md): Invite colleagues to your control box, give each person their own computers, subscriptions and git identity, and hand boxes and tasks between people.
+
+### Extend
+
+- [AgentBox Skills](docs/skills.md): AgentBox installs Claude Code skills so the agent can drive boxes for you — fork a session, operate the CLI, and configure a box from the inside
+- [MCP servers](docs/mcp-servers.md): Give the agent in every box your MCP servers, with each key only in the one process that needs it, or kept on the hub entirely
+- [Connect agents to the hub (MCP)](docs/mcp-clients.md): Let Claude Code, Codex, OpenClaw or claude.ai use your hub's MCP server by signing in as you, and revoke them from Settings
+- [Host tools](docs/host-tools.md): Let a box drive your host's CLIs — gh, terraform, aws, ntn, linear — without ever putting their credentials in the box
+- [Browser & screen](docs/browser-and-screen.md): Give the agent a browser and watch the box's desktop over noVNC
+- [Docker-in-Docker](docs/docker-in-docker.md): Run containers inside a box — storage drivers, caching, and cloud parity
+- [OpenClaw](docs/openclaw.md): Run the OpenClaw gateway as a hosted service in its own box — one box per tenant, its own identity, its config under version control
+
+### Providers
+
+- [Local Docker](docs/local-docker.md): The default provider — one local container per box, isolated by a per-box git branch
+- [Remote Docker](docs/remote-docker.md): Run your agents on a machine you already own, using Docker over SSH
+- [Hetzner](docs/hetzner.md): Run your agents on a real, inexpensive Hetzner VPS with full root and Docker-in-Docker
+- [DigitalOcean](docs/digitalocean.md): Run your agents on a DigitalOcean Droplet with full root and Docker-in-Docker
+- [Daytona](docs/daytona.md): Run your agents in a managed Daytona cloud sandbox seeded from your host repo
+- [Vercel](docs/vercel.md): Run your agents in a fast Vercel cloud sandbox with public preview URLs and persistent pause/resume
+- [E2B](docs/e2b.md): Run your agents in a fast E2B cloud sandbox with public preview URLs and free pause/resume
+- [Apple VZ (preview)](docs/vz.md): Run your agents in Linux, macOS or Omarchy VMs on your own Mac, through Apple's Virtualization framework
+
+### Providers: Community providers
+
+- [islo](docs/islo.md): Run your agents on islo.dev microVMs — a community AgentBox provider plugin with pause/resume, public preview URLs, and fast async exec
+- [Sprites](docs/sprites.md): Run AgentBox agents in persistent, hardware-isolated Sprites environments through a community provider plugin
+- [Tenki](docs/tenki.md): Run your agents in Tenki Firecracker microVMs — a community AgentBox provider plugin with in-box Docker, public preview URLs, and free pause/resume
+
+### Integrations
+
+- [iTerm2](docs/integrations-iterm2.md): How AgentBox places attached agent sessions in iTerm2 on macOS — splits, tabs, windows, and the Ctrl+a chords
+- [tmux](docs/integrations-tmux.md): How AgentBox uses tmux for detachable box sessions and where attached agents open — splits, windows, and the Ctrl+a chords
+- [cmux](docs/integrations-cmux.md): AgentBox in cmux — box state in the left sidebar, boxes as tabs in your project workspace, a shell in the box with Ctrl+a t, and the AgentBox Dock
+- [Herdr](docs/integrations-herdr.md): AgentBox in Herdr — boxes appear as normal agents, Herdr handles needs-input natively, AgentBox approval prompts get their own highlight, and boxes open as Herdr splits/tabs/workspaces
+
+### Reference
+
+- [CLI commands](docs/cli.md): Every agentbox command grouped by task, with the flags you reach for most
+- [REST API](docs/api.md): A versioned HTTP API for launching and managing boxes — for IDEs, scripts, and remote hubs
+- [agentbox.yaml](docs/agentbox-yaml.md): Reference for the in-box services and tasks configuration file
+- [Configuration keys](docs/configuration.md): User config keys and how the layers resolve
+- [Environment variables](docs/environment.md): In-box AGENTBOX_* variables and host-side tokens and control knobs
+- [Nightly channel](docs/nightly.md): Run pre-release AgentBox builds to help test features before they ship. One command opts in, one opts out, and you keep getting stable releases automatically.
+- [Benchmark](docs/benchmark.md): The opt-in, anonymous sandbox benchmark at agent-box.sh/bench, what it measures and exactly what a hub sends
+- [Build a provider](docs/build-a-provider.md): Build a custom AgentBox provider as a plugin on @madarco/agentbox-provider-sdk and register it with agentbox plugin add — no changes to AgentBox itself

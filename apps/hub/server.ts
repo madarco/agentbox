@@ -46,6 +46,7 @@ import {
   readSecretsEnvValue,
   writeManagedSecrets,
   isDeployedHubProcess,
+  isControlBoxProcess,
 } from '@agentbox/sandbox-core';
 import { createHubBackend } from './lib/hub-backend';
 import { listProviderSandboxes } from './app/(system)/lib/prune';
@@ -69,17 +70,29 @@ import { startActivityPrSweep } from './app/(approvals)/lib/activity';
 import { defaultGhExec } from './app/(workspaces)/lib/github-prs';
 import { collectHostCarried } from './lib/host-carried';
 import { collectAgentCatalog } from './lib/agent-catalog';
-import { activateHubGitAccounts, configureHubGitCredentials } from './lib/git-auth';
+import {
+  activateHubGitAccounts,
+  configureHubGitCredentials,
+  hubGitTokenHost,
+  loadHubGitToken,
+} from './lib/git-auth';
+import { installHubGitHubCredentials } from './app/(user)/lib/github-service';
 import { cloudBackendLoader } from './lib/provider-importers';
 import {
   DEVICE_ID_HEADER,
   DEVICE_ORGANIZATION_HEADER,
   DEVICE_TEAM_HEADER,
+  DEVICE_USER_HEADER,
+  DEVICE_ROLE_HEADER,
+  MCP_GRANT_HEADER,
+  type McpGrantStamp,
   PEER_LOOPBACK_HEADER,
   SOURCE_IP_HEADER,
   sourceAddress,
 } from './lib/peer';
 import { createDeviceService, type DeviceService } from './app/(devices)/lib/devices';
+import { createMcpGrantService, type McpGrantService } from './app/(mcp-clients)/lib/grants';
+import { ACCESS_TOKEN_PREFIX as MCP_ACCESS_TOKEN_PREFIX } from './app/(mcp-clients)/lib/oauth';
 import { stripGateHeaders } from './lib/request-scope';
 import { borrowingAgentIds, subscriptionOf } from './app/(subscriptions)/lib/accounts';
 import {
@@ -114,10 +127,21 @@ import {
   engineClassFromFacts,
   type EngineClass,
 } from './app/(benchmarks)/lib/docker-machine';
-import { createMcpServer, MCP_INSTRUCTIONS, type McpHubScope } from './lib/mcp-server';
+import {
+  createMcpServer,
+  MCP_BOX_INSTRUCTIONS,
+  MCP_HUB_INSTRUCTIONS,
+  MCP_INSTRUCTIONS,
+  type McpHubScope,
+} from './lib/mcp-server';
 import { historyMcpTools } from './app/(history)/lib/mcp-history';
 import { skillsMcpTools } from './app/(skills)/lib/mcp-skills';
+import { boxesMcpTools } from './app/(boxes)/lib/mcp-boxes';
 import { createSkillProposals } from './app/(skills)/lib/skill-proposals';
+import { createMcpLive } from './app/(mcp)/lib/wire';
+import { createHubMcpPcBackend } from './app/(mcp)/lib/mcp-pc-wiring';
+import { handleScreenRequest, installScreenUpgrade } from './app/(boxes)/lib/screen-proxy';
+import { historyBoxes } from './app/(history)/lib/history-boxes';
 import {
   buildContribution,
   ContributionStore,
@@ -172,10 +196,29 @@ function bearerOf(header: string | undefined): string {
 
 /** The devices service in the relay's terms (it carries no hub types). */
 function relayDeviceAuth(devices: DeviceService): {
-  verify(token: string): { id: string; label: string; tenant: TenantScope } | null;
+  verify(
+    token: string,
+  ): { id: string; label: string; tenant: TenantScope; userId: string | null } | null;
   onRevoked(listener: (deviceId: string) => void): () => void;
+  ownerOf(deviceId: string): string | null | undefined;
+  devicesOf(userId: string): { id: string; label: string }[];
+  labelOf(deviceId: string): string | undefined;
 } {
   return {
+    labelOf: (deviceId) =>
+      devices.list().find((x) => x.id === deviceId && x.revokedAt === null)?.label,
+    // A person's enrolled computers: where an owned box's host requests go
+    // when the computer it was created on is not theirs (or there is none).
+    devicesOf: (userId) =>
+      devices
+        .list()
+        .filter((x) => x.userId === userId && x.revokedAt === null)
+        .map((x) => ({ id: x.id, label: x.label })),
+    // Whose computer it is, for routing an owned box's host requests.
+    ownerOf: (deviceId) => {
+      const d = devices.list().find((x) => x.id === deviceId && x.revokedAt === null);
+      return d ? d.userId : undefined;
+    },
     verify: (token) => {
       const d = devices.verifyToken(token);
       return d
@@ -183,6 +226,7 @@ function relayDeviceAuth(devices: DeviceService): {
             id: d.id,
             label: d.label,
             tenant: { organizationId: d.organizationId, teamId: d.teamId },
+            userId: d.userId,
           }
         : null;
     },
@@ -196,6 +240,21 @@ async function cachedBoxes(): Promise<Awaited<ReturnType<typeof readState>>['box
     boxesCache = { at: Date.now(), boxes: (await readState()).boxes };
   }
   return boxesCache.boxes;
+}
+
+/**
+ * The hub's first owner (`people.firstOwnerId`), cached for a minute: every new
+ * session without a box owner asks. Always null on a hub without users.
+ */
+function cachedFirstOwner(hasUsers: boolean): () => Promise<string | null> {
+  let hit: { at: number; id: string | null } | null = null;
+  return async () => {
+    if (!hasUsers) return null;
+    if (hit && Date.now() - hit.at < 60_000) return hit.id;
+    const { firstOwnerId } = await import('./app/(iam)/lib/people');
+    hit = { at: Date.now(), id: await firstOwnerId() };
+    return hit.id;
+  };
 }
 
 /** Where a box ran: its record, else (a destroyed box) its create row in the activity ledger. */
@@ -213,7 +272,14 @@ async function placementOfBoxId(
   return placementFromLedger(ledger, boxId);
 }
 
-async function openHistoryService(dbPath: string, archiveDir: string): Promise<HistoryService> {
+async function openHistoryService(
+  dbPath: string,
+  archiveDir: string,
+  people: Pick<
+    Parameters<typeof createHistoryService>[0],
+    'ownerOf' | 'hostOwnerOf' | 'defaultUser'
+  >,
+): Promise<HistoryService> {
   const { openSqliteHistoryRepo } = await import('./lib/history-sqlite');
   const { fsHistoryArchive } = await import('./lib/history-archive-fs');
   const retentionDays = await loadEffectiveConfig(homedir())
@@ -242,6 +308,7 @@ async function openHistoryService(dbPath: string, archiveDir: string): Promise<H
     // Where a session's box ran (benchmark Phase 3). Without the ledger a
     // destroyed box cannot be told from an unknown one.
     placementOf: (boxId) => placementOfBoxId(boxId, { requireLedger: true }),
+    ...people,
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
   });
 }
@@ -531,9 +598,12 @@ async function openBenchLab(
   });
 }
 
-async function openMemoryService(dbPath: string): Promise<MemoryService> {
+async function openMemoryService(
+  dbPath: string,
+  people: Pick<Parameters<typeof createMemoryService>[0], 'ownerOf' | 'defaultUser'>,
+): Promise<MemoryService> {
   const { openSqliteMemoryRepo } = await import('./lib/history-sqlite');
-  return createMemoryService({ repo: await openSqliteMemoryRepo(dbPath) });
+  return createMemoryService({ repo: await openSqliteMemoryRepo(dbPath), ...people });
 }
 
 /** Parse a positive-int env override; undefined (→ the relay's default) if unset or junk. */
@@ -547,8 +617,14 @@ async function main(): Promise<void> {
   // localhost: provision the token gate secret and hand it to the middleware via
   // env (unless auth is explicitly off). Do this before Next starts so the mode
   // is settled for the first request.
-  const { authMode, DEVICES_DB_PATH, HISTORY_ARCHIVE_DIR, HISTORY_DB_PATH, STORE_DB_PATH } =
-    await import('./lib/auth-config');
+  const {
+    authMode,
+    DEVICES_DB_PATH,
+    HISTORY_ARCHIVE_DIR,
+    HISTORY_DB_PATH,
+    MCP_GRANTS_DB_PATH,
+    STORE_DB_PATH,
+  } = await import('./lib/auth-config');
   if (process.env.AGENTBOX_HUB_PROFILE === 'localhost' && process.env.AGENTBOX_HUB_AUTH !== 'off') {
     const { ensureHubToken } = await import('./lib/hub-token');
     process.env.AGENTBOX_HUB_TOKEN = await ensureHubToken();
@@ -598,13 +674,58 @@ async function main(): Promise<void> {
   if (bootMode === 'password') {
     const { ensureAuthReady } = await import('./lib/auth');
     await ensureAuthReady();
+    // No one-time sign-in link survives a restart (lib/sign-in-links.ts).
+    const { endSignInLinksAtStart } = await import('./lib/sign-in-links');
+    await endSignInLinksAtStart(await (await import('./lib/db/index')).getAuthDb());
     process.stdout.write('agentbox-hub: auth ready\n');
     // Enrolled PCs (`agentbox hub login`). Only a password profile has an owner to
     // approve them; a local single-PC hub needs no enrollment at all.
     const { openSqliteDeviceRepo } = await import('./lib/devices-sqlite');
-    devices = createDeviceService({ repo: await openSqliteDeviceRepo(DEVICES_DB_PATH) });
-    globalThis.__AGENTBOX_HUB_DEVICES = devices;
-  } else if (bootMode === 'locked') {
+    const deviceRepo = await openSqliteDeviceRepo(DEVICES_DB_PATH);
+    const service = createDeviceService({ repo: deviceRepo });
+    devices = service;
+    globalThis.__AGENTBOX_HUB_DEVICES = service;
+    // A device acts with its owner's current role, which the token check reads
+    // from memory: load it before the socket opens, and re-read it now and then
+    // for changes made outside the hub's own member procedures.
+    const [{ getAuthDb }, owners] = await Promise.all([
+      import('./lib/db/index'),
+      import('./app/(devices)/lib/device-owners'),
+    ]);
+    const authDb = await getAuthDb();
+    await owners.prepareDeviceOwners(service, deviceRepo, authDb, (line) =>
+      process.stdout.write(`agentbox-hub: ${line}\n`),
+    );
+    setInterval(() => {
+      owners.reloadOwnerRoles(service, authDb).catch((err: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: devices: reloading owner roles failed: ${err instanceof Error ? err.message : String(err)}\n`,
+        );
+      });
+    }, owners.OWNER_ROLES_RELOAD_MS).unref();
+  }
+  // MCP clients a person approved over OAuth (docs/plans/hub-mcp-access-plan.md,
+  // Phase 2), on every profile: a local hub's operator approves with the hub cookie.
+  // A grant acts with its person's current role, which the device service keeps.
+  let mcpGrants: McpGrantService | undefined;
+  try {
+    const { openSqliteMcpGrantRepo } = await import('./lib/mcp-grants-sqlite');
+    const service = createMcpGrantService({
+      repo: await openSqliteMcpGrantRepo(MCP_GRANTS_DB_PATH),
+      roleOf: (userId, organizationId) => devices?.memberRole(userId, organizationId) ?? null,
+      // A grant with no person stands for the operator of a hub without users only.
+      operatorRole: () => (authMode() === 'password' ? null : 'owner'),
+    });
+    service.sweep();
+    setInterval(() => service.sweep(), 10 * 60_000).unref();
+    mcpGrants = service;
+    globalThis.__AGENTBOX_HUB_MCP_GRANTS = service;
+  } catch (err) {
+    process.stdout.write(
+      `agentbox-hub: MCP client sign-in disabled — ${err instanceof Error ? err.message : String(err)}\n`,
+    );
+  }
+  if (bootMode === 'locked') {
     process.stdout.write(
       'agentbox-hub: WARNING — BETTER_AUTH_SECRET is not set, so nobody can sign in and every ' +
         'request will be refused with 503. Redeploy with `agentbox hub update`, or set ' +
@@ -626,6 +747,11 @@ async function main(): Promise<void> {
   }
   // Per-owner GitHub accounts: same timing constraint as above.
   await activateHubGitAccounts((line) => process.stdout.write(`agentbox-hub: ${line}\n`));
+  // GitHub per repo and per box owner (App installation, account, default
+  // only without users; PRs as the owner): same timing constraint as above.
+  process.stdout.write(
+    `agentbox-hub: GitHub credentials: ${installHubGitHubCredentials(isControlBoxProcess(process.env))}\n`,
+  );
 
   // The relay resolves cloud backends (git push / download / gh pr head probe)
   // through an injected loader — its own bundle carries no provider packages and
@@ -667,14 +793,36 @@ async function main(): Promise<void> {
   // Session history (docs/agent-history-plan.md). Built before the relay, which
   // ships docker boxes into it in-process and forwards in-box shippers' frames.
   // A failure to open it costs the hub its history, never its boot.
-  const history = await openHistoryService(HISTORY_DB_PATH, HISTORY_ARCHIVE_DIR).catch(
-    (e: unknown) => {
-      process.stdout.write(
-        `agentbox-hub: session history disabled — ${e instanceof Error ? e.message : String(e)}\n`,
-      );
-      return undefined;
+  // Whose a box is, for the person on its sessions and memory versions. The
+  // relay store joins once the daemon exists; until then records answer.
+  globalThis.__AGENTBOX_HUB_BOX_OWNERS = historyBoxes({
+    records: cachedBoxes,
+    registration: async (boxId, organizationId) =>
+      globalThis.__AGENTBOX_BOX_SOURCE?.getBox(
+        boxId,
+        organizationId ? { organizationId, teamId: null } : ALL_ORGANIZATIONS,
+      ),
+    inLedger: async (boxId, organizationId) => {
+      const ledger = globalThis.__AGENTBOX_HUB_ACTIVITY;
+      if (!ledger) return false;
+      const rows = await ledger.list({ boxId, limit: 1 }, { organizationId, teamId: null });
+      return rows.length > 0;
     },
-  );
+  });
+  const firstOwner = cachedFirstOwner(bootMode === 'password');
+  const history = await openHistoryService(HISTORY_DB_PATH, HISTORY_ARCHIVE_DIR, {
+    ownerOf: (boxId) =>
+      globalThis.__AGENTBOX_HUB_BOX_OWNERS?.ownerOf(boxId) ?? Promise.resolve(null),
+    // A host session's computer: its enrolled device's owner.
+    hostOwnerOf: async (hostId) =>
+      globalThis.__AGENTBOX_HUB_DEVICES?.list().find((d) => d.id === hostId)?.userId ?? null,
+    defaultUser: firstOwner,
+  }).catch((e: unknown) => {
+    process.stdout.write(
+      `agentbox-hub: session history disabled — ${e instanceof Error ? e.message : String(e)}\n`,
+    );
+    return undefined;
+  });
   globalThis.__AGENTBOX_HUB_HISTORY = history;
   // Box claude sessions written into this PC's `~/.claude/projects` (usage
   // dashboard Phase 4a). `history.materialize` is read per project on every write.
@@ -765,7 +913,11 @@ async function main(): Promise<void> {
   openBenchShare(HISTORY_DB_PATH);
   // Agent memory (Phase 4), same db file, own connection.
   const memory = history
-    ? await openMemoryService(HISTORY_DB_PATH).catch((e: unknown) => {
+    ? await openMemoryService(HISTORY_DB_PATH, {
+        ownerOf: (boxId) =>
+          globalThis.__AGENTBOX_HUB_BOX_OWNERS?.ownerOf(boxId) ?? Promise.resolve(null),
+        defaultUser: firstOwner,
+      }).catch((e: unknown) => {
         process.stdout.write(
           `agentbox-hub: agent memory disabled — ${e instanceof Error ? e.message : String(e)}\n`,
         );
@@ -781,6 +933,8 @@ async function main(): Promise<void> {
     name: 'agentbox',
     version: process.env.AGENTBOX_CLI_VERSION ?? 'dev',
     instructions: MCP_INSTRUCTIONS,
+    hubInstructions: MCP_HUB_INSTRUCTIONS,
+    boxInstructions: MCP_BOX_INSTRUCTIONS,
     toolSets: [
       (() => {
         const tools = historyMcpTools({
@@ -797,6 +951,10 @@ async function main(): Promise<void> {
         });
         return () => tools;
       })(),
+      (() => {
+        const tools = boxesMcpTools();
+        return () => tools;
+      })(),
     ],
   });
   const hubMcpScope: McpHubScope = {
@@ -808,12 +966,23 @@ async function main(): Promise<void> {
         : Promise.resolve(false),
     redact: (bytes) => Promise.resolve(bytes),
   };
+  // Library servers in hub placement (docs/mcp-servers-plan.md, Phase 2): the
+  // relay routes a box's `mcp.message {server}` here; the hub holds the keys.
+  const mcpLive = createMcpLive({
+    store: custody,
+    version: process.env.AGENTBOX_CLI_VERSION ?? 'dev',
+    port,
+    log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
+  });
+  globalThis.__AGENTBOX_HUB_MCP_PROXY = mcpLive.live;
   globalThis.__AGENTBOX_HUB_MCP = {
     handle: (message, opts) =>
       mcpServer.handle(message, {
         ...hubMcpScope,
         skillBytes: opts?.skillBytes === true,
         ...(opts?.tenant ? { tenant: opts.tenant } : {}),
+        ...(opts?.rpc ? { rpc: opts.rpc } : {}),
+        ...(opts?.grantScopes ? { grantScopes: opts.grantScopes } : {}),
       }),
   };
 
@@ -828,11 +997,34 @@ async function main(): Promise<void> {
     ...(history ? { history } : {}),
     ...(memory ? { memory } : {}),
     mcp: (scope, message) => mcpServer.handle(message, scope),
+    mcpUpstream: mcpLive.live.proxy.handle,
+    mcpAudit: (scope, rec) => mcpLive.live.proxy.recordCall(scope, rec),
     ...(perf
       ? { onBoxStatus: (boxId, snapshot, tenant) => perf.ingest(boxId, snapshot, tenant) }
       : {}),
     // A device token is accepted wherever a PC used the shared admin token.
     ...(devices ? { deviceAuth: relayDeviceAuth(devices) } : {}),
+    // A hub with users files each person's agent logins in their own slot; the
+    // shared admin token reads and writes the first owner's.
+    ...(bootMode === 'password'
+      ? {
+          custodySlots: {
+            firstOwner: async () =>
+              (await import('./app/(system)/lib/custody-slots')).custodyFirstOwner(),
+          },
+        }
+      : {}),
+    // A box that must lose a removed person's login posted one, so it is up:
+    // delete it now rather than at the removal's next retry.
+    onPendingLoginClear: (boxId, agent) => {
+      void import('./app/(boxes)/lib/box-removal')
+        .then((m) => m.clearPendingLoginNow(boxId, agent))
+        .catch((err: unknown) =>
+          process.stdout.write(
+            `agentbox-hub: login clear for ${boxId}/${agent} failed: ${err instanceof Error ? err.message : String(err)}\n`,
+          ),
+        );
+    },
     // Custody carries project seed tars, which dwarf the relay's 1 MiB
     // control-plane body cap. Env-tunable so a control box with unusually large
     // untracked seeds can be raised without a rebuild (`relay.custodyMaxBodyBytes`
@@ -857,6 +1049,9 @@ async function main(): Promise<void> {
     logger: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
     // Next parses req.url itself when parsedUrl is omitted.
     uiHandler: (req, res) => {
+      // The box screen proxy authenticates by its own ticket and never reaches
+      // Next (lib/screen-proxy.ts).
+      if (handleScreenRequest(req, res)) return;
       // Stamp the loopback verdict for the peer-gated Next routes (custody
       // byte-read). We own the socket here, so req.socket.remoteAddress is the real
       // peer; STRIP any client-supplied copy first so a remote caller can't forge
@@ -878,6 +1073,8 @@ async function main(): Promise<void> {
       delete req.headers[DEVICE_ID_HEADER];
       delete req.headers[DEVICE_ORGANIZATION_HEADER];
       delete req.headers[DEVICE_TEAM_HEADER];
+      delete req.headers[DEVICE_USER_HEADER];
+      delete req.headers[DEVICE_ROLE_HEADER];
       // proxy.ts overwrites these on what it gates; the paths outside its
       // matcher must not receive a client's copy either.
       stripGateHeaders(req.headers);
@@ -886,6 +1083,31 @@ async function main(): Promise<void> {
         req.headers[DEVICE_ID_HEADER] = device.id;
         req.headers[DEVICE_ORGANIZATION_HEADER] = device.organizationId;
         if (device.teamId) req.headers[DEVICE_TEAM_HEADER] = device.teamId;
+        if (device.userId) req.headers[DEVICE_USER_HEADER] = device.userId;
+        const role = devices?.roleOf(device);
+        if (role) req.headers[DEVICE_ROLE_HEADER] = role;
+      }
+      // An MCP client's OAuth access token opens `/api/mcp` and nothing else.
+      delete req.headers[MCP_GRANT_HEADER];
+      const bearer = bearerOf(req.headers.authorization);
+      if (
+        mcpGrants &&
+        bearer.startsWith(MCP_ACCESS_TOKEN_PREFIX) &&
+        (req.url ?? '').split('?')[0] === '/api/mcp'
+      ) {
+        const verified = mcpGrants.verifyAccess(bearer);
+        if (verified) {
+          const g = verified.grant;
+          const stamp: McpGrantStamp = {
+            id: g.id,
+            organizationId: g.organizationId,
+            teamId: g.teamId,
+            userId: g.userId,
+            role: verified.role,
+            scopes: g.scopes,
+          };
+          req.headers[MCP_GRANT_HEADER] = JSON.stringify(stamp);
+        }
       }
       void handle(req, res);
     },
@@ -896,8 +1118,14 @@ async function main(): Promise<void> {
   // handle's in-process prompt map for approvals (block mode); the notifier drives
   // the /api/events SSE stream. __AGENTBOX_BOX_SOURCE (the Store) is kept for the
   // deferred poll-mode path only.
+  // The screen proxy's WebSocket (noVNC's RFB stream). Only `Upgrade: websocket`
+  // is taken; see installScreenUpgrade for what happens to the rest.
+  installScreenUpgrade(daemon.handle.server, { ownsUpgrades: !dev });
+
   globalThis.__AGENTBOX_BOX_SOURCE = daemon.handle.store;
   relayForMcp = daemon.handle;
+  mcpLive.attachRelay(daemon.handle);
+  globalThis.__AGENTBOX_HUB_MCP_PC = createHubMcpPcBackend(daemon.handle);
   // Skill proposals from boxes (hub-skills Phase 7): one approval each, in the
   // same prompt mailbox, under the box that wrote the skill. Published only once
   // the mailbox exists, so the route answers 503 rather than a `pending` no one
@@ -912,6 +1140,8 @@ async function main(): Promise<void> {
     log: (line) => process.stdout.write(`agentbox-hub: ${line}\n`),
     // The backend is built just below; an approval lands long after.
     changed: (names) => globalThis.__AGENTBOX_HUB_BACKEND?.skillsChanged(names),
+    ownerOf: (boxId) =>
+      globalThis.__AGENTBOX_HUB_BOX_OWNERS?.ownerOf(boxId) ?? Promise.resolve(null),
   });
   // Where this hub's timeline rows go, and where its manager records live. With
   // a control box configured the store (workspaces, tasks, log, managers) is
@@ -923,6 +1153,87 @@ async function main(): Promise<void> {
   const sink = await configureTimelineSinkFromConfig({ warn });
   const managerRecords = await configureManagerStoreFromConfig({ warn });
   globalThis.__AGENTBOX_HUB_BACKEND = createHubBackend(daemon.handle);
+  // A hub that has users: rows from before owners go to its first owner, once.
+  if (bootMode === 'password') {
+    const [{ backfillOwners, OWNER_BACKFILL_MARKER }, people, relay, sandboxCore] =
+      await Promise.all([
+        import('./app/(boxes)/lib/owner-backfill'),
+        import('./app/(iam)/lib/people'),
+        import('@agentbox/relay'),
+        import('@agentbox/sandbox-core'),
+      ]);
+    const relayStore = daemon.handle.store;
+    await backfillOwners({
+      firstOwner: () => people.firstOwnerId(),
+      marker: people.authMarker(OWNER_BACKFILL_MARKER),
+      records: async (userId) => {
+        let n = 0;
+        await sandboxCore.mutateState((state) => ({
+          ...state,
+          boxes: state.boxes.map((b) => {
+            if (b.ownerUserId) return b;
+            n++;
+            return { ...b, ownerUserId: userId };
+          }),
+        }));
+        return n;
+      },
+      ...(relayStore.assignUnowned
+        ? { store: (userId: string) => relayStore.assignUnowned!(userId) }
+        : {}),
+      managers: (userId) =>
+        managerRecords.kind === 'remote' ? Promise.resolve(0) : relay.assignUnownedManagers(userId),
+      log: warn,
+    }).catch((e: unknown) => {
+      warn(`owners: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`);
+    });
+    // The box instructions from before users become the first owner's, so a
+    // box with no owner never gets them (box-instructions-store.ts).
+    await people
+      .firstOwnerId()
+      .then(async (owner) => {
+        if (!owner) return;
+        const r = await sandboxCore.adoptHubWideBoxInstructions(owner);
+        if (r) warn(`box instructions: the hub-wide text was ${r} for user ${owner}`);
+      })
+      .catch((e: unknown) => {
+        warn(
+          `box instructions: the upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      });
+    await import('./app/(subscriptions)/lib/account-owners')
+      .then((m) =>
+        m.backfillAccountOwners({
+          firstOwner: () => people.firstOwnerId(),
+          marker: people.authMarker(m.ACCOUNT_OWNERS_MARKER),
+          log: warn,
+        }),
+      )
+      .catch((e: unknown) => {
+        warn(
+          `accounts: the owner upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      });
+    // The default token serves nobody on a hub with users: it becomes the
+    // first owner's git account, once. In the background, so a slow GitHub
+    // never holds the boot.
+    void globalThis.__AGENTBOX_HUB_BACKEND
+      .migrateDefaultGitToken?.(loadHubGitToken(), hubGitTokenHost())
+      .catch((e: unknown) => {
+        warn(
+          `git accounts: the default token upgrade did not run: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      });
+    // After the boxes have owners: a session takes its box's.
+    void history
+      ?.backfillUsers()
+      .then((n) => {
+        if (n > 0) warn(`history: stamped the person on ${String(n)} session(s)`);
+      })
+      .catch((e: unknown) => {
+        warn(`history: person backfill failed: ${e instanceof Error ? e.message : String(e)}`);
+      });
+  }
   // Lab benchmark runs: after the backend, which creates and destroys their boxes.
   globalThis.__AGENTBOX_HUB_BENCH_LAB_ENABLED = benchLabEnabled;
   await openBenchLab(HISTORY_DB_PATH, globalThis.__AGENTBOX_HUB_BACKEND, perf, perfTurns)
@@ -961,6 +1272,8 @@ async function main(): Promise<void> {
       onLimit: async () =>
         ((await loadEffectiveConfig(homedir())).effective.accounts?.onLimit ?? 'ask') as OnLimit,
       accounts: async () => (await backend.listAccounts()).accounts,
+      firstOwner: async () =>
+        bootMode === 'password' ? (await import('./app/(iam)/lib/people')).firstOwnerId() : null,
       runningBoxes: async () => {
         const own = new Set((await readState()).boxes.map((b) => b.id));
         return (await backend.getData({ tenant: ALL_ORGANIZATIONS })).boxes
@@ -972,6 +1285,7 @@ async function main(): Promise<void> {
             provider: b.provider,
             agents: b.agents ?? (b.lastAgent ? [b.lastAgent] : []),
             ...(b.accounts ? { accounts: b.accounts } : {}),
+            ...(b.owner?.id ? { ownerUserId: b.owner.id } : {}),
           }));
       },
       loginSwitchable: (agent) =>
@@ -996,6 +1310,20 @@ async function main(): Promise<void> {
       log: (line) => warn(`account limit: ${line}`),
     });
     const t = setInterval(() => void watch.tick().catch(() => undefined), 60_000);
+    t.unref();
+  }
+  // Removals with something left (a box that was out of reach, a hub that
+  // stopped mid-way): retried at boot and every 10 minutes after.
+  if (bootMode === 'password') {
+    const backend = globalThis.__AGENTBOX_HUB_BACKEND;
+    const sweep = () =>
+      void backend
+        .sweepRemovals()
+        .catch((err: unknown) =>
+          warn(`removals: ${err instanceof Error ? err.message : String(err)}`),
+        );
+    sweep();
+    const t = setInterval(sweep, 10 * 60_000);
     t.unref();
   }
   globalThis.__AGENTBOX_HUB_NOTIFIER = daemon.handle.hubNotifier;
@@ -1027,6 +1355,22 @@ async function main(): Promise<void> {
   // a route that constructed `new FsCustodyStore()` itself would ERR_MODULE_NOT_FOUND
   // on execa in the standalone build.
   globalThis.__AGENTBOX_HUB_CUSTODY = custody;
+  globalThis.__AGENTBOX_HUB_LOGIN_MISMATCHES = (boxId) =>
+    daemon.handle.credentialsFanout?.loginMismatchesOf(boxId) ?? [];
+  // A hub with users: the agent logins stored before person slots become the
+  // first owner's, once (custody-slots.ts). A request reaching custody first
+  // runs the same upgrade before it reads.
+  if (bootMode === 'password') {
+    await import('./app/(system)/lib/custody-slots')
+      .then((m) =>
+        m.ensureCustodySlotsMigrated((l) => void process.stdout.write(`agentbox-hub: ${l}\n`)),
+      )
+      .catch((e: unknown) => {
+        process.stdout.write(
+          `agentbox-hub: custody: the slot upgrade did not run: ${e instanceof Error ? e.message : String(e)}\n`,
+        );
+      });
+  }
   // The blob route enforces the same cap the relay's own blob surface does, so a
   // payload can't sneak past by arriving on `/api/v1` instead of `/admin`.
   globalThis.__AGENTBOX_HUB_CUSTODY_MAX_BLOB_BYTES = positiveIntFromEnv(
@@ -1070,6 +1414,7 @@ async function main(): Promise<void> {
         return null; // no deploy record on this machine (a plain hub)
       }
     },
+    custodyAgentIds: () => AGENT_SYNC_SPECS.map((spec) => spec.id),
     hostCarried: () =>
       collectHostCarried(AGENT_SYNC_SPECS, { agentConfig: !isDeployedHubProcess() }),
     // The agent picker's catalog. `visibleAgentSpecs()` (not AGENT_SYNC_SPECS)

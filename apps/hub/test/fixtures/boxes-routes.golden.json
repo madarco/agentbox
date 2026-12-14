@@ -1069,7 +1069,7 @@
  {
   "call": "GET /boxes {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
   "status": 200,
-  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":null,\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}},{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"},{\"id\":\"job:j9\",\"projectId\":\"p1\",\"status\":\"creating\",\"task\":\"new box\",\"error\":null}]}",
   "backend": [
    {
     "getData": [
@@ -1083,7 +1083,7 @@
  {
   "call": "GET /boxes?ref=alpha {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
   "status": 200,
-  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":null,\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}]}",
+  "body": "{\"boxes\":[{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}]}",
   "backend": [
    {
     "getData": [
@@ -1095,7 +1095,7 @@
  {
   "call": "GET /boxes/b1 {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
   "status": 200,
-  "body": "{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":null,\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}",
+  "body": "{\"id\":\"b1\",\"projectId\":\"p1\",\"repo\":\"app\",\"branch\":\"agentbox/b1\",\"task\":\"Fix it\",\"displayName\":null,\"agent\":\"claude\",\"status\":\"running\",\"createdAt\":1700000000000,\"lastActivity\":1700000000000,\"host\":\"local · docker\",\"provider\":\"docker\",\"readyAt\":1700000001000,\"commits\":null,\"filesTouched\":null,\"error\":null,\"webUrl\":\"http://127.0.0.1:3000/\",\"vncUrl\":\"http://127.0.0.1:6080/vnc.html?password=s3cret\",\"state\":\"running\",\"name\":\"alpha\",\"projectRoot\":\"/src/app\",\"projectIndex\":1,\"vncEnabled\":true,\"persistent\":false,\"gitWorktrees\":[{\"kind\":\"root\",\"branch\":\"agentbox/b1\"}],\"hasGit\":true,\"agentStatus\":{\"claude\":{\"state\":\"working\",\"sessionTitle\":\"Fix it\",\"sessionId\":\"s-1\"}},\"claudeSessionTitle\":\"Fix it\",\"claudeActivity\":\"working\",\"shellCount\":2,\"originUrl\":\"https://github.com/o/app.git\",\"lastAgent\":\"claude\",\"agents\":[\"claude\"],\"subscriptions\":{\"claude\":{\"account\":\"work\",\"kind\":\"login\"}},\"tasks\":{\"total\":2,\"done\":1},\"managerId\":\"0123456789abcdef\",\"pr\":{\"repo\":\"o/app\",\"number\":3,\"state\":\"open\",\"url\":\"https://github.com/o/app/pull/3\"},\"aFieldOfTheFuture\":{\"kept\":[1,null]}}",
   "backend": [
    {
     "getData": [
@@ -1107,7 +1107,7 @@
  {
   "call": "GET /boxes/b2 {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
   "status": 200,
-  "body": "{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"}",
+  "body": "{\"name\":\"alpha-two\",\"id\":\"b2\",\"projectId\":\"p1\",\"provider\":\"hetzner\",\"status\":\"paused\",\"state\":\"paused\",\"previewUrls\":{\"8080\":\"https://8080-tok.proxy.example/\"},\"sandboxId\":\"sb-2\",\"size\":\"cx23\",\"location\":\"nbg1\",\"vncUrl\":null,\"webUrl\":null,\"topology\":\"control-plane\",\"projectIndex\":2,\"projectRoot\":\"/src/app\"}",
   "backend": [
    {
     "getData": [
@@ -1119,7 +1119,7 @@
  {
   "call": "GET /boxes/b1/web {\"x-agentbox-actor\":\"session\",\"x-agentbox-organization\":\"org_default\",\"x-agentbox-role\":\"member\"}",
   "status": 200,
-  "body": "{\"url\":\"http://127.0.0.1:3000/\",\"signInUrl\":null,\"signInPending\":false}",
+  "body": "{\"url\":\"http://127.0.0.1:3000/\",\"signInUrl\":\"http://127.0.0.1:3000/#token=gw\",\"signInPending\":false}",
   "cacheControl": "no-store",
   "backend": [
    {
@@ -1189,7 +1189,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1209,7 +1210,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1262,7 +1264,7 @@
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":5}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":5}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, vz-macos, vz-omarchy, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":5}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"name\":5}",
@@ -1332,7 +1334,7 @@
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":\"Bad Name\"}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":\"Bad Name\"}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, vz-macos, vz-omarchy, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":\"Bad Name\"}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":\"docker:host-1\"}",
@@ -1350,7 +1352,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1371,7 +1374,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1379,7 +1383,7 @@
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"provider\":null}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":null}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"provider must be one of docker, daytona, hetzner, vercel, e2b, digitalocean, remote-docker, vz, vz-macos, vz-omarchy, a registered plugin provider, or a docker:<host> spec\",\"details\":{\"got\":null}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"claude\",\"agentArgs\":[\"a\",5]}",
@@ -1401,7 +1405,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1417,6 +1422,11 @@
   "body": "{\"jobId\":\"job-1\"}",
   "backend": [
    {
+    "getManager": [
+     "0123456789abcdef"
+    ]
+   },
+   {
     "create": [
      {
       "managerId": "0123456789abcdef",
@@ -1427,7 +1437,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -1545,7 +1556,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -2345,7 +2357,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2358,7 +2375,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2381,7 +2403,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2404,7 +2431,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -2427,6 +2459,11 @@
       "merged": true,
       "setDefault": false,
       "replace": true
+     },
+     {
+      "stamp": {
+       "actor": "human"
+      }
      }
     ]
    }
@@ -2464,6 +2501,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2476,7 +2518,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2493,6 +2537,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2505,7 +2554,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2532,6 +2583,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2544,7 +2600,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2571,6 +2629,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2583,7 +2646,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2611,6 +2676,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2623,7 +2693,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2640,6 +2712,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2652,7 +2729,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2671,6 +2750,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2683,7 +2767,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -2745,6 +2831,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -2761,7 +2852,9 @@
         "email": "a@example.com"
        }
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -3381,6 +3474,11 @@
   "status": 200,
   "body": "{\"ok\":true}",
   "backend": [
+   {
+    "getData": [
+     null
+    ]
+   },
    {
     "openIn": [
      "b1",
@@ -4095,7 +4193,8 @@
        "turn": 3,
        "prompt": "do it"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4119,7 +4218,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4139,7 +4239,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4270,7 +4371,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -4300,6 +4406,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -4312,7 +4423,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -4410,6 +4523,11 @@
   "status": 404,
   "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"box b1 not found\"}}",
   "backend": [
+   {
+    "getData": [
+     null
+    ]
+   },
    {
     "openIn": [
      "b1",
@@ -4577,7 +4695,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -4708,7 +4827,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -4738,6 +4862,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -4750,7 +4879,9 @@
        "persistent": true,
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -4848,6 +4979,11 @@
   "status": 409,
   "body": "{\"error\":{\"code\":\"conflict\",\"message\":\"provider said no\"}}",
   "backend": [
+   {
+    "getData": [
+     null
+    ]
+   },
    {
     "openIn": [
      "b1",
@@ -5239,6 +5375,11 @@
     ]
    },
    {
+    "getData": [
+     null
+    ]
+   },
+   {
     "create": [
      {
       "projectId": "p2",
@@ -5249,7 +5390,9 @@
       "opts": {
        "carryYes": true
       }
-     }
+     },
+     null,
+     {}
     ]
    }
   ]
@@ -5262,7 +5405,12 @@
    {
     "createCheckpoint": [
      "b1",
-     {}
+     {},
+     {
+      "stamp": {
+       "actor": "human"
+      }
+     }
     ]
    }
   ]
@@ -5463,7 +5611,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]
@@ -5488,7 +5637,8 @@
       "stamp": {
        "actor": "human"
       }
-     }
+     },
+     {}
     ]
    }
   ]

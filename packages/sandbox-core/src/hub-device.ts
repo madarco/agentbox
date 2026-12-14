@@ -130,8 +130,9 @@ export function isDeviceToken(value: string): boolean {
  *    everywhere else. A device token in the env, or a value the CLI merely
  *    copied in from `control-plane.env`, does not count as explicit.
  * 2. This PC's device token, when `url` is the hub that issued it.
- * 3. The shared key in `control-plane.env`, only for `configuredUrl` — the hub
- *    `hub setup` wrote it for.
+ * 3. The shared key in `control-plane.env`, only for the hub it was issued for
+ *    (see {@link sharedKeyMayGoTo}); `configuredUrl` stands in for that hub only
+ *    in a file written before the issuer was recorded.
  */
 export function hubBearerFor(
   url: string,
@@ -141,19 +142,56 @@ export function hubBearerFor(
   const env = opts.env ?? process.env;
   const home = opts.home ?? homedir();
   const key = kind === 'api' ? 'AGENTBOX_HUB_API_KEY' : 'AGENTBOX_RELAY_ADMIN_TOKEN';
-  const filePath = join(home, '.agentbox', 'control-plane', 'control-plane.env');
-  let fileValue = '';
-  if (existsSync(filePath)) {
-    const m = new RegExp(`^${key}=(.*)$`, 'm').exec(readFileSync(filePath, 'utf8'));
-    fileValue = m?.[1]?.trim() ?? '';
-  }
+  const fileValue = readControlPlaneEnvValue(key, home);
   const fromEnv = (env[key] ?? '').trim();
   if (fromEnv && !isDeviceToken(fromEnv) && fromEnv !== fileValue) return fromEnv;
   const own = deviceTokenFor(url, home);
   if (own) return own;
-  const target = normalizeHubUrl(url);
-  if (fileValue && opts.configuredUrl && normalizeHubUrl(opts.configuredUrl) === target) {
+  if (fileValue && sharedKeyMayGoTo(url, { legacyUrl: opts.configuredUrl, home })) {
     return fileValue;
   }
   return '';
+}
+
+/**
+ * The `control-plane.env` line naming the hub its shared keys
+ * (`AGENTBOX_HUB_API_KEY`, `AGENTBOX_RELAY_ADMIN_TOKEN`) were issued for. Written
+ * by the flows that point this machine at a hub they deployed or exposed, never
+ * by `hub set-url`, so pointing the config at another hub does not carry the
+ * keys there.
+ */
+export const HUB_KEY_ISSUER_KEY = 'AGENTBOX_HUB_KEY_ISSUER';
+
+export function controlPlaneEnvFilePath(home: string = homedir()): string {
+  return join(home, '.agentbox', 'control-plane', 'control-plane.env');
+}
+
+function readControlPlaneEnvValue(key: string, home: string): string {
+  const filePath = controlPlaneEnvFilePath(home);
+  if (!existsSync(filePath)) return '';
+  const m = new RegExp(`^${key}=(.*)$`, 'm').exec(readFileSync(filePath, 'utf8'));
+  return m?.[1]?.trim() ?? '';
+}
+
+/** The hub the shared keys were issued for, normalized; '' when the file has no record. */
+export function sharedKeyIssuer(home: string = homedir()): string {
+  const v = readControlPlaneEnvValue(HUB_KEY_ISSUER_KEY, home);
+  return v ? normalizeHubUrl(v) : '';
+}
+
+/**
+ * Whether the shared keys in `control-plane.env` may be presented to the hub at
+ * `url`: only to the hub recorded as their issuer. A file written before the
+ * issuer was recorded falls back to `legacyUrl`, the hub the GLOBAL config names
+ * (the one `hub setup` pointed it at), which is how it behaved before.
+ */
+export function sharedKeyMayGoTo(
+  url: string,
+  opts: { legacyUrl?: string; home?: string } = {},
+): boolean {
+  if (!url) return false;
+  const target = normalizeHubUrl(url);
+  const issuer = sharedKeyIssuer(opts.home ?? homedir());
+  if (issuer) return issuer === target;
+  return !!opts.legacyUrl && normalizeHubUrl(opts.legacyUrl) === target;
 }

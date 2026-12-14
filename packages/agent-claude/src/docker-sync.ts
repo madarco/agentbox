@@ -202,6 +202,33 @@ const ENSURE_ONBOARDED_STEP =
   't=$(mktemp /dst/.claude-json.XXXXXX) && jq ".hasCompletedOnboarding = true" "$f" > "$t" && ' +
   'chown 1000:1000 "$t" && mv "$t" "$f" && echo patched; rm -f "$t"; fi';
 
+async function parsesAsJson(path: string): Promise<boolean> {
+  try {
+    JSON.parse(await readFile(path, 'utf8'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * One-time scrub of a volume whose `_claude.json` was seeded before boxes
+ * stopped receiving the host's MCP servers (docs/mcp-servers-plan.md,
+ * Phase 1): drop every `mcpServers` entry but ctl's own (`agentbox`,
+ * `servers`), at user scope and under each project. Seeding is write-once, so
+ * without this an old volume kept the host's servers and their keys. A marker
+ * makes it run once, so a server someone adds inside a box later stays.
+ * Unparseable JSON is left as is.
+ */
+export const STRIP_HOST_MCP_STEP =
+  'f=/dst/_claude.json; m=/dst/.agentbox-mcp-scrubbed-v1; ' +
+  'if [ -f "$f" ] && [ ! -e "$m" ]; then ' +
+  "t=$(mktemp /dst/.claude-json.XXXXXX) && jq '" +
+  'def keep: with_entries(select(.key == "agentbox" or .key == "servers")); ' +
+  'if (.mcpServers | type) == "object" then .mcpServers |= keep else . end | ' +
+  'if (.projects | type) == "object" then .projects |= map_values(if type == "object" then del(.mcpServers) else . end) else . end' +
+  '\' "$f" > "$t" && chown 1000:1000 "$t" && mv "$t" "$f" && touch "$m" && echo mcp-scrubbed; rm -f "$t"; fi';
+
 /**
  * For a host with no `~/.claude`: make sure the volume's `_claude.json` is
  * pre-onboarded. With none there, write {@link defaultBoxClaudeJson} with a
@@ -424,6 +451,7 @@ async function ensureClaudeVolumeSeeded(
   let aliasedProjectKey = false;
   let workspaceTrusted = false;
   let accountStateStripped = false;
+  let mcpServersStripped = false;
   let loopbackEndpoints: LoopbackEndpoint[] = [];
   try {
     const settingsResult = await maybeFilterTo(
@@ -445,6 +473,16 @@ async function ensureClaudeVolumeSeeded(
       // The volume already has a `_claude.json`; write-once leaves it intact
       // (see seedClaudeJson). No host overlay is generated for it — the
       // settings.json filtering above still applies.
+    } else if (hasJson && !(await parsesAsJson(hostClaudeJson))) {
+      // Unparseable: nothing in it can be checked (its MCP servers and keys
+      // included), so the raw file is never copied. Claude could not read it
+      // either; the box gets the pre-onboarded default.
+      await writeFile(
+        join(filterDir, '_claude.json'),
+        JSON.stringify(defaultBoxClaudeJson(CONTAINER_WORKSPACE), null, 2),
+      );
+      installMethodFixed = true;
+      workspaceTrusted = true;
     } else if (hasJson) {
       const jsonResult = await maybeFilterTo(
         hostClaudeJson,
@@ -462,6 +500,7 @@ async function ensureClaudeVolumeSeeded(
       );
       filteredHookCount += jsonResult.removedHooks;
       if (jsonResult.accountStateStripped) accountStateStripped = true;
+      mcpServersStripped = jsonResult.mcpServersStripped;
       installMethodFixed = jsonResult.installMethodFixed;
       aliasedProjectKey = jsonResult.aliasedProjectKey;
       workspaceTrusted = jsonResult.workspaceTrusted;
@@ -481,6 +520,7 @@ async function ensureClaudeVolumeSeeded(
       aliasedProjectKey ||
       workspaceTrusted ||
       accountStateStripped ||
+      mcpServersStripped ||
       loopbackEndpoints.length > 0
     ) {
       args.push('-v', `${filterDir}:/src-filter:ro`);
@@ -589,6 +629,7 @@ async function ensureClaudeVolumeSeeded(
         // (host file, earlier box's, default) must not boot claude into the
         // theme picker. Its output goes to stderr so stdout stays clean.
         ` && { ${ENSURE_ONBOARDED_STEP}; } >&2` +
+        ` && { ${STRIP_HOST_MCP_STEP}; } >&2` +
         ' && chown -R 1000:1000 /dst',
     );
     await execa('docker', args);

@@ -7,6 +7,8 @@ import { Card } from '@/components/ui/card';
 import { DisabledTip } from '@/components/disabled-tip';
 import type { OpenInApp, OpenTargets } from '@/lib/boxes/backend-types';
 import type { Box } from '@/lib/boxes/types';
+import { controlDenied } from '../lib/owner-view';
+import { useMeId } from './owners';
 import { webOpenTarget } from '@/app/(boxes)/lib/web-open';
 import { SectionLabel } from '@/components/section-label';
 import { useDenied } from '@/app/(iam)/components/identity';
@@ -115,7 +117,10 @@ function useOpenIn(box: Box) {
 export function Access({ box }: { box: Box }) {
   const { webUrl, vncUrl } = box;
   // VNC is keyboard and mouse control, opening an app runs it on the hub's machine.
-  const denied = useDenied('manageBoxes') ?? null;
+  const roleDenied = useDenied('manageBoxes');
+  const denied = controlDenied(box, 'manage', roleDenied) ?? null;
+  // Opening a terminal or an editor is attaching: the box owner's (reassign first).
+  const attachDenied = controlDenied(box, 'attach', roleDenied, useMeId()) ?? null;
   const { apps, supported, pending, launch } = useOpenIn(box);
 
   // Missing-URL reasons for the disabled Open web / Open VNC buttons.
@@ -210,11 +215,13 @@ export function Access({ box }: { box: Box }) {
               {apps.map(({ app, label, icon, disabledReason }) => {
                 const Icon = Icons[icon];
                 return (
-                  <DisabledTip key={app} reason={denied ?? disabledReason}>
+                  <DisabledTip key={app} reason={attachDenied ?? disabledReason}>
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={denied !== null || disabledReason !== null || pending !== null}
+                      disabled={
+                        attachDenied !== null || disabledReason !== null || pending !== null
+                      }
                       onClick={() => void launch(app)}
                     >
                       <Icon />

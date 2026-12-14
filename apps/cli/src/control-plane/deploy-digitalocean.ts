@@ -35,6 +35,8 @@ export interface DigitalOceanDeployOptions {
   region?: string;
   /** Droplet size slug (default s-2vcpu-4gb). */
   size?: string;
+  /** Hub config keys for the control box's own config (`--sign-in-links`). */
+  hubConfig?: Record<string, unknown>;
   log: (line: string) => void;
   /**
    * Fired once the Droplet exists, before the build + healthz poll. Lets the
@@ -62,6 +64,7 @@ export async function runDigitalOceanDeploy(
     region: placement.location,
     size: placement.size,
     onLog: opts.log,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
     onProvisioned: async (info) => {
       const record: ControlPlaneDeployRecord = {
         provider: 'digitalocean',
@@ -106,6 +109,8 @@ export interface DigitalOceanUpdateOptions {
   envPath: string;
   /** The build to move to. */
   source: HubDeploySource;
+  /** Hub config keys for the control box's own config (`--sign-in-links`). */
+  hubConfig?: Record<string, unknown>;
   log: (line: string) => void;
 }
 
@@ -136,6 +141,7 @@ export async function runDigitalOceanUpdate(
     source: opts.source,
     envContent,
     onLog: opts.log,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
   await persistDeployRecord({ ...record, source: opts.source });
   return { url: record.url };

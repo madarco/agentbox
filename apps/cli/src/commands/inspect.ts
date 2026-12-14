@@ -9,7 +9,7 @@ import {
   type InspectedBox,
 } from '@agentbox/sandbox-docker';
 import { renderEndpointLines } from '../endpoints-render.js';
-import { fmtBytes } from '../fmt.js';
+import { fmtBytes, fmtMemory } from '../fmt.js';
 import { providerForBox } from '../provider/registry.js';
 import { agentboxAliasFor, readAgentboxSshAlias } from '@agentbox/sandbox-core';
 import { watchRender } from '../watch.js';
@@ -19,11 +19,15 @@ import { providerTakesLocation } from '../lib/cloud-sizing.js';
 import { fetchBoxListing } from '../control-plane/hub-list.js';
 import { fetchLive, renderLiveSections, renderPersistedSections } from './_status-render.js';
 import { handleLifecycleError } from './_errors.js';
+import type { BoxMcpStatusView } from '@agentbox/hub-api';
+import { fetchBoxMcpQuiet } from './mcp-box.js';
 
 export interface InspectRunOptions {
   json?: boolean;
   watch?: boolean;
   interval?: string;
+  /** `--json` also carries the box's library MCP servers (`status` asks for it). */
+  mcp?: boolean;
 }
 
 function fmtLimit(n: number | null | undefined, unit: string): string {
@@ -123,9 +127,14 @@ function renderOtherAgents(i: InspectedBox): string[] {
  */
 export async function hubRowFor(box: Pick<BoxRecord, 'id'>): Promise<HubApiBox | null> {
   try {
-    const { boxes, stale } = await fetchBoxListing({ quiet: true });
-    if (stale) return null;
-    return boxes.find((b) => b.id === box.id) ?? null;
+    // Every hub's rows: a box this machine runs beside a control box is listed
+    // by this machine's hub. Only a live row is status.
+    const { sources } = await fetchBoxListing({ quiet: true });
+    for (const source of sources) {
+      const row = source.boxes.find((b) => b.id === box.id);
+      if (row) return source.stale ? null : row;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -135,11 +144,20 @@ async function hubLiveLines(box: Pick<BoxRecord, 'id'>): Promise<string[]> {
   return renderAgentLiveLines(await hubRowFor(box));
 }
 
-/** `--json`'s view of the same: the hub's `agentStatus`, or null without a hub. */
+/**
+ * `--json`'s view of the same: the hub's `agentStatus`, or null without a hub,
+ * and a running vz box's `memory` when the hub has it.
+ */
 async function hubLiveJson(
   box: Pick<BoxRecord, 'id'>,
-): Promise<{ agentLive: HubApiBox['agentStatus'] | null }> {
-  return { agentLive: (await hubRowFor(box))?.agentStatus ?? null };
+): Promise<{ agentLive: HubApiBox['agentStatus'] | null; memory?: HubApiBox['memory'] }> {
+  const row = await hubRowFor(box);
+  return { agentLive: row?.agentStatus ?? null, ...(row?.memory ? { memory: row.memory } : {}) };
+}
+
+/** `memory        3.6 / 8 GB` for a running vz box the hub could read; nothing otherwise. */
+export function memoryLines(row: Pick<HubApiBox, 'memory'> | null): string[] {
+  return row?.memory ? [`memory        ${fmtMemory(row.memory)}`] : [];
 }
 
 const LIVE_LABEL_WIDTH = 16;
@@ -245,7 +263,7 @@ function renderEndpoints(i: InspectedBox): string[] {
  */
 async function renderCloudText(box: BoxRecord): Promise<string> {
   const provider = await providerForBox(box);
-  const state = await provider.probeState(box);
+  const [state, row] = await Promise.all([provider.probeState(box), hubRowFor(box)]);
   const persisted = await readBoxStatus(box);
   const alias = agentboxAliasFor(box.name);
   const sshAlias = await readAgentboxSshAlias(alias);
@@ -258,6 +276,7 @@ async function renderCloudText(box: BoxRecord): Promise<string> {
     ...cloudPlacementLines(box),
     `image         ${box.image}`,
     `state         ${state}`,
+    ...memoryLines(row),
     `workspace     ${box.workspacePath}  (sandbox fs at /workspace)`,
     `project       ${box.projectRoot ?? '(unset)'}`,
     `n             ${typeof box.projectIndex === 'number' ? String(box.projectIndex) : '(none)'}`,
@@ -276,7 +295,7 @@ async function renderCloudText(box: BoxRecord): Promise<string> {
     `pids limit    ${fmtLimit(lim?.pidsLimit, '')}`,
     `persisted     ${persisted ? `${persisted.timestamp} (${String(persisted.services.length)} svc, ${String(persisted.tasks.length)} tasks, ${String(persisted.ports.length)} ports)` : '(none)'}`,
     `created       ${box.createdAt}`,
-    ...(await hubLiveLines(box)),
+    ...renderAgentLiveLines(row),
   ];
 
   // Cloud boxes have no host container to `docker exec` into, so the persisted
@@ -330,6 +349,14 @@ function renderCodexActivityCloud(persisted: Awaited<ReturnType<typeof readBoxSt
   return `${c.state}${c.updatedAt ? ` (updated ${c.updatedAt})` : ''}`;
 }
 
+/** `{mcp}` for the JSON output when a hub answered. */
+async function mcpField(
+  view: Promise<BoxMcpStatusView | null>,
+): Promise<{ mcp?: BoxMcpStatusView }> {
+  const v = await view;
+  return v ? { mcp: v } : {};
+}
+
 // `agentbox inspect` was folded into `agentbox status --inspect`; this is the
 // extracted body, called by status.ts with an already-resolved box.
 export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promise<void> {
@@ -352,12 +379,19 @@ export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promi
       // the box record + a probeState (cheap), avoiding heavy SDK round-trips.
       if (opts.json) {
         const live = hubLiveJson(box);
+        const mcp = opts.mcp ? fetchBoxMcpQuiet(box) : Promise.resolve(null);
         const provider = await providerForBox(box);
         const state = await provider.probeState(box);
         const persisted = await readBoxStatus(box);
         process.stdout.write(
           JSON.stringify(
-            { record: box, state, persistedStatus: persisted, ...(await live) },
+            {
+              record: box,
+              state,
+              persistedStatus: persisted,
+              ...(await live),
+              ...(await mcpField(mcp)),
+            },
             null,
             2,
           ) + '\n',
@@ -368,8 +402,12 @@ export async function runInspect(box: BoxRecord, opts: InspectRunOptions): Promi
       return;
     }
     if (opts.json) {
-      const [result, live] = await Promise.all([inspectBox(box.id), hubLiveJson(box)]);
-      process.stdout.write(JSON.stringify({ ...result, ...live }, null, 2) + '\n');
+      const [result, live, mcp] = await Promise.all([
+        inspectBox(box.id),
+        hubLiveJson(box),
+        mcpField(opts.mcp ? fetchBoxMcpQuiet(box) : Promise.resolve(null)),
+      ]);
+      process.stdout.write(JSON.stringify({ ...result, ...live, ...mcp }, null, 2) + '\n');
       return;
     }
     process.stdout.write((await renderText(await inspectBox(box.id))) + '\n');

@@ -10,3 +10,10 @@
 **/.turbo
 .git
 **/*.log
+# What a control-box deploy writes INTO the clone it builds from (the compose
+# context is the repo root, /opt/agentbox): the persistent hub data dir
+# (store, logins, secrets.env, box ssh keys) and the compose .env (admin token,
+# API key, auth secret). Without these lines a `--ref` build copied all of it
+# into an image layer.
+hub-data
+**/.env

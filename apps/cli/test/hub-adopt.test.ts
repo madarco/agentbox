@@ -401,6 +401,55 @@ describe('adoptHubBox', () => {
   });
 });
 
+describe('adoptHubBox: web and VNC links resolved on this machine', () => {
+  it('gives an adopted hetzner box its Portless aliases and the payload vncEnabled', async () => {
+    const res = await adoptHubBox({
+      box: hubBox({
+        id: 'hz-ds',
+        name: 'design-system',
+        provider: 'hetzner',
+        sandboxId: 'sb-77',
+        publicHost: '9.9.9.9',
+        vncEnabled: true,
+      }),
+      controlPlaneUrl: 'http://cb.test',
+      cwd: TEST_HOME,
+    });
+    expect(res.record.portlessAlias).toBe('design-system');
+    expect(res.record.portlessVncAlias).toBe('vnc-design-system');
+    expect(res.record.vncEnabled).toBe(true);
+    // The password is not in the payload; this machine's hub asks for it on a click.
+    expect(res.record.vncPassword).toBeUndefined();
+  });
+
+  it('keeps the VNC password its hub learned when the box is adopted again', async () => {
+    const box = hubBox({
+      id: 'hz-ds2',
+      name: 'ds2',
+      provider: 'hetzner',
+      sandboxId: 'sb-78',
+      publicHost: '9.9.9.8',
+      vncEnabled: true,
+    });
+    const first = await adoptHubBox({ box, controlPlaneUrl: 'http://cb.test', cwd: TEST_HOME });
+    const { recordBox } = await import('@agentbox/sandbox-docker');
+    await recordBox({ ...first.record, vncPassword: 'learned' });
+    const again = await adoptHubBox({ box, controlPlaneUrl: 'http://cb.test', cwd: TEST_HOME });
+    expect(again.record.vncPassword).toBe('learned');
+    expect(again.record.portlessVncAlias).toBe('vnc-ds2');
+  });
+
+  it('adds no link fields to a public-URL cloud box', async () => {
+    const res = await adoptHubBox({
+      box: hubBox({ id: 'e2b-1', name: 'pub', provider: 'e2b', vncEnabled: true }),
+      controlPlaneUrl: 'http://cb.test',
+      cwd: TEST_HOME,
+    });
+    expect(res.record.portlessAlias).toBeUndefined();
+    expect(res.record.vncEnabled).toBeUndefined();
+  });
+});
+
 describe('hubBoxToRegistration keeps a service agent (agentless-start fix)', () => {
   // The hub's `lastAgent` only ever holds a TUI agent, so an openclaw box was
   // adopted with no agent and lost its gateway on the next start from this PC.

@@ -1,0 +1,118 @@
+---
+title: cmux
+description: AgentBox in cmux. Box state in the left sidebar, boxes as tabs in your project workspace, a shell in the box with Ctrl+a t, and the AgentBox Dock
+---
+
+[cmux](https://cmux.com) is a Ghostty-based multiplexer, and AgentBox's deepest integration:
+
+- the left sidebar shows each box's agent state
+- you get a notification when a box needs input
+- `Ctrl+a t` opens a new shell in the current box
+- optionally, `agentbox install cmux` adds a right sidebar listing your boxes
+
+<Figure
+  src="/screenshots/cmux-sidebar-dock.png"
+  caption="AgentBox in cmux: boxes in the left sidebar coloured by agent state (blue working, amber needs input), the attached session in the centre, and the AgentBox Dock on the right listing every box and what its agent is doing."
+/>
+
+## Box state in the left sidebar
+
+While you're attached to a box in cmux, AgentBox colours the box's workspace in the left sidebar by the agent's state:
+
+| Agent state                 | Workspace             |
+| --------------------------- | --------------------- |
+| Working / compacting        | Blue · "working"      |
+| Asking a question / waiting | Amber · "needs input" |
+| Plan ready                  | Amber · "plan ready"  |
+| Error                       | Red · "error"         |
+| Idle                        | tint cleared          |
+
+Detaching restores the workspace's colour. Set [`attach.cmuxStatus`](/docs/configuration) to `false` to turn this off.
+
+<Figure
+  src="/screenshots/cmux-sidebar-state.png"
+  caption="Two boxes in the cmux left sidebar: one amber bar with 'claude · needs input', one blue 'Claude is waiting for your input' — the workspace colour and description track the agent live."
+/>
+
+## Boxes as tabs in your project workspace
+
+[`attach.openIn`](/docs/configuration) (flag `--attach-in`) decides where an attached session opens. Under cmux:
+
+| Mode                | What happens                                              |
+| ------------------- | --------------------------------------------------------- |
+| `split` _(default)_ | New split in the current workspace                        |
+| `tab`               | New surface, a tab in the current pane, same workspace    |
+| `window`            | Separate cmux workspace                                   |
+| `same`              | Inline in the current pane (no spawn), same as `--inline` |
+
+```bash
+# open each box as a tab in the current project's workspace
+agentbox claude mybox --attach-in tab
+
+# make that the default everywhere
+agentbox config set attach.openIn tab
+```
+
+With several boxes as tabs in one workspace, AgentBox also flags the tab that needs input with a badge and a desktop notification.
+
+## A shell in the box: Ctrl+a t
+
+While attached, `Ctrl+a` opens a menu in the footer. Press one key to act on the box:
+
+| Keys       | What it does                                             |
+| ---------- | -------------------------------------------------------- |
+| `Ctrl+a c` | Open the box in VS Code / Cursor                         |
+| `Ctrl+a s` | Open the box's live screen (noVNC)                       |
+| `Ctrl+a u` | Open the box's web app URL                               |
+| `Ctrl+a t` | Open a fresh shell in the _same_ box, a new cmux surface |
+| `Ctrl+a k` | Destroy the box (after a confirmation)                   |
+| `Ctrl+a d` | Detach (tmux-backed sessions only)                       |
+
+## A shell-in-box button + shortcut
+
+To add a tab-bar button and shortcut that opens a shell in the project's box, add this to `~/.config/cmux/cmux.json` and run `cmux reload-config`:
+
+```jsonc
+{
+  "actions": {
+    "agentbox-shell": {
+      "type": "command",
+      "title": "Shell in box",
+      // Auto-pick the project's box; fall back to a normal login shell elsewhere.
+      "command": "agentbox shell || exec $SHELL -l",
+      "target": "newTabInCurrentPane",
+      "icon": { "type": "symbol", "name": "terminal" },
+      "shortcut": "cmd+shift+t",
+    },
+  },
+  "ui": { "surfaceTabBar": { "buttons": ["cmux.newTerminal", "agentbox-shell"] } },
+}
+```
+
+Outside an AgentBox project, it opens an ordinary shell.
+
+## The AgentBox Dock (right sidebar)
+
+`agentbox install cmux` adds a panel to cmux's [Dock](https://cmux.com/docs/dock) in the right sidebar. It lists all your boxes by project, with what each agent is doing.
+
+```bash
+# add the AgentBox panel to ~/.config/cmux/dock.json
+agentbox install cmux
+
+# preview the JSON it would write, without touching anything
+agentbox install cmux --dry-run
+```
+
+It leaves your other dock controls in place.
+
+<Figure
+  src="/screenshots/cmux-dock.png"
+  caption="The AgentBox Dock pinned to the cmux right sidebar: every box grouped by project, each with its agent and live status (blue working, amber needs input, idle), next to an attached session and the box's web app over noVNC."
+/>
+
+<Callout title="Enable the Dock first">
+  cmux's Dock is a beta feature, off by default. Turn it on in **cmux Settings → Beta features →
+  Dock**, then switch the right sidebar to the **Dock** tab.
+</Callout>
+
+See [Access your box](/docs/access-your-box) for other ways to reach a box.

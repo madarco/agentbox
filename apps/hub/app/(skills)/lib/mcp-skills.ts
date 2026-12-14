@@ -17,7 +17,13 @@ import { readTar } from '@agentbox/sandbox-core';
 import { procedureInput } from '../../../lib/mcp-input';
 import { McpToolError, type McpScope, type McpTool } from '../../../lib/mcp-server';
 import { putSkillBindings } from './skill-bindings';
-import { readSkillMeta, SEEDED_MARKER, SKILLS_SCOPE, type SkillsStore } from './skills';
+import {
+  readSkillMeta,
+  SEEDED_MARKER,
+  skillForOwner,
+  SKILLS_SCOPE,
+  type SkillsStore,
+} from './skills';
 
 export interface SkillsMcpDeps {
   store: () => SkillsStore | undefined;
@@ -68,10 +74,16 @@ export async function skillsView(store: SkillsStore, scope: McpScope): Promise<V
   if (scope.kind === 'hub') return { library: true, visible: all };
   // A skipped skill is never delivered to a box, so a box neither sees nor installs it.
   const skipped = new Set(skippedNames(await readSkips(store)));
-  const names = all.filter((n) => !skipped.has(n));
   const box = scope.skills;
   // A relay that sent no skill context: the box can't be placed, so it sees nothing.
   if (!box) return { library: true, visible: [], installed: new Set() };
+  // Another person's own skills are not this box's, as in the relay's `skills.get`.
+  const names: string[] = [];
+  for (const n of all) {
+    if (skipped.has(n)) continue;
+    const meta = await readSkillMeta(store, n);
+    if (meta && skillForOwner(meta, box.ownerUserId)) names.push(n);
+  }
   const doc = await readBindings(store);
   const ctx: SkillBindingContext = {
     boxId: box.boxId,

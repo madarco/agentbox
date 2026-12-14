@@ -22,7 +22,7 @@ import {
   type UserConfig,
 } from '@agentbox/config';
 import type { ResolvedCarryEntry } from '@agentbox/core';
-import { persistentRefusal, resolveCreatePersistent } from '@agentbox/core';
+import { isDefaultAccount, persistentRefusal, resolveCreatePersistent } from '@agentbox/core';
 import {
   createBox,
   DEFAULT_BOX_IMAGE,
@@ -46,6 +46,7 @@ import {
   parseTaskIdsOrExit,
   preflightOrExit,
 } from '../../lib/tasks-assign.js';
+import { ownerRouteRefusal } from '../../lib/box-owner-flag.js';
 import { withHubClient, withHubClientQuiet } from '../../control-plane/with-hub.js';
 import { parseMaxOption } from '../../lib/queue/parse-max-option.js';
 import { submitQueueJob } from '../../lib/queue/submit.js';
@@ -53,7 +54,7 @@ import { captureOpenTerminalContext } from '../../terminal/queue-open.js';
 import { hostAwareOpenIn } from '../../terminal/host.js';
 import { buildResyncWarning } from '../../lib/resync-warning.js';
 import { resolveAttachInOption } from '../../commands/_attach-in.js';
-import { cloudAgentAttach } from '../../commands/_cloud-attach.js';
+import { cloudAgentAttach, cloudAgentStartDetached } from '../../commands/_cloud-attach.js';
 import { cloudAgentCreate } from '../../commands/_cloud-agent-create.js';
 import {
   createCloudBoxViaHubAndAdopt,
@@ -62,11 +63,7 @@ import {
 } from '../../commands/_cloud-agent-via-hub.js';
 import { ensureProjectRepoOnControlPlane } from '../../control-plane/ensure-repo-installed.js';
 import { resolveCreateRouting, type CreateRouting } from '../../control-plane/route-create.js';
-import {
-  dockerProviderRefusal,
-  localDockerUnsupportedWarning,
-  remoteHubConfigured,
-} from '../../control-plane/remote-hub.js';
+import { localBuildNotice, remoteHubConfigured } from '../../control-plane/remote-hub.js';
 import { runCarryGate, runQueuedCarryGate } from '../../lib/carry-gate.js';
 import {
   agentSourceIds,
@@ -106,6 +103,9 @@ import { hubRepoRefusal } from '../../control-plane/hub-repos.js';
 import type { BoxRepoSource } from '@agentbox/core';
 import { skillSelectionFromFlags } from '../../lib/skills/selection.js';
 import { autoSeedSkills } from '../../lib/skills/auto-seed.js';
+import { autoSeedMcp } from '../../lib/mcp/auto-seed.js';
+import { runMcpRequestsGate } from '../../lib/mcp/requests-gate.js';
+import { mcpSelectionFromFlags } from '../../lib/mcp/selection.js';
 import { checkSkillsDrift, printSkillsNotice } from '../../lib/skills/drift.js';
 
 /** Config overrides the create flags produce; the per-agent keys are delegated. */
@@ -269,7 +269,7 @@ export async function runAgentCreate(
   if (taskIds.length > 0) {
     taskWorkspaceId =
       (await withHubClient(workspaceHub(), (client) =>
-        preflightOrExit(client, projectRoot, taskIds),
+        preflightOrExit(client, projectRoot, taskIds, opts.owner?.trim() || undefined),
       )) ?? null;
     if (!taskWorkspaceId) process.exit(process.exitCode || 1);
   }
@@ -279,6 +279,8 @@ export async function runAgentCreate(
   // `--skills` / `--skip-skills` / `--no-skills`: recorded on the box, resolved
   // by the hub's relay each time the box asks for its skills.
   const skillSelection = skillSelectionFromFlags(opts);
+  // `--mcp` / `--skip-mcp` / `--no-mcp`, recorded and resolved the same way.
+  const mcpSelection = mcpSelectionFromFlags(opts);
   /**
    * Record what the create produced: under the current session's manager, then
    * against `--tasks` (in that order, so the tasks inherit the manager). Never
@@ -377,15 +379,17 @@ export async function runAgentCreate(
   const base = await resolveResumeSeed(a, ctx, opts);
   const preflight: AgentPreflight = a.hooks?.preflight ? await a.hooks.preflight(ctx, base) : base;
   late.preflight = preflight;
+  // `--owner`: only a hub with users stamps one, so refuse a create built here
+  // before anything is spent on it.
+  if (opts.owner?.trim()) {
+    const refusal = ownerRouteRefusal(
+      opts.owner,
+      await routing(),
+      Boolean(preflight.hubIncompatible),
+    );
+    if (refusal) fail(refusal, 1);
+  }
 
-  // Docker off under a remote hub (Step 12): a docker box built here can't run
-  // with the laptop off, so it's refused under a control box unless hub.mode=local.
-  const dockerRefusal = await dockerProviderRefusal(cfg, providerName, remoteHost, 'create');
-  if (dockerRefusal) fail(dockerRefusal, 1);
-  // Allowed but unsupported: `hub.mode=local` under a control box builds a box
-  // this machine's hub owns while every fleet read goes to the control box.
-  const localDockerWarning = await localDockerUnsupportedWarning(cfg, providerName);
-  if (localDockerWarning) log.warn(localDockerWarning);
   const locationWarning = locationIgnoredWarning(providerName, opts.location);
   if (locationWarning) log.warn(locationWarning);
 
@@ -452,6 +456,27 @@ export async function runAgentCreate(
     announce: (line) => {
       log.info(line);
       cmdLog.write(`skills seed: ${line}`);
+    },
+    debug: (line) => cmdLog.write(line),
+  });
+  await autoSeedMcp({
+    skip: opts.mcp === false,
+    interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && !opts.yes,
+    announce: (line) => {
+      log.info(line);
+      cmdLog.write(`mcp seed: ${line}`);
+    },
+    debug: (line) => cmdLog.write(line),
+  });
+  // The project's own MCP requests, answered against the hub that will own the box.
+  await runMcpRequestsGate({
+    projectRoot,
+    url: opts.url,
+    skip: opts.mcp === false,
+    interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY) && !opts.yes,
+    announce: (line) => {
+      log.info(line);
+      cmdLog.write(`mcp requests: ${line}`);
     },
     debug: (line) => cmdLog.write(line),
   });
@@ -561,6 +586,12 @@ export async function runAgentCreate(
       }
     })());
 
+  /** The box runs this agent on a named account, not the host's default login. */
+  const namesAccount = async (): Promise<boolean> => {
+    const named = (await hubAccountNames())[a.spec.id];
+    return Boolean(named) && !isDefaultAccount(named!);
+  };
+
   if (opts.initialPrompt && opts.initialPrompt.length > 0) {
     // Captured as a const so the narrowing survives into the status-line
     // callback below (TS drops property narrowing inside a closure).
@@ -620,6 +651,7 @@ export async function runAgentCreate(
           ...(persistent !== undefined ? { persistent } : {}),
           ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
           ...(skillSelection ? { skills: skillSelection } : {}),
+          ...(mcpSelection ? { mcp: mcpSelection } : {}),
           ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
           ...(llmProxyMode ? { llmProxy: llmProxyMode } : {}),
         },
@@ -639,6 +671,8 @@ export async function runAgentCreate(
       const res = await withHubJobLine(
         (onStatus, ask) =>
           enqueueAgentJobViaHub({
+            ...(taskWorkspaceId ? { tasks: { workspaceId: taskWorkspaceId, ids: taskIds } } : {}),
+            ...(opts.owner?.trim() ? { owner: opts.owner.trim() } : {}),
             ...(opts.repo ? { repoFlags: opts.repo } : {}),
             ...(opts.carryYes ? { carryYes: true } : {}),
             ask,
@@ -681,11 +715,18 @@ export async function runAgentCreate(
         return;
       }
     }
+    const iOwnerRefusal = ownerRouteRefusal(opts.owner, {
+      where: 'local',
+      fellBackReason: 'the control box is not set up for it',
+    });
+    if (iOwnerRefusal) fail(iOwnerRefusal, 1);
     if (iRouting.where === 'local' && iRouting.fellBackReason) {
       log.warn(
         `control box configured but ${iRouting.fellBackReason}; running this -i job locally.`,
       );
     }
+    const iBuiltHere = await localBuildNotice(cfg, providerName);
+    if (iBuiltHere) log.info(iBuiltHere);
     // Same selection as the foreground path; the worker only forwards it.
     let branches: { fromBranch?: string; useBranch?: string };
     try {
@@ -702,13 +743,17 @@ export async function runAgentCreate(
       throw err;
     }
     try {
-      await assertAgentCredsAvailable({
-        agent: a.spec.wireId ?? a.id,
-        image: cfg.box.image,
-        providerName,
-        // The agent's own check, not a chain in the shared helper.
-        hostCredStatus: (o) => a.runtime.hostCredStatus(o),
-      });
+      // A named account carries its own credential; only the default login is
+      // this PC's to check.
+      if (!(await namesAccount())) {
+        await assertAgentCredsAvailable({
+          agent: a.spec.wireId ?? a.id,
+          image: cfg.box.image,
+          providerName,
+          // The agent's own check, not a chain in the shared helper.
+          hostCredStatus: (o) => a.runtime.hostCredStatus(o),
+        });
+      }
     } catch (err) {
       if (err instanceof MissingAgentCredsError) fail(err.message);
       throw err;
@@ -748,6 +793,7 @@ export async function runAgentCreate(
         persistent,
         ...(borrowCredentials.length > 0 ? { borrowCredentials } : {}),
         ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(mcpSelection ? { mcp: mcpSelection } : {}),
         ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
         ...(await localLlmProxy()),
         ...(await localLlmProxy()),
@@ -817,25 +863,38 @@ export async function runAgentCreate(
     });
   };
 
-  if (a.signInOfferTiming === 'before-gates') {
-    // Non-interactive (orchestrator pipe, CI): no TTY to attach or complete an
-    // in-box /login, so fail fast with the same actionable message the prompt
-    // would give instead of booting a box whose agent then silently sits on its
-    // login screen. `-y` in a real TTY is exempt — that's the documented "boot
-    // and log in inside the box" escape hatch (the user is present).
-    if (!process.stdin.isTTY && (await a.runtime.requireCredsWhenNonTty?.())) {
-      try {
-        await assertAgentCredsAvailable({
-          agent: a.spec.wireId ?? a.id,
-          image: cfg.box.image,
-          providerName,
-          hostCredStatus: (o) => a.runtime.hostCredStatus(o),
-        });
-      } catch (err) {
-        if (err instanceof MissingAgentCredsError) fail(err.message);
-        throw err;
-      }
+  // A create the control box builds runs on the hub's subscriptions (the
+  // person's own, or `--account`), never this PC's login: no host check and no
+  // sign-in offer for it. The hub fails the create itself when it has none.
+  const builtOnHub = async (): Promise<boolean> =>
+    isCloud && !preflight.hubIncompatible && (await routing()).where === 'hub';
+  // Set when the offer was left to the hub: a hub route that falls back to a
+  // build here makes it before building.
+  const signInLeftToHub = a.signInOfferTiming === 'before-gates' && (await builtOnHub());
+  // Non-interactive (orchestrator pipe, CI): no TTY to attach or complete an
+  // in-box /login, so fail fast with the same actionable message the prompt
+  // would give instead of booting a box whose agent then silently sits on its
+  // login screen. `-y` in a real TTY is exempt — that's the documented "boot
+  // and log in inside the box" escape hatch (the user is present).
+  const assertHostLoginWhenNonTty = async (): Promise<void> => {
+    if (process.stdin.isTTY || !(await a.runtime.requireCredsWhenNonTty?.())) return;
+    // A named account (`--account`, `<agent>.account`) brings its own login or
+    // token: this PC's default login is not what the box runs on.
+    if (await namesAccount()) return;
+    try {
+      await assertAgentCredsAvailable({
+        agent: a.spec.wireId ?? a.id,
+        image: cfg.box.image,
+        providerName,
+        hostCredStatus: (o) => a.runtime.hostCredStatus(o),
+      });
+    } catch (err) {
+      if (err instanceof MissingAgentCredsError) fail(err.message);
+      throw err;
     }
+  };
+  if (a.signInOfferTiming === 'before-gates' && !signInLeftToHub) {
+    await assertHostLoginWhenNonTty();
     await offerSignIn();
     await offerPortless();
   }
@@ -920,7 +979,6 @@ export async function runAgentCreate(
     !a.acceptsSeedPrompt || seeds.some((s) => s.ownsFirstTurn) || Boolean(adjust.seedsFirstTurn);
 
   if (isCloud) {
-    const provider = await providerForCreate({ flag: opts.provider, config: cfg });
     // Route the create to the control box when one is configured, then adopt +
     // attach here so the agent starts. Foreground only (we already returned for
     // -i above). Teleported host state is resolved at create time, which the
@@ -963,12 +1021,15 @@ export async function runAgentCreate(
           ...(llmProxyMode ? { llmProxy: llmProxyMode } : {}),
           ...(sessionName ? { sessionName } : {}),
           ...(skillSelection ? { skills: skillSelection } : {}),
+          ...(mcpSelection ? { mcp: mcpSelection } : {}),
         },
       });
       for (const w of hubOpts.warnings) log.warn(w);
       const adopted = await withHubJobLine(
         (onStatus, ask) =>
           createCloudBoxViaHubAndAdopt({
+            ...(taskWorkspaceId ? { tasks: { workspaceId: taskWorkspaceId, ids: taskIds } } : {}),
+            ...(opts.owner?.trim() ? { owner: opts.owner.trim() } : {}),
             ...(opts.repo ? { repoFlags: opts.repo } : {}),
             ...(opts.carryYes ? { carryYes: true } : {}),
             ask,
@@ -996,6 +1057,15 @@ export async function runAgentCreate(
       // Same as the create path: a providerWarning from the control box's worker
       // reached the log and was never shown.
       for (const w of cmdLog.warnings()) log.warn(w);
+      if (adopted && 'forOther' in adopted) {
+        // Theirs to attach: a box runs in its owner's context.
+        await recordCreate({ boxId: adopted.id });
+        outro(
+          `box ${adopted.name} is ready for ${adopted.owner}; they start ${a.shortName} with \`agentbox ${a.id} attach ${adopted.name}\``,
+        );
+        cmdLog.close();
+        return;
+      }
       if (adopted) {
         await recordCreate({ boxId: adopted.id });
         // Asked for the LLM proxy but the box came back without it (a control
@@ -1006,6 +1076,22 @@ export async function runAgentCreate(
           throw new Error(
             `box ${adopted.name} was created without the LLM proxy (the control box did not apply --llm-proxy forward; upgrade it), so the agent was not started. Destroy it with \`agentbox destroy ${adopted.name}\`, or attach anyway with \`agentbox ${a.id} attach ${adopted.name}\` to run it direct.`,
           );
+        }
+        if (opts.attach === false) {
+          // `-d`: the session starts detached and the command ends, as on the
+          // local cloud path. Never an attach: with no terminal it fails after
+          // a box that was created fine.
+          await cloudAgentStartDetached({
+            box: adopted,
+            binary: a.spec.binary,
+            sessionName,
+            extraArgs: effectiveArgs,
+          });
+          outro(
+            `box ${adopted.name} is ready; ${a.shortName} runs detached. Attach with \`agentbox ${a.id} attach ${adopted.name}\``,
+          );
+          cmdLog.close();
+          return;
         }
         await cloudAgentAttach({
           box: adopted,
@@ -1019,12 +1105,23 @@ export async function runAgentCreate(
         return;
       }
       // adopted === null → control box not fully configured for it; fall to local.
+      const ownerRefusal = ownerRouteRefusal(opts.owner, {
+        where: 'local',
+        fellBackReason: 'the control box is not set up for it',
+      });
+      if (ownerRefusal) fail(ownerRefusal, 1);
     } else if (route.fellBackReason) {
       log.warn(
         `control box configured but ${route.fellBackReason}; building ${providerName} box locally.`,
       );
     }
+    const builtHere = await localBuildNotice(cfg, providerName);
+    if (builtHere) log.info(builtHere);
 
+    // Resolved only for a build here: it runs the provider's credential setup,
+    // which a create the control box builds does not need (a teammate's PC has
+    // no cloud token at all).
+    const provider = await providerForCreate({ flag: opts.provider, config: cfg });
     // Cloud sign-in offer: capture a host login to ~/.agentbox so the per-box
     // push seeds it (the docker offer only seeds via the shared volume). Placed
     // after the hub route on purpose — see `offerSignIn`.
@@ -1032,7 +1129,10 @@ export async function runAgentCreate(
     const accounts = await boxAccounts();
     // A missing llm.proxyUrl fails before the sign-in offer.
     await localLlmProxy();
-    if (a.signInOfferTiming === 'before-create') await offerSignIn();
+    if (signInLeftToHub) await assertHostLoginWhenNonTty();
+    if (a.signInOfferTiming === 'before-create' || signInLeftToHub) await offerSignIn();
+    // The rest of the before-gates block the hub route skipped.
+    if (signInLeftToHub) await offerPortless();
     // browser.default = 'playwright' | 'both' implies installing playwright even
     // if box.withPlaywright wasn't explicitly set.
     const withPlaywright = cfg.box.withPlaywright || cfg.browser.default !== 'agent-browser';
@@ -1054,6 +1154,7 @@ export async function runAgentCreate(
         carry: carryEntries,
         ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
         ...(skillSelection ? { skills: skillSelection } : {}),
+        ...(mcpSelection ? { mcp: mcpSelection } : {}),
         ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
         vnc: { enabled: cfg.box.vnc },
         ...(persistent !== undefined ? { persistent } : {}),
@@ -1148,6 +1249,7 @@ export async function runAgentCreate(
       carry: carryEntries,
       ...(modelAuthSources.length > 0 ? { borrowCredentials: modelAuthSources } : {}),
       ...(skillSelection ? { skills: skillSelection } : {}),
+      ...(mcpSelection ? { mcp: mcpSelection } : {}),
       ...(Object.keys(dockerAccounts).length > 0 ? { accounts: dockerAccounts } : {}),
       ...(await localLlmProxy()),
       vnc: { enabled: cfg.box.vnc },

@@ -14,7 +14,7 @@ import {
   transportSettingsTarget,
   type PropagateTargetResult,
 } from '@agentbox/sandbox-core';
-import { DEFAULT_BOX_IMAGE, volumeSettingsTarget } from '@agentbox/sandbox-docker';
+import { localHelperImage, volumeSettingsTarget } from '@agentbox/sandbox-docker';
 import { providerForBox } from '../provider/registry.js';
 import { log, select } from '@agentbox/cli-kit';
 
@@ -119,7 +119,16 @@ export async function runPropagateStep(opts: {
       items: opts.items,
       sourceRegistries: opts.sourceRegistries,
     };
-    const image = sourceBox.image || DEFAULT_BOX_IMAGE;
+    // A cloud source box's image is a snapshot name: prefer the target boxes'.
+    const targetNames = new Set(plan.dockerVolumes.flatMap((v) => v.boxNames));
+    const image =
+      plan.dockerVolumes.length > 0
+        ? await localHelperImage([
+            sourceBox,
+            ...boxes.filter((b) => targetNames.has(b.name)),
+            ...boxes,
+          ])
+        : '';
 
     for (const vol of plan.dockerVolumes) {
       const label = vol.shared

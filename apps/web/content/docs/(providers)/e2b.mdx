@@ -1,0 +1,174 @@
+---
+title: E2B
+description: Run your agents in an E2B cloud sandbox with public preview URLs and free pause and resume
+---
+
+Run your agents in an E2B cloud sandbox, a small VM in E2B's cloud, with no local Docker needed. Pick it when you want a public HTTPS preview URL per box, free pause and resume, and a base you build from a Dockerfile. You drive the box with the same `agentbox` commands as a local one, and [Docker-in-Docker](/docs/docker-in-docker) works inside it.
+
+The Hobby tier caps a session at one hour. At the cap the box pauses instead of being destroyed, and your next command wakes it where you left off.
+
+Use it for one box with `--provider e2b`, or for the whole project with `box.provider: e2b` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [daytona](/docs/daytona) and [vercel](/docs/vercel).
+
+<Callout title="Nightly">E2B support is available in the **nightly** build of AgentBox.</Callout>
+
+## Set up
+
+Run the setup wizard and select e2b. It signs you in and bakes the base image:
+
+```bash
+agentbox install
+```
+
+Paste an `E2B_API_KEY` from your [E2B dashboard](https://e2b.dev/dashboard?tab=keys) when asked. AgentBox saves it to `~/.agentbox/secrets.env` and never reads your project `.env` files. For CI or a script, run the two steps yourself:
+
+```bash
+agentbox e2b login
+agentbox prepare --provider e2b
+```
+
+See [environment](/docs/environment) for where the key lives.
+
+### Self-hosted and E2B-compatible hosts
+
+AgentBox also works with a self-hosted E2B or any E2B-compatible service. Set `E2B_DOMAIN` next to an API key from that host:
+
+```bash
+# ~/.agentbox/secrets.env
+E2B_DOMAIN=e2b.example.com
+E2B_API_KEY=your_api_key_here
+```
+
+`agentbox e2b login` saves only the key, so add `E2B_DOMAIN` yourself. Setting only `E2B_API_URL` isn't enough. The host must build templates from a Dockerfile, and the size you bake must fit its limits. For example, [LumiCage](https://lumicage.com) works with `E2B_DOMAIN=lumicage.dev` and a LumiCage key.
+
+## Use it
+
+```bash
+agentbox e2b claude
+```
+
+`agentbox e2b <command>` is short for the same command with `--provider e2b`.
+
+## Prepare the base template (Dockerfile → `Template.build()`)
+
+E2B is the only AgentBox cloud provider that builds its base straight from a Dockerfile, so the build is repeatable and cached by layer. `agentbox prepare --provider e2b` builds it in a couple of minutes, and every new box boots from it.
+
+```bash
+agentbox prepare --provider e2b
+```
+
+The base has no agent in it. Bake one on top to skip the 30 to 60 second install on each new box. On E2B this takes under a minute:
+
+```bash
+agentbox prepare --provider e2b --agents claude
+```
+
+When you upgrade AgentBox and the base needs a rebuild, `create` offers to do it. Run `agentbox prepare --help` for every flag.
+
+### Sizing (bake-time)
+
+E2B sets CPU and memory when it builds the template, so `--size` on `create` can't resize a box. Bake the size you want instead, as `<vCPUs>-<GB of RAM>`:
+
+```bash
+agentbox prepare --provider e2b --size 4-8 --force
+```
+
+E2B has no disk size setting.
+
+## Create a box
+
+AgentBox copies your repo, stash and untracked files into the box (see [teleport-a-project](/docs/teleport-a-project)). `/workspace` is on branch `agentbox/<box-name>`.
+
+```bash
+agentbox create --provider e2b
+```
+
+Then [run an agent](/docs/run-an-agent) and [access your box](/docs/access-your-box) as usual.
+
+## Limits
+
+| Limit             |                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------- |
+| Region            | Chosen by E2B                                                                      |
+| Disk / RAM / vCPU | Set when you bake the template with `--size`                                       |
+| Exposed ports     | Any port; the web proxy runs on 8080                                               |
+| Session length    | 1 hour (Hobby) or 24 hours (Pro), renewed while the agent works. At the cap the box pauses, it isn't killed. Attach sessions end at 55 minutes |
+| Nested containers | Yes, Docker starts automatically                                                   |
+| SSH               | None                                                                               |
+
+<Callout title="IN-BOX DOCKER">
+  Docker runs in every E2B box, so `image:` services in `agentbox.yaml`, like `postgres:16`, work with no setup. `destroy` deletes pulled images with the box. See [docker-in-docker](/docs/docker-in-docker).
+</Callout>
+
+## Memory and swap
+
+An E2B box has the memory its template was baked with, 4 GB by default, and no swap. A project's install and build can use all of it, so AgentBox adds a swap file to every new box. Change its size for new boxes with `box.swap`:
+
+```bash
+agentbox config set box.swap 4G
+agentbox config set box.swap off
+```
+
+## Pause / resume
+
+Pausing an E2B box is free, and the next command on it resumes it. `agentbox list` and `agentbox url` don't wake a paused box.
+
+```bash
+agentbox pause <box>
+agentbox start <box>
+```
+
+If a resumed box doesn't answer, the command fails in about a minute and says whether the box ran out of memory. The `*.e2b.app` URL stays the same across stop and start. `destroy` deletes the sandbox.
+
+## Checkpoints
+
+A checkpoint is an E2B snapshot of the box. Boot a new box from it to skip setup:
+
+```bash
+agentbox checkpoint create --name setup
+agentbox create --provider e2b --checkpoint setup
+```
+
+Set `box.defaultCheckpointE2b` to boot every new box from it.
+
+<Callout type="warn" title="HEADS UP">
+  Taking a checkpoint pauses the box. The next command resumes it.
+</Callout>
+
+## Maintenance
+
+`agentbox prune --provider e2b` finds E2B sandboxes AgentBox no longer tracks, like ones left by an interrupted `create`, and offers to delete them. It only touches sandboxes AgentBox created. Preview the list first:
+
+```bash
+agentbox prune --provider e2b --dry-run
+agentbox prune --provider e2b -y
+```
+
+`agentbox doctor --provider e2b` checks your key and the base template.
+
+## Specs
+
+| Spec             |                                                      |
+| ---------------- | ---------------------------------------------------- |
+| Base image       | Debian 12                                            |
+| Build method     | Dockerfile, built by `agentbox prepare`              |
+| Docker-in-Docker | Yes                                                  |
+| SSH              | None                                                 |
+| Arch             | x86_64 (amd64)                                       |
+| Preview URL      | Public HTTPS `https://{port}-{sandboxId}.e2b.app`    |
+
+## Caveats
+
+Keep these in mind on E2B:
+
+- **No live stats**: `agentbox top` and `dashboard` show no usage numbers for cloud boxes.
+- **No privileged ports**: the web proxy runs on 8080, and `agentbox url` uses it.
+- **Push through the relay**: run `agentbox-ctl git push` in the box. See [sync-and-git](/docs/sync-and-git).
+- **Size is fixed at bake time**: a different `--size` on `create` only prints a warning.
+- **`prune` doesn't remove templates**: delete old ones from the [E2B dashboard](https://e2b.dev/dashboard?tab=templates).
+
+## Related
+
+- [core-concepts](/docs/core-concepts): boxes, branches and worktrees
+- [web-apps-and-tunnels](/docs/web-apps-and-tunnels): preview URLs and exposed ports
+- [checkpoints-and-pausing](/docs/checkpoints-and-pausing): pause, resume and checkpoints
+- [cli](/docs/cli), [agentbox-yaml](/docs/agentbox-yaml), [configuration](/docs/configuration): reference

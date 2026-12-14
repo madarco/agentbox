@@ -77,11 +77,17 @@ export const deviceLabelInput = z
 const USER_CODE = 'body must be {userCode}';
 export const deviceUserCodeInput = z.string({ error: USER_CODE }).check(z.minLength(1, USER_CODE));
 
-const SHARE_NAME = 'name must be 1-39 characters of lowercase letters, digits and dashes';
+const SHARE_NAME =
+  "name must be 1-39 characters: letters, digits, single spaces and . _ ' -, starting with a letter or digit";
 /** The name a usage share shows. */
 export const shareNameInput = z
   .string({ error: SHARE_NAME })
-  .check(z.regex(/^[a-z0-9-]{1,39}$/, SHARE_NAME));
+  .check(
+    z.regex(
+      /^(?!.* {2})[\p{Script=Latin}0-9](?:[\p{Script=Latin}0-9 ._'-]{0,37}[\p{Script=Latin}0-9.])?$/u,
+      SHARE_NAME,
+    ),
+  );
 
 const DISPLAY_NAME = 'displayName too long (max 60 chars)';
 /** A box's label; empty clears it. */

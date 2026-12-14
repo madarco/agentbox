@@ -42,6 +42,7 @@ import { loadPtyBackend } from '@agentbox/cli-kit';
 import { applySkipPermissions, type SkipPermissionsRule } from '@agentbox/cli-kit';
 import { clampSpinnerLine } from '@agentbox/cli-kit';
 import { addClaudeLoginOptions, runClaudeLoginCommand } from './login-command.js';
+import { approveBoxApiKey } from '../box-api-key-approval.js';
 import type { AgentRuntime, SignInResult } from '@agentbox/cli-kit';
 
 /**
@@ -150,6 +151,11 @@ const SKIP_PERMISSIONS_RULE: SkipPermissionsRule = {
   flag: '--dangerously-skip-permissions',
   conflictingArgs: ['--dangerously-skip-permissions', '--permission-mode'],
 };
+
+/** The recorded session id, printed only when its transcript exists. */
+export const CLAUDE_RESUMABLE_SESSION =
+  'id=$(cat "$HOME/.local/state/agentbox/claude-session" 2>/dev/null); ' +
+  '[ -n "$id" ] && ls "$HOME"/.claude/projects/*/"$id".jsonl >/dev/null 2>&1 && printf %s "$id"';
 
 export const claudeRuntime: AgentRuntime = {
   hostCredStatus: async ({ image, env, isCloud }) => {
@@ -316,11 +322,19 @@ export const claudeRuntime: AgentRuntime = {
   // never probed for the binary afterwards; see `ensureInstalledOnCreate`.
   ensureInstalledOnCreate: false,
 
+  // A key claude has not seen stops it on "use this API key?" (default No).
+  prepareTokenAccount: async ({ provider, box, account }) => {
+    await approveBoxApiKey(provider, box, account);
+  },
+
   resume: {
     // Claude exposes the exact session id on every hook payload, so the in-box
     // hooks record it and resume is exact.
     async resumeArgs(exec) {
-      const id = await exec('cat "$HOME/.local/state/agentbox/claude-session" 2>/dev/null');
+      // Only a session claude kept a transcript of: one with no turn yet has
+      // none, and `claude --resume <id>` then exits at once, so a restart (an
+      // account switch, a new token) would fail on every fresh box.
+      const id = await exec(CLAUDE_RESUMABLE_SESSION);
       // Guard: only a uuid-ish token is safe to hand to `claude --resume`.
       return /^[0-9a-fA-F][0-9a-fA-F-]{7,}$/.test(id) ? ['--resume', id] : null;
     },

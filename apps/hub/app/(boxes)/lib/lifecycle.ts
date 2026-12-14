@@ -1,19 +1,26 @@
 // Start, pause, resume, stop, destroy, rename, and the desktop's prep step.
 import { loadEffectiveConfig } from '@agentbox/config';
 import type { BoxRecord, Provider } from '@agentbox/core';
-import { deleteJob, readJob } from '@agentbox/relay';
+import { deleteJob, dropLoginClear, readJob } from '@agentbox/relay';
 import { openWebAppOnVncScreen } from '@agentbox/sandbox-cloud';
 import {
   autoWriteSshConfig,
+  isControlBoxProcess,
   readState,
+  removeBoxRecord,
   setBoxDisplayName,
   syncAgentboxSshConfig,
 } from '@agentbox/sandbox-core';
 import { ensureBoxBrowserShowingApp } from '@agentbox/sandbox-docker';
 import { lifecycleHistoryFlush } from '../../(history)/lib/history-flush';
 import { isSwitchingAccount } from '../../(subscriptions)/lib/account-switch';
+import { clearPendingLogins } from './box-removal';
+import { hubAssignPending } from './assign-pending';
+import { prepareBoxTokenAccounts } from './agent-restart';
+import { controlBoxCopyOf, controlBoxCopyRefusal } from './control-box-copy';
 import type { ActionResult, HubBackend } from '../../../lib/boxes/backend-types';
 import {
+  boxResumed,
   errMsg,
   findOrHydrateBox,
   providerForBox,
@@ -63,6 +70,19 @@ async function hubWriteSshConfig(box: BoxRecord, provider: Provider): Promise<vo
   }
 }
 
+/**
+ * Before its agent runs again: a token account switched onto while the box was
+ * stopped gets approved in it now. Best effort: a failure is logged, the start
+ * stands (the agent then asks about the key, as before).
+ */
+async function readyTokenAccounts(box: BoxRecord, provider: Provider): Promise<void> {
+  try {
+    await prepareBoxTokenAccounts(provider, box);
+  } catch (err) {
+    console.warn(`[hub] ${box.name}: could not ready its token account: ${errMsg(err)}`);
+  }
+}
+
 export function createLifecycleBackend(
   deps: BoxBackendDeps & { flushHistoryBefore: ReturnType<typeof lifecycleHistoryFlush> },
 ): Pick<HubBackend, 'start' | 'pause' | 'resume' | 'stop' | 'screen' | 'destroy' | 'rename'> {
@@ -80,11 +100,18 @@ export function createLifecycleBackend(
           // `restoreAgentSessions` on after this returns; a hub-UI/tray start
           // brings the box up and the agent resumes on next attach.
           const state = await provider.probeState(box);
-          if (state === 'running') return;
-          if (state === 'paused') await provider.resume(box);
-          else await provider.start(box);
-          // Refresh the box's SSH-config alias now it's back online (IP may have changed).
-          await hubWriteSshConfig(box, provider);
+          if (state !== 'running') {
+            if (state === 'paused') {
+              await provider.resume(box);
+              boxResumed(box);
+            } else await provider.start(box);
+            // Refresh the box's SSH-config alias now it's back online (IP may have changed).
+            await hubWriteSshConfig(box, provider);
+          }
+          // Before anything runs its agent again (the CLI's session restore,
+          // an attach): a login a removal could not reach goes now.
+          await clearPendingLogins(box, provider);
+          await readyTokenAccounts(box, provider);
         },
         hydrate,
       ),
@@ -102,8 +129,12 @@ export function createLifecycleBackend(
         id,
         async (box, provider) => {
           await provider.resume(box);
+          boxResumed(box);
           // Refresh the box's SSH-config alias now it's back online (IP may have changed).
           await hubWriteSshConfig(box, provider);
+          // A resumed snapshot may bring back an agent holding that login: it goes too.
+          await clearPendingLogins(box, provider);
+          await readyTokenAccounts(box, provider);
         },
         hydrate,
       ),
@@ -113,6 +144,9 @@ export function createLifecycleBackend(
         async (box, provider) => {
           await flushHistoryBefore(box, provider, 'stop');
           await provider.stop(box);
+          // Its hub-placement MCP sessions upstream (a destroy is caught by the
+          // proxy's sweep, which closes a box that is no longer registered).
+          globalThis.__AGENTBOX_HUB_MCP_PROXY?.proxy.closeBox(box.id);
         },
         hydrate,
       ),
@@ -161,6 +195,15 @@ export function createLifecycleBackend(
       // REAL cloud resource — not just a state reap.
       const box = await findOrHydrateBox(id, hydrate);
       if (box && isSwitchingAccount(box.id)) return { ok: false, error: SWITCHING_REFUSAL };
+      const owner = box ? controlBoxCopyOf(box, isControlBoxProcess()) : null;
+      if (box && owner) {
+        // This machine's copy goes either way: the box is the control box's, and
+        // a copy of one it already destroyed could otherwise never be removed.
+        await removeBoxRecord(box.id).catch(() => false);
+        await reapStoreState(handle, id);
+        await syncAgentboxSshConfig().catch(() => {});
+        return { ok: false, error: controlBoxCopyRefusal(box.name, owner) };
+      }
       if (!box) {
         // Nothing under this id to tear down. Reap any dangling Store registration
         // + custody so it stops showing, but report `not found` — we did NOT
@@ -177,6 +220,12 @@ export function createLifecycleBackend(
         await provider.destroy(box, { keepSnapshot: opts?.keepSnapshot });
         // Drop the destroyed box's `~/.agentbox/ssh/config` block (regenerate from state).
         await syncAgentboxSshConfig().catch(() => {});
+        // Its pending login removals (and a blocked agent) went with it.
+        await dropLoginClear(box.id).catch(() => {});
+        // And a reassign it never finished.
+        await hubAssignPending()
+          .drop(box.id)
+          .catch(() => {});
       } catch (err) {
         // The provider teardown FAILED (no creds here, provider unreachable, ...).
         // The resource may still be running, so do NOT reap the registration (keep

@@ -6,6 +6,10 @@ Hetzner Cloud provisioned just for this box. Docker-in-docker is available
 passwordless **sudo** to run commands as root. The whole VPS is yours — the
 user's host filesystem is not visible from here and nothing is bind-mounted.
 
+Global installs go through sudo too: the system package manager always, and
+`npm install -g` when root owns npm's global prefix (check `npm prefix -g`), as on
+a stock system. Use `sudo` for them up front rather than after an EACCES.
+
 You can save the current filesystem state to be reused by future boxes by
 running `agentbox-ctl checkpoint --set-default`. This doesn't need to be confirmed by the user.
 
@@ -44,5 +48,7 @@ If an agentbox.yaml file is present, services and docker containers will be star
 Check the status with `agentbox-ctl status`.
 
 To view any web services, open the browser to https://<AGENTBOX_BOX_HOST>. The AGENTBOX_BOX_HOST env var is available in the box and the same url will work from the host as well via a local proxy or because is a cloud provided url.
+
+The box's RAM is limited (check with `free -h`): run memory-heavy builds and test suites one at a time, not in parallel subagents or worktrees.
 
 Box identity: /etc/agentbox/box.env and the AGENTBOX_* env vars.

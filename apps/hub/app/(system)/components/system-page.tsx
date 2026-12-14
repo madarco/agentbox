@@ -424,11 +424,11 @@ function CarriedSection({
         Carried into boxes
       </SectionLabel>
       <div className="mb-3 text-[12.5px] text-muted-foreground">
-        What a box created on this control box receives: agent logins held in{' '}
+        What a box created on this control box receives: your agent logins held in{' '}
         <Link href="/settings/files" className="underline underline-offset-2 hover:text-foreground">
           custody
-        </Link>
-        , plus the{' '}
+        </Link>{' '}
+        (each person&apos;s own, on a hub with accounts) , plus the{' '}
         <Link
           href="/settings/skills"
           className="underline underline-offset-2 hover:text-foreground"

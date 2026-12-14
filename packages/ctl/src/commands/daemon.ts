@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { HistoryLoop } from '../history-shipper.js';
 import { MemoryLoop } from '../memory-sync.js';
 import { registerBoxMcp } from '../mcp-register.js';
+import { fetchMcpServers } from '../mcp-servers/launch.js';
 import { describeSkillsSync, syncBoxSkills } from '../skills-sync.js';
 import { DEFAULT_BOX_RELAY_PORT, startRelayServer, type RelayServerHandle } from '@agentbox/relay';
 import { loadConfig, type CtlConfig } from '../config.js';
@@ -19,6 +20,7 @@ import {
 import { startServer } from '../socket.js';
 import { StatusReporter } from '../status-reporter.js';
 import { ResourceSampler } from '../resource-sampler.js';
+import { OOM_GUARD_SUPPORTED, OomGuard } from '../oom-guard.js';
 import { CredentialsWatcher } from '../credentials-watcher.js';
 import { ToolLinksWatcher } from '../tool-links-watcher.js';
 import { startBoxRelayForwarder, type BoxRelayForwarderHandle } from '../box-relay-forwarder.js';
@@ -102,6 +104,31 @@ export const daemonCommand = new Command('daemon')
       sampler: new ResourceSampler(),
     });
     reporter.start();
+
+    // Keep the agent, its tmux server and ctl alive through an OOM: the kernel
+    // must pick a build or test. AGENTBOX_OOM_GUARD=0 turns it off.
+    const oomGuard =
+      process.env.AGENTBOX_OOM_GUARD === '0' || !OOM_GUARD_SUPPORTED
+        ? null
+        : new OomGuard({
+            agents: () => reporter.watchedSessions().map((w) => w.agent),
+            // A service agent (openclaw) is one of ctl's own units: without this
+            // it would be raised to +500 with the builds.
+            agentServices: () =>
+              agentUnits.flatMap((u) =>
+                u.services.flatMap((s) => {
+                  const pid = sup.get(s.name)?.getStatus().pid;
+                  return pid ? [{ agent: u.agent, pid }] : [];
+                }),
+              ),
+            log: (line) => process.stderr.write(`agentbox-ctl: ${line}\n`),
+          });
+    try {
+      oomGuard?.start();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`agentbox-ctl: oom guard failed to start: ${msg}\n`);
+    }
 
     // Fan refreshed agent credentials out through the host relay (claude's
     // OAuth refresh rotates the refresh token, invalidating every other copy).
@@ -350,9 +377,25 @@ export const daemonCommand = new Command('daemon')
           });
         // Fifth: the AgentBox MCP server in each agent's MCP config. Never
         // throws; a file it cannot parse is logged and left alone.
+        // The AgentBox entries in each agent's MCP config. Never throws; a file
+        // it cannot parse is logged and left alone.
         void registerBoxMcp(watch.mcpTargets, {
           log: (m) => void process.stderr.write(`agentbox-ctl: ${m}\n`),
         });
+        // Sixth: read the box's library MCP servers once, so the hub records the
+        // set (`Box.mcpServers`) before any agent starts the `servers` entry.
+        void fetchMcpServers()
+          .then((set) => {
+            if (set.servers.length > 0) {
+              const names = set.servers.map((s) => s.name).join(', ');
+              process.stdout.write(`agentbox-ctl: mcp servers: ${names}\n`);
+            }
+          })
+          .catch((err: unknown) => {
+            process.stderr.write(
+              `agentbox-ctl: mcp servers: ${err instanceof Error ? err.message : String(err)}\n`,
+            );
+          });
         if (watch.units.length === 0 && watch.renders.length === 0) return;
         try {
           const diff = await sup.reload(await buildConfig());
@@ -398,6 +441,7 @@ export const daemonCommand = new Command('daemon')
         await credentialsWatcher.flush();
       }
       toolLinks.stop();
+      oomGuard?.stop();
       reporter.stop();
       reporter.flush();
       server.close();

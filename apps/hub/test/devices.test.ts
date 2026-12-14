@@ -17,7 +17,11 @@ import { DEFAULT_TENANT_SCOPE } from '@agentbox/core';
 import { canApproveDevices, canManageDevice, type MemberRole } from '../lib/permissions';
 import { parseActor, type RequestActor } from '../lib/request-actor';
 
-const as = (actor: RequestActor, role: MemberRole = 'owner') => ({ actor, role });
+const as = (actor: RequestActor, role: MemberRole = 'owner', userId: string | null = null) => ({
+  actor,
+  role,
+  userId,
+});
 
 const ID = '0123456789abcdef0123456789abcdef';
 
@@ -224,9 +228,9 @@ describe('request actor', () => {
     expect(canApproveDevices(as({ kind: 'anonymous' }))).toBe(false);
     expect(canApproveDevices(as({ kind: 'hub-token' }))).toBe(false);
     expect(canApproveDevices(as({ kind: 'session' }))).toBe(true);
-    // A signed-in admin or member is not the owner.
-    expect(canApproveDevices(as({ kind: 'session' }, 'admin'))).toBe(false);
-    expect(canApproveDevices(as({ kind: 'session' }, 'member'))).toBe(false);
+    // Every signed-in member enrolls their own computers.
+    expect(canApproveDevices(as({ kind: 'session' }, 'admin'))).toBe(true);
+    expect(canApproveDevices(as({ kind: 'session' }, 'member'))).toBe(true);
     // The API key alone can't mint a device token (an elevated credential).
     expect(canApproveDevices(as({ kind: 'api-key' }))).toBe(false);
     expect(canApproveDevices(as({ kind: 'api-key' }), { adminToken: true })).toBe(true);
@@ -237,12 +241,20 @@ describe('request actor', () => {
 });
 
 describe('review fixes', () => {
-  it('a device may revoke or rename only itself; the owner any', () => {
-    const other = 'ffffffffffffffffffffffffffffffff';
-    expect(canManageDevice(as({ kind: 'device', deviceId: ID }), ID)).toBe(true);
+  it('a device may revoke or rename only itself, a member their own; the owner any', () => {
+    const self = { id: ID, userId: 'user_b' };
+    const other = { id: 'ffffffffffffffffffffffffffffffff', userId: 'user_b' };
+    const owners = { id: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', userId: 'user_a' };
+    expect(canManageDevice(as({ kind: 'device', deviceId: ID }), self)).toBe(true);
+    // Not even a sibling of the same person: a stolen laptop can't lock the others out.
     expect(canManageDevice(as({ kind: 'device', deviceId: ID }), other)).toBe(false);
-    expect(canManageDevice(as({ kind: 'session' }), other)).toBe(true);
-    expect(canManageDevice(as({ kind: 'session' }, 'admin'), other)).toBe(false);
+    expect(canManageDevice(as({ kind: 'session' }), owners)).toBe(true);
+    expect(canManageDevice(as({ kind: 'session' }, 'admin', 'user_b'), owners)).toBe(false);
+    expect(canManageDevice(as({ kind: 'session' }, 'member', 'user_b'), other)).toBe(true);
+    expect(canManageDevice(as({ kind: 'session' }, 'member', 'user_b'), owners)).toBe(false);
+    expect(canManageDevice(as({ kind: 'session' }, 'member'), { id: ID, userId: null })).toBe(
+      false,
+    );
     expect(canManageDevice(as({ kind: 'api-key' }), other)).toBe(false);
     expect(canManageDevice(as({ kind: 'api-key' }), other, { adminToken: true })).toBe(true);
     expect(canManageDevice(as({ kind: 'anonymous' }), other)).toBe(false);
@@ -270,6 +282,7 @@ describe('review fixes', () => {
       tokenHash: hashDeviceToken('abdev_old'),
       now: 1,
       tenant: DEFAULT_TENANT_SCOPE,
+      userId: null,
     });
     const seen: string[] = [];
     svc.onRevoked((id) => seen.push(id));
@@ -354,7 +367,11 @@ describe('devices belong to an organization', () => {
     svc.claim(c1.deviceCode);
     const c2 = svc.startCode({ deviceId: ID, label: 'pc-a' });
     if (!c2.ok) throw new Error('start');
-    expect(svc.approve(c2.userCode)).toEqual({ ok: false, error: 'no pending code matches' });
+    expect(svc.approve(c2.userCode)).toEqual({
+      ok: false,
+      code: 'not_found',
+      error: 'no pending code matches',
+    });
     expect(svc.approve(c2.userCode, OTHER).ok).toBe(true);
   });
 

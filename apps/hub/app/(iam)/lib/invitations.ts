@@ -222,6 +222,27 @@ async function managedPending(authDb: AuthDb, session: SignedInSession, id: stri
   return row;
 }
 
+/** Cancel the pending invitations addressed to `email` (a person being removed). */
+export async function cancelInvitationsTo(
+  authDb: AuthDb,
+  organizationId: string,
+  email: string,
+): Promise<number> {
+  const { db, t } = authDb;
+  const gone = await db
+    .update(t.invitation)
+    .set({ status: 'canceled' })
+    .where(
+      and(
+        eq(t.invitation.organizationId, organizationId),
+        eq(t.invitation.email, email.toLowerCase()),
+        eq(t.invitation.status, 'pending'),
+      ),
+    )
+    .returning({ id: t.invitation.id });
+  return gone.length;
+}
+
 /**
  * Cancel the pending invitations `inviterId` made that their role no longer
  * allows (all of them when `role` is null: they left or were removed).
@@ -382,6 +403,10 @@ async function claim(
     teamId = fallback[0]?.id ?? null;
   }
   if (teamId) await addToTeam(authDb, teamId, userId);
+  // A new invitation is how a removed person comes back: an owner's explicit act.
+  // An unfinished removal of theirs is over: its retries must not reach them.
+  await db.update(t.user).set({ deactivatedAt: null }).where(eq(t.user.id, userId));
+  await globalThis.__AGENTBOX_HUB_BACKEND?.supersedeRemoval(userId).catch(() => undefined);
   return { organizationId: row.organizationId, role };
 }
 

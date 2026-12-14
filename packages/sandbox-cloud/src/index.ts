@@ -37,6 +37,7 @@ export {
   startDetachedSession,
   verifyAgentSessionStaysUp,
   verifyDetachedSession,
+  AgentAuthError,
   type SessionProbeExec,
   type StartDetachedCloudAgentArgs,
   type VerifySessionOpts,
@@ -50,6 +51,7 @@ export {
 export { pushBoxSshToCustody, type PushBoxSshArgs } from './custody-ssh.js';
 export { deadlineFetch, hostReachable, DEFAULT_REACHABLE_PROBE_MS } from './reachability.js';
 export {
+  checkRecordAtProvider,
   preparedCustodyPath,
   pullPreparedFromCustody,
   pushPreparedToCustody,
@@ -147,8 +149,11 @@ export {
 export {
   downloadFromCloudBox,
   pullCloudDirContents,
+  pullAgentConfigFromCloudBox,
+  pullCloudFilesByName,
   uploadToCloudBox,
   type CloudCpResult,
+  type CloudNamedPullResult,
 } from './cloud-cp.js';
 export {
   CLOUD_CHECKPOINTS_ROOT,
@@ -236,6 +241,7 @@ export {
 // per-agent stagers moved into their own packages — it reads the
 // `AgentCloudModule` registry, which only exists here.
 export { stageAllAgentStatic } from './sync/agent-static-all.js';
+export { rewriteBoxFile, type BoxFileRewriteOutcome } from './sync/box-file-rewrite.js';
 export type { AgentStaticStage } from '@agentbox/sandbox-core';
 export { looksLikeOwnBaseName, staleBasePinWarning } from './stale-base-pin.js';
 export { repoClonesDir, unpushedCloneBranches } from './repo-clones.js';

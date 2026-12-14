@@ -1,0 +1,94 @@
+---
+title: Sprites
+description: Run AgentBox agents in persistent, hardware-isolated Sprites environments through a community provider plugin
+---
+
+Run your agents in a [Sprite](https://sprites.dev), a persistent, hardware-isolated Linux environment that hibernates when idle. You use the same AgentBox commands as for a local box. Sprites is a community provider, published as its own package (`agentbox-provider-sprites`) and not bundled with AgentBox.
+
+Use it with `--provider sprites`. To compare, see the built-in [local-docker](/docs/local-docker), [remote-docker](/docs/remote-docker), [hetzner](/docs/hetzner), [digitalocean](/docs/digitalocean), [daytona](/docs/daytona), [vercel](/docs/vercel) and [e2b](/docs/e2b).
+
+<Callout type="info" title="Community provider">
+  Maintained outside AgentBox at [`philippgerard/agentbox-provider-sprites`](https://github.com/philippgerard/agentbox-provider-sprites) ([npm](https://www.npmjs.com/package/agentbox-provider-sprites)). Report provider bugs at the [issue tracker](https://github.com/philippgerard/agentbox-provider-sprites/issues).
+</Callout>
+
+<Callout type="warn" title="Needs AgentBox 0.29.2 or earlier for now">
+  The published plugin targets provider SDK v2, and AgentBox 0.30.0 accepts only v4, so `agentbox plugin add` refuses it. Stay on AgentBox 0.29.2 to use sprites until a v4 build is out. `agentbox self-update` then picks it up. Track it at the [issue tracker](https://github.com/philippgerard/agentbox-provider-sprites/issues).
+</Callout>
+
+## Install
+
+You need Node.js 22.12 or newer, the official [`sprite` CLI](https://docs.sprites.dev/cli/installation) and a Sprites organization. Install and register the plugin:
+
+```bash
+npm i -g agentbox-provider-sprites
+agentbox plugin add agentbox-provider-sprites
+```
+
+A plugin runs with full access to your machine and credentials, so only add plugins you trust. See [build-a-provider](/docs/build-a-provider).
+
+## Credentials
+
+Install the `sprite` CLI and sign in to your Sprites organization:
+
+```bash
+curl -fsSL https://sprites.dev/install.sh | sh
+sprite login
+agentbox doctor
+```
+
+On a headless machine, set `SPRITE_TOKEN` in your environment or in `~/.agentbox/secrets.env`. AgentBox never reads your project `.env` files for it. See [environment](/docs/environment).
+
+## Use it
+
+Sprites has no VNC or browser stack, so create boxes with `--no-vnc`:
+
+```bash
+agentbox claude --provider sprites --no-vnc
+```
+
+Then [run an agent](/docs/run-an-agent) and [access your box](/docs/access-your-box) as usual. `shell`, `url`, `pause`, `unpause` and `destroy` all work.
+
+## Runtime setup
+
+There's no `agentbox prepare` step. Each Sprite starts from the [Sprites development image](https://docs.sprites.dev/reference/base-images), and the plugin installs the AgentBox runtime at create. The runtime always matches the AgentBox version that created the box.
+
+## Lifecycle and persistence
+
+Sprites keep their filesystem and stop billing for compute when idle (see the [Sprites lifecycle](https://docs.sprites.dev/concepts/lifecycle)). `pause` lets the Sprite hibernate, and `start` wakes it. `destroy` deletes the Sprite.
+
+A hibernating Sprite first keeps its memory. Later it may go cold: processes restart, but the filesystem stays, and AgentBox's supervisor comes back on its own.
+
+## Networking
+
+Every Sprite has one stable HTTPS URL. `agentbox url` opens it, and you sign in with your [Sprites organization login](https://docs.sprites.dev/concepts/networking), so no credential goes in the URL.
+
+## Specs
+
+| Spec             | Sprites provider                                         |
+| ---------------- | -------------------------------------------------------- |
+| Isolation        | Hardware-isolated microVM                                |
+| Compute          | 8 vCPUs; memory managed by Sprites                       |
+| Storage          | 100 GB persistent filesystem                             |
+| Browser URL      | Stable HTTPS, behind your organization login             |
+| Pause / resume   | Automatic hibernation                                    |
+
+## Configuration
+
+Pass `--provider sprites` on each command. You can't set it as the project default in `agentbox.yaml` yet. Sprites manages its own resources, so `--size`, `--cpus`, `--memory`, `--disk` and `--location` don't apply.
+
+## Caveats
+
+Keep these in mind on Sprites:
+
+- **No VNC or browser**: use `--no-vnc`. `agentbox screen` doesn't work.
+- **No Docker in the box**: `image:` services in `agentbox.yaml` don't work.
+- **No checkpoints**: a Sprites checkpoint can't seed a different Sprite.
+- **Keep the `sprite` CLI installed** on your machine.
+- **Not in the macOS tray yet**: use the CLI. Follow [madarco/agentbox#306](https://github.com/madarco/agentbox/issues/306).
+
+## Related
+
+- [core-concepts](/docs/core-concepts): boxes, branches and worktrees
+- [teleport-a-project](/docs/teleport-a-project): how `/workspace` is seeded
+- [checkpoints-and-pausing](/docs/checkpoints-and-pausing): pause and resume
+- [build-a-provider](/docs/build-a-provider): how provider plugins work

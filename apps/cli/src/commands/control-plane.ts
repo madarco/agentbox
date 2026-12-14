@@ -1,9 +1,14 @@
+import {
+  checkRotatedKeys,
+  rotateKeysInEnvFile,
+  type RotatedKeys,
+} from '../control-plane/rotate-keys.js';
 import { confirm, isCancel, log, note, select, spinner } from '@clack/prompts';
 import { Command, Option } from 'commander';
 import { spawn } from 'node:child_process';
 import { execa } from 'execa';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { hostname, homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -15,24 +20,25 @@ import {
   type HubGitAuthMode,
 } from '@agentbox/config';
 import {
-  DEFAULT_ENV_PATTERNS,
   CP_WORKER_CLONE_PREFIX,
-  projectSlugAtEdge,
+  deployedHubApiTarget,
   repoKeyAtEdge,
+  hubBearerFor,
   readPreparedStateRaw,
   relayPort,
+  sharedKeyIssuer,
+  sharedKeyMayGoTo,
 } from '@agentbox/sandbox-core';
 import {
   applyProjectSeedForRepo,
   deadlineFetch,
   hostReachable,
   pushPreparedToCustody,
-  pushProjectSeedToCustody,
-  readGitOriginUrl,
 } from '@agentbox/sandbox-cloud';
 
 /** Bound on the worker's seed download once the control box is known to be up. */
 const SEED_FETCH_MS = 120_000;
+import { projectSlug, runProjectPush } from '../control-plane/project-push.js';
 import {
   drainCreateJobs,
   GitHubAppLeaser,
@@ -100,6 +106,11 @@ import {
   resolveTokenLogin,
   resolveTokenScopes,
 } from '../control-plane/host-git-token.js';
+import {
+  readDeployEnvGitToken,
+  registerHubDefaultGitAccount,
+  type HubDefaultGitToken,
+} from '../control-plane/hub-default-git-account.js';
 import { openCommandLog } from '@agentbox/cli-kit';
 import { AGENTBOX_HUB_SSH_ALIAS, type ControlPlaneDeployRecord } from '@agentbox/sandbox-core';
 import { resolveHubAuthEnv } from '../control-plane/hub-auth-env.js';
@@ -125,8 +136,9 @@ import {
   importChanged,
   pullNamedLoginsFromHub,
 } from '../control-plane/credential-import.js';
-import { hubApiTargetFrom, withHubClient } from '../control-plane/with-hub.js';
-import { loadControlPlaneEnv } from '../control-plane/env-file.js';
+import { hubApiTargetFrom, withHubClient, withHubClientQuiet } from '../control-plane/with-hub.js';
+import { basesLostByUpdate, freshBases, lostBasesLine } from '../control-plane/update-bases.js';
+import { loadControlPlaneEnv, recordHubKeyIssuer } from '../control-plane/env-file.js';
 import { AGENT_SYNC_SPECS } from '@agentbox/sandbox-core';
 /**
  * Valid `--agent` values, FROM THE REGISTRY rather than a literal tuple.
@@ -347,7 +359,9 @@ async function resolveGitAuthMode(flag: string | undefined): Promise<HubGitAuthM
  * server, so "which token, whose account, what can it do" has to be visible
  * rather than inferred. Returns null when the user declines or none is found.
  */
-async function resolveHubGitToken(logLine: (line: string) => void): Promise<string | null> {
+async function resolveHubGitToken(
+  logLine: (line: string) => void,
+): Promise<HubDefaultGitToken | null> {
   const s = spinner();
   s.start('looking for a GitHub token on this machine');
   const found = await findHostGitToken();
@@ -394,7 +408,33 @@ async function resolveHubGitToken(logLine: (line: string) => void): Promise<stri
     log.warn('cancelled, no credentials copied.');
     return null;
   }
-  return found.token;
+  return { token: found.token, host: found.host };
+}
+
+/**
+ * The deploy env's token for a `hub deploy` (a fresh control box): its login
+ * and scopes are shown before the hub stores it as a git account. The deploy
+ * itself already ships it to the box; this only says what it is.
+ */
+async function deployEnvGitToken(): Promise<HubDefaultGitToken | null> {
+  const git = await readDeployEnvGitToken(ENV_PATH);
+  if (!git) return null;
+  const [login, scopes] = await Promise.all([
+    resolveTokenLogin(git.token, git.host),
+    resolveTokenScopes(git.token, git.host),
+  ]);
+  if (!login) {
+    log.warn(
+      `${git.host} did not accept the GitHub token in ${ENV_PATH}, so it is not registered as a git account.`,
+    );
+    return null;
+  }
+  const wide = overbroadScopes(scopes);
+  log.info(
+    `GitHub token for the hub: @${login} on ${git.host}, scopes ${scopes.join(', ') || 'none reported (fine-grained)'}` +
+      (wide.length > 0 ? ` (carries ${wide.join(', ')}, far more than the hub needs)` : ''),
+  );
+  return git;
 }
 
 const setupSub = new Command('setup')
@@ -483,7 +523,7 @@ const setupSub = new Command('setup')
       // The App path is now opt-in: it needs the repo OWNER to install the App,
       // which in most work orgs is an admin decision the user can't make.
       let app: Awaited<ReturnType<typeof runGitHubAppManifestFlow>> | null = null;
-      let hostToken: string | null = null;
+      let hostGit: HubDefaultGitToken | null = null;
       if (gitAuth === 'app') {
         // Globally-unique by default — GitHub rejects duplicate App names.
         const name = opts.name ?? `agentbox-${randomBytes(4).toString('hex')}`;
@@ -509,8 +549,8 @@ const setupSub = new Command('setup')
         s.stop(`GitHub App created: ${app.slug} (id ${app.appId})`);
         cmdLog.write(`GitHub App created: ${app.slug} (id ${app.appId})`);
       } else {
-        hostToken = await resolveHubGitToken(cmdLog.write.bind(cmdLog));
-        if (!hostToken) {
+        hostGit = await resolveHubGitToken(cmdLog.write.bind(cmdLog));
+        if (!hostGit) {
           process.exitCode = 1;
           return;
         }
@@ -530,10 +570,13 @@ const setupSub = new Command('setup')
         credentialLines =
           `GITHUB_APP_ID=${app.appId}\n` +
           `GITHUB_APP_PRIVATE_KEY=${Buffer.from(app.pem, 'utf8').toString('base64')}\n`;
-      } else if (hostToken) {
+      } else if (hostGit) {
         // Routed to the VPS's data-volume secrets.env by the deploy, never into
         // the compose `environment:` block (readable via `docker inspect`).
-        credentialLines = `GH_TOKEN=${hostToken}\n`;
+        credentialLines =
+          `GH_TOKEN=${hostGit.token}\n` +
+          // A GitHub Enterprise Server token: the hub needs its host to use it.
+          (hostGit.host !== 'github.com' ? `GH_HOST=${hostGit.host}\n` : '');
       }
       const envBody =
         `# AgentBox control plane deploy env (generated by 'agentbox hub setup').\n` +
@@ -575,7 +618,7 @@ const setupSub = new Command('setup')
         const exposed = await runLocalExpose(opts, cmdLog.write.bind(cmdLog));
         // This machine is now the control box (reached over loopback) — get its
         // agent logins + bake records in place before the first hub-created box.
-        if (exposed) await finalizeControlBoxState(undefined);
+        if (exposed) await finalizeControlBoxState(undefined, hostGit);
         return;
       }
 
@@ -650,7 +693,8 @@ const setupSub = new Command('setup')
                     GITHUB_APP_PRIVATE_KEY: Buffer.from(app.pem, 'utf8').toString('base64'),
                   }
                 : {}),
-              ...(hostToken ? { GH_TOKEN: hostToken } : {}),
+              ...(hostGit ? { GH_TOKEN: hostGit.token } : {}),
+              ...(hostGit && hostGit.host !== 'github.com' ? { GH_HOST: hostGit.host } : {}),
               AGENTBOX_RELAY_ADMIN_TOKEN: adminToken,
               AGENTBOX_HUB_API_KEY: hubApiKey,
               ...hubAuth,
@@ -707,13 +751,14 @@ const setupSub = new Command('setup')
 
       if (deployedUrl) {
         const url = await applyControlPlaneUrl(deployedUrl);
+        recordHubKeyIssuer(url);
         log.success(`Pointed the CLI at ${url} (relay.controlPlaneUrl).`);
         const ok = await waitForHealthz(url, 60_000);
         // Terse on success; the failure branch stays informative (names the URL).
         if (ok) log.success('Healthy');
         else log.warn(`Could not confirm ${url}/healthz yet — check the deployment.`);
         // Only once the box answers is there anything to push to.
-        if (ok) await finalizeControlBoxState(url);
+        if (ok) await finalizeControlBoxState(url, hostGit);
       }
 
       if (app) {
@@ -912,6 +957,13 @@ const setUrlSub = new Command('set-url')
     try {
       const trimmed = await applyControlPlaneUrl(url);
       log.success(`Set relay.controlPlaneUrl = ${trimmed}`);
+      const issuer = sharedKeyIssuer();
+      if (issuer && !sharedKeyMayGoTo(trimmed)) {
+        log.warn(
+          `The hub keys in ${ENV_PATH} were issued for ${issuer} and are not sent to ${trimmed}. ` +
+            'Run `agentbox hub login` to enroll this computer there.',
+        );
+      }
       // No ssh key to that box necessarily — but if IT knows its own engine, the
       // default can still move there, because the create is routed over the API.
       const { ensureHubDockerTarget } = await import('../control-plane/hub-docker-target.js');
@@ -1215,7 +1267,11 @@ export async function resolveCustodyTarget(
     return null;
   }
   loadControlPlaneEnv();
-  const adminToken = process.env.AGENTBOX_RELAY_ADMIN_TOKEN ?? '';
+  // Resolved for the hub's own URL (an exposed hub is reached over loopback), so
+  // the shared admin key only goes to the hub that issued it.
+  const adminToken = hubBearerFor(configured, 'admin', {
+    configuredUrl: cfg.effective.relay.controlPlaneUrl ?? undefined,
+  });
   if (!adminToken) {
     if (!opts.quiet)
       log.error(
@@ -1243,6 +1299,8 @@ export interface CustodyApiTarget {
    * gates byte-reads itself).
    */
   adminToken?: string;
+  /** A control box (or a `hub expose`d hub), not this machine's own hub. */
+  remote?: boolean;
 }
 
 /**
@@ -1288,7 +1346,7 @@ export async function resolveCustodyApiTarget(
       if (!opts.quiet) log.error(noCredentialError);
       return null;
     }
-    return { url: target.url, apiKey, adminToken };
+    return { url: target.url, apiKey, adminToken, remote: true };
   }
 
   // No control box. `remoteOnly` callers stop here (expected no-op, silent).
@@ -1408,10 +1466,13 @@ export async function resolveHubApiTarget(
   if (!resolved.ok) {
     if (!opts.quiet)
       log.error(
-        resolved.mode === 'remote'
-          ? 'No hub credential on this computer. Run `agentbox hub login` to enroll it, or set\n' +
+        deployedHubApiTarget()
+          ? "This control box's hub runs without AGENTBOX_HUB_API_KEY, so nothing on it can call\n" +
+              'its /api/v1. Redeploy it with `agentbox hub update` from your PC.'
+          : resolved.mode === 'remote'
+            ? 'No hub credential on this computer. Run `agentbox hub login` to enroll it, or set\n' +
               'AGENTBOX_HUB_API_KEY (the machine that ran `agentbox hub setup` has it).'
-          : 'The local hub reports no API token. Start it with `agentbox hub` and retry.',
+            : 'The local hub reports no API token. Start it with `agentbox hub` and retry.',
       );
     return null;
   }
@@ -1429,26 +1490,6 @@ export async function resolveHubApiClient(
 ): Promise<HubApiClient | null> {
   const target = await resolveHubApiTarget(urlFlag, opts);
   return target ? new HubApiClient(target) : null;
-}
-
-/**
- * Slug a project into a custody `projects/<slug>` key: the repo-key slug
- * (`github.com__owner__repo`), else the dir name.
- *
- * Delegates to the shared `projectSlugAtEdge` — every producer and
- * consumer of the `projects/<slug>` scope MUST derive the same key from the same
- * origin, and a second local implementation is exactly how they drift apart. (It
- * did: this used to take the *first* two path segments unsanitized, while the
- * create path and the hub worker take the last two and sanitize — so for a
- * nested remote like `gitlab.com/group/subgroup/repo` a push landed under
- * `group__subgroup` while the worker looked in `subgroup__repo`.)
- */
-async function projectSlug(explicit: string | undefined, projectRoot: string): Promise<string> {
-  if (explicit) return explicit.replace(/[^A-Za-z0-9._-]/g, '-');
-  const origin = await readGitOriginUrl(projectRoot).catch(() => undefined);
-  const slug = await projectSlugAtEdge(origin);
-  if (slug) return slug;
-  return basename(projectRoot).replace(/[^A-Za-z0-9._-]/g, '-') || 'project';
 }
 
 /** Upload a set of items with a hash-skip pass; logs one line per decision. */
@@ -1522,7 +1563,29 @@ const credentialsPushSub = new Command('push')
             ...(only ? { only } : {}),
             ...(opts.force ? { force: true } : {}),
           }),
-        );
+        ).catch((err: unknown) => {
+          // Importing accounts into the hub's list is an admin's. A member
+          // still keeps their own default logins on the hub: custody files
+          // them in that person's slot.
+          if (err instanceof HubApiError && err.status === 403) {
+            log.info(
+              `${err.message} Pushing this computer's default logins to your own slot instead; named accounts need an admin.`,
+            );
+            return 'own-slot' as const;
+          }
+          throw err;
+        });
+        if (imported === 'own-slot') {
+          const client = new CustodyClient(target);
+          await pushItems(
+            client,
+            await collectAgentCredentialUploads(only),
+            'agents',
+            opts.force === true,
+            { credentials: true },
+          );
+          return;
+        }
         if (imported) {
           if (imported.length === 0) log.info('Nothing to push.');
           for (const r of imported) {
@@ -1662,7 +1725,7 @@ const secretsCmd = new Command('secrets')
 
 const projectPushSub = new Command('push')
   .description(
-    "Push this project's seed material (untracked files + env/secrets) to the control box, so boxes created from its web UI get the files a fresh clone can't provide. A PC create does this automatically; run this to register a project before creating a box from it.",
+    "Register this project on the control box: push its seed material (untracked files + env/secrets) and add its repo to the control box's projects, so the web UI and the tray list it and create boxes from it. A PC create pushes the seed automatically. The folder needs a git origin.",
   )
   .option('--url <url>', 'override the control-plane URL (default: relay.controlPlaneUrl)')
   .option(
@@ -1678,62 +1741,16 @@ const projectPushSub = new Command('push')
         return;
       }
       const root = (await findProjectRoot(process.cwd())).root;
-      const slug = await projectSlug(opts.project, root);
       const cfg = await loadEffectiveConfig(root).catch(() => null);
-      const client = new CustodyClient(target);
-      const res = await pushProjectSeedToCustody({
-        // Client surface: the seed rides the hub's /api/v1 custody (writes need
-        // only the API key). The create path uses the /admin sink instead.
-        sink: {
-          list: (prefix) => client.list(prefix),
-          put: async (path, data) => {
-            await client.put(path, data);
-          },
-        },
-        probeUrl: target.url,
-        slug,
-        projectRoot: root,
-        // The default env set (same one `--with-env` uses). Unlike a create —
-        // which mirrors that box's own wizard picks and must not widen them —
-        // this command has no box and no picks: the user is explicitly asking to
-        // register the project's seed, so the default set is the intent. What
-        // actually gets captured is reported below.
-        envPatterns: DEFAULT_ENV_PATTERNS,
-        // Honour the configured cap, so raising it actually admits a bigger seed.
+      const res = await runProjectPush({
+        target: { ...target, remote: target.remote === true },
+        root,
+        ...(opts.project ? { project: opts.project } : {}),
+        ...(opts.force ? { force: true } : {}),
         maxBodyBytes: cfg?.effective.relay.custodyMaxBlobBytes,
-        force: opts.force,
-        log: (line) => log.info(line),
+        log,
       });
-      if (res.unreachable) {
-        log.error(
-          `Control box unreachable at ${target.url} — nothing was pushed. The project is NOT registered; re-run when it is up.`,
-        );
-        process.exitCode = 1;
-        return;
-      }
-      const head = res.manifest.repoHeadSha?.slice(0, 8) ?? 'unknown';
-      log.success(
-        `Pushed ${String(res.uploaded)} item(s), skipped ${String(res.skipped)} unchanged → projects/${slug}/seed (at ${head}).`,
-      );
-      // Name the env files that went up. This command captures the default env
-      // set rather than a per-box selection, so the user should never have to
-      // guess which secrets now live on the control box.
-      if (res.envFiles.length > 0) {
-        log.info(`env/secret files captured: ${res.envFiles.join(', ')}`);
-      }
-      if (res.skippedTarBytes !== undefined) {
-        log.warn(
-          `The untracked-files tar (${String(Math.round(res.skippedTarBytes / 1024 / 1024))}MB) exceeded this machine's custody body cap and was NOT pushed — ` +
-            'hub-created boxes will miss those files. To include it, raise `relay.custodyMaxBlobBytes` here AND ' +
-            'AGENTBOX_CUSTODY_MAX_BLOB_BYTES on the control box (it enforces its own cap).',
-        );
-      }
-      if (res.dropped.length > 0) {
-        log.warn(
-          `The control box refused ${res.dropped.join(', ')} — hub-created boxes will miss those files. ` +
-            'If it is a size limit, raise AGENTBOX_CUSTODY_MAX_BLOB_BYTES on the control box.',
-        );
-      }
+      if (!res.ok) process.exitCode = 1;
     } catch (err) {
       handleLifecycleError(err);
     }
@@ -1873,44 +1890,48 @@ const boxesCmd = new Command('boxes')
 // --- control-plane approvals (answerable from the PC over /api/v1) ---
 
 const approvalsListSub = new Command('list')
-  .description('List pending host-action approvals across control-box boxes')
-  .option('--url <url>', 'override the control-plane URL (default: relay.controlPlaneUrl)')
+  .description(
+    "List pending host-action approvals on the hub, and on this machine's hub beside a control box",
+  )
+  .option('--url <url>', "ask only this hub (default: relay.controlPlaneUrl, plus this machine's)")
   .option('--json', 'print raw JSON')
   .action(async (opts: { url?: string; json?: boolean }) => {
     try {
-      const client = await resolveHubApiClient(opts.url);
-      if (!client) {
-        process.exitCode = 1;
+      const { resolveHubClients } = await import('../control-plane/hub-targets.js');
+      const { approvalsJson, listApprovalsPerHub, renderApprovals } =
+        await import('../control-plane/hub-approvals.js');
+      const results = await listApprovalsPerHub(await resolveHubClients(opts.url));
+      const only = results.length === 1 ? results[0] : undefined;
+      if (only && 'error' in only) {
+        // The configured hub alone, failing: as before there could be two hubs.
+        if (only.error === undefined) process.exitCode = 1;
+        else handleLifecycleError(only.error);
         return;
       }
-      // One call returns every pending approval (vs the admin wire's N per-box
-      // fetches); cross-ref the box list once for human-readable names.
-      const [approvals, boxes] = await Promise.all([
-        client.listApprovals(),
-        client.listBoxes().catch(() => []),
-      ]);
+      if (results.some((r) => 'error' in r)) process.exitCode = 1;
       if (opts.json) {
-        process.stdout.write(`${JSON.stringify(approvals, null, 2)}\n`);
+        process.stdout.write(`${JSON.stringify(approvalsJson(results), null, 2)}\n`);
         return;
       }
-      if (approvals.length === 0) {
+      const text = renderApprovals(results);
+      if (!text) {
         log.info('No pending approvals.');
         return;
       }
-      const nameBy = new Map(boxes.map((b) => [b.id, b.name ?? b.task]));
-      for (const a of approvals) {
-        process.stdout.write(`${a.id}  [${nameBy.get(a.boxId) ?? a.boxId}]  ${a.message}\n`);
-      }
+      process.stdout.write(`${text}\n`);
     } catch (err) {
       handleLifecycleError(err);
     }
   });
 
 const approvalsAnswerSub = new Command('answer')
-  .description('Answer a pending approval on the control box')
+  .description('Answer a pending approval on the hub that holds it')
   .argument('<id>', 'the approval id from `hub approvals list`')
   .argument('[answer]', 'y | n (default: y)', 'y')
-  .option('--url <url>', 'override the control-plane URL (default: relay.controlPlaneUrl)')
+  .option(
+    '--url <url>',
+    "answer only on this hub (default: relay.controlPlaneUrl, then this machine's)",
+  )
   .action(async (id: string, answer: string, opts: { url?: string }) => {
     try {
       if (answer !== 'y' && answer !== 'n') {
@@ -1918,26 +1939,28 @@ const approvalsAnswerSub = new Command('answer')
         process.exitCode = 1;
         return;
       }
-      const client = await resolveHubApiClient(opts.url);
-      if (!client) {
+      const { resolveHubClients } = await import('../control-plane/hub-targets.js');
+      const { answerOnHoldingHub } = await import('../control-plane/hub-approvals.js');
+      const hubs = await resolveHubClients(opts.url);
+      if (!hubs.some((h) => h.client)) {
         process.exitCode = 1;
         return;
       }
-      // An `open-link` opens on this machine, not on the control box.
-      const opened = await client.answerApprovalOpeningLinks(id, answer);
-      log.success(opened ? `Opened ${opened}.` : `Answered ${id} → ${answer}.`);
-    } catch (err) {
-      if (err instanceof HubApiError && err.code === 'not_found') {
+      // An `open-link` opens on this machine, whichever hub holds it.
+      const done = await answerOnHoldingHub(hubs, id, answer);
+      if (!done) {
         log.info(`No pending approval with id ${id} (already answered or expired?).`);
         process.exitCode = 1;
         return;
       }
+      log.success(done.opened ? `Opened ${done.opened}.` : `Answered ${id} → ${answer}.`);
+    } catch (err) {
       handleLifecycleError(err);
     }
   });
 
 const approvalsCmd = new Command('approvals')
-  .description('List + answer control-box host-action approvals from the PC')
+  .description("List + answer host-action approvals from the PC, on the hub and this machine's")
   .addCommand(approvalsListSub)
   .addCommand(approvalsAnswerSub);
 
@@ -2022,6 +2045,31 @@ interface DeployOpts {
   domain?: string;
   location?: string;
   size?: string;
+  signInLinks?: boolean;
+}
+
+const SIGN_IN_LINKS_HELP =
+  "let the hub's owner mint one-time sign-in links for any member (`hub sign-in-link`), a testing aid; sets hub.signInLinks in the control box's config";
+
+/**
+ * The hub config keys a deploy or update writes into the control box's own
+ * config, from its flags. Undefined when no flag asked for a change, so the
+ * control box keeps what it has.
+ */
+export function deployHubConfig(
+  opts: { signInLinks?: boolean },
+  now: Date = new Date(),
+): Record<string, unknown> | undefined {
+  if (opts.signInLinks === undefined) return undefined;
+  // The stamp `config set` writes with the key: the hub ends every link minted
+  // before it changes (compared as a value, so the PC's clock does not matter).
+  return { 'hub.signInLinks': opts.signInLinks, 'hub.signInLinksSince': now.toISOString() };
+}
+
+/** `{ hubConfig }` for a deploy or update call, or nothing when no flag asked for a change. */
+function hubConfigOption(opts: { signInLinks?: boolean }): { hubConfig?: Record<string, unknown> } {
+  const hubConfig = deployHubConfig(opts);
+  return hubConfig ? { hubConfig } : {};
 }
 
 /**
@@ -2076,6 +2124,8 @@ const deployHetznerSub = new Command('hetzner')
     '--size <type>',
     `Hetzner server type, e.g. cx33 or ccx13 (default ${VPS_DEFAULTS.hetzner.size} in the EU, cpx21 in ash/hil, cpx22 in sin)`,
   )
+  .option('--sign-in-links', SIGN_IN_LINKS_HELP)
+  .option('--no-sign-in-links', 'turn hub.signInLinks off on the control box')
   .action(async (opts: DeployOpts) => {
     // Tee the spinner's progress to ~/.agentbox/logs/hub-deploy.log — a deploy
     // that dies at `compose up` or on a 502 otherwise leaves nothing to read.
@@ -2123,6 +2173,7 @@ const deployHetznerSub = new Command('hetzner')
             location: placement.location,
             serverType: placement.size,
             ...(opts.domain ? { domain: opts.domain } : {}),
+            ...hubConfigOption(opts),
             log: (line) => {
               ds.message(line);
               cmdLog.write(line);
@@ -2144,6 +2195,7 @@ const deployHetznerSub = new Command('hetzner')
         return;
       }
       const url = await applyControlPlaneUrl(deployedUrl);
+      recordHubKeyIssuer(url);
       log.success(`Pointed the CLI at ${url} (relay.controlPlaneUrl).`);
       const ok = await waitForHealthz(url, 60_000);
       log[ok ? 'success' : 'warn'](
@@ -2151,7 +2203,7 @@ const deployHetznerSub = new Command('hetzner')
           ? `Control box is healthy (${url}/healthz).`
           : `Could not confirm ${url}/healthz yet — check the deployment.`,
       );
-      if (ok) await finalizeControlBoxState(url);
+      if (ok) await finalizeControlBoxState(url, await deployEnvGitToken());
       log.info(`Reach the VPS with \`ssh ${AGENTBOX_HUB_SSH_ALIAS}\`. Deploy log: ${cmdLog.path}`);
     } catch (err) {
       cmdLog.write(`FAILED: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
@@ -2198,6 +2250,8 @@ const deployDigitalOceanSub = new Command('digitalocean')
     '--size <slug>',
     `Droplet size slug, e.g. s-4vcpu-8gb (default ${VPS_DEFAULTS.digitalocean.size})`,
   )
+  .option('--sign-in-links', SIGN_IN_LINKS_HELP)
+  .option('--no-sign-in-links', 'turn hub.signInLinks off on the control box')
   .action(async (opts: DeployDigitalOceanOpts) => {
     const cmdLog = openCommandLog('hub-deploy');
     try {
@@ -2255,6 +2309,7 @@ const deployDigitalOceanSub = new Command('digitalocean')
             envPath: ENV_PATH,
             source,
             ...(opts.domain ? { domain: opts.domain } : {}),
+            ...hubConfigOption(opts),
             region: placement.location,
             size: placement.size,
             log: (line) => {
@@ -2278,6 +2333,7 @@ const deployDigitalOceanSub = new Command('digitalocean')
         return;
       }
       const url = await applyControlPlaneUrl(deployedUrl);
+      recordHubKeyIssuer(url);
       log.success(`Pointed the CLI at ${url} (relay.controlPlaneUrl).`);
       const ok = await waitForHealthz(url, 60_000);
       log[ok ? 'success' : 'warn'](
@@ -2285,7 +2341,7 @@ const deployDigitalOceanSub = new Command('digitalocean')
           ? `Control box is healthy (${url}/healthz).`
           : `Could not confirm ${url}/healthz yet — check the deployment.`,
       );
-      if (ok) await finalizeControlBoxState(url);
+      if (ok) await finalizeControlBoxState(url, await deployEnvGitToken());
       log.info(
         `Reach the Droplet with \`ssh ${AGENTBOX_HUB_SSH_ALIAS}\`. Deploy log: ${cmdLog.path}`,
       );
@@ -2303,6 +2359,132 @@ interface UpdateOpts {
   package?: string;
   channel?: string;
   yes?: boolean;
+  rotateKeys?: boolean;
+  rotateAdminPassword?: boolean;
+  rebake?: boolean;
+  signInLinks?: boolean;
+}
+
+/**
+ * The hub's fresh provider bases, or null when it cannot say (an older hub, or
+ * one that does not answer). `url` undefined: this machine's own hub.
+ */
+async function hubFreshBases(url: string | undefined): Promise<string[] | null> {
+  const r = await withHubClientQuiet(url ? { url } : {}, (c) =>
+    c.listProviders({ freshness: true }),
+  );
+  return r.ok ? freshBases(r.value) : null;
+}
+
+/**
+ * After an update: the bases it made stale, in one line, or queued for a bake
+ * on the hub (`--rebake`, or a yes at a terminal). False when the hub could not
+ * be read either side, so the caller's per-provider note still runs.
+ */
+async function reportBasesLostByUpdate(
+  url: string | undefined,
+  before: string[] | null,
+  opts: UpdateOpts,
+): Promise<boolean> {
+  // Nothing fresh before: nothing this update made stale, and the per-provider
+  // note still says what to bake.
+  if (before === null || before.length === 0) return false;
+  const after = await withHubClientQuiet(url ? { url } : {}, (c) =>
+    c.listProviders({ freshness: true }),
+  );
+  if (!after.ok) return false;
+  const lost = basesLostByUpdate(before, after.value);
+  if (lost.length === 0) return true;
+  let rebake = opts.rebake === true;
+  if (!rebake && !opts.yes && process.stdin.isTTY) {
+    const ok = await confirm({
+      message: `The new build needs new ${lost.join(', ')} base(s). Bake them on the hub now?`,
+      initialValue: true,
+    });
+    rebake = !isCancel(ok) && ok;
+  }
+  if (!rebake) {
+    log.warn(lostBasesLine(lost));
+    return true;
+  }
+  for (const provider of lost) {
+    const r = await withHubClientQuiet(url ? { url } : {}, (c) => c.prepareProvider(provider));
+    if (r.ok) {
+      log.info(
+        `queued the ${provider} bake on the hub (job ${r.value}); watch it with \`agentbox hub jobs\``,
+      );
+    } else {
+      log.warn(
+        `could not queue the ${provider} bake (${r.error}); run \`agentbox prepare --provider ${provider}\``,
+      );
+    }
+  }
+  return true;
+}
+
+/**
+ * `--rotate-keys`: new shared hub keys (and, asked, a new env admin password)
+ * in `control-plane.env`, before the update ships and restarts with it.
+ */
+async function rotateKeysBeforeUpdate(opts: UpdateOpts): Promise<RotatedKeys | null> {
+  if (opts.rotateAdminPassword && !opts.rotateKeys) {
+    throw new Error('--rotate-admin-password goes with --rotate-keys');
+  }
+  if (!opts.rotateKeys) return null;
+  const keys = await rotateKeysInEnvFile(ENV_PATH, {
+    adminPassword: opts.rotateAdminPassword === true,
+  });
+  log.info(
+    `new hub keys written to ${ENV_PATH} (the old file is ${ENV_PATH}.prev until the hub answers)`,
+  );
+  return keys;
+}
+
+/**
+ * The update that should have carried new keys failed: the hub may still run
+ * the old ones, so this PC goes back to them (the new file is kept beside it).
+ */
+async function restoreKeysAfterFailedUpdate(): Promise<void> {
+  const prev = `${ENV_PATH}.prev`;
+  if (!existsSync(prev)) return;
+  await copyFile(ENV_PATH, `${ENV_PATH}.rotated`);
+  await copyFile(prev, ENV_PATH);
+  await chmod(ENV_PATH, 0o600);
+  await chmod(`${ENV_PATH}.rotated`, 0o600);
+  log.warn(
+    `The keys were not rotated: ${ENV_PATH} is back to the old keys (the new ones are in ${ENV_PATH}.rotated). Run \`agentbox hub update --rotate-keys\` again.`,
+  );
+}
+
+/** After the restart: the old keys refused, the new ones accepted; what others must do. */
+async function reportRotatedKeys(url: string, keys: RotatedKeys): Promise<void> {
+  const checks = await checkRotatedKeys(url, keys);
+  for (const c of checks) {
+    const line = `${c.what}: ${c.status === null ? 'no answer' : `HTTP ${String(c.status)}`}`;
+    if (c.ok) log.success(line);
+    else log.warn(`${line} (unexpected)`);
+  }
+  if (checks.every((c) => c.ok)) {
+    await rm(`${ENV_PATH}.prev`, { force: true });
+  } else {
+    log.warn(
+      `The check did not pass: the old keys are kept in ${ENV_PATH}.prev. Re-run \`agentbox hub update --rotate-keys\` once the hub answers.`,
+    );
+  }
+  if (keys.adminPassword) {
+    note(
+      `The env admin's new password: ${keys.adminPassword}\n(also in ${ENV_PATH} as AGENTBOX_HUB_ADMIN_PASSWORD)`,
+      'Admin password rotated',
+    );
+  }
+  note(
+    [
+      'Every PC that used the old shared keys needs the new control-plane.env (devices enrolled with their own token keep working).',
+      'On this PC, restart a running relay so it uses the new admin token: `agentbox relay restart`.',
+      'Then confirm the rotation for any removal waiting on it (Members, or POST /api/v1/members/{id}/removal/rotated).',
+    ].join('\n'),
+    'Keys rotated',
+  );
 }
 
 /**
@@ -2367,6 +2549,13 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
     }
   }
   await ensureHubApiKeyInEnv();
+  if (opts.signInLinks !== undefined) {
+    // The exposed hub reads this machine's own global config.
+    await setConfigValue('global', 'hub.signInLinks', opts.signInLinks, process.cwd());
+    log.info(`hub.signInLinks: ${String(opts.signInLinks)}`);
+  }
+  const rotated = await rotateKeysBeforeUpdate(opts);
+  const basesBefore = await hubFreshBases(undefined);
   const s = spinner();
   s.start('restarting the exposed hub');
   try {
@@ -2378,6 +2567,7 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
   } catch (e) {
     s.stop('restart failed', 1);
     log.error(e instanceof Error ? e.message : String(e));
+    if (rotated) await restoreKeysAfterFailedUpdate();
     process.exitCode = 1;
     return;
   }
@@ -2387,7 +2577,10 @@ async function runLocalUpdateFlow(opts: UpdateOpts, logWrite: (l: string) => voi
       ? `Control box is healthy${after.version ? `, running ${after.version}` : ''}.`
       : `Hub did not answer just now (${after.detail}) — check with \`agentbox hub status\`.`,
   );
-  await syncBakesWithControlBox(loopback);
+  if (rotated) await reportRotatedKeys(loopback, rotated);
+  await syncBakesWithControlBox(loopback, {
+    rebakeNote: !(await reportBasesLostByUpdate(undefined, basesBefore, opts)),
+  });
 }
 
 /** `hub destroy` for a LOCAL control box: stop exposing, revert to the plain hub. */
@@ -2452,6 +2645,17 @@ const updateSub = new Command('update')
   )
   .option('--ref <ref>', 'switch the control box to building from source at this git ref')
   .option('--repo <url>', 'git repo the VPS clones when building from source')
+  .option(
+    '--rotate-keys',
+    'replace the shared hub keys (admin token and API key) and check the old ones are refused',
+  )
+  .option(
+    '--rotate-admin-password',
+    'with --rotate-keys: also give the env admin a new password (their sessions end)',
+  )
+  .option('--rebake', 'queue a bake on the hub for every provider base the new build makes stale')
+  .option('--sign-in-links', SIGN_IN_LINKS_HELP)
+  .option('--no-sign-in-links', 'turn hub.signInLinks off on the control box')
   .option('-y, --yes', 'skip the confirmation prompt')
   .action(async (opts: UpdateOpts) => {
     const cmdLog = openCommandLog('hub-update');
@@ -2502,6 +2706,8 @@ const updateSub = new Command('update')
       // Pick up keys added by CLI versions newer than the one that deployed this
       // box (the same gap `hub deploy hetzner` covers for a redeploy).
       await ensureHubApiKeyInEnv();
+      const rotated = await rotateKeysBeforeUpdate(opts);
+      const basesBefore = live.healthy ? await hubFreshBases(record.url) : null;
 
       const isDigitalOcean = record.provider === 'digitalocean';
       const runVpsUpdate = isDigitalOcean ? runDigitalOceanUpdate : runHetznerUpdate;
@@ -2513,6 +2719,7 @@ const updateSub = new Command('update')
         await runVpsUpdate({
           envPath: ENV_PATH,
           source,
+          ...hubConfigOption(opts),
           log: (line) => {
             ds.message(line);
             cmdLog.write(line);
@@ -2524,6 +2731,7 @@ const updateSub = new Command('update')
         const msg = e instanceof Error ? e.message : String(e);
         cmdLog.write(`update failed: ${msg}`);
         log.error(msg);
+        if (rotated) await restoreKeysAfterFailedUpdate();
         note(updateHint(record).join('\n'), 'Debug the VPS');
         log.info(`Full update log: ${cmdLog.path}`);
         process.exitCode = 1;
@@ -2551,7 +2759,9 @@ const updateSub = new Command('update')
       // by an older AgentBox first learns about its own docker engine, so the PC
       // side (the `hub` host alias + the `docker:hub` default) has to be brought
       // up with it. All of it is idempotent and best-effort.
-      await finalizeControlBoxState(record.url);
+      if (rotated) await reportRotatedKeys(record.url, rotated);
+      const reported = await reportBasesLostByUpdate(record.url, basesBefore, opts);
+      await finalizeControlBoxState(record.url, null, { rebakeNote: !reported });
     } catch (err) {
       cmdLog.write(`FAILED: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
       handleLifecycleError(err);
@@ -2800,7 +3010,10 @@ async function cliNativeFingerprint(provider: string): Promise<string | undefine
  * Best-effort: a fresh deploy is still perfectly usable without any of this (it
  * just bakes on demand).
  */
-async function syncBakesWithControlBox(url: string | undefined): Promise<void> {
+async function syncBakesWithControlBox(
+  url: string | undefined,
+  opts: { rebakeNote?: boolean } = {},
+): Promise<void> {
   const target = await resolveCustodyTarget(url, { quiet: true });
   if (!target) return;
   // The version the box actually runs decides whether its fingerprint matches
@@ -2859,7 +3072,8 @@ async function syncBakesWithControlBox(url: string | undefined): Promise<void> {
       `Adopted the control box's ${adopted.join(', ')} base bake(s) — no re-bake needed here.`,
     );
   }
-  const rebakeNote = buildRebakeNote(mismatched);
+  // After an update the hub's own read already said which bases it lacks.
+  const rebakeNote = opts.rebakeNote === false ? null : buildRebakeNote(mismatched);
   if (rebakeNote) log.warn(rebakeNote);
   const failedNote = buildShareFailedNote(shareFailed);
   if (failedNote) log.warn(failedNote);
@@ -2994,7 +3208,12 @@ export async function syncAgentCredentialsIfChanged(url?: string): Promise<void>
  * and self-reporting; neither fails the setup. `url` is undefined for a local
  * exposed hub (resolved to loopback by the custody target).
  */
-async function finalizeControlBoxState(url: string | undefined): Promise<void> {
+async function finalizeControlBoxState(
+  url: string | undefined,
+  /** The GitHub token a fresh setup or deploy gave the hub; `hub update` passes none. */
+  git: HubDefaultGitToken | null = null,
+  opts: { rebakeNote?: boolean } = {},
+): Promise<void> {
   // The shared keys in control-plane.env stay on this (the operator's) machine.
   // Every other computer enrolls with its own revocable token instead.
   const configuredUrl =
@@ -3007,7 +3226,7 @@ async function finalizeControlBoxState(url: string | undefined): Promise<void> {
     );
   }
   await syncAgentCredentials(url, { announce: true });
-  await syncBakesWithControlBox(url);
+  await syncBakesWithControlBox(url, opts);
   // First time only: seed the hub's skills library from this PC. After that the
   // hub is the source and adding a skill is an explicit `agentbox skills` upload.
   const { autoSeedSkills } = await import('../lib/skills/auto-seed.js');
@@ -3039,6 +3258,11 @@ async function finalizeControlBoxState(url: string | undefined): Promise<void> {
   }
   // `url` is undefined only for a hub exposed on this machine: nothing to enroll on.
   if (url) await enrollThisMachine(url, configuredUrl);
+  // After the enrollment, so the request carries this person's device.
+  if (git) {
+    const client = await resolveHubApiClient(url, { quiet: true }).catch(() => null);
+    if (client) await registerHubDefaultGitAccount(client, git);
+  }
 }
 
 /**

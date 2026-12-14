@@ -85,7 +85,7 @@ describe('createLimitWatch', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(d.confirm).toHaveBeenCalledTimes(1);
     expect(vi.mocked(d.confirm).mock.calls[0]?.[1]).toBe(
-      'web is at the limit on claude/default: switch to work?',
+      'web is at the limit on claude default: switch to claude work?',
     );
     expect(d.switchAccount).toHaveBeenCalledTimes(1);
   });

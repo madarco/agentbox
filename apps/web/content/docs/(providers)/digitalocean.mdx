@@ -1,0 +1,192 @@
+---
+title: DigitalOcean
+description: Run your agents on a DigitalOcean Droplet with full root and Docker-in-Docker
+---
+
+Run your agents on a DigitalOcean Droplet you fully control, with no local Docker needed. Each box is its own Droplet, reached over plain SSH, and you have root. You drive it with the same `agentbox` commands as a local box.
+
+Pick DigitalOcean for a full kernel, your choice of region, a firewall locked to your IP and full [Docker-in-Docker](/docs/docker-in-docker). The default `s-2vcpu-4gb` box costs about $24/mo ($0.036/hr), and a stopped Droplet still bills.
+
+Use it for one box with `--provider digitalocean`, or for the whole project with `box.provider: digitalocean` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [daytona](/docs/daytona), [vercel](/docs/vercel) and [e2b](/docs/e2b).
+
+## Set up
+
+Run the setup wizard and select digitalocean. It signs you in and bakes the base snapshot:
+
+```bash
+agentbox install
+```
+
+Paste a DigitalOcean Personal Access Token from **API → Tokens** in the DigitalOcean Console. AgentBox saves it to `~/.agentbox/secrets.env` and never reads your project `.env` files. For CI or a script, run the two steps yourself:
+
+```bash
+agentbox digitalocean login
+agentbox prepare --provider digitalocean
+```
+
+<Callout title="NOTE">
+  The token needs **write** scope. A read-only token can't create Droplets.
+</Callout>
+
+## Use it
+
+```bash
+agentbox digitalocean claude
+```
+
+`agentbox digitalocean <command>` is short for the same command with `--provider digitalocean`.
+
+## Prepare snapshot
+
+DigitalOcean can't build from a Dockerfile, so `agentbox prepare --provider digitalocean` bakes a base snapshot once. The first bake takes 15 to 20 minutes on a temporary Droplet. After that, every new box boots from it in 15 to 20 seconds.
+
+```bash
+agentbox prepare --provider digitalocean
+```
+
+The base has no agent in it. Bake one on top to skip the 30 to 60 second install on each new box:
+
+```bash
+agentbox prepare --provider digitalocean --agents claude
+```
+
+When you upgrade AgentBox and the base needs a rebake, `create` offers to do it.
+
+<Callout title="If the bake fails installing Claude Code">
+Anthropic's installer sometimes refuses cloud datacenter IPs. If the bake keeps failing there, use the npm installer:
+
+```bash
+agentbox prepare --provider digitalocean --agent-setting claude.install=npm
+```
+
+</Callout>
+
+<Callout type="warn" title="HEADS UP">
+  The bake costs a few cents, once per account.
+</Callout>
+
+## Create a box and run an agent
+
+After login and prepare, every command works as on local Docker. AgentBox copies your repo plus uncommitted and untracked changes into the box (see [teleport a project](/docs/teleport-a-project) and [sync & git](/docs/sync-and-git)).
+
+```bash
+agentbox create -y --provider digitalocean
+```
+
+Or start an agent, which creates the box for you:
+
+```bash
+agentbox claude --provider digitalocean
+```
+
+See [run an agent](/docs/run-an-agent), [access your box](/docs/access-your-box) and [background & parallel](/docs/background-and-parallel).
+
+## Sizes and regions
+
+The default is an `s-2vcpu-4gb` (2 vCPU, 4 GB, 80 GB SSD) in `nyc3` (New York). On DigitalOcean, `--size` is the Droplet size slug and `--location` is the region:
+
+```bash
+agentbox create -y --provider digitalocean --size s-4vcpu-8gb --location fra1
+```
+
+Common regions include `nyc3`, `sfo3`, `ams3`, `fra1`, `lon1`, `sgp1` and `syd1`. Pin your choice with `box.sizeDigitalocean` and `box.digitaloceanRegion` (see [configuration](/docs/configuration)).
+
+### Preflight validation
+
+AgentBox checks your size and region against DigitalOcean before it creates anything, so a typo never bills you. It refuses unknown or unavailable sizes, and sizes not sold in your region.
+
+<Callout type="warn" title="Account Droplet limits">
+  New DigitalOcean accounts have a low Droplet limit. If you hit it, request more in the DigitalOcean Console under **Account → your team → Droplet limit**.
+</Callout>
+
+## Projects
+
+New boxes go into your account's default DigitalOcean project. To keep client or environment work apart, set `box.digitaloceanProject` to a project name or UUID. `agentbox digitalocean login` asks for it when you have more than one project.
+
+```bash
+agentbox config set box.digitaloceanProject client-x
+```
+
+To use a project for one repo only, set it in `agentbox.yaml`:
+
+```yaml
+defaults:
+  box:
+    digitaloceanProject: client-x
+```
+
+A name that matches none of your projects fails before anything is created. Run `agentbox config unset box.digitaloceanProject` to go back to the default project.
+
+<Callout title="Placement is best-effort">
+  AgentBox moves the box into its project right after creating it. If that step fails, the box still works and stays in the default project.
+</Callout>
+
+## Memory and swap
+
+Every DigitalOcean box gets a swap file at boot, so an agent running subagents on a 4 GB Droplet doesn't get killed for lack of memory. Change the size for new boxes with `box.swap`:
+
+```sh
+agentbox config set box.swap 4G
+agentbox config set box.swap off
+```
+
+If an agent still runs out of memory, use a bigger `--size`.
+
+## Firewall
+
+Each box gets its own DigitalOcean Cloud Firewall that allows only SSH in, and only from the machines you use the box from. The machine that creates the box is added first. Attaching from another computer adds its IP too, without removing yours.
+
+When you change networks, your IP changes. The relay notices within 5 minutes and updates the firewall. To do it right away:
+
+```bash
+agentbox digitalocean firewall sync smoke
+```
+
+<Callout title="TIP">
+If `agentbox shell` times out after you change networks, run `agentbox digitalocean firewall sync <box>`. `agentbox digitalocean firewall show <box>` lists which machine owns which address.
+</Callout>
+
+To reach a box from another device, like your phone with the laptop off, run `agentbox inbound <box> open` and then `agentbox connect <box> --add-key <device.pub>`. This opens SSH to the internet, but the box accepts only your keys. `agentbox inbound <box> locked` closes it again. See [remote access](/docs/access-your-box#use-a-box-with-your-laptop-offline).
+
+## Web apps, checkpoints, and Docker
+
+These work as on any provider:
+
+- **Web apps**: `agentbox url <box>` gives you a URL, and `https://<box-name>.localhost` works from your browser and inside the box. See [web apps & tunnels](/docs/web-apps-and-tunnels) and [browser & screen](/docs/browser-and-screen).
+- **Checkpoints**: a checkpoint is a Droplet snapshot of the whole disk. See [checkpoints & pausing](/docs/checkpoints-and-pausing).
+- **Docker-in-Docker**: works unmodified. See [Docker-in-Docker](/docs/docker-in-docker).
+- **Services & tasks**: from `agentbox.yaml`, as usual. See [services & tasks](/docs/services-and-tasks).
+
+```bash
+agentbox checkpoint create smoke setup
+```
+
+<Callout title="TIP">
+  Take a checkpoint after your project's setup, so later boxes boot ready and skip workspace seeding.
+</Callout>
+
+## Specs
+
+| Spec             |                                                                  |
+| ---------------- | ---------------------------------------------------------------- |
+| Base image       | Ubuntu 24.04 snapshot                                            |
+| Build method     | Baked snapshot from `agentbox prepare`, no Dockerfile            |
+| Docker-in-Docker | Yes (full root)                                                  |
+| SSH              | Yes                                                              |
+| Arch             | x86_64 (amd64)                                                   |
+| Pause            | Powers the Droplet off and on. A stopped Droplet still bills     |
+| Preview URL      | SSH port forward, mirrored to `https://<box-name>.localhost`     |
+
+## Caveats
+
+Keep these in mind on DigitalOcean:
+
+- **Pause still bills**: a powered-off Droplet costs the full hourly rate. `agentbox destroy <box> -y` deletes the Droplet, its firewall and its SSH key.
+- **No live stats**: `agentbox top` and `dashboard` show no CPU or memory numbers.
+- **Start a box where your keys are**: forwarded API keys like `ANTHROPIC_API_KEY` are read from the machine that starts the box.
+- **IPv4 only**: SSH uses the Droplet's public IPv4 address.
+- **Clean up leftovers** with `agentbox prune --provider digitalocean`.
+
+<Callout type="warn" title="HEADS UP">
+  Destroying is the only way to stop billing. A stopped box keeps costing the hourly rate.
+</Callout>

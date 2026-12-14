@@ -18,6 +18,8 @@ vi.mock('@agentbox/sandbox-core', async (actual) => ({
 
 const ADMIN = 'admin-token';
 const DEVICE = 'device-of-other';
+/** A device of a person (Bo), in the same organization as DEVICE. */
+const BO_DEVICE = 'device-of-bo';
 const OTHER: TenantScope = { organizationId: 'org_other', teamId: 'team_x' };
 const home = process.env.HOME;
 let dir: string;
@@ -34,7 +36,12 @@ beforeEach(async () => {
     adminToken: ADMIN,
     store: new SqliteStore({ path: ':memory:' }),
     deviceAuth: {
-      verify: (t) => (t === DEVICE ? { id: 'd1', label: 'pc', tenant: OTHER } : null),
+      verify: (t) =>
+        t === DEVICE
+          ? { id: 'd1', label: 'pc', tenant: OTHER }
+          : t === BO_DEVICE
+            ? { id: 'd2', label: 'bo-pc', tenant: OTHER, userId: 'u-bo' }
+            : null,
       onRevoked: () => () => {},
     },
   });
@@ -82,6 +89,44 @@ it('registers for its own organization, whatever the body says', async () => {
   expect(await handle.store.boxTenant?.('theirs')).toEqual(OTHER);
   expect(ids(await call('GET', '/admin/registry', DEVICE))).toEqual(['theirs']);
   expect(ids(await call('GET', '/admin/registry', ADMIN))).toEqual(['mine', 'theirs']);
+});
+
+it("gives a device's box to the device's person, never to the body's", async () => {
+  const owned = { ownerUserId: 'u-a', createdByUserId: 'u-b' };
+  await call('POST', '/admin/register-box', BO_DEVICE, {
+    boxId: 'bo',
+    token: 'tb',
+    name: 'b',
+    ...owned,
+  });
+  expect(await handle.store.getBox('bo', 'all-organizations')).toMatchObject({
+    ownerUserId: 'u-bo',
+    createdByUserId: 'u-bo',
+  });
+  // A re-register keeps it, from the same organization's other device too.
+  await call('POST', '/admin/register-box', DEVICE, { boxId: 'bo', token: 'tb2', name: 'b' });
+  expect((await handle.store.getBox('bo', 'all-organizations'))?.ownerUserId).toBe('u-bo');
+});
+
+it('does not take an owner from a device, only from the admin token', async () => {
+  const owned = { ownerUserId: 'u-a', createdByUserId: 'u-b' };
+  // A device of nobody stamps nobody.
+  await call('POST', '/admin/register-box', DEVICE, {
+    boxId: 'pc',
+    token: 'tp',
+    name: 'p',
+    ...owned,
+  });
+  const pc = await handle.store.getBox('pc', 'all-organizations');
+  expect(pc?.ownerUserId).toBeUndefined();
+  expect(pc?.createdByUserId).toBeUndefined();
+  await call('POST', '/admin/register-box', ADMIN, {
+    boxId: 'hub',
+    token: 'th',
+    name: 'h',
+    ...owned,
+  });
+  expect(await handle.store.getBox('hub', 'all-organizations')).toMatchObject(owned);
 });
 
 it("cannot register over, forget, or read another organization's box", async () => {

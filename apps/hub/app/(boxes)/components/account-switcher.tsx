@@ -46,7 +46,7 @@ function AgentAccountRow({
   const current = box.accounts?.[agent] ?? 'default';
   const [target, setTarget] = useState(current);
   const [busy, setBusy] = useState(false);
-  const denied = useDenied('manageBoxes');
+  const denied = useDenied('switchBoxAccounts');
   const rows = accounts.some((a) => a.id === current)
     ? accounts
     : [{ agent, id: current, kind: 'login', hasSecret: false, boxes: [] } as Account, ...accounts];

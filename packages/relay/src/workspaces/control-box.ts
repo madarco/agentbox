@@ -10,16 +10,9 @@
  * on a PC enrolled with `agentbox hub login`, its `device.json`) — and never
  * throws.
  */
-import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import path from 'node:path';
 import { loadEffectiveConfig } from '@agentbox/config';
-import { deviceTokenFor, parseEnvFileBody } from '@agentbox/sandbox-core';
-
-/** Where `agentbox hub setup` records the control box's `/api/v1` key. */
-export function controlPlaneEnvPath(home: string = homedir()): string {
-  return path.join(home, '.agentbox', 'control-plane', 'control-plane.env');
-}
+import { hubBearerFor } from '@agentbox/sandbox-core';
 
 export interface ControlBoxTarget {
   url: string;
@@ -59,15 +52,12 @@ export async function resolveControlBox(
     const url = (cfg.effective.relay.controlPlaneUrl ?? '').replace(/\/+$/, '');
     if (!url) return null;
     if (opts.requireViaHub && !cfg.effective.cloud.viaHub) return null;
-    // The key never reaches this process's env (the hub is spawned before, or
-    // without, `hub setup`), so read the file the CLI writes it to.
-    const fileEnv = parseEnvFileBody(
-      await readFile(controlPlaneEnvPath(home), 'utf8').catch(() => ''),
-    );
     // Explicit env, then this PC's own device token (`agentbox hub login`) for
-    // exactly this hub, then the shared key `hub setup` wrote.
-    const apiKey =
-      env.AGENTBOX_HUB_API_KEY || deviceTokenFor(url, home) || (fileEnv.AGENTBOX_HUB_API_KEY ?? '');
+    // exactly this hub, then the shared key `hub setup` wrote, and that one only
+    // to the hub it was issued for. The CLI merges control-plane.env into the
+    // env of the hub it spawns, so an env value equal to the file's is the
+    // file's, and is bound like it.
+    const apiKey = hubBearerFor(url, 'api', { configuredUrl: url, env, home });
     return apiKey ? { url, apiKey } : null;
   } catch {
     return null;

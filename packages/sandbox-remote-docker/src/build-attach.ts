@@ -20,8 +20,8 @@ import {
   renderInnerCommand,
 } from '@agentbox/sandbox-cloud';
 import { sshDestination, sshOptArgs } from '@agentbox/sandbox-core';
-import { ensureTunnel, loginShell } from './remote-docker.js';
-import { parseSandboxId } from './target.js';
+import { ensureBoxTunnel } from './dial-guard.js';
+import { loginShell } from './remote-docker.js';
 
 const CONTAINER_USER = 'vscode';
 
@@ -34,8 +34,7 @@ export async function buildRemoteDockerAttach(
   if (!sandboxId) {
     throw new Error(`remote-docker box ${box.name} has no sandboxId — record is malformed`);
   }
-  const { target: remote, container } = parseSandboxId(sandboxId);
-  const target = await ensureTunnel(sandboxId, remote);
+  const { target, container } = await ensureBoxTunnel(sandboxId);
 
   // The tmux session bring-up + attach, identical to every other cloud box.
   const inner = renderInnerCommand(kind, opts);

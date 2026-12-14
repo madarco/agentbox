@@ -23,12 +23,20 @@
  * bake.
  */
 
+import { reapVercelSuperseded } from './bake-reap.js';
 import { readFile } from 'node:fs/promises';
 import { Writable } from 'node:stream';
-import type { AgentId, Provider } from '@agentbox/core';
+import type {
+  AgentId,
+  BakeCleanupResult,
+  BakeResource,
+  BakeResourceEvent,
+  Provider,
+} from '@agentbox/core';
 import { UserFacingError } from '@agentbox/core';
 import {
   agentSetArg,
+  bakedByStamp,
   computeContextManifest,
   normalizeAgentSet,
   readCliStamp,
@@ -90,6 +98,8 @@ export interface PrepareVercelOptions {
    */
   agents?: string[];
   onLog?: (line: string) => void;
+  /** Resource ledger hook (`PrepareOptions.onResource`). */
+  onResource?: (event: BakeResourceEvent) => void;
 }
 
 export interface PrepareVercelResult {
@@ -202,6 +212,10 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
     persistent: false,
     ...creds,
   });
+  // The builder's own `timeout` reaps it eventually, but a bake interrupted
+  // mid-provision would bill vCPUs until then; the ledger lets the next hub
+  // start delete it now.
+  opts.onResource?.({ type: 'created', resource: { kind: 'sandbox', id: sb.name } });
   progress(`builder sandbox ${sb.name} up`);
 
   // 3. Upload assets. A derived bake needs none of them: the base snapshot
@@ -306,8 +320,10 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   // 7. Persist.
   const cliStamp = readCliStamp();
   const state = readPreparedState();
-  const superseded = preparedEntryFor(state, variantKey)?.snapshotId;
+  const supersededEntry = preparedEntryFor(state, variantKey);
+  const superseded = supersededEntry?.snapshotId;
   const entry = {
+    ...bakedByStamp(),
     snapshotId: snap.snapshotId,
     contextSha256: contextSha,
     ...skillsStamp,
@@ -330,17 +346,16 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   // Reap the snapshot this bake replaces -- ONLY after the new one is recorded,
   // so a failed bake never leaves the user with no base, and only for this exact
   // variant, so a codex re-bake can't delete the claude snapshot.
-  if (superseded !== undefined && superseded !== snap.snapshotId) {
-    progress(`removing superseded snapshot ${superseded}`);
-    try {
-      const old = await Snapshot.get({ snapshotId: superseded, ...creds });
+  await reapVercelSuperseded({
+    deleteSnapshot: async (snapshotId) => {
+      const old = await Snapshot.get({ snapshotId, ...creds });
       await old.delete();
-    } catch (err) {
-      progress(
-        `could not delete superseded snapshot ${superseded} (continuing): ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
+    },
+    entry: supersededEntry,
+    superseded,
+    replacement: snap.snapshotId,
+    log: progress,
+  });
 
   // 8. Delete the builder. The snapshot is an independent resource that
   // survives this (verified live), and its id is already persisted above, so
@@ -348,6 +363,7 @@ export async function prepareVercel(opts: PrepareVercelOptions = {}): Promise<Pr
   progress('deleting builder sandbox');
   try {
     await sb.delete();
+    opts.onResource?.({ type: 'released', resource: { kind: 'sandbox', id: sb.name } });
     progress('builder sandbox deleted');
   } catch (err) {
     progress(
@@ -460,4 +476,35 @@ export const prepareVercelProvider: NonNullable<Provider['prepare']> = (req) =>
     // Empty/absent bakes the agentless base; a set bakes a derived snapshot.
     ...(req.agents ? { agents: req.agents } : {}),
     onLog: req.onLog,
+    ...(req.onResource ? { onResource: req.onResource } : {}),
   });
+
+/** Delete the builder sandbox an interrupted bake left running. A sandbox already gone counts as deleted. */
+export async function cleanupVercelBakeResources(
+  resources: BakeResource[],
+  opts: { onLog?: (line: string) => void } = {},
+): Promise<BakeCleanupResult> {
+  const log = opts.onLog ?? (() => {});
+  const result: BakeCleanupResult = { deleted: [], failed: [] };
+  await ensureVercelCredentials();
+  await ensureFreshCredentials();
+  for (const r of resources) {
+    try {
+      if (r.kind !== 'sandbox') throw new Error(`unknown Vercel bake resource kind '${r.kind}'`);
+      try {
+        const sb = await Sandbox.get({ name: r.id, resume: false, ...resolveCredentials() });
+        await sb.delete();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/not.?found|404/i.test(msg)) throw err;
+      }
+      log(`prepare-vercel: deleted ${r.kind} ${r.id}`);
+      result.deleted.push(r);
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      log(`prepare-vercel: could not delete ${r.kind} ${r.id}: ${error}`);
+      result.failed.push({ resource: r, error });
+    }
+  }
+  return result;
+}

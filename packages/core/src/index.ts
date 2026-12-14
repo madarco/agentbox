@@ -16,13 +16,39 @@ export {
   DEFAULT_TENANT_SCOPE,
   organizationOf,
 } from './tenant.js';
-export type { PgTenantClient, SqliteTenantDb, TenantColumnsOptions } from './tenant-columns.js';
+export type {
+  ColumnSpec,
+  PgTenantClient,
+  SqliteTenantDb,
+  TenantColumnsOptions,
+} from './tenant-columns.js';
 export {
+  OWNER_COLUMNS,
   ensureTenantColumns,
   ensureTenantColumnsPg,
   TENANT_ORGANIZATION_COLUMN,
   TENANT_TEAM_COLUMN,
 } from './tenant-columns.js';
+export type { BoxOwnerStamp } from './box-owner.js';
+export type { CustodyScope, CustodySlotScope, SlotCustodyStore } from './custody-slots.js';
+export {
+  CUSTODY_MAX_PATH_LENGTH,
+  CUSTODY_MAX_SEGMENTS,
+  CUSTODY_SCOPES,
+  UNSLOTTED_CUSTODY_SCOPE,
+  custodyAddressProblem,
+  custodyListPrefixes,
+  custodyLogicalPath,
+  custodyPathProblem,
+  custodySegments,
+  custodySlotOwner,
+  custodyStoragePath,
+  custodyStoredPathProblem,
+  custodyUnderPrefix,
+  isUnslottedAgentLogin,
+  slotCustody,
+} from './custody-slots.js';
+export { mergeOwnerStamp, ownerStampOf } from './box-owner.js';
 export { parseProviderWarning, providerWarning } from './provider-warning.js';
 export type { AgentLauncher } from './agent.js';
 export { resolveAgentLauncher } from './agent.js';
@@ -38,6 +64,8 @@ export type {
   SshTargetRecord,
   StateFile,
   SkillSelection,
+  McpSelection,
+  BoxMcpServerRecord,
 } from './box-record.js';
 export {
   ACCOUNT_SWITCH_HISTORY,
@@ -52,11 +80,24 @@ export {
   persistentRefusal,
   resolveCreatePersistent,
 } from './persistent.js';
+export type { HubOwned } from './box-ownership.js';
+export {
+  boxLinksResolveOnThisMachine,
+  boxOwningHubIsLocal,
+  isDockerProvider,
+  isSshForwardProvider,
+  isVzProvider,
+} from './box-ownership.js';
+export type { AdoptedLinkFacts } from './adopted-links.js';
+export { aliasesHeldByOthers, withAdoptedLinkFields } from './adopted-links.js';
 export type { BoxEndpoint, BoxEndpoints } from './endpoints.js';
-export { buildNoVncUrl, NOVNC_PORT } from './vnc.js';
+export { buildNoVncUrl, noVncPasswordOf, NOVNC_PORT } from './vnc.js';
 export type {
   AttachKind,
   AttachSpec,
+  BakeCleanupResult,
+  BakeResource,
+  BakeResourceEvent,
   BoxRepoSource,
   BoxRuntimeState,
   BuildAttachOptions,
@@ -188,9 +229,12 @@ export {
 } from './skill-skips.js';
 export type { SkillSkip, SkillSkipsDoc } from './skill-skips.js';
 export {
+  BINDINGS_KINDS,
+  MCP_BINDINGS_PATH,
   SKILL_BINDINGS_PATH,
   SKILL_BINDING_SCOPES,
   applyBindingChanges,
+  bindingsPath,
   bindingsAt,
   emptyBindings,
   hasWorkspaceBindings,
@@ -200,9 +244,11 @@ export {
   resolveSkillDecisions,
   resolveSkillNames,
   scopeIdProblem,
+  withBindingsLock,
   withoutSkill,
 } from './skill-bindings.js';
 export type {
+  BindingsKind,
   BindingsStore,
   ResolvedSkill,
   SkillBindingContext,
@@ -212,7 +258,13 @@ export type {
   SkillBindingsDoc,
   SkillDecisionSource,
 } from './skill-bindings.js';
-export type { GitIdentity, GitIdentitySource, ResolvedGitIdentity } from './git-identity.js';
+export type {
+  GitIdentity,
+  GitIdentitySource,
+  OwnerGitFacts,
+  OwnerGitIdentityResult,
+  ResolvedGitIdentity,
+} from './git-identity.js';
 export {
   GIT_IDENTITY_FALLBACK,
   GIT_IDENTITY_MAX_LENGTH,
@@ -220,6 +272,7 @@ export {
   gitIdentitySourceLabel,
   parseGitIdentity,
   resolveCreateGitIdentity,
+  resolveOwnerGitIdentity,
 } from './git-identity.js';
 export type {
   ClassifyContext,
@@ -251,3 +304,22 @@ export {
   RESOURCE_AGENT_STATES,
   RESOURCE_TASK_STATES,
 } from './box-resources.js';
+export type { BoxInstructionsCheck, BoxInstructionsExecResult } from './box-instructions.js';
+export {
+  applyBoxInstructions,
+  BOX_INSTRUCTIONS_BEGIN,
+  BOX_INSTRUCTIONS_DONE_MARKER,
+  BOX_INSTRUCTIONS_END,
+  BOX_INSTRUCTIONS_FILE,
+  BOX_INSTRUCTIONS_HEADING,
+  BOX_INSTRUCTIONS_MAX_BYTES,
+  boxHoldsInstructions,
+  boxInstructionsArgv,
+  boxInstructionsPresentArgv,
+  boxInstructionsBlock,
+  boxInstructionsProgramForTest,
+  boxInstructionsScript,
+  BOX_INSTRUCTIONS_EXTENSION_REL,
+  checkBoxInstructions,
+} from './box-instructions.js';
+export { BOX_REAL_GIT, realGit, resolveRealGit } from './real-git.js';

@@ -65,13 +65,29 @@ async function isMemberOfDefault(authDb: AuthDb, userId: string): Promise<boolea
 }
 
 /**
+ * Removed from the hub. The env admin is the operator's recovery account, but a
+ * removal of that account must survive a boot: otherwise the person removed is
+ * back as an owner at the next restart. Changing AGENTBOX_HUB_ADMIN_EMAIL (or a
+ * new invitation) is the way back.
+ */
+async function isDeactivated(authDb: AuthDb, userId: string): Promise<boolean> {
+  const { db, t } = authDb;
+  const rows = await db
+    .select({ at: t.user.deactivatedAt })
+    .from(t.user)
+    .where(eq(t.user.id, userId))
+    .limit(1);
+  return Boolean(rows[0]?.at);
+}
+
+/**
  * Make sure the default organization and team exist and the hub has an owner.
  *
  * - The organization is created as "Default" once and never renamed here, so an
  *   owner's rename survives every later boot.
  * - The env admin (`adminUserId`) is an owner whenever they have no membership in
  *   the default organization: it is the operator's recovery account. A role
- *   someone gave them since is left alone.
+ *   someone gave them since is left alone, and so is a removal (deactivated).
  * - Once per database (the marker row), every user who already existed without
  *   any membership becomes an owner and joins the default team. This is the 1.6
  *   upgrade: those users had full access before. It is not repeated, so a member
@@ -112,7 +128,11 @@ export async function ensureDefaultTenant(
     })
     .onConflictDoNothing();
 
-  if (opts.adminUserId && !(await isMemberOfDefault(authDb, opts.adminUserId))) {
+  if (
+    opts.adminUserId &&
+    !(await isMemberOfDefault(authDb, opts.adminUserId)) &&
+    !(await isDeactivated(authDb, opts.adminUserId))
+  ) {
     await addOwner(authDb, opts.adminUserId, now);
     await addToDefaultTeam(authDb, opts.adminUserId, now);
   }

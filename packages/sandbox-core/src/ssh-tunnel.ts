@@ -53,6 +53,25 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execa } from 'execa';
 
+/** How long an `ssh -O` request to a local master may take; it answers at once when healthy. */
+const CONTROL_TIMEOUT_MS = 10_000;
+/** Seconds a master open may run past its ConnectTimeout (key exchange and auth). */
+const MASTER_OPEN_GRACE_S = 30;
+
+/**
+ * Run an `ssh -O …` control request. Bounded, because a wedged master never
+ * answers and an unbounded request hung a create's bootstrap for 13 minutes.
+ */
+function controlSsh(args: string[]) {
+  return execa('ssh', args, { reject: false, timeout: CONTROL_TIMEOUT_MS });
+}
+
+/** Kill the master that owns `controlPath` (the only `ssh -M -S <path>`); KILL, as a wedged or stopped one ignores TERM. */
+async function killMasterAt(controlPath: string): Promise<void> {
+  await execa('pkill', ['-KILL', '-f', '--', `-M -S ${controlPath}`], { reject: false });
+  await rm(controlPath, { force: true });
+}
+
 const HOST = '127.0.0.1';
 
 /**
@@ -119,7 +138,6 @@ async function isListening(port: number): Promise<boolean> {
     sock.once('error', () => done(false));
   });
 }
-
 
 /**
  * ControlMaster socket path. It must be SHORT: a Unix domain socket path is
@@ -246,7 +264,12 @@ export class SshTunnelManager {
       `ConnectTimeout=${String(connectTimeout)}`,
       opts.vpsUser ? `${opts.vpsUser}@${opts.vpsHost}` : opts.vpsHost,
     );
-    const res = await execa('ssh', argv, { reject: false });
+    // ConnectTimeout bounds the TCP connect and the banner, not what follows
+    // (key exchange, auth), so the spawn gets its own cap.
+    const res = await execa('ssh', argv, {
+      reject: false,
+      timeout: (connectTimeout + MASTER_OPEN_GRACE_S) * 1000,
+    });
     if (res.exitCode !== 0 || !existsSync(controlPath)) {
       throw new Error(
         `ssh ControlMaster failed for ${opts.boxId} (exit ${String(res.exitCode)}): ${res.stderr || res.stdout || '(no output)'}`,
@@ -300,7 +323,7 @@ export class SshTunnelManager {
       tunnel.controlPath,
       'dummy', // the target host is ignored when -O is used, but argv needs one
     ];
-    const res = await execa('ssh', argv, { reject: false });
+    const res = await controlSsh(argv);
     if (res.exitCode !== 0) {
       throw new Error(
         `ssh -O forward failed for ${boxId} (exit ${String(res.exitCode)}): ${res.stderr || res.stdout || '(no output)'}`,
@@ -333,9 +356,8 @@ export class SshTunnelManager {
         // Stale socket from a dead master — best-effort cleanup, then reopen.
         try {
           await rm(forwardsPath(existing.controlPath), { force: true });
-          await execa('ssh', ['-O', 'exit', '-S', existing.controlPath, 'dummy'], {
-            reject: false,
-          });
+          const ex = await controlSsh(['-O', 'exit', '-S', existing.controlPath, 'dummy']);
+          if (ex.timedOut) await killMasterAt(existing.controlPath);
         } catch {
           // ignore — `-O exit` on a dead master can fail
         }
@@ -363,7 +385,7 @@ export class SshTunnelManager {
       tunnel.controlPath,
       'dummy',
     ];
-    await execa('ssh', argv, { reject: false });
+    await controlSsh(argv);
     tunnel.forwards.delete(remotePort);
     // Also out of the persisted map, or the next process adopts a port that no
     // longer forwards anywhere.
@@ -384,7 +406,8 @@ export class SshTunnelManager {
     const tunnel = this.boxes.get(boxId);
     if (!tunnel) return;
     if (existsSync(tunnel.controlPath)) {
-      await execa('ssh', ['-O', 'exit', '-S', tunnel.controlPath, 'dummy'], { reject: false });
+      const ex = await controlSsh(['-O', 'exit', '-S', tunnel.controlPath, 'dummy']);
+      if (ex.timedOut) await killMasterAt(tunnel.controlPath);
       await rm(forwardsPath(tunnel.controlPath), { force: true });
       await rm(tunnel.controlPath, { force: true });
     }
@@ -440,10 +463,14 @@ export class SshTunnelManager {
    * it still has a perfectly live master. So an unparsed pid means "alive, but
    * we cannot safely adopt its forwards" — never "dead".
    */
-  private async masterState(
-    controlPath: string,
-  ): Promise<{ alive: boolean; pid: number | null }> {
-    const res = await execa('ssh', ['-O', 'check', '-S', controlPath, 'dummy'], { reject: false });
+  private async masterState(controlPath: string): Promise<{ alive: boolean; pid: number | null }> {
+    const res = await controlSsh(['-O', 'check', '-S', controlPath, 'dummy']);
+    if (res.timedOut) {
+      // A master that does not answer its own socket is wedged; a new one cannot
+      // take the path while it holds it, so it goes.
+      await killMasterAt(controlPath);
+      return { alive: false, pid: null };
+    }
     if (res.exitCode !== 0) return { alive: false, pid: null };
     const m = /pid=(\d+)/.exec(`${res.stderr}${res.stdout}`);
     return { alive: true, pid: m?.[1] ? Number(m[1]) : null };

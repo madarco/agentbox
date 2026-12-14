@@ -24,6 +24,7 @@ import { resolveBoxOrExit } from '../box-ref.js';
 import { providerForBox } from '../provider/registry.js';
 import { handleLifecycleError } from './_errors.js';
 import { resolveVscodeCli } from './_open-in.js';
+import { assertMayAttach } from '../lib/attach-gate.js';
 
 export interface CodeOptions {
   // commander stores `--no-wait` / `--no-auto-terminals` under the positive
@@ -75,6 +76,7 @@ export const codeCommand = new Command('code')
   .action(async (idOrName: string | undefined, opts: CodeOptions) => {
     try {
       const box = await resolveBoxOrExit(idOrName);
+      await assertMayAttach(box);
       await runCodeOpen(box, opts);
     } catch (err) {
       handleLifecycleError(err);

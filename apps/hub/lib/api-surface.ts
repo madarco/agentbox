@@ -40,7 +40,19 @@ export const API_PUBLIC = new Set([
   '/api/rpc/iam/registerInvitation',
   '/api/rpc/iam/acceptInvitation',
   '/api/rpc/system/health',
+  // An MCP server's OAuth redirect: the browser has no bearer; the single-use
+  // state of a login an admin started is the proof (app/(mcp)/api/.../callback).
+  '/api/v1/mcp/oauth/callback',
 ]);
+
+/**
+ * The OAuth authorization server for MCP clients (app/(mcp-clients)/): the
+ * metadata, registration, token and revocation endpoints. They take no cookie
+ * and no hub credential (the client authenticates with its code, PKCE verifier
+ * or refresh token), so the gate's matcher leaves them out, as it does
+ * `/api/auth`. The consent page (`/oauth/authorize`) is a normal gated page.
+ */
+export const OAUTH_UNGATED_PREFIXES = ['/api/oauth/', '/.well-known/'] as const;
 
 export function isApiSurface(pathname: string): boolean {
   return (

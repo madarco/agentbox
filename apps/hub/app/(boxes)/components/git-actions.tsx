@@ -22,6 +22,8 @@ import type { Box, BoxRepoView } from '@/lib/boxes/types';
 import { cn } from '@/lib/utils';
 import { useToasts, ToastStack, type Toast } from '@/components/toasts';
 import { DeniedNote, useDenied } from '@/app/(iam)/components/identity';
+import { controlDenied } from '../lib/owner-view';
+import { ReasonNote } from './owners';
 import { hubRpc } from '@/lib/orpc-client';
 import { PrBadge, repoLabel } from './repo-branches';
 
@@ -177,7 +179,8 @@ export function GitActions({ box }: { box: Box }) {
   // The repo the Change branch modal opens on (a repo row's own button).
   const [modalRepo, setModalRepo] = useState<string | undefined>(undefined);
   const repos = box.repos;
-  const denied = useDenied('manageBoxes');
+  const roleDenied = useDenied('manageBoxes');
+  const denied = controlDenied(box, 'push', roleDenied);
   const offline = box.status !== 'running';
 
   const loadGit = useCallback(async () => {
@@ -220,8 +223,10 @@ export function GitActions({ box }: { box: Box }) {
       <Card
         className={cn('divide-y divide-border/60 overflow-hidden', offline ? 'opacity-90' : '')}
       >
-        {denied ? (
+        {roleDenied ? (
           <DeniedNote permission="manageBoxes" className="px-4.5 p-2.5" />
+        ) : denied ? (
+          <ReasonNote reason={denied} className="px-4.5 p-2.5" />
         ) : offline ? (
           <div className="flex items-center gap-2.5 bg-[var(--amber-soft)] px-4.5 p-2.5 text-[12.5px] text-[var(--amber)]">
             <Icons.warn className="size-3.5 flex-none" />

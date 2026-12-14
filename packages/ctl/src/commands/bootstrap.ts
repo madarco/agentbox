@@ -1,7 +1,9 @@
+import { realGit } from '@agentbox/core';
 import { Command } from 'commander';
 import { spawn } from 'node:child_process';
 import { openSync } from 'node:fs';
 import { createConnection } from 'node:net';
+import { launchCtlDaemon } from '../daemon-launch.js';
 import { DEFAULT_LOG_DIR, DEFAULT_SOCKET_PATH } from '../types.js';
 
 /**
@@ -63,9 +65,13 @@ export interface BootstrapDeps {
   /** Is /workspace already a populated git repo (host-seeded)? */
   isWorkspacePopulated(): Promise<boolean>;
   ensureRuntimeDirs(): Promise<void>;
+  /** False where dockerd cannot run at all (a macOS box has no nested virtualization). Default true. */
+  dockerdSupported?: boolean;
   launchDockerd(): Promise<void>;
   waitDockerdReady(timeoutMs: number): Promise<boolean>;
-  launchCtlDaemon(): void;
+  launchCtlDaemon(): void | Promise<void>;
+  /** How long to wait for the daemon's socket. Default 10 s. */
+  ctlReadyTimeoutMs?: number;
   waitCtlDaemonReady(timeoutMs: number): Promise<boolean>;
   launchVnc(password: string): Promise<void>;
   log: Logger;
@@ -111,7 +117,7 @@ export async function runBootstrap(
 
   // 2. dockerd (best-effort). Default-on; Vercel sets AGENTBOX_LAUNCH_DOCKERD=0.
   let dockerd: BootstrapResult['dockerd'];
-  if (env.AGENTBOX_LAUNCH_DOCKERD === '0') {
+  if (env.AGENTBOX_LAUNCH_DOCKERD === '0' || deps.dockerdSupported === false) {
     dockerd = 'disabled';
   } else if (await deps.isDockerdLive()) {
     deps.log('dockerd already running; skipping');
@@ -136,8 +142,10 @@ export async function runBootstrap(
     ctl = 'already';
   } else {
     deps.log('launching ctl daemon');
-    deps.launchCtlDaemon();
-    ctl = (await deps.waitCtlDaemonReady(10_000)) ? 'up' : 'failed';
+    await deps.launchCtlDaemon();
+    // A just-booted macOS guest runs at a load average of 75 for its first minute (measured
+    // on vz-macos restarts): its daemon can take longer than 10 s to bind the socket.
+    ctl = (await deps.waitCtlDaemonReady(deps.ctlReadyTimeoutMs ?? 10_000)) ? 'up' : 'failed';
   }
 
   // 4. VNC (best-effort). Default-on; disabled via AGENTBOX_VNC_ENABLED=0.
@@ -250,7 +258,7 @@ function realDeps(log: Logger): BootstrapDeps {
     isDockerdLive: async () => (await run('docker', ['-H', `unix://${DOCKER_SOCK}`, 'info'])) === 0,
     isVncLive: () => isTcpPortLive('127.0.0.1', VNC_WEBSOCKIFY_PORT),
     isWorkspacePopulated: async () =>
-      (await run('git', ['-C', WORKSPACE_DIR, 'rev-parse', '--is-inside-work-tree'])) === 0,
+      (await run(realGit(), ['-C', WORKSPACE_DIR, 'rev-parse', '--is-inside-work-tree'])) === 0,
     cloneWorkspace: (args) => cloneWorkspace({ ...args, workspaceDir: WORKSPACE_DIR }),
     ensureRuntimeDirs: async () => {
       const sudo = (await hasSudo()) ? 'sudo -n ' : '';
@@ -272,7 +280,15 @@ function realDeps(log: Logger): BootstrapDeps {
       }
       return false;
     },
-    launchCtlDaemon: () => spawnDetached('/usr/local/bin/agentbox-ctl', ['daemon'], ctlLog),
+    dockerdSupported: process.platform !== 'darwin',
+    ctlReadyTimeoutMs: process.platform === 'darwin' ? 90_000 : 10_000,
+    launchCtlDaemon: async () => {
+      await launchCtlDaemon({
+        logFile: ctlLog,
+        log,
+        detached: () => spawnDetached('/usr/local/bin/agentbox-ctl', ['daemon'], ctlLog),
+      });
+    },
     waitCtlDaemonReady: async (timeoutMs) => {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
@@ -323,10 +339,12 @@ export async function cloneWorkspace(args: {
   if (args.depth) cloneArgs.push('--depth', args.depth);
   if (args.branch) cloneArgs.push('--branch', args.branch);
   cloneArgs.push(args.cloneUrl, args.workspaceDir);
-  const code = await run('git', cloneArgs);
+  // The real git: the box's git shim would hand this token-bearing remote URL
+  // to `agentbox-ctl git clone` instead of cloning it.
+  const code = await run(realGit(), cloneArgs);
   if (code !== 0) throw new Error(`git clone failed (exit ${String(code)})`);
   // Scrub the token: leave origin pointing at the bare URL.
-  await run('git', ['-C', args.workspaceDir, 'remote', 'set-url', 'origin', args.originUrl]);
+  await run(realGit(), ['-C', args.workspaceDir, 'remote', 'set-url', 'origin', args.originUrl]);
 }
 
 export const bootstrapCommand = new Command('bootstrap')

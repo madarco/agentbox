@@ -13,6 +13,15 @@ import type { HubBackend } from '@/lib/boxes/backend-types';
 import { hub } from '@/lib/orpc';
 import { markDefaultProvider } from './provider-default';
 import { systemView } from './system-view';
+import { custodyAddressProblem, slotCustody } from '@agentbox/core';
+import { custodyListableByMember, normalizeCustodyPrefix } from './custody-path';
+import { isRoleHigherOrEqual } from '@/lib/permissions';
+import { custodySlotFor } from './custody-slots';
+import {
+  describeBoxInstructions,
+  setBoxInstructions,
+  type BoxInstructionsError,
+} from '../../(user)/lib/box-instructions';
 
 /** Mutations and host reads need the in-process host backend; the Postgres/plane path answers 503. */
 const withBackend = hub.middleware(async ({ next }) => {
@@ -43,6 +52,14 @@ const providerId = hub.middleware(async ({ next }, input: unknown) => {
   if (!PROVIDER_ID_RE.test(value)) throw apiError('invalid_request', `unknown provider: ${value}`);
   return next();
 });
+
+/** By name: the hub server may hold another bundle's copy of the class. */
+function boxInstructionsRefusal(err: unknown): never {
+  if (err instanceof Error && err.name === 'BoxInstructionsError') {
+    throw apiError((err as BoxInstructionsError).code, err.message);
+  }
+  throw apiError('internal', err instanceof Error ? err.message : String(err));
+}
 
 /** A backend action's error: 404 for a missing resource, else 409 (as failFromAction). */
 const actionError = (error: string) => apiError(actionErrorCode(error), error);
@@ -83,10 +100,6 @@ const FALLBACK_AGENTS: readonly { id: string; label: string }[] = [
   { id: 'pi', label: 'Pi' },
   { id: 'openclaw', label: 'OpenClaw' },
 ];
-
-// Same anti-traversal shape the custody store enforces (normalizeCustodyPrefix):
-// a bare scope or `scope/subject`, plain segments only.
-const CUSTODY_PREFIX_RE = /^(agents|projects|prepared|boxes|skills)(\/[A-Za-z0-9._-]+)*$/;
 
 const s = hub.system;
 
@@ -260,19 +273,30 @@ export const systemRouter = hub.system.router({
   custody: {
     // Metadata only: values never leave the store. A hub with no custody (no
     // admin token, the localhost profile) is not an error: the page shows why.
-    list: s.custody.list.handler(async ({ input }) => {
+    list: s.custody.list.handler(async ({ context, input }) => {
       const custody = globalThis.__AGENTBOX_HUB_CUSTODY;
       if (!custody) return { enabled: false, entries: [] };
       const raw = queryValue(input, 'prefix');
       let prefix: string | undefined;
       if (raw) {
-        if (!CUSTODY_PREFIX_RE.test(raw)) {
+        const norm = normalizeCustodyPrefix(raw);
+        if (!norm.ok) {
           throw apiError('invalid_request', 'prefix must be a custody scope or scope/subject');
         }
-        prefix = raw;
+        prefix = norm.path;
       }
       try {
-        return { enabled: true, entries: await custody.list(prefix) };
+        // The caller's own slots show under the names it uses (`agents/...`).
+        const slot = await custodySlotFor(context);
+        const refused = prefix ? custodyAddressProblem(prefix, slot) : null;
+        if (refused) throw apiError('forbidden', refused);
+        const entries = await slotCustody(custody, slot).list(prefix);
+        return {
+          enabled: true,
+          entries: isRoleHigherOrEqual(context.role, 'admin')
+            ? entries
+            : entries.filter((e) => custodyListableByMember(e.path)),
+        };
       } catch (err) {
         throw apiError('internal', err instanceof Error ? err.message : 'custody list failed');
       }
@@ -291,6 +315,18 @@ export const systemRouter = hub.system.router({
         settle(() => context.backend.setHubGitIdentity(rawBody(input))),
       ),
 
+    // The caller's own, so no backend: a file on this machine, read and
+    // written for the person the gate stamped (box-instructions.ts says whose).
+    boxInstructions: s.settings.boxInstructions.handler(({ context }) =>
+      describeBoxInstructions(context).catch(boxInstructionsRefusal),
+    ),
+
+    setBoxInstructions: s.settings.setBoxInstructions
+      .use(jsonBody)
+      .handler(({ context, input }) =>
+        setBoxInstructions(context, input.text).catch(boxInstructionsRefusal),
+      ),
+
     gitAccess: s.settings.gitAccess
       .use(withBackend)
       .handler(({ context }) =>
@@ -306,7 +342,9 @@ export const systemRouter = hub.system.router({
     addGitAccount: s.settings.addGitAccount
       .use(withBackend)
       .use(jsonBody)
-      .handler(({ context, input }) => settle(() => context.backend.addGitAccount(rawBody(input)))),
+      .handler(({ context, input }) =>
+        settle(() => context.backend.addGitAccount(rawBody(input), context.userId)),
+      ),
 
     checkGitAccount: s.settings.checkGitAccount
       .use(withBackend)
@@ -332,7 +370,7 @@ export const systemRouter = hub.system.router({
       .use(withBackend)
       .use(jsonBody)
       .handler(({ context, input }) =>
-        settle(() => context.backend.startGitAccountLogin(rawBody(input))),
+        settle(() => context.backend.startGitAccountLogin(rawBody(input), context.userId)),
       ),
 
     gitAccountLogin: s.settings.gitAccountLogin

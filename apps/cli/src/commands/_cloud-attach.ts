@@ -1,8 +1,10 @@
+import { probeBoxState, startBoxVia } from '../lib/box-live-state.js';
 import { appendFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { log, spinner } from '@clack/prompts';
 import {
+  AgentAuthError,
   boxLlmProxyPreamble,
   buildCloudAttachInnerCommand,
   seedDeclaredFilesForLaunch,
@@ -115,14 +117,15 @@ export async function cloudAgentAttach(args: CloudAgentAttachArgs): Promise<void
   // refreshed preview URLs / relay tokens, which we must use downstream.
   // Mirrors the docker attach path (unpause/start) and `checkpoint create`.
   let box = args.box;
-  const state = await provider.probeState(box);
+  // Through the hub where this PC holds no credential for the provider.
+  const state = await probeBoxState(provider, box);
   if (state === 'missing') {
     throw new Error(`cloud sandbox for ${box.name} is missing; was it destroyed?`);
   }
   if (state !== 'running') {
     const s = spinner();
     s.start(state === 'paused' ? 'resuming box' : 'starting box');
-    box = await provider.start(box);
+    box = await startBoxVia(provider, box);
     s.stop('box running');
   }
   // Box is running by here — the seeder needs that (see its doc).
@@ -305,8 +308,29 @@ export async function cloudAgentStartDetached(args: {
   extraArgs?: string[];
 }): Promise<void> {
   const provider = await providerForBox(args.box);
+  try {
+    await startDetachedCloud(provider, args);
+  } catch (err) {
+    // The agent's login screen appears before any transcript line, so nothing
+    // else tells the hub the account is dead (`credentials ls` read it as ok).
+    if (err instanceof AgentAuthError) {
+      const { withHubClientQuiet } = await import('../control-plane/with-hub.js');
+      await withHubClientQuiet({ preferLocal: true }, (c) =>
+        c.loginRefused(args.box.id, err.agent),
+      );
+    }
+    throw err;
+  }
+}
+
+async function startDetachedCloud(
+  provider: Awaited<ReturnType<typeof providerForBox>>,
+  args: Parameters<typeof cloudAgentStartDetached>[0],
+): Promise<void> {
   await startDetachedCloudAgent({
     provider,
+    probeState: (box) => probeBoxState(provider, box),
+    start: (box) => startBoxVia(provider, box),
     box: args.box,
     binary: args.binary,
     sessionName: args.sessionName,

@@ -60,6 +60,12 @@ export interface HistorySessionRow extends TenantScope {
    * hub settings Phase 3a is migrated to the session agent's own at open.
    */
   account: string | null;
+  /**
+   * The person the session ran for: its box's owner when it was first seen
+   * (never a frame field), a PC's device owner for a host session. Null on a
+   * hub without users.
+   */
+  userId: string | null;
   parentSessionId: string | null;
   firstTs: string | null;
   lastTs: string | null;
@@ -103,6 +109,8 @@ export interface HistorySessionFilter {
   projectUrls?: readonly string[];
   /** The PC (machine id) that shipped it. */
   host?: string;
+  /** The person the session ran for (`user_id`). */
+  user?: string;
   /** Last activity (the transcript's own last timestamp) at or after this epoch-ms. */
   sinceMs?: number;
   /**
@@ -342,7 +350,19 @@ export interface UsageTokenDay {
   /** The local date, as days since 1970-01-01. */
   day: number;
   tokens: number;
+  /** Null when no message of the group reported a cost (a group is all-reported or none). */
   costUsd: number | null;
+  /** The model as recorded; null when the messages named none. */
+  model: string | null;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /**
+   * How many long-context thresholds (`PROMPT_TIERS` in @agentbox/usage-view: 100K, 272K)
+   * each message's prompt passed: messages are grouped by it, for the long-context prices.
+   */
+  promptTier: number;
 }
 
 /** Rows. Async so a postgres implementation fits the same seam. */
@@ -408,6 +428,13 @@ export interface HistoryRepo {
     limit: number,
   ): Promise<Array<{ key: string; boxId: string; agent: string }>>;
   setSessionAccount(key: string, account: string): Promise<void>;
+  /** Sessions stored without a person, by key after `afterKey`. */
+  sessionsWithoutUser(
+    afterKey: string,
+    limit: number,
+  ): Promise<Array<{ key: string; boxId: string | null; hostId: string | null }>>;
+  /** Stamp the person on a session that has none (never overwrites one). */
+  setSessionUser(key: string, userId: string): Promise<void>;
   /** Box sessions whose placement was never stamped, keyed after `afterKey`. */
   sessionsWithoutPlacement(
     afterKey: string,
@@ -544,6 +571,18 @@ export interface HistoryServiceDeps {
    */
   placementOf?: (boxId: string) => Promise<BoxPlacement | null>;
   /**
+   * The owner of box `boxId` (its record, else its registration): null when the
+   * box has none, undefined when this hub does not know the box (yet).
+   */
+  ownerOf?: (boxId: string) => Promise<string | null | undefined>;
+  /** The owner of the enrolled computer `hostId`; null or undefined when none is known. */
+  hostOwnerOf?: (hostId: string) => Promise<string | null | undefined>;
+  /**
+   * Whose a session is when nothing else says: the hub's first owner on a hub
+   * with users, null without users (then nothing is stamped).
+   */
+  defaultUser?: () => Promise<string | null>;
+  /**
    * Days back a session must have been active for a re-parse that only adds
    * recent-window records (`recentReparseFrom`) to redo it (`perf.retentionDays`).
    */
@@ -570,7 +609,12 @@ export type ResolvedSession =
  * or the caller's (`POST /history/chunks`); this hub's own PC is the default's.
  */
 export interface HistoryService extends HistoryIngestSink {
-  ingest(frame: HistoryFrame, scope?: TenantScope): Promise<HistoryIngestResult>;
+  ingest(
+    frame: HistoryFrame,
+    scope?: TenantScope,
+    /** The person a HOST frame's PC belongs to (the verified device's owner). */
+    opts?: { hostUserId?: string | null },
+  ): Promise<HistoryIngestResult>;
   /** Reassemble a file's current generation byte for byte. */
   readRaw(fileId: number): Promise<Buffer>;
   /**
@@ -606,6 +650,11 @@ export interface HistoryService extends HistoryIngestSink {
   usage(q: UsageQuery): Promise<UsageReport>;
   /** Stamp the account on sessions stored without one whose box is still known. */
   backfillAccounts(): Promise<number>;
+  /**
+   * Stamp the person on sessions stored without one: the box's owner, else the
+   * hub's first owner. Nothing on a hub without users.
+   */
+  backfillUsers(): Promise<number>;
   /** Stamp the placement on box sessions stored without one, where it resolves. */
   backfillPlacement(): Promise<number>;
   /**
@@ -675,6 +724,29 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
       return await deps.placementOf(boxId);
     } catch {
       return 'unknown';
+    }
+  };
+
+  /**
+   * The person a new session runs for: the box's owner, the host's device
+   * owner, else the hub's first owner. A box this hub does not know yet gets
+   * nobody, so a later file or the backfill names the right person.
+   */
+  const userFor = async (
+    boxId: string | null,
+    hostUserId?: string | null,
+  ): Promise<string | null> => {
+    try {
+      if (boxId) {
+        const owner = await deps.ownerOf?.(boxId);
+        if (owner === undefined && deps.ownerOf) return null;
+        if (owner) return owner;
+      } else if (hostUserId) {
+        return hostUserId;
+      }
+      return (await deps.defaultUser?.()) ?? null;
+    } catch {
+      return null;
     }
   };
 
@@ -786,7 +858,11 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
     return true;
   }
 
-  async function ingestOne(frame: HistoryFrame, scope: TenantScope): Promise<HistoryIngestResult> {
+  async function ingestOne(
+    frame: HistoryFrame,
+    scope: TenantScope,
+    hostUserId?: string | null,
+  ): Promise<HistoryIngestResult> {
     const host = frame.origin?.kind === 'host';
     const boxId = host ? '' : (frame.origin?.boxId ?? '');
     const hostId = frame.origin?.hostId ?? '';
@@ -838,6 +914,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
         const existing = await repo.getSession(sessionKey, scope);
         const o = frame.origin;
         const account = existing?.account ?? (host ? null : await accountFor(o.boxId, frame.agent));
+        const userId = existing?.userId ?? (await userFor(host ? null : o.boxId, hostUserId));
         await repo.upsertSession(
           {
             key: sessionKey,
@@ -852,6 +929,7 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
               existing?.projectRepoUrl ??
               (o.projectRepoUrl ? stripUserinfo(o.projectRepoUrl) : null),
             account,
+            userId,
             parentSessionId: existing?.parentSessionId ?? id.parentSessionId ?? null,
             firstTs: existing?.firstTs ?? null,
             lastTs: existing?.lastTs ?? null,
@@ -1002,9 +1080,9 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
 
   const service: HistoryService = {
     repo,
-    ingest: (frame, scope = DEFAULT_TENANT_SCOPE) =>
+    ingest: (frame, scope = DEFAULT_TENANT_SCOPE, opts = {}) =>
       serialized(() =>
-        ingestOne(frame, scope).catch(
+        ingestOne(frame, scope, opts.hostUserId).catch(
           (e: unknown): HistoryIngestResult => ({
             ok: false,
             code: 'unavailable',
@@ -1029,7 +1107,11 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
             box: e.boxName ?? e.boxId,
             ...(e.alive
               ? { kind: 'ok' as const }
-              : { kind: 'fail' as const, error: 'credentials-dead', source: 'box' as const }),
+              : {
+                  kind: 'fail' as const,
+                  error: e.error ?? 'credentials-dead',
+                  source: 'box' as const,
+                }),
             ts: e.ts,
           },
           DEFAULT_TENANT_SCOPE,
@@ -1164,6 +1246,29 @@ export function createHistoryService(deps: HistoryServiceDeps): HistoryService {
             await repo.setSessionAccount(r.key, account);
             done++;
           }
+        }
+        after = rows[rows.length - 1]!.key;
+      }
+      return done;
+    },
+
+    async backfillUsers() {
+      const fallback = await deps.defaultUser?.().catch(() => null);
+      // Without users there is no one to name; a hub that gains users runs it then.
+      if (!fallback) return 0;
+      let done = 0;
+      let after = '';
+      for (;;) {
+        const rows = await repo.sessionsWithoutUser(after, 200);
+        if (rows.length === 0) break;
+        for (const r of rows) {
+          const owner = r.boxId
+            ? await deps.ownerOf?.(r.boxId).catch(() => null)
+            : r.hostId
+              ? await deps.hostOwnerOf?.(r.hostId).catch(() => null)
+              : null;
+          await repo.setSessionUser(r.key, owner || fallback);
+          done++;
         }
         after = rows[rows.length - 1]!.key;
       }

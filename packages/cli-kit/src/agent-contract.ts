@@ -19,7 +19,7 @@
  *   a sixth, the body is not actually shared and forking it is the honest answer.
  */
 import type { AttachOpenIn, EffectiveConfig, UserConfig } from '@agentbox/config';
-import type { AgentId, ResolvedCarryEntry } from '@agentbox/core';
+import type { AgentId, Provider, ResolvedCarryEntry } from '@agentbox/core';
 import type {
   AccountIdentityReader,
   BoxRecord,
@@ -222,8 +222,21 @@ export interface AgentRuntime {
        * the account store.
        */
       volume?: string;
+      /**
+       * The agent's native browser login, its localhost callback carried in
+       * from this computer, instead of the default flow. Only when
+       * {@link AgentRuntime.browserLogin} is set; never falls back.
+       */
+      browser?: boolean;
     },
   ): Promise<SignInResult>;
+  /**
+   * True when `signIn({ browser: true })` runs the agent's native browser
+   * login (a listener on the container's localhost, the callback carried in
+   * from this computer): `agentbox <agent> login --browser`, and
+   * `credentials add|renew … --browser`.
+   */
+  browserLogin?: boolean;
   /**
    * How to read a display identity (email, org, plan) off a captured login.
    * Absent = the account list shows none. Display only, never a decision.
@@ -232,7 +245,7 @@ export interface AgentRuntime {
   /**
    * True when this runtime honours `ensureVolume({ account })` and
    * `signIn({ volume })`, so a named login lands in the account's own volume.
-   * `agentbox credentials add <agent>/<name> --login` refuses a `login` account without it.
+   * `agentbox credentials add <agent> <name> --login` refuses a `login` account without it.
    */
   supportsAccountLogin?: boolean;
   /**
@@ -323,6 +336,16 @@ export interface AgentRuntime {
   ensureInstalledOnCreate: boolean;
 
   resume?: AgentResumeSupport;
+
+  /**
+   * Before the hub restarts this agent in a box onto a pasted token account (an
+   * account switch, the subscription move of a reassign): make the box's own
+   * config take that token. For an agent that asks before using a key it has
+   * not seen: claude's "Do you want to use this API key?" defaults to No, and a
+   * detached session would sit on it. Throws when it could not. Any provider;
+   * absent = nothing to do.
+   */
+  prepareTokenAccount?(o: { provider: Provider; box: BoxRecord; account: string }): Promise<void>;
 }
 
 /** Per-agent help strings that are genuinely different, not just re-spelled. */

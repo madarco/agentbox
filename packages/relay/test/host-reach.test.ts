@@ -261,3 +261,63 @@ describe('HostReachQueue', () => {
     await expect(pending).resolves.toEqual({ kind: 'unreachable', reason: 'went-away' });
   });
 });
+
+describe('HostReachQueue.isDevicePresent', () => {
+  it('counts a device gone as soon as its event stream closes, until it polls or reconnects', async () => {
+    const q = new HostReachQueue({ reachTimeoutMs: 60_000 });
+    q.identify('p1', 'dev-1');
+    const unsubscribe = q.subscribe('p1', () => {});
+    expect(q.isDevicePresent('dev-1')).toBe(true);
+    unsubscribe();
+    expect(q.isDevicePresent('dev-1')).toBe(false);
+    await q.poll(1, 'p1');
+    expect(q.isDevicePresent('dev-1')).toBe(true);
+    expect(q.isDevicePresent('dev-2')).toBe(false);
+    q.stop();
+  });
+});
+
+describe('HostReachQueue.request: withdraw and no re-offer', () => {
+  it('withdraws a parked action when the caller aborts: no PC takes it later', async () => {
+    const q = new HostReachQueue({ reachTimeoutMs: 60_000 });
+    q.identify('p1', 'dev-1');
+    const ctrl = new AbortController();
+    const pending = q.request(
+      'b1',
+      'mcp.pc',
+      {},
+      {
+        signal: ctrl.signal,
+        route: { candidates: [{ deviceId: 'dev-1' }] },
+      },
+    );
+    ctrl.abort();
+    await expect(pending).resolves.toMatchObject({ kind: 'unreachable' });
+    expect(q.size()).toBe(0);
+    expect(await q.poll(1, 'p1')).toEqual([]);
+    q.stop();
+  });
+
+  it('settles a noReoffer action as went-away instead of handing it to a restarted relay', async () => {
+    let now = 0;
+    const q = new HostReachQueue({ reachTimeoutMs: 1_000, now: () => now });
+    q.identify('old', 'dev-1');
+    q.identify('new', 'dev-1');
+    await q.poll(1, 'old');
+    const pending = q.request(
+      'b1',
+      'mcp.pc',
+      {},
+      {
+        noReoffer: true,
+        route: { candidates: [{ deviceId: 'dev-1' }] },
+      },
+    );
+    const [taken] = await q.poll(1, 'old');
+    expect(taken?.method).toBe('mcp.pc');
+    now = 5_000; // the old poller is long gone; a new process polls
+    expect(await q.poll(1, 'new')).toEqual([]);
+    await expect(pending).resolves.toMatchObject({ kind: 'unreachable', reason: 'went-away' });
+    q.stop();
+  });
+});

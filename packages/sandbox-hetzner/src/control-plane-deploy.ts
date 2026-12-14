@@ -35,6 +35,7 @@ import { scpUpload, sshExec, waitForSsh, type SshTargetArgs } from './ssh-cli.js
 import { withHetznerRetry } from './retry.js';
 import {
   filterProviderSecrets,
+  HUB_GIT_HOST_KEY,
   HUB_GIT_TOKEN_KEY,
   installControlPlaneSecrets,
   shQuote,
@@ -54,6 +55,12 @@ export interface ControlPlaneHetznerDeployOptions {
   serverType?: string;
   location?: string;
   serverImage?: string;
+  /**
+   * Hub config keys to merge into the control box's own `config.yaml` (the
+   * hub's GLOBAL config), e.g. `hub.signInLinks` from `--sign-in-links`. Merged
+   * over the migrated agent settings; keys left out keep their current value.
+   */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
   /**
    * Fired as soon as the VPS exists and its IP + SSH key are known — BEFORE the
@@ -95,23 +102,32 @@ const REMOTE_DATA_DIR = '/opt/agentbox/hub-data';
  * file becomes the compose env-file — and a compose `environment:` value is
  * readable via `docker inspect` and shows up in compose logs. The deploy already
  * routes provider credentials to the data-volume `secrets.env` for exactly this
- * reason, so the git token rides along with them instead.
+ * reason, so the git token rides along with them instead. `GH_HOST` (a GitHub
+ * Enterprise Server token's host) travels with it.
  *
- * Returns the remaining env body and the extracted token (if any). Pure.
+ * Returns the remaining env body, the extracted token and its host (if any). Pure.
  */
-export function splitHubGitToken(envContent: string): { env: string; token: string | null } {
+export function splitHubGitToken(envContent: string): {
+  env: string;
+  token: string | null;
+  host: string | null;
+} {
   const kept: string[] = [];
   let token: string | null = null;
+  let host: string | null = null;
   for (const line of envContent.split(/\r?\n/)) {
-    const m = /^(?:export\s+)?GH_TOKEN=(.*)$/.exec(line.trim());
+    const m = /^(?:export\s+)?(GH_TOKEN|GH_HOST)=(.*)$/.exec(line.trim());
     if (m) {
-      const value = m[1]?.trim() ?? '';
-      if (value.length > 0) token = value;
+      const value = m[2]?.trim() ?? '';
+      if (value.length > 0) {
+        if (m[1] === 'GH_TOKEN') token = value;
+        else host = value;
+      }
       continue;
     }
     kept.push(line);
   }
-  return { env: kept.join('\n'), token };
+  return { env: kept.join('\n'), token, host: token ? host : null };
 }
 
 /**
@@ -409,6 +425,12 @@ export interface ApplyControlPlaneOptions {
    * the caller has already checked out the ref itself.
    */
   requireClonedRepo?: boolean;
+  /**
+   * Hub config keys to merge into the control box's own `config.yaml` (the
+   * hub's GLOBAL config), e.g. `hub.signInLinks` from `--sign-in-links`. Merged
+   * over the migrated agent settings; keys left out keep their current value.
+   */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
 }
 
@@ -477,9 +499,14 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
   }
   // The hub's own git credential travels with the provider secrets, not in the
   // compose env — see `splitHubGitToken`.
-  const { env: composeEnv, token: hubGitToken } = splitHubGitToken(opts.envContent);
+  const {
+    env: composeEnv,
+    token: hubGitToken,
+    host: hubGitHost,
+  } = splitHubGitToken(opts.envContent);
   const dataSecrets = hubGitToken
-    ? `${providerSecrets}${HUB_GIT_TOKEN_KEY}=${hubGitToken}\n`
+    ? `${providerSecrets}${HUB_GIT_TOKEN_KEY}=${hubGitToken}\n` +
+      (hubGitHost ? `${HUB_GIT_HOST_KEY}=${hubGitHost}\n` : '')
     : providerSecrets;
   log(
     hubGitToken
@@ -516,7 +543,7 @@ export async function applyControlPlaneConfig(opts: ApplyControlPlaneOptions): P
     // MIGRATED_CONFIG_KEYS). Read-modify-write against the VPS's existing file:
     // the hub writes this same config itself, so generating a fresh one would
     // drop its keys on every redeploy.
-    const migrated = await collectMigratedConfig();
+    const migrated = { ...(await collectMigratedConfig()), ...(opts.hubConfig ?? {}) };
     if (Object.keys(migrated).length > 0) {
       const remoteCfg = await sshExec(
         target,
@@ -817,6 +844,7 @@ export async function deployControlPlaneToHetzner(
     stamp,
     onLog: log,
     requireClonedRepo: true,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
 
   return provisioned;
@@ -829,6 +857,12 @@ export interface ControlPlaneUpdateOptions {
   source: HubDeploySource;
   /** Contents of `control-plane.env`. */
   envContent: string;
+  /**
+   * Hub config keys to merge into the control box's own `config.yaml` (the
+   * hub's GLOBAL config), e.g. `hub.signInLinks` from `--sign-in-links`. Merged
+   * over the migrated agent settings; keys left out keep their current value.
+   */
+  hubConfig?: Record<string, unknown>;
   onLog?: (line: string) => void;
 }
 
@@ -915,6 +949,7 @@ export async function updateControlPlaneOnHetzner(opts: ControlPlaneUpdateOption
     hostCidr,
     stamp,
     onLog: log,
+    ...(opts.hubConfig ? { hubConfig: opts.hubConfig } : {}),
   });
 }
 

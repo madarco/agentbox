@@ -54,7 +54,7 @@ describe('collectAccountImportItems (llm-accounts Phase 9)', () => {
         action: 'renamed',
         reason: 'taken',
       }),
-    ).toContain("as claude/second_2 (taken); a create here naming 'second' uses it");
+    ).toContain("as claude second_2 (taken); a create here naming 'second' uses it");
     expect(
       describeImportResult({ agent: 'claude', id: 'x', action: 'kept', reason: 'r' }),
     ).toBeNull();
@@ -84,7 +84,7 @@ describe('pullNamedLoginsFromHub', () => {
       list,
       get: (p) => Promise.resolve(p === path ? Buffer.from(login(500)) : null),
     });
-    expect(newer).toEqual({ pulled: ['claude/second'], kept: [] });
+    expect(newer).toEqual({ pulled: ['claude second'], kept: [] });
     expect(
       JSON.parse((await core.readAccountSecret('claude', 'second'))!).claudeAiOauth.expiresAt,
     ).toBe(500);
@@ -92,6 +92,6 @@ describe('pullNamedLoginsFromHub', () => {
       list,
       get: () => Promise.resolve(Buffer.from(login(200))),
     });
-    expect(older).toEqual({ pulled: [], kept: ['claude/second'] });
+    expect(older).toEqual({ pulled: [], kept: ['claude second'] });
   });
 });

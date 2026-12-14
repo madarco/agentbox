@@ -20,6 +20,20 @@ export const SETUPS = {
     ],
   },
 
+  "fixture-hub-team": {
+    title: "Fixture hub with users: the hub of a control box, signed in as Maya",
+    what: "The same build and fixtures, served by `pnpm fixture-hub --team` on 127.0.0.1:3127 as a hub with password sign-in (profile hetzner). Before it starts, scripts/seed-team.mts writes the Acme people, teams and invitations (fixtures/acme.mjs) into a scratch auth database under .cache/team-home, so the sign-in, the session and every name the pages read from it are real better-auth. The /api/v1 routes a local hub refuses (members, teams, invitations, organization) answer only here, and boxes, accounts and devices carry their owners.",
+    commands: [
+      "pnpm fixture-hub --team               # http://127.0.0.1:3127, leave it running next to the plain one",
+      "pnpm shoot <file> <path> --team       # signed in as maya@example.com",
+      "pnpm shoot <file> /signin --team --signed-out",
+    ],
+    notes: [
+      "shoot keeps the session in .cache/team-session.json: the hub allows only a few sign-ins a minute. Delete it after restarting the hub with a new database.",
+      "A route with no fixture prints \"unhandled ...\" in its output, as on the plain fixture hub.",
+    ],
+  },
+
   "fixture-tray": {
     title: "Tray app in fixture mode (AgentBoxE2E.app --fixtures)",
     what: "A second tray instance from ../agentbox-tray (own bundle id and process name, so the owner's real tray is never touched), launched with --fixtures: the tray's in-memory FixtureBoxSource, the same Acme story as the hub fixtures, no hub, no shell-outs. Driven through Accessibility by e2e/tray-driver.",
@@ -50,6 +64,16 @@ export const SETUPS = {
     ],
   },
 
+  "fixture-cli-team": {
+    title: "CLI pointed at the fixture hub with users",
+    what: "fixture-cli with --team: the scratch config sets relay.port to 3127, so the CLI reads the hub with users (owners on accounts and devices, device enrollment).",
+    commands: [
+      "pnpm fixture-hub --team        # leave it running",
+      "pnpm shoot:cli <file> --team [options] -- <agentbox args>",
+    ],
+    notes: ["--hostname gives the CLI a made-up computer name (a preload overrides os.hostname()), for commands that print it."],
+  },
+
   "web-dev": {
     title: "The public site (apps/web) in next dev",
     what: "apps/web served by `next dev` on 127.0.0.1:3140, shot with the same scripts/shoot.mjs via --base. /s/example renders a share from the usage-view design fixture, so it needs no database.",
@@ -58,6 +82,21 @@ export const SETUPS = {
       "pnpm shoot web/share-page.png /s/example --base http://127.0.0.1:3140 --full --hide nextjs-portal",
     ],
     notes: ["--hide nextjs-portal drops the Next dev-mode badge."],
+  },
+
+  "clean-mac-vm": {
+    title: "First run on a clean Mac (a vz-macos box)",
+    what: "The real menu-bar app and CLI, installed on a macOS VM that nobody set up: no Node, no Docker, no AgentBox. Taken for the install guides and kept in apps/web/public/screenshots/firstrun. The VM is a box, so nothing here is the owner's data, but a cloud provider and an agent login are real: crop out anything that names the account.",
+    commands: [
+      "agentbox config set --global box.vzMacosClean true   # then unset it after the create",
+      "agentbox create --provider vz-macos -n cleanmac -y",
+      "# in the box: install iTerm2 and AgentBox.dmg; Node from nodejs.org when the wizard asks",
+      "agentbox screen cleanmac --screenshot step.png        # with no VNC viewer open, or the menu bar shows the sharing icon",
+      "# crop the screen out of the window capture and to the wizard: x 400, y 0, 1120x990 of 1920x1200, saved as webp",
+      "# a terminal step: write the command to ~/run.command in the box and `open -a iTerm ~/run.command` over `agentbox shell`; answer prompts through the box's Screen",
+      "# iTerm prefs for clean shots: RunJobsInServers false, OpenNoWindowsAtStartup true, profile 118x24, Menlo 14",
+      "agentbox destroy cleanmac -y   # and destroy the boxes it created on the cloud provider",
+    ],
   },
 
   "docs-site": {

@@ -76,9 +76,8 @@ describe('sanitizeCodexConfigForBox', () => {
     const cfg = parse(text) as Record<string, unknown>;
     const obj = (v: unknown): Record<string, unknown> => v as Record<string, unknown>;
 
-    // host-only mcp server gone; PATH-resolved one kept
-    expect(obj(cfg['mcp_servers'])['node_repl']).toBeUndefined();
-    expect(obj(cfg['mcp_servers'])['ripgrep']).toBeDefined();
+    // no host MCP server reaches the box: they come from the hub library
+    expect(cfg['mcp_servers']).toBeUndefined();
 
     // host-path notify removed
     expect(cfg['notify']).toBeUndefined();
@@ -108,9 +107,9 @@ describe('sanitizeCodexConfigForBox', () => {
     const cfg = parse(text) as Record<string, unknown>;
     const obj = (v: unknown): Record<string, unknown> => v as Record<string, unknown>;
     expect(obj(obj(cfg['projects'])['/workspace'])['trust_level']).toBe('trusted');
-    // unrelated settings preserved
+    // unrelated settings preserved; host MCP servers dropped
     expect(cfg['model']).toBe('gpt-5.5');
-    expect(obj(cfg['mcp_servers'])['ripgrep']).toBeDefined();
+    expect(cfg['mcp_servers']).toBeUndefined();
   });
 
   it('leaves changed=false when /workspace is already trusted and nothing host-only', () => {
@@ -294,5 +293,32 @@ describe('sanitizeCodexConfigForBox loopback model providers (#403)', () => {
       model_providers: Record<string, { base_url: string }>;
     };
     expect(kept.model_providers['boxlocal']?.base_url).toBe('http://127.0.0.1:9000/v1');
+  });
+});
+
+describe('mergeCodexConfigForBox and MCP servers', () => {
+  it("the one-time scrub keeps only ctl's own mcp_servers; after it, the box's own survive", () => {
+    const box = [
+      '[mcp_servers.agentbox]',
+      'command = "agentbox-ctl"',
+      'args = ["mcp"]',
+      '',
+      '[mcp_servers.servers]',
+      'command = "agentbox-ctl"',
+      'args = ["mcp", "servers"]',
+      '',
+      '[mcp_servers.github]',
+      'command = "npx"',
+      '[mcp_servers.github.env]',
+      'GITHUB_TOKEN = "ghp_secret"',
+      '',
+    ].join('\n');
+    const r = mergeCodexConfigForBox('model = "gpt-5.5"\n', box, { dropBoxMcp: true });
+    const cfg = parse(r.text) as Record<string, Record<string, unknown>>;
+    expect(Object.keys(cfg['mcp_servers']!).sort()).toEqual(['agentbox', 'servers']);
+    expect(r.text).not.toContain('ghp_secret');
+    const later = mergeCodexConfigForBox('model = "gpt-5.5"\n', box);
+    const kept = parse(later.text) as Record<string, Record<string, unknown>>;
+    expect(Object.keys(kept['mcp_servers']!).sort()).toEqual(['agentbox', 'github', 'servers']);
   });
 });

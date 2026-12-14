@@ -30,7 +30,8 @@ let removed: string[];
 let volumeAnswer: { removed: boolean; error?: string } = { removed: true };
 let boxes: Array<{ name: string; accounts?: Record<string, string> }>;
 const LOGIN = JSON.stringify({ claudeAiOauth: { refreshToken: 'r', expiresAt: 1 } });
-const TOKEN = 'sk-ant-oat01-' + 'q'.repeat(24);
+const TOKEN = 'sk-ant-oat01-' + 'q'.repeat(80);
+const API_KEY = 'sk-ant-api03-' + 'k'.repeat(48);
 
 function backend() {
   return createAccountBackend({
@@ -115,6 +116,39 @@ describe('POST /api/v1/accounts (backend)', () => {
     });
     expect(!bad.ok && bad.error).toMatch(/not a usable name/);
   });
+  it('refuses a key the agent would ignore, with the rule the account switch applies', async () => {
+    const b = backend();
+    // 20 characters after the prefix: claude wants 40 or more.
+    const short = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'k1',
+      kind: 'api-key',
+      token: 'sk-ant-api03-TESTONLY' + 'x'.repeat(12),
+    });
+    expect(!short.ok && short.code).toBe('invalid_request');
+    expect(!short.ok && short.error).toMatch(/does not look like a claude api-key/);
+    const setup = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'k2',
+      kind: 'setup-token',
+      token: 'sk-ant-oat01-' + 'q'.repeat(30),
+    });
+    expect(!setup.ok && setup.error).toMatch(/does not look like a claude setup-token/);
+    const codex = await b.addPastedAccount({
+      agent: 'codex',
+      id: 'k3',
+      kind: 'api-key',
+      token: 'not-a-codex-key-at-all',
+    });
+    expect(!codex.ok && codex.error).toMatch(/does not look like a codex api-key/);
+    const ok = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'k4',
+      kind: 'api-key',
+      token: API_KEY,
+    });
+    expect(ok.ok).toBe(true);
+  });
   it('refuses a login, an unknown agent, a bad id, a short token, an existing id, and an unsupported kind', async () => {
     const b = backend();
     const code = async (input: unknown) => {
@@ -124,16 +158,16 @@ describe('POST /api/v1/accounts (backend)', () => {
     expect(await code({ agent: 'claude', id: 'x1', kind: 'login', token: TOKEN })).toBe(
       'invalid_request',
     );
-    expect(await code({ agent: 'nope', id: 'x1', kind: 'api-key', token: TOKEN })).toBe(
+    expect(await code({ agent: 'nope', id: 'x1', kind: 'api-key', token: API_KEY })).toBe(
       'invalid_request',
     );
-    expect(await code({ agent: 'claude', id: 'Bad.Id', kind: 'api-key', token: TOKEN })).toBe(
+    expect(await code({ agent: 'claude', id: 'Bad.Id', kind: 'api-key', token: API_KEY })).toBe(
       'invalid_request',
     );
     expect(await code({ agent: 'claude', id: 'x1', kind: 'api-key', token: 'short' })).toBe(
       'invalid_request',
     );
-    expect(await code({ agent: 'claude', id: 'work', kind: 'api-key', token: TOKEN })).toBe(
+    expect(await code({ agent: 'claude', id: 'work', kind: 'api-key', token: API_KEY })).toBe(
       'conflict',
     );
     expect(await code({ agent: 'codex', id: 'x1', kind: 'setup-token', token: TOKEN })).toBe(
@@ -346,11 +380,42 @@ describe('POST /api/v1/accounts/:agent/:id/renew (backend)', () => {
     });
     expect((await b.renewAccount('claude', 'nope')).ok).toBe(false);
   });
-  it('refuses a pasted kind', async () => {
+  it('refuses a pasted kind when the hub has no way to reach its boxes', async () => {
     const b = backend();
     await b.addPastedAccount({ agent: 'claude', id: 'ci', kind: 'setup-token', token: TOKEN });
     const r = await b.renewAccount('claude', 'ci');
     expect(!r.ok && r.code).toBe('invalid_request');
+  });
+  it('a pasted kind: its token into every box on it; the named ones restart', async () => {
+    const reqs: unknown[] = [];
+    const b = createAccountBackend({
+      store: { path: join(dir, 'accounts.json'), stateDir: dir, specs: AGENT_SYNC_SPECS },
+      boxes: () => Promise.resolve(boxes),
+      machineId: () => 'm-test',
+      applyToken: (req) => {
+        reqs.push(req);
+        return Promise.resolve({ pushed: 1, failed: 0, output: ['b-ci: rewritten'] });
+      },
+    });
+    await b.addPastedAccount({ agent: 'claude', id: 'ci', kind: 'setup-token', token: TOKEN });
+    // A first add has no boxes on it yet: nothing is applied.
+    expect(reqs).toEqual([]);
+    const replaced = await b.addPastedAccount({
+      agent: 'claude',
+      id: 'ci',
+      kind: 'setup-token',
+      token: 'sk-ant-oat01-' + 'z'.repeat(80),
+      replace: true,
+    });
+    expect(replaced.ok && replaced.value.applied).toEqual({
+      pushed: 1,
+      failed: 0,
+      output: ['b-ci: rewritten'],
+    });
+    expect(reqs).toEqual([{ agent: 'claude', account: 'ci' }]);
+    const r = await b.renewAccount('claude', 'ci', { boxIds: ['b1'] });
+    expect(r.ok && r.value.pushed).toBe(1);
+    expect(reqs[1]).toEqual({ agent: 'claude', account: 'ci', boxIds: ['b1'], restart: true });
   });
   it('reads the counts off the JSON summary line', () => {
     expect(
@@ -378,6 +443,21 @@ describe('Box.subscriptions', () => {
     });
     expect(subscriptionsOf({ lastAgent: 'claude' })).toEqual({ claude: 'claude/default' });
     expect(subscriptionsOf({})).toBeUndefined();
+  });
+
+  it("reads none for an account the hub deleted (a removed member's)", () => {
+    const box = { agents: ['claude', 'codex'], accounts: { claude: 'bo', codex: 'work' } };
+    const file = { accounts: [{ agent: 'codex', id: 'work' }] };
+    expect(subscriptionsOf(box, undefined, file)).toEqual({
+      claude: 'none',
+      codex: 'codex/work',
+    });
+    // The default login has no row and is never "deleted".
+    expect(subscriptionsOf({ agents: ['claude'] }, undefined, { accounts: [] })).toEqual({
+      claude: 'claude/default',
+    });
+    // An unreadable store says nothing either way.
+    expect(subscriptionsOf(box, undefined, null)).toMatchObject({ claude: 'claude/bo' });
   });
 });
 

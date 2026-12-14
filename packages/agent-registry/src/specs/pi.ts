@@ -169,6 +169,9 @@ export const piSpec: AgentSyncSpec = {
       label: 'the agentbox-state extension',
     },
   ],
+  // Written by the box-instructions program (`BOX_INSTRUCTIONS_EXTENSION_REL` in
+  // @agentbox/core): it reads the box-local text, so it is ours, never the user's.
+  ownedFiles: ['extensions/agentbox-box-instructions.js'],
   // `-a` / `--approve` is Pi's PROJECT TRUST flag, not a permission bypass (Pi
   // has no tool-approval prompts at all — it is designed to run with full
   // permissions inside a container, which is what a box is). Without it, an

@@ -362,6 +362,43 @@ for (const [srcRel, destRel, exec] of e2bFiles) {
   copy(srcRel, join(e2bCtx, destRel), exec);
 }
 
+// vz provider — the agentbox-vz helper ships as Swift source and is compiled on the
+// user's Mac at `prepare` (packages/sandbox-vz/src/helper-build.ts resolves
+// runtime/vz/vz-helper/). Only the files the source hash covers are staged.
+const vzHelperRel = 'native/vz-helper';
+if (existsSync(join(repoRoot, vzHelperRel))) {
+  for (const name of readdirSync(join(repoRoot, vzHelperRel))) {
+    if (name.endsWith('.swift') || ['vz.entitlements', 'Info.plist'].includes(name)) {
+      copy(`${vzHelperRel}/${name}`, join(runtime, 'vz', 'vz-helper', name));
+    }
+  }
+} else {
+  console.warn(`[stage-runtime] WARN missing source (skipped): ${vzHelperRel}`);
+  missing++;
+}
+// vz-macos bake scripts (packages/sandbox-vz/src/macos-assets.ts resolves runtime/vz/macos/).
+const vzMacosRel = 'packages/sandbox-vz/scripts/macos';
+for (const [name, exec] of [
+  ['install-macos.sh', true],
+  ['agentbox-vnc-start', true],
+  ['agentbox-seed', true],
+  ['sh.agent-box.seed.plist', false],
+  ['custom-system-CLAUDE.md', false],
+]) {
+  copy(`${vzMacosRel}/${name}`, join(runtime, 'vz', 'macos', name), exec);
+}
+
+// vz-omarchy — the Omarchy guest scripts the bake copies in alongside hetzner's assets
+// (packages/sandbox-vz/src/omarchy/state.ts resolves runtime/vz/omarchy/).
+for (const name of [
+  'install-box-arch.sh',
+  'agentbox-vnc-start',
+  'agentbox-seed',
+  'agentbox-clipboard-bridge',
+]) {
+  copy(`packages/sandbox-vz/scripts/omarchy/${name}`, join(runtime, 'vz', 'omarchy', name), true);
+}
+
 // README — npm reads the published package's README only from the package
 // root (apps/cli/), and there's no package.json field to point elsewhere.
 // Mirror the repo-root README here so npmjs.com has a landing page, rewriting
@@ -395,6 +432,6 @@ if (missing > 0) {
   );
 } else {
   console.log(
-    '[stage-runtime] staged runtime/ (relay bin + docker build context + hetzner install assets + digitalocean install assets + daytona overlay + vercel assets + e2b assets)',
+    '[stage-runtime] staged runtime/ (relay bin + docker build context + hetzner install assets + digitalocean install assets + daytona overlay + vercel assets + e2b assets + vz helper sources)',
   );
 }

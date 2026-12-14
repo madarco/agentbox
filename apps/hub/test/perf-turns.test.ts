@@ -68,7 +68,7 @@ async function setup(placementOf: (boxId: string) => Promise<BoxPlacement | null
   const dir = mkdtempSync(join(tmpdir(), 'perf-turns-'));
   dirs.push(dir);
   const db = join(dir, 'history.db');
-  const repo = await openSqliteHistoryRepo(db, { perfRetentionDays: 7 });
+  const repo = await openSqliteHistoryRepo(db, { perfRetentionDays: 7, now: () => NOW });
   const svc = createHistoryService({
     repo,
     archive: memArchive(),

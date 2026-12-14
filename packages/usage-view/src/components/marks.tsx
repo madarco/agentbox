@@ -90,6 +90,50 @@ export function ProviderLogo({ id, size }: { id: ProviderId; size: number }): Re
   );
 }
 
+/**
+ * A benchmark provider's mark: the brand disc of a built-in provider, else (a
+ * community plugin, which has no mark here) an ink disc with its initial.
+ */
+export function BenchProviderLogo({
+  id,
+  name,
+  size,
+}: {
+  id: string;
+  /** The provider's display name, for the label and a plugin's initial. */
+  name: string;
+  size: number;
+}): ReactElement {
+  const known = Object.hasOwn(PROVIDER_MARK, id) ? PROVIDER_MARK[id as ProviderId] : null;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      role="img"
+      aria-label={name}
+      style={{ flexShrink: 0, display: 'block' }}
+    >
+      <circle cx="12" cy="12" r="12" fill={known ? known[0] : '#16181c'} />
+      {known ? (
+        known[1]
+      ) : (
+        <text
+          x="12"
+          y="16.2"
+          textAnchor="middle"
+          fontFamily="IBM Plex Mono, monospace"
+          fontWeight="600"
+          fontSize="12"
+          style={{ fill: '#fff' }}
+        >
+          {name.charAt(0).toUpperCase()}
+        </text>
+      )}
+    </svg>
+  );
+}
+
 export function AgentIcon({ agent, size = 18 }: { agent: AgentId; size?: number }): ReactElement {
   const src = AGENT_LOGOS[agent];
   if (src) return <img src={src} alt="" width={size} height={size} />;

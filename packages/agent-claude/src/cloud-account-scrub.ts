@@ -18,25 +18,35 @@ import { join } from 'node:path';
 import { findAccount, type CloudBackend, type CloudHandle } from '@agentbox/core';
 import { decodePastedSecret, readAccounts, readAccountSecret } from '@agentbox/sandbox-core';
 import { API_KEY_APPROVAL_SUFFIX } from './docker-sync.js';
-import { accountStateJqDelete, AUTH_SETTINGS_ENV_KEYS } from './hooks-filter.js';
+import { APPROVE_KEY_NODE } from './box-api-key-approval.js';
+import { ACCOUNT_STATE_KEYS, AUTH_SETTINGS_ENV_KEYS } from './hooks-filter.js';
 
 const BOX_CLAUDE_DIR = '/home/vscode/.claude';
 const REMOTE_SUFFIX = '/tmp/agentbox-claude-key-suffix';
 
-/** The jq program that strips auth from a settings file. */
-export function authSettingsJq(): string {
-  const env = AUTH_SETTINGS_ENV_KEYS.map((k) => `.${k}`).join(', ');
-  return `del(.apiKeyHelper) | if (.env | type) == "object" then .env |= del(${env}) else . end`;
-}
+/**
+ * Drops top-level keys argv[2] and `env` keys argv[3] (JSON arrays) from the
+ * file argv[1], into `<file>.tmp`. Node, not jq: no box image installs jq, so
+ * the jq strip failed in every box and a named account kept the host's
+ * identity. Double quotes only: it is single-quoted on the command line.
+ */
+export const STRIP_KEYS_NODE =
+  'const fs=require("fs");const f=process.argv[1];' +
+  'const top=JSON.parse(process.argv[2]);const env=JSON.parse(process.argv[3]);' +
+  'const j=JSON.parse(fs.readFileSync(f,"utf8"));' +
+  'if(j&&typeof j==="object"&&!Array.isArray(j)){for(const k of top)delete j[k];' +
+  'if(j.env&&typeof j.env==="object"&&!Array.isArray(j.env))for(const k of env)delete j.env[k];}' +
+  'fs.writeFileSync(f+".tmp",JSON.stringify(j,null,2)+"\\n");';
 
-/** The in-box shell that applies both strips. Paths and programs are constants. */
+/** The in-box shell that applies both strips. Paths and key lists are constants. */
 export function scrubScript(): string {
-  const strip = (file: string, prog: string): string =>
+  const strip = (file: string, top: readonly string[], env: readonly string[]): string =>
     `f=${BOX_CLAUDE_DIR}/${file}; if [ -f "$f" ]; then ` +
-    `jq '${prog}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"; fi`;
+    `node -e '${STRIP_KEYS_NODE}' "$f" '${JSON.stringify(top)}' '${JSON.stringify(env)}' ` +
+    `&& mv "$f.tmp" "$f"; fi`;
   return [
-    strip('_claude.json', accountStateJqDelete()),
-    strip('settings.json', authSettingsJq()),
+    strip('_claude.json', ACCOUNT_STATE_KEYS, []),
+    strip('settings.json', ['apiKeyHelper'], AUTH_SETTINGS_ENV_KEYS),
   ].join('; ');
 }
 
@@ -66,8 +76,7 @@ export async function scrubCloudClaudeForAccount(
     const approve = await backend.exec(
       handle,
       `f=${BOX_CLAUDE_DIR}/_claude.json; [ -f "$f" ] || echo '{}' > "$f"; ` +
-        `jq --rawfile k ${REMOTE_SUFFIX} '.customApiKeyResponses.approved = (((.customApiKeyResponses.approved // []) + [$k]) | unique) ` +
-        `| .customApiKeyResponses.rejected = ((.customApiKeyResponses.rejected // []) - [$k])' "$f" > "$f.tmp" && mv "$f.tmp" "$f"; ` +
+        `node -e '${APPROVE_KEY_NODE}' "$f" < ${REMOTE_SUFFIX} && mv "$f.tmp" "$f"; ` +
         `rm -f ${REMOTE_SUFFIX}`,
     );
     if (approve.exitCode === 0) log(`claude: pre-approved account '${account}' API key`);

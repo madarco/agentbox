@@ -1016,6 +1016,12 @@ export interface AgentSyncSpec {
    */
   seeds?: readonly AgentSeedSpec[];
   /**
+   * Other agentbox-owned files in this agent's config root, relative to the
+   * same root a pull walks (pi: the box-instructions extension the in-box
+   * program writes). A pull never offers them back, as with `seeds`.
+   */
+  ownedFiles?: readonly string[];
+  /**
    * How the hub's skills library reaches this agent in a box
    * (docs/hub-skills-plan.md, Phase 2). Data, so ctl links per agent from the
    * `agents.list` descriptor and no shared code names an agent. Absent = the

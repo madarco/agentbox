@@ -145,6 +145,13 @@ export interface CloudProvisionRequest {
    * per-box firewall (hetzner / digitalocean). Absent ⇒ no extra sources.
    */
   extraInboundCidrs?: string[];
+  /**
+   * `false` when the caller forced a local base (`--build`). Only vz reads it: with no base on
+   * the Mac, a create pulls the published one unless this is false or `imageRegistry` is empty.
+   */
+  allowPull?: boolean;
+  /** `box.imageRegistry`, the repo published bases are pulled from; empty disables pulling. vz only. */
+  imageRegistry?: string;
   /** Env vars baked into the sandbox at provision time. */
   env?: Record<string, string>;
   /** Persistent volumes to attach. Backends without a volume API ignore this. */
@@ -276,6 +283,13 @@ export interface CloudBackend {
   readonly name: string;
 
   /**
+   * The end of the box's boot console, for an error about a box that stopped
+   * answering (an in-box bootstrap past its time limit). Optional: backends
+   * with no console to read leave it out.
+   */
+  bootDiagnostics?(h: CloudHandle): Promise<string | undefined>;
+
+  /**
    * Port the in-box WebProxy binds and that the provider exposes + treats as the
    * box's "web" port (what `resolveUrl(kind:'web')` resolves and `agentbox url`
    * opens). Defaults to `CLOUD_WEB_PROXY_PORT` (80) when absent — docker/hetzner/
@@ -323,6 +337,14 @@ export interface CloudBackend {
    * out-of-tree provider with the same shape can opt in.
    */
   readonly seedsAgentStaticAtCreate?: boolean;
+
+  /**
+   * The sandbox runs on this machine (a local VM), so no control box can reach it.
+   * A create ignores `controlPlaneUrl`: the box keeps host-side sync and this
+   * machine's relay, and is never registered on the control box, which could not
+   * drive it and would keep its record after a local destroy.
+   */
+  readonly hostLocal?: boolean;
 
   /**
    * Box user an attach must drop to, for backends whose interactive session
