@@ -141,8 +141,16 @@ export async function getDaytonaStatus(): Promise<DaytonaStatus> {
   // stall just looks like a freeze).
   const listSnapshots = async (): Promise<void> => {
     try {
-      const page = await withStatusTimeout(client.images.list({ limit: 200 }), 'image list');
-      for (const img of page.items) {
+      // Every page: the project's images include checkpoints and others' images.
+      const all = await withStatusTimeout(
+        (async () => {
+          const out = [];
+          for await (const img of client.images.iter()) out.push(img);
+          return out;
+        })(),
+        'image list',
+      );
+      for (const img of all) {
         if (!isAgentboxName(img.name)) continue;
         snapshots.push({
           name: img.name as string,

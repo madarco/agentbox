@@ -1,6 +1,18 @@
 # Daytona v2 plan
 
-> Status: Phase 0 done (2026-12-14, findings below); Phases 1-5 in progress on `feat/daytona-v2`. Deferred items: [`daytona-v2-backlog.md`](./daytona-v2-backlog.md).
+> Status: Phases 0-5 implemented on `feat/daytona-v2` (2026-12-14). The live e2e run and the v0 cleanup wait on the owner's host. Deferred items: [`daytona-v2-backlog.md`](./daytona-v2-backlog.md).
+
+## Where the implementation differs from this plan
+
+- **Platform marker:** `cloud.sandboxClass: 'linux-v2'` rather than a new `cloud.daytonaPlatform` field. `sandboxClass` already rides the record, the relay registration and hub adoption, so no new plumbing was needed. A record with `container` / `linux-vm` is a v0 box. A handle with **no** class counts as v2, because prune, `recover` and the keepalive build handles from the bare sandbox id.
+- **v0 destroy:** `destroy` on a v0 record refuses like every other op, with the delete-at-app.daytona.io message; `agentbox destroy <name> --force` drops the record.
+- **Phases 1 and 2 landed in one commit:** swapping the SDK breaks every v0 call in the package, the bake included, so the bake port went with it to keep the build green.
+- **Bake:** one `buildFromContext` of a generated Dockerfile `FROM` the GHCR image (Phase 0 showed that works), not boot + `captureImage`. `prepare-vm.ts` is deleted, not promoted.
+- **Bridge token:** re-minted when the preview proxy refuses a poll or an action result (`recoverPreviewUrl` returns `{url, token}`), not ahead of a recorded `relayPreviewExpiresAt`. It costs one refused poll an hour; the proactive form is in the backlog.
+- **`box.daytonaClass`:** a "removed key" in `@agentbox/config` (an old config warns that it was removed; `config set` explains; `config unset` is allowed).
+- **`agentbox code` / `open`:** the SSH alias block now carries the gateway's `Port` and quotes the `<sandboxId>#<token>` user (found while updating the docs).
+- **Bench:** Daytona's default size is `2-4-20`, priced with every GiB of disk (v2 has no free 5 GiB); the lab cell runs in `earth`. The catalog's location list (`earth`, `us`, `us-east`, `us-east-ash-1`, `eu-central`) is from the docs, not measured per org.
+
 
 ## Context
 On Daytona v0 our org lost linux-vm access, so boxes run as `container` sandboxes. On those, pause is stop + archive,

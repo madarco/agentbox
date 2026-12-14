@@ -92,7 +92,7 @@ export function daytonaV0BoxMessage(sandboxId: string): string {
   return (
     `daytona: sandbox ${sandboxId} was created on Daytona v0, which this version of ` +
     `agentbox no longer drives. Delete it at https://app.daytona.io (it keeps billing ` +
-    `while it runs there), then drop the local record with \`agentbox destroy <name>\`.`
+    `while it runs there), then drop the local record with \`agentbox destroy <name> --force\`.`
   );
 }
 
@@ -327,7 +327,11 @@ async function resolveBootImage(req: CloudProvisionRequest): Promise<string> {
     // A `box.imageDaytona` still naming a Daytona v0 snapshot, with no v2 bake
     // recorded yet (a schema-2 prepared file reads as none): say what to do
     // rather than let the create fail on a raw "not found".
-    if (!prepared?.base && looksLikeOwnBaseName(req.image)) {
+    if (
+      !prepared?.base &&
+      looksLikeOwnBaseName(req.image) &&
+      !(await daytonaImageExists(req.image))
+    ) {
       throw new Error(
         `'${req.image}' is a Daytona v0 base, which v2 cannot boot. Run ` +
           '`agentbox prepare --provider daytona` to bake a v2 base image.',
@@ -545,9 +549,9 @@ export const daytonaBackend: CloudBackend = {
   },
 
   async destroy(h: CloudHandle): Promise<void> {
-    // A v0 box cannot be reached from here; dropping the local record is all
-    // `destroy` can do for it (the message on every other op says so).
-    if (!isDaytonaV2Handle(h)) return;
+    // A v0 box cannot be reached from here. Say so rather than report success:
+    // the sandbox keeps running (and billing) on v0. `--force` drops the record.
+    assertV2(h);
     return retry(
       'destroy',
       async () => {
@@ -587,10 +591,11 @@ export const daytonaBackend: CloudBackend = {
           // The sandbox user is the box user; only a different one (the bake's
           // `root` steps) is passed through.
           ...(opts?.user && opts.user !== BOX_USER ? { user: opts.user } : {}),
-          // Below the client's per-attempt race, so a command that runs out of
+          // Below the client's per-attempt race (90% of it, so a short budget is
+          // not cut to nothing), so a command that runs out of
           // time ends as `timed_out` (exit 124) rather than as an ambiguous
           // attempt timeout that would run a non-idempotent command again.
-          timeoutSeconds: Math.max(1, Math.floor(attemptTimeoutMs / 1000) - 10),
+          timeoutSeconds: Math.max(1, Math.floor((attemptTimeoutMs * 0.9) / 1000)),
         });
         const exitCode =
           typeof r.exitCode === 'number' ? r.exitCode : r.reason === 'timed_out' ? 124 : 1;
@@ -683,13 +688,20 @@ export const daytonaBackend: CloudBackend = {
       () => sb.captureImage({ name: snapshotName }),
       { noRetry: true, attemptTimeoutMs: 120_000 },
     );
-    const img = await retry(
-      'createSnapshot.wait',
-      () => getClient().images.get(started.id, { wait: 'ready', timeoutSeconds: 1800 }),
-      { attemptTimeoutMs: 1_900_000 },
-    );
+    // A capture that does not end ready would otherwise sit there under its
+    // name, unrecorded and billed: delete it on any failure, a thrown wait too.
+    let img: Awaited<ReturnType<DaytonaV2Client['images']['get']>>;
+    try {
+      img = await retry(
+        'createSnapshot.wait',
+        () => getClient().images.get(started.id, { wait: 'ready', timeoutSeconds: 1800 }),
+        { attemptTimeoutMs: 1_900_000, noRetry: true },
+      );
+    } catch (err) {
+      await deleteImageQuietly(started.id).catch(() => {});
+      throw err;
+    }
     if (img.status !== 'ready') {
-      // A failed capture would otherwise sit there under the name, unrecorded.
       await deleteImageQuietly(started.id).catch(() => {});
       throw new Error(
         `daytona: checkpoint image '${snapshotName}' ended ${img.status}` +

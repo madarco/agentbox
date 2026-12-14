@@ -34,10 +34,8 @@ The `<box>` argument is optional — it defaults to the only box in the current 
 > Pausing is the right move when juggling boxes in parallel — see [Background & parallel
 > runs](background-and-parallel.md). A paused box keeps its full RAM working set, so resuming is
 > instant but it still consumes memory. `stop` a box you won't touch for a while. On
-> [Daytona](daytona.md), what `pause` does depends on the sandbox class: a `container` box (the
-> default) is archived to cold storage — no quota while archived, but the first resume is slower and
-> nothing running survives; a `linux-vm` box, available to orgs Daytona has authorized for VM
-> sandboxes, is frozen with its memory intact, so even running processes survive the resume.
+> [Daytona](daytona.md), `pause` freezes the VM with its memory intact, so even running processes
+> survive the resume (about 3 s).
 
 ## Stop & start
 

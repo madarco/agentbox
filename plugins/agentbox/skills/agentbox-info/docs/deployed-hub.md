@@ -635,7 +635,7 @@ The default matching _your CLI's_ version is deliberate: that parity is what mak
 
 An update re-runs the whole configuration a deploy does — it re-ships the compose stack, regenerates `.env` and the Caddy config, and re-pushes provider secrets — because a newer hub can need new env keys or a different internal port. The hub migrates its own auth + store on boot, so there is no separate migration step.
 
-Provider secrets are **merged** into the control box's own `secrets.env`, never written over it: the update replaces only the provider keys it uploads (all of one provider's keys at once, so switching Daytona from a JWT to an API key on your laptop does not leave the old JWT behind) and keeps every other line, including keys the hub wrote itself and lines you added by hand. A provider your laptop has no credentials for keeps whatever the control box already has, and its scope or endpoint keys (`VERCEL_TEAM_ID`, `DAYTONA_API_URL`, …) do not travel without its token or API key. The merge runs only after the new image has built, so an update that fails at the build leaves the file untouched.
+Provider secrets are **merged** into the control box's own `secrets.env`, never written over it: the update replaces only the provider keys it uploads (all of one provider's keys at once, so switching Daytona from a JWT to an API key on your laptop does not leave the old JWT behind) and keeps every other line, including keys the hub wrote itself and lines you added by hand. A provider your laptop has no credentials for keeps whatever the control box already has, and its scope or endpoint keys (`VERCEL_TEAM_ID`, `DAYTONA_V2_API_URL`, …) do not travel without its token or API key. The merge runs only after the new image has built, so an update that fails at the build leaves the file untouched.
 
 > **It also repairs a stale firewall**
 >
@@ -723,7 +723,7 @@ The control box's resident worker provisions boxes with **your provider credenti
 
 **1. At deploy time (automatic).** Configure the provider on your laptop the normal way first (e.g. `agentbox daytona login`, which writes to `~/.agentbox/secrets.env`), then deploy — the deploy copies a **filtered** set of provider keys into the VPS (never the whole file), merging them into the VPS's `secrets.env` so keys already there are kept:
 
-`HCLOUD_TOKEN` · `E2B_API_KEY` · `DAYTONA_API_KEY` / `DAYTONA_JWT_TOKEN` / `DAYTONA_ORGANIZATION_ID` · `VERCEL_TOKEN` / `VERCEL_TEAM_ID` / `VERCEL_PROJECT_ID` · `DIGITALOCEAN_TOKEN` (plus any endpoint/region overrides you set — `HCLOUD_ENDPOINT`, `E2B_DOMAIN`, `DAYTONA_API_URL` / `DAYTONA_TARGET`, `DIGITALOCEAN_API_URL`)
+`HCLOUD_TOKEN` · `E2B_API_KEY` · `DAYTONA_API_KEY` / `DAYTONA_JWT_TOKEN` / `DAYTONA_PROJECT_ID` · `VERCEL_TOKEN` / `VERCEL_TEAM_ID` / `VERCEL_PROJECT_ID` · `DIGITALOCEAN_TOKEN` (plus any endpoint/region overrides you set — `HCLOUD_ENDPOINT`, `E2B_DOMAIN`, `DAYTONA_V2_API_URL`, `DIGITALOCEAN_API_URL`)
 
 **2. After deploy, in-place (web UI).** The dashboard → **Settings** → the provider's **Credentials** button, which opens a dialog with its token/key fields. This writes to the VPS's own `~/.agentbox/secrets.env` and the worker picks it up live — so you can add or rotate a provider on a running control box without redeploying.
 
@@ -920,8 +920,8 @@ The bake's log streams to your terminal, and when it finishes the resulting bake
 back into `~/.agentbox/<provider>-prepared.json`, so one bake leaves both machines current. The bake
 inputs travel with the request, so `--force`, `--agent-setting`, `--build`, `--size`, `--location`,
 and `--name` all work against the control box just as they do locally — a remote bake fills any you
-omit from the control box's own config pins (`box.sizeDaytona`, `box.daytonaClass`,
-`box.hetznerLocation`, `box.digitaloceanRegion`).
+omit from the control box's own config pins (`box.daytonaRegion`, `box.hetznerLocation`,
+`box.digitaloceanRegion`).
 
 **A bake deletes only a base it made itself.** When a bake replaces a base, it deletes the snapshot
 it superseded only if this machine baked it and never shared it: every bake record names the machine

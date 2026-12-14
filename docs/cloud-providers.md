@@ -398,147 +398,106 @@ users who go through `install` skip both the error and the nudge.
 
 ## 2. The Daytona shape
 
-### 2.0 Sandbox class: `container` (default) vs `linux-vm`
+### 2.0 Daytona v2: one class, a VM with a memory-keeping pause
 
-Daytona has two sandbox **classes**, and they are not interchangeable — the class
-is a property of the *snapshot*, and a snapshot of one class cannot create a
-sandbox of the other. `box.daytonaClass` picks it; changing it forces a re-bake.
+AgentBox drives **Daytona v2** (app.daytona.com, API `api.daytona.com`) through
+`@daytona/sdk` 2.x and its `.v2` client (`new Daytona().v2`; the `./v2` subpath
+exports no `Daytona` class). The move from v0 is a hard cut-over: see
+[`docs/plans/daytona-v2-plan.md`](./plans/daytona-v2-plan.md), whose "Phase 0
+findings" table holds every measured fact this section relies on.
 
-|                                | `container` (default)                | `linux-vm`                                                |
-| ------------------------------ | ------------------------------------ | --------------------------------------------------------- |
-| Availability                   | every account                        | **authorized orgs only** (dedicated region)               |
-| `agentbox pause` / `unpause`   | archive (cold storage, filesystem only) | **real VM freeze** — CPU *and memory*; running processes and tmux sessions survive |
-| Archive                        | yes — this is what pause maps to     | not supported (rejected)                                  |
-| Checkpoints                    | cold snapshot                        | cold snapshot (~2 s capture)                              |
-| Base bake                      | ~7 min (Dockerfile build)            | ~1 min (boots a prebuilt registry image)                  |
-| Region                         | any (`us`, `eu`, …)                  | **`us-east-1` only**                                      |
-| Volume mounts                  | supported                            | **silently ignored** (see 2.2)                            |
+**Every box** is a Firecracker VM created with:
 
-**Why `container` is the default.** `us-east-1` is a *dedicated* region Daytona
-enables per organization, by invitation — creating an org or adding credit does
-not grant it, and the shared `us`/`eu` regions have no VM runners at all. An
-account without one cannot bake a VM base, so a `linux-vm` default was a default
-most users could not use, failing mid-bake with a bare `DaytonaNotFoundError`
-(see `isRegionNotFound` / `vmRegionUnavailableMessage`). Container also builds
-from the Dockerfile, so it needs no published box image — the one thing the VM
-path cannot do without. `resolveDaytonaClass` therefore treats anything that
-isn't an explicit `linux-vm` as `container`, so a typo degrades to the class that
-always works.
+- `persistent: true`: without it there is no stop, start, pause or resume.
+- `user: 'vscode'`: exec and SSH land as the box user, in the image's `WORKDIR`
+  (`/workspace`). The image's `USER`, `ENV` and setuid `sudo` survive (unlike v0's
+  rootfs conversion), so there is no sudo wrapper and no ENV restore.
+- `resources: {cpu, memory, disk}` from `--size` / `box.sizeDaytona` (default
+  `2-4-20`: cores, GiB, GiB). Resources apply at create; the size is not part of
+  the bake. A box booted from a checkpoint can take any size.
+- `region`: `box.daytonaRegion` / `--location`, default `earth` (the 1.0x price
+  multiplier; Daytona places the box in a city that holds its image).
+- `env`: the box env plus `DAYTONA_DOCKER_START=off` (2.0.2).
+- `labels: {'agentbox.name': <name>}`.
+- `lifecyclePolicy`: `timeoutSeconds: 86400, onTimeout: 'pause'` (the Starter plan
+  maximum, 172800 is refused; unset, Daytona gives 300 s), `idleExpirySeconds` =
+  the idle window with `onIdleTimeout: 'pause'` (`-1` when the window is 0),
+  `wakeOnRequest: false` (a stray request must not resume, and bill, a box the host
+  paused).
 
-**The region lock is the linux-vm tradeoff.** Only `us-east-1` has linux-vm
-runners; asking for a VM anywhere else fails at create with *"No runners are
-configured in region '<r>' for sandbox class 'linux-vm'"*. So `box.daytonaRegion`
-defaults to empty and is *derived* from the class — `container` ⇒ the account
-default, `linux-vm` ⇒ `us-east-1` — rather than to a constant that would
-contradict the class.
+The record carries `cloud.sandboxClass: 'linux-v2'`. A Daytona record with
+`container` or `linux-vm` there was made on v0: every op on it throws a
+"delete it at app.daytona.io, then `agentbox destroy`" message, `state` reports
+`missing`, and `destroy` refuses too, so `agentbox destroy <name> --force` drops the record. A handle with no class counts as
+v2 (prune, `recover` and the keepalive build handles from the bare id).
 
-Only two calls are region-sensitive: `snapshot.create` (takes `regionId`) and
-`Daytona.create` (takes its region from the **client target**, not a param — the
-`regionId` create param is ignored). `get`/`exec`/`list`/lifecycle are
-region-agnostic, so the backend keeps a small per-target client cache rather than
-threading a region through every call.
+**Lifecycle** (`packages/sandbox-daytona/src/backend.ts`):
 
-#### Why the VM base is baked from a registry image
+| Op | v2 call | Notes |
+| --- | --- | --- |
+| pause | `sb.pause()` | keeps memory and processes (2.4 s measured); `pauseKeepsProcesses` is true |
+| resume | `sb.resume()` (`start()` when the box was stopped) | 2.7 s measured |
+| stop / start | `sb.stop()` / `sb.start()` | disk kept, memory gone; `start` on a paused box resumes instead |
+| destroy | `v2.delete(id, {timeoutSeconds: 60})` | a wait that runs out still means accepted |
+| renewTimeout | `resetIdleTimer()` + `updateLifecyclePolicy({timeoutSeconds: 86400})` | re-anchors the lifetime while the agent works |
+| exec | `sb.process.run(cmd, {cwd, env, user?, timeoutSeconds})` | stdout and stderr come back separately; the server timeout sits 10 s under the client race so a slow command is not re-run |
+| files | `sb.fs.uploadFile` / `downloadFile` / `list` | absolute paths only; the local parent dir is created on download |
 
-Daytona builds a VM snapshot **only from a prebuilt registry image**, never from a
-Dockerfile — handing `snapshot.create` a declarative `Image` with
-`sandboxClass: LINUX_VM` fails with `build snapshot: rpc error: code =
-Unauthenticated`. So `prepare --provider daytona` can't use the declarative
-builder for VMs. Instead it boots the box image CI already publishes to GHCR
-(`ghcr.io/madarco/agentbox/box:sha-<docker-context-sha>`, public + amd64), then
-seeds and cold-snapshots it — the same "boot, provision in place, snapshot" shape
-Hetzner and Vercel use.
+**Base images** are v2 images. An image cannot live in `earth`, `us` or `eu`
+("too broad for an image"), so `prepare` builds in `us-east` unless
+`box.daytonaRegion` names a narrower region (`daytonaImageRegionFor` in
+`@agentbox/config`); a box in `earth` boots it. `eu` answered "unavailable" for our
+org, so regions are Daytona's answer at create rather than a list we check offline.
 
-Consequences:
+**Pricing**: per second, CPU per core-hour, RAM $0.0162/GiB-h, persistent disk
+$0.000108/GiB-h, times the region multiplier. The multipliers API
+(`/orgs/{id}/billing/region-multipliers`) answered 401 for our key, so the bench
+keeps a table.
 
-- **An agent setting never costs you the VM path.** The published base is
-  agentless, so there is one image per build context and `claude.install: npm`
-  boots the same tag as `native`. It briefly cost a two-image CI matrix (two
-  byte-identical images under two tags, from a Dockerfile ARG no `RUN` read), and
-  before that a silent fallback to a container because npm mode had no published
-  image at all.
-- **Monorepo contributors can't bake a VM by default.** A local `pnpm build`
-  regenerates `packages/ctl/dist/bin.cjs`, which shifts the build-context sha off
-  the one CI published, so no tag matches. Prepare falls back to a container.
-  Set **`box.daytonaVmBaseImage`** to bake from an explicit image instead (this is
-  also the knob for a private registry mirror).
+#### The bake
 
-#### `sudo` is repaired at bake time
+`agentbox prepare --provider daytona` (`prepare.ts`) builds; it boots nothing:
 
-Converting the container image into a VM rootfs **strips setuid bits**: `sudo`
-lands as mode 0755 and cannot escalate (only `mount`/`umount`/`su` keep theirs).
-That would break the seed (`/etc/claude-code/CLAUDE.md` needs root) and the
-passwordless sudo the in-box agent is told it has. `create({ user: 'root' })` is
-not a way out — the sandbox then fails to start.
+1. Stage the host's agent static config (`stageAllAgentStatic`) and the Daytona
+   `CLAUDE.md` overlay into a temp build context under relative names.
+2. Write `Dockerfile.agentbox-daytona`: `FROM` the GHCR box image for this docker
+   context (`registryRefForSha(computeDockerBaseSha())`, or `box.daytonaVmBaseImage`)
+   when it is published, else the whole `Dockerfile.box` with exactly the files it
+   COPYs (`resolveDockerContextFilesForDaytona`); then `buildDaytonaSeedCommands`
+   and, for `--agents`, `buildDaytonaAgentCommands`.
+3. `v2.images.buildFromContext(dir, {dockerfile, name, region})`, then
+   `images.get(id, {wait: 'ready'})`. Measured: 44 s for a `FROM <GHCR>` build
+   with one layer, 135 s for the whole `Dockerfile.box`.
+4. Record the image id in `~/.agentbox/daytona-prepared.json` (schema 3; a schema
+   1/2 file is v0 and reads as "not prepared"), pin it as `box.imageDaytona`, and
+   reap the image it replaced.
 
-The bake repairs it through the docker socket, which the image already grants
-(`dockerd` runs at boot; `vscode` is in the `docker` group, which is
-root-equivalent by construction):
+Image names are `agentbox-<base|agents>-<sha12>-<nonce>`: Daytona refuses a name
+still taken, and a replaced image is deleted only after its successor is
+recorded. An overridden `box.daytonaVmBaseImage` is folded into the fingerprint.
 
-```
-docker run --rm --privileged -v /:/host alpine \
-  sh -c 'chown root:root /host/usr/bin/sudo && chmod 4755 /host/usr/bin/sudo'
-```
+#### Docker in the box
 
-The fix persists into the snapshot, so every box booted from that base has working
-sudo from the start.
-
-#### A `linux-vm` execs as `root`, so AgentBox drops it to `vscode`
-
-Same root cause as the stripped setuid bits and the vanished `ENV`: a VM keeps the
-rootfs and loses the image *metadata*, and `USER vscode` is metadata. A `container`
-honours it and execs as the box user; a `linux-vm` execs as **root** with
-`HOME=/root`, while every credential and config file is seeded into `/home/vscode`.
-Left alone, the agent starts in root's empty home and sits at an interactive login
-prompt on a box that otherwise reports healthy.
-
-The SDK offers no lever — `executeCommand(command, cwd, env, timeout)` has no user,
-`createSshAccess` has no user, and the create-time `user` field is not honoured here
-(a VM box reports `user: "daytona"` while actually running as root). So AgentBox
-wraps, the way vercel does:
-
-- **`exec`** defaults to `vscode` and wraps in `sudo -n -u vscode -H bash -lc …`
-  (`buildDaytonaExec`). `cwd`/`env` move *inside* the wrap — the SDK's own arguments
-  apply to the outer root shell and would never reach the dropped user.
-- **attach** declares `attachRunAs`, and `buildAttach` wraps the whole inner command
-  the same way — the tmux *server* included, so the session, its panes and the in-box
-  ctl client share one identity. A root tmux server owning a `vscode` agent could not
-  reach the ctl socket (0660, in a user-owned dir).
-- **`{ user: 'root' }` opts out**, which the bake depends on: `sudo` is not setuid
-  until the repair above runs and refuses to run at all before then, even for root,
-  so the dockerd wait and the repair itself must stay unwrapped.
-- The **container class is untouched** — it already lands on the box user.
-
-Because the ownership of `/home/vscode` is baked into the snapshot, picking this up
-needs `agentbox prepare --provider daytona --force`, and existing `linux-vm` boxes
-should be destroyed and recreated.
-
-#### Snapshot names are never reused
-
-Recreating a snapshot under a **recently deleted name** yields one that reports
-`active` but cannot boot (*"Sandbox failed to start: internal error"*) — Daytona's
-delete is async and racing it corrupts the new snapshot. So every capture takes a
-fresh name (a nonce suffix), the bake reaps the snapshot it replaces *after* the
-new one is recorded, and a base that fails to boot is treated as poisoned and
-rebuilt once under a never-used name.
+The image ships `dockerd`. With Daytona's default `auto` start mode the daemon
+comes up but its socket is not usable by `vscode` (measured), so boxes are created
+with `DAYTONA_DOCKER_START=off` and the shared `agentbox-dockerd-start` launcher
+starts dockerd (`launchDockerd`), picking overlay2. `hello-world` and a uid-1000
+container both run as `vscode`. The image must ship an empty `/var/lib/docker`.
 
 #### Idle handling
 
-`box.daytonaTimeoutMs` is passed as Daytona's `autoStopInterval`. Unset (the
-default), the backend picks it from the class it actually boots
-(`daytonaIdleStopMs`): **25 min for `linux-vm`**, whose pause freezes memory, and
-**0 (never) for `container`**, whose pause is a stop plus archive that ends every
-process (dev server, test run, the agent's tmux session). An explicit value
-applies to both classes. Unlike vercel/e2b — where the timeout is an absolute session
-TTL — Daytona's is an **inactivity window**, reset by *any* request to the
-sandbox.
+`box.daytonaTimeoutMs` is the box's idle window (`daytonaIdleStopMs`; unset, 25
+min). It becomes Daytona's `idleExpirySeconds` with `onIdleTimeout: 'pause'`.
+Unlike vercel/e2b — where the timeout is an absolute session TTL — Daytona's is
+an **inactivity window**, reset by authenticated preview traffic (Phase 0: 811
+polls in 300 s moved `lastActivityAt` forward, source `proxy.preview`).
 
 **That window never elapses for a box AgentBox is tracking.** The host relay's
 `CloudBoxPoller` long-polls each cloud box's preview URL continuously (it's how
 host↔box comms work), and that traffic is itself the activity Daytona measures.
 So Daytona's timer restarts on every poll, and an idle box would run — and bill
-— forever. Measured against live Daytona with `autoStopInterval: 3`
-(2026-07-13):
+— forever. Measured on Daytona v0 with `autoStopInterval: 3` (2026-07-13), and
+the same on v2:
 
 | sandbox | traffic | result |
 | --- | --- | --- |
@@ -566,18 +525,15 @@ Two consequences worth knowing:
   A box with no agent at all (a plain `agentbox shell` box) is never
   auto-paused — we have no evidence it's unused, and an attached human is
   precisely who we must not pull the floor out from under.
-- Daytona's `autoStopInterval` is still set, and still useful: it's the backstop
+- Daytona's idle timeout is still set, and still useful: it's the backstop
   for when the relay *isn't* running (laptop asleep, `agentbox relay stop`) —
   exactly when the host can't do it and no polling is resetting the clock.
 
-Pausing (rather than stopping) is deliberate: a `linux-vm` box is frozen with
-its memory, so running processes and tmux sessions survive, and every attach
-path resumes a paused box automatically. A `container` box has no such pause,
-which is why it gets no idle stop unless the user sets one:
-`CloudBackend.pauseKeepsProcesses` says which boxes lose their processes, and a
-record written before `idleStopMs` existed is idle-stopped only when its pause
-keeps them, so older container boxes (recorded with the old 25-min window) are
-left running too. The window is read once, at create, on the machine that
+Pausing (rather than stopping) is deliberate: a box is paused with its memory,
+so running processes and tmux sessions survive, and every attach path resumes a
+paused box automatically. `CloudBackend.pauseKeepsProcesses` says which boxes
+would lose their processes (false for a v0 Daytona record, which the keepalive
+therefore never idle-pauses). The window is read once, at create, on the machine that
 creates the box (the control box for a web, tray or manager create), and stored
 on the record: changing the config later reaches new boxes only.
 
@@ -586,50 +542,16 @@ on the record: changing the config later reaches new boxes only.
 | Provider | Idle stop by AgentBox | After | Key | Keeps memory and processes |
 | --- | --- | --- | --- | --- |
 | docker | `docker pause`, only past `autopause.maxRunningBoxes` running | `autopause.idleMinutes` (5 min) | `autopause.*` | yes (cgroup freeze) |
-| daytona `linux-vm` | pause (host-driven) | 25 min | `box.daytonaTimeoutMs` | yes (VM freeze) |
-| daytona `container` | none unless the key is set | never by default | `box.daytonaTimeoutMs` | no (stop + archive) |
+| daytona | pause (host-driven; Daytona's own idle pause as the backstop) | 25 min | `box.daytonaTimeoutMs` | yes (VM pause keeps memory) |
 | e2b | pause: session deadline lapses (`onTimeout: 'pause'`), and the host pauses past the box window | idle + `autopause.idleMinutes`; host at `box.e2bTimeoutMs` | `box.e2bTimeoutMs`, `autopause.idleMinutes` | yes (E2B pause snapshots memory) |
 | vercel | session lapses (a stop with an auto-snapshot) | idle + `box.vercelTimeoutMs` (45 min), plan cap still applies | `box.vercelTimeoutMs` | no (filesystem only) |
 | hetzner, digitalocean | none (no session timeout, a stopped VPS still bills) | - | - | - (pause is a poweroff) |
 | remote-docker | none (the local autopause loop drives only local containers) | - | - | - |
 | vz, vz-macos, vz-omarchy | none | - | - | - (pause freezes, stop saves memory) |
 
-The two "no" rows are the ones that need care: daytona `container` gets no idle
-stop by default, and vercel holds an idle box for its own session window rather
+The "no" row is the one that needs care: vercel holds an idle box for its own session window rather
 than the 5-min renewal step, so a dev server is not killed minutes after the
 agent goes quiet.
-
-### 2.0.1 Sizing
-
-Default sandbox shape is **2 vCPU / 4 GB RAM / 8 GB disk**. Size is
-`cpu-mem-disk` GB (e.g. `4-8-20`), from `--size` / `box.sizeDaytona` /
-`box.size` (precedence: `--size` > `box.sizeDaytona` > `box.size` >
-built-in). **Caveat:** Daytona rejects `resources` on the snapshot-resume
-path, so size is fixed at **bake time**: `agentbox prepare --provider
-daytona --size <spec>` bakes it into the snapshot (the snapshot name gets a
-`-<cpu>-<mem>-<disk>` suffix so re-sized bakes don't collide, and the size
-is recorded in `daytona-prepared.json` `extras.size` so a changed size
-re-bakes — NOT folded into `contextSha256`, so live freshness checks are
-unchanged). A `create --size` that differs from the baked snapshot's size
-still boots but logs a loud warning pointing at `prepare … --size … --force`.
-On the rare from-image create path the size is applied directly. Invalid
-specs (anything other than positive integers separated by `-`) throw at
-prepare time with the `4-8-20` example.
-
-Both bake paths (`linux-vm` and `container`) always send explicit
-`resources`. This matters: a snapshot created with none takes Daytona's
-**1 vCPU / 1 GiB / 3 GiB** server-side default, and since `resources` is
-rejected on create-from-snapshot, every box booted from it is stuck there
-for the snapshot's whole life — under the box image itself, so a real
-project's install step dies to an OOM kill with no other signal.
-
-The ceiling is the Daytona **plan's** per-sandbox limit, not ours: the free
-tier caps disk at 10 GB, and a larger ask is refused outright at bake time
-(`Disk request 20GB exceeds maximum allowed per sandbox (10GB)`). AgentBox
-restates that as the size it asked for plus the cap Daytona reported, so
-`4-8-10` is the practical maximum until support raises the limit. A 10 GB
-disk is the binding constraint for a large monorepo — the box image, an
-in-box `pnpm install` and any DinD images all share it.
 
 ### 2.1 Workspace seeding
 
@@ -657,77 +579,25 @@ the host workspace into the sandbox:
    `git checkout -B agentbox/<box-name>` (materializes the working tree
    from HEAD), `git stash apply` carry-over, untar untracked.
 
-### 2.2 Agent state split: snapshot bake + credentials volume
+### 2.2 Agent state: baked static config, uploaded credentials
 
-> **`linux-vm` caveat — volume mounts are silently ignored.** A VM sandbox
-> *accepts* `create({ volumes: [...] })`, echoes the mount back in its DTO, and
-> then the path simply does not exist in the guest. So the shared
-> `agentbox-credentials` volume described below **does not work on VM boxes**.
-> They take the per-create upload path instead — the same one Hetzner uses (it has
-> no shared-volume primitive either): `ensureAgentVolumesForCloud` is told the
-> volume is unusable and returns no mounts, and credentials are uploaded into
-> `~/.agentbox-creds/<agent>/` at create time. The practical difference: a
-> credential refresh no longer propagates to already-running boxes by rewriting one
-> volume — each box gets its own copy at create. Container boxes are unaffected.
-
-Agent state lives in two distinct places:
-
-**Static config** (plugins, skills, marketplaces, settings, `_claude.json`,
-codex `config.toml` + `prompts/`, opencode `config/`) is baked into the base
-snapshot at `agentbox prepare --provider daytona` time — see `prepareDaytona` in
-`packages/sandbox-daytona/src/prepare.ts`. **How** it's baked depends on the class:
-
-- **container** — layered with Daytona's declarative builder:
-  `Image.fromDockerfile(Dockerfile.box)` + `.dockerfileCommands(...)`, then
-  `daytona.snapshot.create({ name, image })`. Build + register in one server-side
-  operation.
-- **linux-vm** — the declarative builder is unavailable (§2.0), so the seed runs
-  against a *live* sandbox instead: boot the GHCR base, upload the staged
-  tarballs, extract them, cold-snapshot the result. The upload+extract step is
-  provider-neutral (`seedAgentStaticIntoCloudBox` in `@agentbox/sandbox-cloud`,
-  built on just `uploadFile` + `exec`), so Hetzner can adopt it in place of its
-  inline ssh/scp copy.
-
-Either way the resulting snapshot
-already contains `/home/vscode/.claude/`, `/home/vscode/.codex/`, and
-`/home/vscode/.local/share/opencode/` populated from the host's filtered
-config. Subsequent boxes boot from this snapshot — no per-create extract.
+**Static config** (plugins, skills, marketplaces, settings, `_claude.json`, codex
+`config.toml` + `prompts/`, opencode `config/`) is baked into the base image as
+seed layers (2.0, "The bake"). Boxes booted from it need no per-create extract.
 
 **Renewable credentials** (`.credentials.json` for claude, `auth.json` for
-codex/opencode) live on a single per-org Daytona volume,
-`agentbox-credentials`, mounted three times via `subpath` at
-`/home/vscode/.agentbox-creds/{claude,codex,opencode}/`. The Dockerfile bakes
-three symlinks (`~/.claude/.credentials.json` → the cred volume path, etc.)
-so the agents find their tokens through the mount. `agentbox daytona resync
-[--agent ...]` re-uploads after a host re-auth; the snapshot stays untouched.
+codex/opencode) are uploaded into each box at create, the path Hetzner uses: the
+backend has no `ensureVolume`, so `ensureAgentVolumesForCloud` returns no mounts.
+The relay's credential fan-out (`credentials-fanout.ts`) keeps running boxes
+current after a refresh.
 
-Why split: Daytona's volumes are S3-backed FUSE mounts. Many-small-file
-writes serialize on per-file S3 round-trips, so extracting a 22 MB
-`~/.claude` (~2.5k files) into the volume took 10+ minutes empirically. The
-snapshot is regular ext4 — bulk writes complete in seconds. The credentials
-payload is tiny (handful of KB) so the FUSE penalty is irrelevant there.
-
-Key wrinkles around Daytona's FUSE-mounted volumes (still relevant for the
-credentials extract path):
-
-- `chmod` / `chown` / `utime` all EPERM. The credentials extract uses
-  `tar -xzf` into a local-fs staging dir followed by `cp -r` into the mount
-  (plain `cp`, no `-p`, doesn't call chmod/utime).
-- `rename(2)` returns ENOSYS. We use `cp -f` + `rm -f` instead.
-- `symlink(2)` returns EPERM. Host-side staging uses `rsync -L` to
-  dereference symlinks before tar.
-- macOS `bsdtar` emits `._<name>` AppleDouble sidecars unless
-  `COPYFILE_DISABLE=1` is set on the tar exec. We set it everywhere.
-
-**Migration note**: the legacy per-agent volumes (`agentbox-claude-config`,
-`agentbox-codex-config`, `agentbox-opencode-config`) are abandoned. Delete
-them via the Daytona dashboard if you want to reclaim the space. Anyone who
-published a snapshot before the static-bake change must re-run
-`agentbox prepare --provider daytona` to capture the baked content. Run
-`agentbox prepare` (no args) to print the current inventory of base images,
-snapshots, and shared volumes across both providers — including the legacy
-per-agent volumes (`agentbox-{claude,codex,opencode}-config`) the daytona
-path no longer uses, as a visible reminder to clean them up.
+There are no Daytona volumes any more. On v2 a Linux sandbox with a volume
+attached **cannot pause** (docs), disk volumes were not enabled for our org
+(`FeatureNotEnabledError`), and a disk volume is a private copy merged back
+later. A managed bucket volume is shared live (a write showed up in another box
+within 15 s), so it stays a backlog option should Daytona let such a box pause.
+`agentbox daytona resync`, the v0 `agentbox-credentials` volume and its FUSE
+workarounds are gone.
 
 ### 2.3 Comms: the bridge relay
 
@@ -827,28 +697,40 @@ failure mode only appears in built bundles.
 
 Three flavors, one per use case:
 
-- **Signed** (`backend.signedPreviewUrl`): `https://{port}-{token}.proxy.daytona.work`.
+- **Signed** (`backend.signedPreviewUrl` → `sb.ports.signedPreviewLink`).
   Used by `agentbox url` / `agentbox screen` — the token is in the URL
   itself so browsers can attach via a click. Default 1h TTL, override
-  with `--ttl <seconds>` up to 24h.
-- **Header-token** (`backend.previewUrl`): standard preview URL + an
-  `x-daytona-preview-token` header the caller attaches. Used by the
-  bridge poller and the cp/upload helpers — programmatic clients that
-  can set headers.
+  with `--ttl <seconds>` up to 7 days.
+- **Header-token** (`backend.previewUrl` → `sb.ports.previewLink`): a stable
+  URL + an `x-daytona-preview-token` header the caller attaches. Used by the
+  bridge poller and the cp/upload helpers. The token expires an hour after
+  minting and changes on resume (the URL does not): the poller re-mints it
+  through `recoverPreviewUrl` → `refreshPreviewUrl` when the proxy answers
+  401/403 to a poll or an action result, and keeps backing off when the
+  re-minted token is the same (a refused *bridge* token). Only a bridge that
+  carries a preview token re-mints; an SSH-tunnelled one never rebuilds its
+  tunnel on a 401.
 - **Per-service** (4.2): `cloud.previewUrls[port]` for every
   `services.*.expose.port` value in `agentbox.yaml`. Lets users hit
   services directly, in addition to the WebProxy URL on port 8080.
 
 ### 2.5 Snapshots
 
-Cloud checkpoints map to Daytona snapshots
-(`sb._experimental_createSnapshot`). Manifests live under
+Cloud checkpoints map to Daytona v2 **images** captured live from the running
+box (`sb.captureImage({name})`, filesystem only, ~54 s to ready, no stop and no
+reconnect; only the wait is retried, never the capture). Daytona's memory
+snapshots (`createSnapshot` / `createFromSnapshot`) are not used: a restored box
+would resume the source box's relay with its box id and tokens, it keeps the
+source's resources, and our key lacks `read:snapshots`/`write:snapshots`.
+Manifests live under
 `~/.agentbox/cloud-checkpoints/<backend>/<projectHash-mnemonic>/<name>/`.
 Snapshots are org-scoped + project-prefixed
 (`agentbox-ckpt-<hash>_<mnemonic>-<name>`) so two projects can't collide.
-`agentbox create --checkpoint <name>` provisions via
-`client.create({ snapshot })` and skips workspace seeding (the snapshot
-already has `/workspace`).
+`agentbox create --checkpoint <name>` provisions via `v2.create(<image name>)`
+and skips workspace seeding (the image already has `/workspace`); a box booted
+from one can take any size. `checkpoint rm` deletes the image by id, resolving
+the name through `images.list({name})` only on an exact match. A v0 checkpoint
+has no v2 image: the create says so.
 
 Per-provider default checkpoint: `box.defaultCheckpoint` is the cross-
 provider fallback, `box.defaultCheckpointDocker` /
@@ -857,7 +739,13 @@ provider fallback, `box.defaultCheckpointDocker` /
 
 ### 2.6 Interactive attach (shell / claude / codex / opencode / code)
 
-Daytona mints a short-lived SSH token per attach (`sb.createSshAccess(60)`).
+Daytona mints an SSH access token per attach
+(`sb.createAccessToken({operations: ['ssh'], ports: [], ttlSeconds: 3600})`);
+the argv is `ssh -p <port> '<sandboxId>#<token>'@<sshGatewayHost>` (host and port
+from a fresh `v2.get`). v2 has no revoke call, so the TTL bounds the token. The v2
+gateway gives an exec session a terminal, so the v0 workaround
+(`attachExecLacksTty`, the staged script) and the root-to-vscode `attachRunAs`
+are gone.
 The provider's `buildAttach` returns the SSH argv; the CLI wraps it in
 `tmux new-session -A -s <session>` (or skips tmux for `--no-tmux` /
 one-shot exec). `agentbox code` writes a managed block into
@@ -871,8 +759,9 @@ attach by alias.
 
 - **Retry wrapper**: `withDaytonaRetry` (`packages/sandbox-daytona/src/retry.ts`)
   wraps every backend method. 3 attempts with 1s/2s/4s backoff, per-attempt
-  timeout, typed-error-based decisions (`DaytonaRateLimitError` always
-  retries; `provision` never retries on ambiguous errors).
+  timeout, decisions from the SDK error's `statusCode` / `code` (a rate limit or
+  `OVERLOADED` always retries, `LIMIT_EXCEEDED` never; `provision` and the
+  checkpoint capture never retry on ambiguous errors).
 - **CloudFront 504 fast-mode**: `CloudBoxPoller` shortens its request
   timeout to 8s for the next 5 polls after a 504, so a flaky edge
   recovers quickly (2.6).
@@ -1192,7 +1081,7 @@ it. Best-effort (`runSwapOverExec` never throws). Measured 2026-11-28:
 
 | Provider | Swap | Why |
 | --- | --- | --- |
-| daytona | none | A `container`-class sandbox is a container: `swapon` would act on the shared runner kernel (if the runtime allows it at all), and the memory limit is a cgroup the sandbox can't extend. `linux-vm` has a 10 GB disk cap (fixed at bake). Size the box instead (`box.sizeDaytona`). |
+| daytona | none | Not wired on v2 yet (a VM with its own kernel, so `swapon` should work; unmeasured, see the Daytona v2 backlog). Size the box instead (`--size` / `box.sizeDaytona`, applied at create). |
 | remote-docker | untouched | The user's own machine. Its swap is the user's business; AgentBox never changes it. |
 | docker | untouched | Docker Desktop / OrbStack's VM (or the Linux host): not ours. |
 
@@ -1205,8 +1094,8 @@ it. Best-effort (`runSwapOverExec` never throws). Measured 2026-11-28:
 - **No signed-preview-URL primitive.** SSH local forwards are already
   loopback + auth-gated by the bridge token; `signedPreviewUrl` is the
   same as `previewUrl` for hetzner.
-- **No per-attach-token primitive** (like Daytona's
-  `sb.createSshAccess(60)`). `attachArgv` reuses the ControlMaster via
+- **No per-attach-token primitive** (like Daytona's SSH access tokens,
+  `sb.createAccessToken({operations: ['ssh']})`). `attachArgv` reuses the ControlMaster via
   `-S <sock>` — no token rotation, no SSH-token mint pressure.
 - **Pause bills.** Hetzner charges ~€4/mo for stopped VPSes; pause/
   resume = poweroff/poweron. True zero-cost pause (delete-and-respawn-

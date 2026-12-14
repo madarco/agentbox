@@ -75,7 +75,9 @@ export async function removeLeaks(t: Target, leaks: Leak[], log: string): Promis
         ok = await Sandbox.kill(l.id, { apiKey: secrets.get('E2B_API_KEY') });
       } else if (t.provider === 'daytona') {
         const { Daytona } = await import('@daytona/sdk');
-        // The v2 client reads a DAYTONA_V2_API_URL override from the env itself.
+        // The v2 client reads an endpoint override only from the env.
+        const endpoint = secrets.get('DAYTONA_V2_API_URL');
+        if (endpoint) process.env.DAYTONA_V2_API_URL = endpoint;
         await new Daytona({ apiKey: secrets.get('DAYTONA_API_KEY') }).v2.delete(l.id, {
           timeoutSeconds: 120,
         });

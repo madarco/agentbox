@@ -123,11 +123,20 @@ describe('checkpoints', () => {
     const captureImage = vi.fn().mockResolvedValue({ id: 'img_cap' });
     fake.get.mockResolvedValue({ captureImage });
     fake.images.get
-      .mockRejectedValueOnce(Object.assign(new Error('slow down'), { statusCode: 429 }))
       .mockResolvedValueOnce({ id: 'img_cap', status: 'failed' })
       .mockResolvedValueOnce({ id: 'img_cap' });
     await expect(daytonaBackend.createSnapshot!(h, 'n')).rejects.toThrow(/ended failed/);
     expect(captureImage).toHaveBeenCalledOnce();
+    expect(fake.images.delete).toHaveBeenCalledWith('img_cap');
+  });
+
+  it('deletes the capture when the wait itself fails, without waiting again', async () => {
+    const captureImage = vi.fn().mockResolvedValue({ id: 'img_cap' });
+    fake.get.mockResolvedValue({ captureImage });
+    fake.images.get
+      .mockRejectedValueOnce(Object.assign(new Error('waited too long'), { statusCode: 504 }))
+      .mockResolvedValueOnce({ id: 'img_cap' });
+    await expect(daytonaBackend.createSnapshot!(h, 'n')).rejects.toThrow(/waited too long/);
     expect(fake.images.delete).toHaveBeenCalledWith('img_cap');
   });
 
@@ -136,5 +145,16 @@ describe('checkpoints', () => {
     fake.images.list.mockResolvedValue({ items: [] });
     await expect(daytonaBackend.deleteSnapshot!('gone')).resolves.toBeUndefined();
     expect(fake.images.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe('exec', () => {
+  it('gives the server 90% of the client budget, so a short one is not cut to nothing', async () => {
+    const run = vi.fn().mockResolvedValue({ exitCode: 0, stdout: 'ok', stderr: '' });
+    fake.get.mockResolvedValue({ process: { run } });
+    const h = { sandboxId: 'sbx_1', sandboxClass: DAYTONA_V2_CLASS };
+    const r = await daytonaBackend.exec(h, 'true', { attemptTimeoutMs: 10_000 });
+    expect(run.mock.calls[0]![1]).toMatchObject({ timeoutSeconds: 9 });
+    expect(r).toEqual({ exitCode: 0, stdout: 'ok', stderr: '' });
   });
 });

@@ -28,10 +28,12 @@ describe('Daytona v2 platform marker', () => {
     expect(daytonaV0BoxMessage('old-1')).toMatch(/app\.daytona\.io/);
   });
 
-  it('reports a v0 box as missing and lets destroy drop its record', async () => {
+  // destroy says so too: the v0 sandbox keeps running (and billing) there, and
+  // `agentbox destroy --force` is what drops the record.
+  it('reports a v0 box as missing, and destroy names the --force way out', async () => {
     const h = { sandboxId: 'old-1', sandboxClass: 'linux-vm' };
     expect(await daytonaBackend.state(h)).toBe('missing');
-    await expect(daytonaBackend.destroy(h)).resolves.toBeUndefined();
+    await expect(daytonaBackend.destroy(h)).rejects.toThrow(/destroy <name> --force/);
   });
 });
 

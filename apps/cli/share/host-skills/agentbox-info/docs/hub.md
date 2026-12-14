@@ -394,7 +394,7 @@ sidebar header. See [Members, teams and invitations](deployed-hub.md#members-tea
 
 > **Requirements**
 >
-> AgentBox, the hub included, needs **Node ≥ 22.12**. On an older Node, `agentbox` stops with a
+> AgentBox, the hub included, needs **Node ≥ 22.15**. On an older Node, `agentbox` stops with a
 > message saying which version to install.
 
 ## Running it for a team

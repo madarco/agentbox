@@ -123,7 +123,10 @@ export const BENCH_CATALOG: Record<string, Allow> = {
   },
   // Daytona and E2B sizes are a formula (`cpu-memory[-disk]` in GB), never a
   // name, bounded by what each sells, so an absurd size cannot be shown or priced.
-  daytona: { sizes: spec({ cpu: 16, mem: 64, disk: 200 }), locations: set('us', 'eu') },
+  daytona: {
+    sizes: spec({ cpu: 64, mem: 128, disk: 512 }),
+    locations: set('earth', 'us', 'us-east', 'us-east-ash-1', 'eu-central'),
+  },
   e2b: { sizes: spec({ cpu: 16, mem: 64 }, true), locations: null },
   vercel: {
     sizes: set('1', '2', '4', '8', '16', '32'),

@@ -117,7 +117,9 @@ function buildBlock(opts: SshAliasOptions): string {
     beginMarker(opts.alias, opts.kind),
     `Host ${opts.alias}`,
     `  HostName ${opts.hostname}`,
-    `  User ${opts.user}`,
+    // Daytona's token user is `<sandboxId>#<token>`; quoted, so the `#` cannot
+    // read as the start of a comment.
+    `  User ${/[\s#"]/.test(opts.user) ? `"${opts.user.replace(/"/g, '')}"` : opts.user}`,
   ];
   if (opts.port) {
     lines.push(`  Port ${String(opts.port)}`);
@@ -372,6 +374,8 @@ export interface SshTarget {
   /** Path from `-i <path>` if the argv carries one (Hetzner). Undefined for
    *  Daytona where auth is via token-in-User. */
   identityFile?: string;
+  /** Port from `-p <port>` if the argv carries one (Daytona's gateway: 2222). */
+  port?: number;
 }
 
 /**
@@ -392,13 +396,15 @@ export function parseSshTarget(argv: readonly string[]): SshTarget | undefined {
   }
   if (!target) return undefined;
   let identityFile: string | undefined;
+  let port: number | undefined;
   for (let i = 0; i < argv.length - 1; i++) {
-    if (argv[i] === '-i') {
-      identityFile = argv[i + 1];
-      break;
+    if (argv[i] === '-i' && identityFile === undefined) identityFile = argv[i + 1];
+    if (argv[i] === '-p' && port === undefined) {
+      const n = Number(argv[i + 1]);
+      if (Number.isInteger(n) && n > 0) port = n;
     }
   }
-  return { ...target, identityFile };
+  return { ...target, identityFile, ...(port !== undefined ? { port } : {}) };
 }
 
 /**

@@ -1,5 +1,13 @@
 # `agentbox create --provider daytona` — cloud create flow
 
+> **Daytona v2.** The Daytona-specific parts of this walk (the snapshot bake,
+> the credentials volume, `_experimental_createSnapshot`, `client.create({ snapshot })`)
+> describe Daytona v0. Today's Daytona is v2: one `buildFromContext` image bake,
+> credentials uploaded per create, checkpoints as live `captureImage` images. The
+> current reference is [`cloud-providers.md` §2](./cloud-providers.md#2-the-daytona-shape)
+> and [`plans/daytona-v2-plan.md`](./plans/daytona-v2-plan.md); the provider-agnostic
+> create steps below are unchanged.
+
 Companion to [`cloud-providers.md`](./cloud-providers.md) (the abstraction +
 caveats) and [`create-and-checkpoints.md`](./create-and-checkpoints.md) (the
 docker equivalent). This doc walks the cloud `create` end-to-end: every step
@@ -183,6 +191,10 @@ branch.
 <a id="snapshot-bake"></a>
 ### Snapshot bake (the way static config lands in the box)
 
+> Daytona v0. On v2, `prepare` writes a Dockerfile `FROM` the published box image
+> plus the seed layers and builds it with `images.buildFromContext`; see
+> [`cloud-providers.md` §2.0](./cloud-providers.md).
+
 `agentbox prepare --provider daytona` (`packages/sandbox-daytona/src/prepare.ts`)
 calls the documented Daytona snapshot API — no sandbox is provisioned. The
 whole build + register happens server-side in one operation:
@@ -230,6 +242,9 @@ marker) and `agentbox*` volumes — handy for spotting orphaned legacy volumes
 and confirming the snapshot pinned in the project config still exists.
 
 ### Credentials symlinks (the way the per-create credentials volume reaches the agent)
+
+> Daytona v0. On v2 there is no volume: credentials are uploaded into each box at
+> create, and `agentbox daytona resync` is gone.
 
 The Dockerfile bakes three symlinks at the agent-expected credential paths:
 
