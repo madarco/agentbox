@@ -1,6 +1,6 @@
 # Daytona v2 plan
 
-> Status: plan, not started. Phase 0 (live PoC on the owner's host) gates the rest. Written 2026-12-14.
+> Status: Phase 0 done (2026-12-14, findings below); Phases 1-5 in progress on `feat/daytona-v2`. Deferred items: [`daytona-v2-backlog.md`](./daytona-v2-backlog.md).
 
 ## Context
 On Daytona v0 our org lost linux-vm access, so boxes run as `container` sandboxes. On those, pause is stop + archive,
@@ -11,15 +11,49 @@ The same account, org, API key and billing carry over. Sandboxes, volumes and se
 
 **Decisions (owner, 2026-12-14):**
 - **Hard cut-over.** The release that ships this drives v2 only. A record of a v0 box is refused with a clear message, and no `daytona.v0` code path is kept.
-- **Default region `earth`** (1.0x). The base is baked there, and boxes are created there.
+- **Default region `earth`** (1.0x) for boxes. The base image lives in `us-east`: Phase 0 found an image cannot be stored in `earth`, `us` or `eu` ("too broad for an image"), and a box requested in `earth` boots from a `us-east` image.
+
+## Phase 0 findings (2026-12-14, SDK 2.12.0, our key, `POC_REGION=us-east`)
+Run by the coordinator on the owner's host with `packages/sandbox-daytona/scripts/v2-poc.mjs`; every sandbox, image and volume was deleted.
+
+| Check | Result | Consequence for the plan |
+|---|---|---|
+| Load the SDK | `@daytona/sdk/v2` exports no `Daytona` class; use the root `new Daytona({apiKey}).v2` | backend imports the root module and keeps the `.v2` client |
+| Key permissions | sandboxes, volumes, registries, secrets, limits, images (read/write/delete); **no snapshots**, no billing | memory snapshots unusable (fine, not used); multipliers not readable |
+| Image home region | `images.pull` / builds refuse `earth`, `us`, `eu` (too broad); `us-east` stores in `us-east-ash-1` | bakes go to `us-east` (`DAYTONA_IMAGE_REGION`), boxes default to `earth` |
+| GHCR pull of the box image | 31 s, ready, `availableIn: [us-east-ash-1]` | tier 1 = `images.pull` |
+| Create, persistent, `user: 'vscode'` | 36 s (first boot of a fresh image); 9 s for a captured image | create timeout stays generous (900 s) |
+| Guest | Ubuntu 24.04.3 (our image), kernel 6.18.57, nproc 32, 4.9 GB RAM for `memory: 4`, 251 G overlay root | `resources` apply at create; size leaves the bake key |
+| Exec identity | `vscode`, uid 1000, HOME /home/vscode, cwd `/workspace` (WORKDIR), **sudo setuid kept** (`-rwsr-xr-x`, `sudo -n` ok), image ENV present | drop the `sudo` exec wrapper, the setuid repair and the ENV restore |
+| `process.run` | stdout and stderr split, `cwd`/`env` honoured, exit code 3 returned | exec maps stdout/stderr properly now |
+| DinD, `DAYTONA_DOCKER_START=off` | status `disabled`, `/var/lib/docker` empty; `agentbox-dockerd-start` brings up overlay2 in 4 s; `hello-world` and a uid-1000 container run as vscode | keep `off` + our launcher |
+| DinD, `auto` | dockerd up but the socket is not accessible to vscode (`permission denied`) | confirms `off` |
+| SSH access token | one-shot exec and `-tt` PTY work as vscode (`TERM=linux`); host/port from `get()`; **no revoke method** (`createAccessToken` only) | attach without the script workaround; rely on the token TTL |
+| `previewLink(8788)` | 200 with `x-daytona-preview-token`, 401 without; **token `expiresAt` = mint + 1 h**; URL stable across pause/resume, **token changes on resume** | the relay must re-mint the bridge token before it expires and after resume |
+| Polling 300 s every 250 ms | 811/811 200; `lastActivitySource: proxy.preview`, idle timer pushed forward | host-driven idle pause stays (the poll keeps Daytona's idle timer alive) |
+| Signed preview link | 200 without headers | browser URLs unchanged in shape |
+| Default lifetime | **300 s**, `onTimeout: pause` when no policy is sent | always send `lifecyclePolicy` |
+| Lifetime re-anchor | `updateLifecyclePolicy({timeoutSeconds: 86400})` moves `timeoutAt` to now + 24 h; 172800 → `BadRequest: exceeds the organization's plan maximum (86400)` | keepalive re-anchors to 24 h while the agent works; clamp to 86400 |
+| Pause / resume | 2.4 s / 2.7 s; background process, `/dev/shm` and the http server survive; preview hit while paused → 409, SSH → fails, box stays paused (`wakeOnRequest: false`) | idle pause keeps everything |
+| Stop / start | start 1.7 s; disk kept, `/dev/shm` gone | `stop` = disk only |
+| `captureImage` live | works without a stop, 54 s to ready, stored in the box's city (`us-east-iad-2`) | checkpoints capture live; no stop/start |
+| Boot captured image smaller | 1 cpu / 2 GiB / 10 GiB boots; disk marker present; sudo ok | checkpoints boot at any size |
+| Region `eu` | `ConflictError: region 'eu' is unavailable` | `eu` is not offered to the org; `--location eu` fails with a clear message |
+| Memory snapshot | `ForbiddenError: missing write:snapshots / read:snapshots` | not used (as planned) |
+| Disk volume | `FeatureNotEnabledError: disk_volumes` | no volumes (as planned) |
+| Managed bucket volume | a write in one box is visible in another within 15 s | possible future credential store; not used (blocks nothing today) |
+| `buildFromContext` of `Dockerfile.box` | 135 s, ready | fallback when GHCR lacks the tag |
+| `buildFromContext` `FROM <GHCR ref>` + one `RUN` | 44 s, ready | **seed and agent layers are built, not booted**: tier 2 is a generated Dockerfile, no boot + capture |
+| Region multipliers (REST) | 401 | bench keeps a hard-coded multiplier table |
+| Errors | v2 classes carry `code` (`NOT_FOUND`, `BAD_REQUEST`) and `statusCode`; names seen: `NotFoundError`, `ConflictError`, `ForbiddenError`, `BadRequestError`, `FeatureNotEnabledError` | retry/classify by `statusCode` / `code` |
 
 ## Target shape (v2 box)
 - **Create:** `daytona.v2.create(imageId, { region, persistent: true, user: 'vscode', name, labels, env, resources: {cpu, memory, disk}, lifecyclePolicy })`.
   - `persistent: true` is required: without it there is no stop, pause or resume.
-  - `user: 'vscode'` makes SSH and exec land as vscode, which drops the root→vscode `sudo` wrapper (to confirm in Phase 0).
-  - Resources are set at create time. On v0 they were baked into the snapshot, so the size leaves the bake cache key (to confirm in Phase 0).
+  - `user: 'vscode'` makes SSH and exec land as vscode, which drops the root→vscode `sudo` wrapper (confirmed in Phase 0).
+  - Resources are set at create time. On v0 they were baked into the snapshot, so the size leaves the bake cache key (confirmed in Phase 0).
 - **Lifecycle policy:**
-  - `timeoutSeconds` = the plan maximum (86400 on Starter), with `onTimeout: 'pause'`. The default lifetime is the project default, otherwise **300 s**, so it must be set explicitly.
+  - `timeoutSeconds` = 86400 (the plan maximum; 172800 is refused), with `onTimeout: 'pause'`. The default lifetime is **300 s** (measured), so it is always set.
   - `idleExpirySeconds` as a backstop, with `onIdleTimeout: 'pause'`.
   - `wakeOnRequest: false`, so a stray poll can't wake a paused box and bill it. Revisit after Phase 0.
 - **Pause / resume** = `sandbox.pause()` / `resume()`, which keep memory. **Stop / start** keep the disk only.
@@ -81,33 +115,20 @@ The same account, org, API key and billing carry over. Sandboxes, volumes and se
 - **destroy:** `v2.delete`.
 
 ## 3. Bake (`agentbox prepare --provider daytona`)
-**One path.** `prepare-vm.ts` becomes the bake, and the container branch of `prepare.ts` is deleted.
-- **Tier 1, base image:**
-  - Pull the published GHCR `Dockerfile.box` image by fingerprint. `ghcrTagExists`/`computeDockerBaseSha` stay.
-  - Otherwise, use `images.buildFromContext` on the staged runtime docker context.
-  - Name it `agentbox-vmbase-<sha12>` and reuse it when it is ready.
-- **Tier 2, seeded base / agent variants:**
-  - Boot tier 1, seed agent static and skills (`seedAgentStaticIntoCloudBox`), install agents for `--agents` variants.
-  - Then `captureImage`, name it `agentbox-<base|agents>-<sha12>-<nonce>` (never reuse names), and reap the old one.
-- **Workarounds to drop:** v0 workarounds are dropped where Phase 0 shows they are not needed:
-  - sudo setuid repair
-  - image ENV restore into `/etc/profile.d`
-  - root exec
-- **DinD:** `Dockerfile.box` ships `/usr/bin/dockerd`, so v2's `auto` start mode would start it as root before our entrypoint.
-  - Plan: set `DAYTONA_DOCKER_START=off` in create env and keep `launchDockerd: true` (the shared `agentbox-dockerd-start`, which picks the storage driver), matching vercel/e2b.
-  - Switch to Daytona's `auto` only if Phase 0 shows ours fails.
-  - The image must ship an empty `/var/lib/docker`.
-- **Prepared state:** `~/.agentbox/daytona-prepared.json` goes to schema 3 with `extras.platform: 'v2'`.
-  - v0 entries (schema ≤ 2) read as "not prepared", so the next create says to re-bake.
-  - `extras.size` leaves the cache key if resources apply at create.
-  - `box.imageDaytona` holding a v0 snapshot name fails `images.get` with a re-bake message.
+**One path, one build** (changed by Phase 0: a `FROM <GHCR ref>` build works, so nothing is booted).
+- **Generated Dockerfile** in a staged context:
+  - first line `FROM ghcr.io/madarco/agentbox/box:sha-<dockerSha16>` when that tag is published (`ghcrTagExists`, `computeDockerBaseSha`, `box.daytonaVmBaseImage` override), otherwise the full `Dockerfile.box` with its docker context (local Dockerfile change, ~135 s);
+  - then the seed commands (`buildDaytonaSeedCommands`: agent static tarballs, skills, the Daytona `CLAUDE.md`) and, for `--agents` variants, `buildDaytonaAgentCommands`, with the seed files copied into the context.
+- **Build:** `v2.images.buildFromContext(ctxDir, { dockerfile, name: agentbox-<base|agents>-<sha12>-<nonce>, region: DAYTONA_IMAGE_REGION })`, then `images.get(id, {wait: 'ready'})`. Names are never reused; the replaced image is reaped.
+- **Deleted:** `prepare-vm.ts` (VM boot + cold snapshot, setuid repair, ENV restore), `Image.fromDockerfile`, `snapshot.create`.
+- **DinD:** `DAYTONA_DOCKER_START=off` in the create env, our `agentbox-dockerd-start` via `launchDockerd: true` (Phase 0: `auto` leaves the socket unusable for vscode).
+- **Prepared state:** `~/.agentbox/daytona-prepared.json` goes to schema 3; `imageRef` holds the v2 image id. A schema ≤ 2 file reads as "not prepared" (re-bake). Size leaves the cache key (resources apply at create).
 - **Config:**
-  - `box.daytonaClass`: removed. Reading it is ignored, with a one-time deprecation warning.
-  - `resolveDaytonaClass`, `DAYTONA_VM_REGION` and class-dependent branches (`pauseKeepsProcesses`, `attachRunAs`, `cloudVolumesUsable`, `daytonaIdleStopMs`) are deleted.
-  - `box.daytonaVmBaseImage` stays (the GHCR override).
-  - `resolveDaytonaRegion` = `box.daytonaRegion || 'earth'`. `--location us|eu` maps to v2 `us` / `eu`.
-- **Placement check:** reduced to "the base image is ready and usable from the requested region", plus a clear error for an unknown region. Bakes and boxes default to `earth`; Phase 0 confirms a base baked in `earth` boots wherever the box lands.
-- **Cost:** the region multiplier applies (earth 1.0x, ash-1 measured 2.0x), with CPU per core-hour at the old per-vCPU rate, RAM at $0.0162/GiB-h, and persistent disk at $0.000108/GiB-h.
+  - `box.daytonaClass` removed (ignored if present).
+  - `resolveDaytonaRegion` = `box.daytonaRegion || 'earth'` for boxes. `DAYTONA_IMAGE_REGION = 'us-east'` for bakes, unless `box.daytonaRegion` names a city-level region, which is then used for both.
+  - `box.daytonaVmBaseImage` stays as the GHCR override.
+- **Placement check:** "the base image is ready" plus a clear message for a region Daytona reports unavailable (Phase 0: `eu`).
+- **Cost:** region multiplier (earth 1.0x, ash-1 measured 2.0x) times CPU per core-hour at the old per-vCPU rate, RAM $0.0162/GiB-h, persistent disk $0.000108/GiB-h. The multipliers API is 401 for our key, so the bench keeps a table.
 
 ## 4. Attach, exec, bridge, credentials
 - **Attach:**
@@ -115,16 +136,16 @@ The same account, org, API key and billing carry over. Sandboxes, volumes and se
   - `-tt` PTY works on exec sessions (measured), so `attachExecLacksTty` becomes false. The base64-script + `initialInput` workaround and `attachRunAs` are dropped.
   - Remote forwarding `-R` is not supported (unused today).
 - **Exec / files:** stay on the SDK (`process.run`, `fs.*`) as now. Moving exec to an SSH ControlMaster (the hetzner model) is noted as a follow-up, not in scope.
-- **Bridge:**
+- **Bridge** (Phase 0: the preview token expires one hour after minting and changes on resume):
   - `previewUrl(8788)` → `ports.previewLink(8788)` → `{url, token}`. `CloudBoxPoller` keeps sending `x-daytona-preview-token` + Bearer bridge token, so no poller code change is expected.
-  - Phase 0 checks whether the preview token expires. If it does, the fallback is a preview-only access token (`operations: []`, `ports: [8788]`, TTL ≤ 86400), re-minted by the relay before expiry (a `recoverPreviewUrl`-style hook).
+  - The relay re-mints it: the poller asks the provider for a fresh `{url, token}` when a poll gets 401 and before `expiresAt`, and `reEnsureCloudBox` re-mints after resume (a `recoverPreviewUrl`-style hook; the record keeps `relayPreviewExpiresAt`).
 - **Credential volumes:** removed on v2 (they block pause), which removes `ensureVolume`, `toDaytonaVolumeMount`, the `agentbox-credentials` volume use for Daytona, `agentbox daytona resync`, and the status volume listing. Credentials:
   - are uploaded at create (the path VM boxes already take)
   - are refreshed by the relay fan-out
   - hot-switch accounts through the box-local file (the cloud branch of hot-switch)
 
 ## 5. Checkpoints
-- **`agentbox checkpoint` = `captureImage`** (filesystem only). The manifest stores the image id, and delete = `images.delete`. Phase 0 checks whether capture needs a stop. If it does, keep today's stop → capture → start; if not, capture live.
+- **`agentbox checkpoint` = `captureImage`** (filesystem only), live (Phase 0: no stop needed, ~54 s). The manifest stores the image id, and delete = `images.delete`.
 - **Why not the memory snapshot:**
   - A restored box would resume the old box's ctl/relay with the old box id, bridge token and env.
   - It keeps the source's resources (no resize).
@@ -156,7 +177,7 @@ The same account, org, API key and billing carry over. Sandboxes, volumes and se
 - **Tray / plugin / hub payload:** grep for `sandboxClass` / `daytonaClass` use in the hub Box payload, the tray and the status plugin, and drop it.
 
 ## 8. Phases (one session each)
-**Phase 0: live PoC (owner's host; this box has no Daytona credentials).**
+**Phase 0: live PoC (owner's host; this box has no Daytona credentials). Done 2026-12-14, see Phase 0 findings.**
 - **Setup:** a throwaway script `packages/sandbox-daytona/scripts/v2-poc.mjs` that is not shipped. It writes a findings table into the plan doc.
 - **Measures:**
   1. Can `images.pull` of our GHCR `Dockerfile.box` image be used with `user:'vscode'` to boot? Check that SSH and exec land as vscode, that `sudo -n` works (setuid kept?), and that the image ENV is present.

@@ -17,7 +17,7 @@
 //   POC_FULL_BUILD=0     skip buildFromContext of the full Dockerfile.box
 //   POC_SKIP_BUCKET=1    skip the bucket-volume share check
 //   POC_OUT              findings JSON path (default ./daytona-v2-poc-<run>.json)
-//   POC_SDK_ENTRY        path to an SDK 2.x v2 entry (default: auto-install 2.12.0)
+//   POC_SDK_ENTRY        path to an SDK 2.x root entry (default: auto-install 2.12.0)
 //
 // Needs Node >= 22.15 (SDK 2.x), ssh on PATH, and network access to GHCR.
 
@@ -76,13 +76,15 @@ async function loadSdk() {
   if (process.env.POC_SDK_ENTRY)
     return await import(pathToFileURL(resolve(process.env.POC_SDK_ENTRY)).href);
   try {
-    const m = await import('@daytona/sdk/v2');
-    if (m.Daytona) return m;
+    // The root module's Daytona carries the platforms as .v0 / .v2; the
+    // './v2' subpath exports no Daytona class.
+    const m = await import('@daytona/sdk');
+    if (m.Daytona && 'v2' in m.Daytona.prototype) return m;
   } catch {
     // the repo still pins SDK 0.x, which has no ./v2 export
   }
   const dir = join(tmpdir(), `agentbox-daytona-poc-sdk-${SDK_VERSION}`);
-  const entry = join(dir, 'node_modules/@daytona/sdk/dist/esm/v2/index.js');
+  const entry = join(dir, 'node_modules/@daytona/sdk/dist/esm/index.js');
   if (!existsSync(entry)) {
     mkdirSync(dir, { recursive: true });
     log(`installing @daytona/sdk@${SDK_VERSION} into ${dir}`);
@@ -279,7 +281,7 @@ async function main() {
   if (!process.env.DAYTONA_API_KEY) throw new Error('DAYTONA_API_KEY is not set');
   if (!nodeOk()) throw new Error(`Node ${process.versions.node} < 22.15 (SDK 2.x requirement)`);
   const sdk = await loadSdk();
-  const daytona = new sdk.Daytona({ apiKey: process.env.DAYTONA_API_KEY });
+  const daytona = new sdk.Daytona({ apiKey: process.env.DAYTONA_API_KEY }).v2;
   let interrupted = false;
   process.on('SIGINT', async () => {
     if (interrupted) process.exit(130);
@@ -312,7 +314,7 @@ async function phases(sdk, daytona) {
       const d = new sdk.Daytona({
         jwtToken: process.env.DAYTONA_JWT_TOKEN,
         projectId: process.env.DAYTONA_PROJECT_ID,
-      });
+      }).v2;
       const page = await d.list({ limit: 1 });
       return { items: page.items?.length };
     });
