@@ -19,7 +19,7 @@
 <h3 align="center"><a href="https://github.com/madarco/agentbox/releases/download/tray-latest/AgentBox.dmg"><ins>Download for macOS</ins></a> &nbsp;·&nbsp; <a href="#install"><ins>Install the CLI</ins></a> &nbsp;·&nbsp; <a href="https://agent-box.sh/docs"><ins>Read the docs →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/readme/hero-hub.jpg" alt="From local sandboxes to software factory, centered around you, the developer. Tags for open source, self-hosted, local macOS VMs, the agents and the providers, above the AgentBox hub in a browser with six agents working, and the AgentBox menu opened from the macOS menu bar" width="960" />
+  <img src="docs/readme/hero-mascot.jpg" alt="The AgentBox mascot on a stack of boxes. From local sandboxes to software factory, centered around you, the developer. Tags for open source, self-hosted, local macOS VMs, the agents and the providers, above the AgentBox hub in a browser with six agents working, and the AgentBox menu opened from the macOS menu bar" width="960" />
 </p>
 
 ## Features
@@ -27,6 +27,8 @@
 <table>
 <tr>
 <td width="50%" valign="middle">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/laptop-dark.svg" /><img src="docs/readme/px/laptop.svg" height="32" alt="" /></picture>
 
 ### Don't change how you work
 
@@ -42,6 +44,8 @@ Open a box in Claude, Codex, VS Code or any program you use. Attach to the agent
 <tr>
 <td width="50%" valign="middle">
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/computer-dark.svg" /><img src="docs/readme/px/computer.svg" height="32" alt="" /></picture>
+
 ### Or use only the CLI
 
 Everything works from the terminal. `agentbox claude` starts a box with your project and Claude Code inside, and `agentbox ls` lists your boxes, on any provider. No app needed, on macOS or Linux.
@@ -55,6 +59,8 @@ Everything works from the terminal. `agentbox claude` starts a box with your pro
 </tr>
 <tr>
 <td width="50%" valign="middle">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/boxes-dark.svg" /><img src="docs/readme/px/boxes.svg" height="32" alt="" /></picture>
 
 ### Run tasks in parallel
 
@@ -70,6 +76,8 @@ Talk to one manager agent and it runs the work across boxes on your Mac and in t
 <tr>
 <td width="50%" valign="middle">
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/factory-dark.svg" /><img src="docs/readme/px/factory.svg" height="32" alt="" /></picture>
+
 ### Run your own software factory
 
 Launch tasks from your manager agent, Linear, Slack or any MCP. Your skills, memories and subscriptions stay synced on all your PCs and cloud boxes. Deploy the hub to a server and boxes keep working with your laptop off.
@@ -83,6 +91,8 @@ Launch tasks from your manager agent, Linear, Slack or any MCP. Your skills, mem
 </tr>
 <tr>
 <td width="50%" valign="middle">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/team-dark.svg" /><img src="docs/readme/px/team.svg" height="32" alt="" /></picture>
 
 ### Work with a team
 
@@ -98,6 +108,8 @@ Every developer has an agent double. Assign a task to someone and their double d
 <tr>
 <td width="50%" valign="middle">
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/monitor-dark.svg" /><img src="docs/readme/px/monitor.svg" height="32" alt="" /></picture>
+
 ### Every task gets a whole computer
 
 A box is an isolated machine with your project, your setup and an agent already running. Open its dev server in your own browser, or watch its desktop live and take control. macOS and Omarchy run as local VMs on your Mac. Ubuntu runs in Docker or in the cloud.
@@ -112,6 +124,8 @@ A box is an isolated machine with your project, your setup and an agent already 
 <tr>
 <td width="50%" valign="middle">
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/server-dark.svg" /><img src="docs/readme/px/server.svg" height="32" alt="" /></picture>
+
 ### Your own private cloud
 
 Connect any server and your boxes run on it, or pick a cloud: Hetzner, DigitalOcean, Daytona, Vercel or E2B. A cloud box pauses when idle, so you stop paying when it has nothing to do.
@@ -125,6 +139,8 @@ Connect any server and your boxes run on it, or pick a cloud: Hetzner, DigitalOc
 </tr>
 <tr>
 <td width="50%" valign="middle">
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/key-dark.svg" /><img src="docs/readme/px/key.svg" height="32" alt="" /></picture>
 
 ### Never holds your git keys
 
@@ -159,6 +175,8 @@ Pushes go through your machine, and you approve them. By default the box gets no
 ## Demo
 
 ![AgentBox demo](docs/demo.gif)
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/px/parade-dark.svg" /><img src="docs/readme/px/parade.svg" width="100%" alt="" /></picture></p>
 
 ## Install
 
