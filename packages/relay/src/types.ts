@@ -672,3 +672,10 @@ export interface DownloadRpcParams {
   /** Reserved for per-kind flags (e.g. workspace: includeNodeModules). */
   options?: Record<string, unknown>;
 }
+
+/**
+ * Header the host poller sends its bridge token in (lowercase, as Node reports
+ * request headers). A Daytona v2 preview proxy strips `Authorization: Bearer`
+ * before the request reaches the box, so the bearer alone never arrives there.
+ */
+export const BRIDGE_TOKEN_HEADER = 'x-agentbox-bridge-token';

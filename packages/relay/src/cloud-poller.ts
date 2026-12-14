@@ -22,6 +22,7 @@ import type {
   HostActionResult,
   RelayEvent,
 } from './types.js';
+import { BRIDGE_TOKEN_HEADER } from './types.js';
 
 export interface CloudBoxPollerDeps {
   boxId: string;
@@ -228,6 +229,23 @@ export class CloudBoxPoller {
    * (Daytona). Elsewhere it is the box refusing the bridge token, which no
    * re-mint fixes, and a recovery there would rebuild an SSH tunnel.
    */
+  /**
+   * Headers that authenticate a request to the in-box bridge. The bridge token
+   * always rides in its own header. On a bridge behind a Daytona preview proxy
+   * (it carries a preview token) the bearer is left out: that proxy reads
+   * `Authorization: Bearer` as a Daytona access token and strips it. Elsewhere
+   * the bearer stays, for in-box relays that predate the header.
+   */
+  private bridgeAuthHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { [BRIDGE_TOKEN_HEADER]: this.deps.bridgeToken };
+    if (this.currentPreviewToken) {
+      headers['x-daytona-preview-token'] = this.currentPreviewToken;
+    } else {
+      headers.Authorization = `Bearer ${this.deps.bridgeToken}`;
+    }
+    return headers;
+  }
+
   private canRemintToken(): boolean {
     return this.currentPreviewToken !== undefined && this.deps.recoverPreviewUrl !== undefined;
   }
@@ -249,11 +267,8 @@ export class CloudBoxPoller {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload).toString(),
-        Authorization: `Bearer ${this.deps.bridgeToken}`,
       };
-      if (this.currentPreviewToken) {
-        headers['x-daytona-preview-token'] = this.currentPreviewToken;
-      }
+      Object.assign(headers, this.bridgeAuthHeaders());
       const req = transport(
         {
           host: url.hostname,
@@ -491,12 +506,9 @@ export class CloudBoxPoller {
 
     return new Promise<BridgePollResponse>((resolve, reject) => {
       const headers: Record<string, string> = {
-        Authorization: `Bearer ${this.deps.bridgeToken}`,
         Accept: 'application/json',
+        ...this.bridgeAuthHeaders(),
       };
-      if (this.currentPreviewToken) {
-        headers['x-daytona-preview-token'] = this.currentPreviewToken;
-      }
       const req = transport(
         {
           host: url.hostname,

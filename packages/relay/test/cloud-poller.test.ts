@@ -293,6 +293,47 @@ describe('CloudBoxPoller respond with an expired preview token', () => {
   });
 });
 
+describe('CloudBoxPoller bridge auth headers', () => {
+  async function captureFirstPoll(previewToken?: string): Promise<Record<string, unknown>> {
+    let seen: Record<string, unknown> = {};
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith('/bridge/poll')) seen = { ...req.headers };
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ actions: [], events: [], status: null, cursor: 0 }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    const poller = new CloudBoxPoller({
+      boxId: 'b',
+      previewUrl: `http://127.0.0.1:${String(addr.port)}`,
+      bridgeToken: 'bt',
+      ...(previewToken ? { previewToken } : {}),
+      logger: () => {},
+    });
+    poller.start();
+    await new Promise((r) => setTimeout(r, 400));
+    await poller.stop();
+    return seen;
+  }
+
+  // A Daytona v2 proxy reads the bearer as a Daytona access token and strips it.
+  it('behind a Daytona preview proxy: the bridge header and preview token, no bearer', async () => {
+    const h = await captureFirstPoll('pt');
+    expect(h['x-agentbox-bridge-token']).toBe('bt');
+    expect(h['x-daytona-preview-token']).toBe('pt');
+    expect(h.authorization).toBeUndefined();
+  });
+
+  it('elsewhere: the bridge header and the bearer, for older in-box relays', async () => {
+    const h = await captureFirstPoll();
+    expect(h['x-agentbox-bridge-token']).toBe('bt');
+    expect(h.authorization).toBe('Bearer bt');
+  });
+});
+
 describe('CloudBoxPoller stop', () => {
   /** A bridge that accepts `/bridge/poll` and never answers — a real long-poll. */
   function hangingBridge(): Promise<{ url: string; close: () => Promise<void> }> {
