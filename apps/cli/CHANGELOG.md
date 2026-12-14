@@ -11,6 +11,14 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+### Changed
+
+- **Daytona container boxes no longer stop when idle** unless you set `box.daytonaTimeoutMs`, since stopping a container ends its dev servers and agent session; existing container boxes stop being paused once the hub runs this version. **Vercel boxes** stay up for `box.vercelTimeoutMs` after their agent goes idle, instead of 5 minutes.
+
+### Fixed
+
+- The `standard` lab benchmark preset uses DigitalOcean `s-2vcpu-4gb-intel` instead of `c-2` (Dedicated CPU sizes need DigitalOcean to enable them per account) and no longer creates a Daytona box in `eu`; a Daytona region its base was not baked in counts as a config error, not a provider failure.
+
 ## [0.36.0] - 2026-12-14
 
 ### Breaking
