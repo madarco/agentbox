@@ -102,7 +102,9 @@ documentation. Deployed on Vercel as a single Next.js app.
   replaced on a re-post: no submitter, no IP hash, never in `bench_rollup`.
   Pages `/bench` (all), `/bench/users`, `/bench/lab` share `app/bench/bench-page.tsx`;
   `benchView` thresholds user cells before adding lab cells (Phase 4), and a lab
-  post revalidates `/bench` and `/bench/lab` only. Tests in
+  post rebuilds every page that reads lab data (`/bench`, `/bench/lab`, each
+  `/bench/<provider>` and its `/lab` view, and their share images), never a `/users`
+  page (`app/api/bench/lab/revalidate.ts`). Tests in
   `test/bench.test.ts` and `test/bench-lab.test.ts`, as for shares. See `docs/sandbox-benchmark-plan.md`
   Phases 5, 6 and 6b.
 - `scripts/copy-schema.mjs` — prebuild step (see Build).
