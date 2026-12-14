@@ -176,7 +176,7 @@ function widgets(js) {
     return read(PAGE).includes(`id="${id}"`);
   });
   let out = keep.join('');
-  if (!out.trimEnd().endsWith('})();') || !parts.at(-1).trimEnd().endsWith('})();')) {
+  if (!parts.at(-1).trimEnd().endsWith('})();')) {
     throw new Error('port-home: feature-widgets.js changed shape');
   }
   // The last section carries the closing of the outer function.

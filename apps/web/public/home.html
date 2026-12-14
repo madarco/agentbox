@@ -43,126 +43,22 @@
 /* ══ 01 · provisioning manifest ══════════════════════════ */
 
 /* ══ 02 · access switcher ════════════════════════════════ */
-.ax-tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
-.ax-tab {
-  font-family: var(--mono); font-size: 12.5px; color: var(--muted);
-  background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-  padding: 8px 13px; cursor: pointer; transition: color .15s, border-color .15s, background .15s;
-}
-.ax-tab:hover { color: var(--ink); border-color: var(--faint); }
-.ax-tab.is-on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
-
-.ax-stage { position: relative; height: clamp(300px, 42vw, 360px); }
-.ax-view { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity .35s ease; }
-.ax-view.is-on { opacity: 1; pointer-events: auto; }
-
-.axw {
-  height: 100%; display: flex; flex-direction: column;
-  background: #15171b; border: 1px solid #262a31; border-radius: 12px; overflow: hidden;
-  box-shadow: 0 22px 44px -28px rgba(20, 24, 30, .5);
-}
-.axw-bar { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: #1b1e24; border-bottom: 1px solid #262a31; }
-.axw-bar .td { width: 9px; height: 9px; border-radius: 50%; flex: none; }
-.axw-t { margin-left: 7px; font-size: 10.5px; color: #6c727b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ax-live { margin-left: auto; font-size: 10px; color: #61c554; white-space: nowrap; }
 
 /* screen share */
-.ax-desk { flex: 1; position: relative; overflow: hidden; background: radial-gradient(120% 90% at 30% 0%, #1e2a33, #11161d 70%); }
-.ax-desk-top { display: flex; justify-content: space-between; padding: 6px 12px; font-family: var(--mono); font-size: 10px; color: #8a929c; border-bottom: 1px solid rgba(255, 255, 255, .06); }
 
 /* local preview */
-.ax-page { flex: 1; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
-.ax-addr { margin-left: 7px; display: inline-flex; align-items: center; gap: 6px; background: #0e1218; border: 1px solid #2a2f37; border-radius: 6px; padding: 3px 9px; font-family: var(--mono); font-size: 10.5px; color: #aeb6c0; }
-.ax-lock { color: #4ec98a; display: inline-flex; }
-.ax-lock svg { width: 9px; height: 9px; display: block; }
-.ax-tunnel { color: #4ec98a; border: 1px solid rgba(78, 201, 138, .4); border-radius: 4px; padding: 0 5px; font-size: 9px; }
-.ax-pg-nav { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #ececec; }
-.ax-pg-logo { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); }
-.ax-pg-link { width: 46px; height: 7px; border-radius: 4px; background: #e2e2dc; }
-.ax-pg-btn { margin-left: auto; width: 66px; height: 24px; border-radius: 6px; background: #16181c; }
-.ax-pg-hero { display: flex; gap: 18px; padding: 22px 16px; align-items: center; }
-.ax-pg-htext { flex: 1; display: flex; flex-direction: column; gap: 9px; }
-.ax-pg-htext span { height: 10px; border-radius: 5px; background: #e2e2dc; }
-.ax-pg-htext span.h { width: 80%; height: 15px; background: #16181c; }
-.ax-pg-htext span.w95 { width: 95%; }
-.ax-pg-htext span.w60 { width: 60%; }
-.ax-pg-cta { width: 96px; height: 30px; border-radius: 7px; background: var(--accent); margin-top: 4px; }
-.ax-pg-himg { width: 42%; height: 96px; border-radius: 10px; background: linear-gradient(135deg, #eaf4ee, #cfe9da); border: 1px solid #e2e2dc; }
-.ax-pg-cards { display: flex; gap: 12px; padding: 0 16px 18px; }
-.ax-pg-cards span { flex: 1; height: 54px; border-radius: 9px; background: #f3f3ef; border: 1px solid #ececec; }
 
 /* editor */
-.ax-code { flex: 1; display: grid; grid-template-columns: 128px 1fr; min-height: 0; }
-.ax-tree { background: #13171d; border-right: 1px solid #242a31; padding: 10px 0; display: flex; flex-direction: column; gap: 2px; }
-.ax-tree span { font-family: var(--mono); font-size: 11px; color: #7c828c; padding: 3px 14px; }
-.ax-tree span.on { color: #e6e9ed; background: rgba(255, 255, 255, .05); border-left: 2px solid var(--accent); padding-left: 12px; }
-.ax-editor { background: #0e1218; padding: 12px 16px; font-family: var(--mono); font-size: 11.5px; line-height: 1.9; overflow: hidden; color: #c8ccd3; }
-.ax-cl { white-space: pre; min-height: 1px; }
-.t-key { color: #c98aff; } .t-fn { color: #62a9f0; } .t-str { color: #7fe0a8; }
-.t-com { color: #5d646e; } .t-var { color: #e6e9ed; } .t-num { color: #f4bf4f; }
-.ax-status { background: var(--accent); color: #eafff2; font-family: var(--mono); font-size: 10.5px; padding: 5px 14px; display: flex; align-items: center; gap: 8px; }
-.ax-st-dot { width: 6px; height: 6px; border-radius: 50%; background: #eafff2; }
 
 /* terminal */
-.ax-tmux { display: flex; background: #13171d; border-bottom: 1px solid #242a31; }
-.ax-tmux span { font-family: var(--mono); font-size: 11px; color: #7c828c; padding: 7px 13px; border-right: 1px solid #242a31; }
-.ax-tmux span.on { color: #e6e9ed; background: #0e1218; border-bottom: 2px solid var(--accent); }
-.ax-term { flex: 1; background: #0e1218; padding: 13px 15px; font-family: var(--mono); font-size: 11.5px; line-height: 1.9; color: #c8ccd3; }
-.ax-term .pr { color: #4ec98a; } .ax-term .dim { color: #7c828c; } .ax-term .ok { color: #5fc88f; } .ax-term .shellp { color: #62a9f0; }
-.cur2 { display: inline-block; width: 6px; height: 12px; background: #7fe0a8; vertical-align: -1px; animation: term-blink 1.05s steps(1) infinite; }
 
 /* ══ 03 · orchestration loop ═════════════════════════════ */
-
-@media (prefers-reduced-motion: reduce) {
-   .cur2 { animation: none !important; }
-}
 
 /* ══ 01b · provision grid (Docker / Sandbox) ═════════════ */
 
 /* ── draggable screen-share windows ──────────────────────── */
-.ax-win { position: absolute; width: 448px; max-width: 96%; background: #fff; border: 1px solid #d4d4ce; border-radius: 10px; overflow: hidden; box-shadow: 0 18px 44px -20px rgba(20, 24, 30, .55); }
-.ax-win.drag { box-shadow: 0 28px 60px -18px rgba(20, 24, 30, .7); }
-.ax-win-bar { display: flex; align-items: center; gap: 7px; padding: 8px 12px; background: #ececea; border-bottom: 1px solid #e0e0da; cursor: grab; user-select: none; touch-action: none; }
-.ax-win.drag .ax-win-bar, .ax-win.drag .ax-url { cursor: grabbing; }
-.ax-win-bar .td { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 /* fake chromium browser windows (inside the draggable .ax-win) */
-.ax-url { display: flex; align-items: center; gap: 8px; padding: 7px 11px; background: #f4f4f0; border-bottom: 1px solid #e6e6e0; cursor: grab; user-select: none; touch-action: none; }
-.ax-nav { font-family: var(--mono); font-size: 13px; color: #9aa0a8; letter-spacing: 1px; flex: none; }
-.ax-urlbar { flex: 1; display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #e0e0da; border-radius: 6px; padding: 5px 11px; font-family: var(--mono); font-size: 12px; color: #5b616b; white-space: nowrap; overflow: hidden; }
-.ax-urlbar svg { width: 10px; height: 10px; color: var(--accent); flex: none; }
-.ax-web { background: #fff; opacity: 0.4; }
-
-.ax-web-shop { display: flex; flex-direction: column; }
-.ax-wnav { display: flex; align-items: center; gap: 9px; padding: 9px 13px; border-bottom: 1px solid #ececec; }
-.ax-wlogo { width: 18px; height: 18px; border-radius: 5px; background: var(--accent); flex: none; }
-.ax-wl { width: 34px; height: 6px; border-radius: 3px; background: #e2e2dc; }
-.ax-wbtn { margin-left: auto; width: 52px; height: 20px; border-radius: 5px; background: #16181c; }
-.ax-whero { display: flex; gap: 13px; padding: 13px 13px; align-items: center; }
-.ax-wtext { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-.ax-wtext span { height: 8px; border-radius: 4px; background: #e2e2dc; }
-.ax-wtext .t { width: 76%; height: 14px; background: #16181c; }
-.ax-wtext .s { width: 55%; }
-.ax-wtext span.ax-wcta { width: 76px; height: 24px; border-radius: 6px; background: var(--accent); margin-top: 4px; }
-.ax-wimg { width: 40%; height: 58px; border-radius: 9px; background: linear-gradient(135deg, #eaf4ee, #cfe9da); border: 1px solid #e2e2dc; flex: none; }
-.ax-wcards { display: flex; gap: 11px; padding: 0 13px 13px; }
-.ax-wcards span { flex: 1; height: 34px; border-radius: 8px; background: #f3f3ef; border: 1px solid #ececec; }
-
-.ax-web-dash { padding: 15px; background: #fff; }
-.ax-dhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 13px; }
-.ax-dtitle { width: 96px; height: 11px; border-radius: 5px; background: #16181c; }
-.ax-dpill { width: 56px; height: 19px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent); }
-.ax-dstats { display: flex; gap: 11px; margin-bottom: 14px; }
-.ax-dstats span { flex: 1; height: 38px; border-radius: 8px; background: #f3f3ef; border: 1px solid #ececec; }
-.ax-dchart { display: flex; align-items: flex-end; gap: 9px; height: 70px; }
-.ax-dchart i { flex: 1; background: var(--accent); border-radius: 4px 4px 0 0; opacity: .9; }
-.ax-dchart i:nth-child(even) { background: #9fc9b2; }
-#ax-win1 { width: 408px; }
-
-@media (max-width: 560px) {
-  .ax-stage { height: 360px; }
-  .ax-win { max-width: 94%; }
-}
 
 /* AgentBox Home v8. v7 with a shorter hero, the path (run tasks, software factory, team) as three
    scrolling sections with product shots, and the box facts in a band of their own: see "v8" at the end.
@@ -943,7 +839,9 @@ footer { border-top: none; }
   .dk-run { gap: 0; }
   .dk-run .wn { order: 1; height: 430px; }
   #pane-app .wn { height: 468px; }
-  .desk-tray { position: relative; inset: auto; order: 2; align-self: flex-end; width: min(250px, 78%); margin: 12px 0; }
+  /* the menu bar app drops from the menu bar over the window, as on the desktop */
+  .desk-tray { top: 32px; right: 10px; width: min(250px, 78%); }
+  .dk-run .dk-dock { margin-top: 12px; }
 }
 @media (max-width: 380px) { .tm pre { font-size: 10.5px; } }
 
@@ -1115,6 +1013,236 @@ footer { border-top: none; }
   .nb-seg button { gap: 4px; padding-inline: 2px; font-size: 11.5px; }
 }
 
+/* ── the box: three features. Teleport keeps its figure in a small box; Full PC and
+   "Don't change how you work" share the menu bar app, wired to what each menu item gives you ── */
+.feats { display: grid; gap: 68px; }
+.feat-t { display: grid; grid-template-columns: 52px minmax(0, 1fr); column-gap: 16px; align-items: start; }
+.feat-t .px { --u: 4px; grid-row: 1 / span 2; justify-self: center; padding-top: 2px; }
+.feat-t h3 { font-size: 19px; font-weight: 600; letter-spacing: -.016em; line-height: 1.25; }
+.feat-t p { margin-top: 5px; font-size: 15px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; max-width: 46ch; }
+.feat-tp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 488px); gap: 56px; align-items: center; }
+.tp { container-type: inline-size; padding: 26px 20px 0; }
+.tp .fl-foot { margin-top: 22px; }
+
+.map { position: relative; display: grid; grid-template-columns: 626px minmax(0, 1fr); column-gap: 58px; align-items: start; }
+.map-ui { position: relative; min-height: 548px; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; font-size: 12.5px; line-height: 1.35; color: #1d1d1f; cursor: default; }
+.map-ui .po { position: relative; inset: auto; width: 292px; overflow: visible; }
+.map-ui .po-a { border-radius: 12px 12px 0 0; }
+.map-ui .po-f { border-radius: 0 0 12px 12px; }
+.map-ui .po-p { padding-top: 10px; }
+.po-os { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #1d1d1f; }
+.po-os.om { background: #24283b; }
+.po-os.ub { background: #e95420; }
+.po .po-os svg { width: 12px; height: 12px; fill: #fff; }
+.po-r .cloud { color: #128a4f; font-weight: 600; }
+.po-r.sel { position: relative; margin: 2px -7px 0; padding: 5px 7px; border-radius: 7px; background: rgba(10, 102, 228, .13); }
+.po-r.sel > img { width: 22px; height: 22px; padding: 3px; }
+.nsm { position: absolute; z-index: 2; left: calc(100% - 3px); top: -3px; width: 198px; padding: 5px; border-radius: 8px; background: #f4f4f4; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .28), 0 16px 36px -10px rgba(10, 20, 30, .42); font-size: 13px; line-height: 1; color: #1d1d1f; text-align: left; }
+.po-r > .nsm { flex: none; line-height: 1; }
+.nsm-in { left: calc(100% - 2px); top: -5px; width: 152px; }
+.nsm-h { padding: 5px 8px 4px; font-size: 11px; color: #8a8a8f; white-space: nowrap; }
+.nsm-sep { display: block; height: 1px; margin: 5px 8px; background: rgba(0, 0, 0, .1); }
+.nsm-i { position: relative; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; border-radius: 5px; white-space: nowrap; }
+.po .nsm-i > svg { width: 14px; height: 14px; color: #5b5e64; }
+.po .nsm-i > svg.ch { width: 9px; height: 9px; margin-left: auto; color: inherit; }
+.nsm kbd { margin-left: auto; padding: 0; background: none; font-size: 12px; font-weight: 400; color: #8a8a8f; }
+.nsm-i.sel { background: #2f7cf6; color: #fff; }
+.po .nsm-i.sel > svg { color: #fff; }
+.nsm-i.sel .nsm { color: #1d1d1f; }
+.nsm-i.red, .po .nsm-i.red > svg { color: #d92d20; }
+.nsm-i.hot, .nsm-g.hot, .po-g.hot { background: rgba(18, 138, 79, .16); border-radius: 5px; }
+.po-g { border-radius: 7px; }
+
+.map-list { display: grid; gap: 38px; padding-top: 2px; }
+.calls { list-style: none; display: grid; gap: 15px; margin-top: 20px; }
+.calls li { padding-left: 14px; }
+.calls h4 { font-family: var(--pixel); font-size: 16.5px; font-weight: 600; line-height: 1.3; }
+.calls p { margin-top: 2px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+.calls kbd { display: none; margin-left: 9px; padding: 1px 6px; border: 1px solid var(--line); background: var(--panel); font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--muted); vertical-align: 2px; white-space: nowrap; }
+.map-wires { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.map-wires path { fill: none; stroke: var(--accent); stroke-width: 2; shape-rendering: crispEdges; }
+.map-wires .tip { fill: var(--accent); stroke: none; }
+.map-wires g.on path { stroke: var(--ink); }
+.map-wires g.on .tip { fill: var(--ink); }
+
+/* no room for the wires: the app sits on top and each feature names its menu item instead */
+@media (max-width: 1060px) {
+  .map { grid-template-columns: minmax(0, 1fr); row-gap: 40px; }
+  .map-ui { width: 626px; max-width: 100%; margin-inline: auto; }
+  .map-wires { display: none; }
+  .map-list { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+  .calls li { padding-left: 68px; }
+  .calls kbd { display: inline-block; }
+}
+@media (max-width: 900px) {
+  .feats { gap: 52px; }
+  .feat-tp { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .feat-tp > .pxf { width: 100%; max-width: 520px; margin-inline: auto; }
+}
+.map-nav { display: none; }
+/* a phone shows one feature at a time: the arrows step through them, the app opens the menu
+   that feature lives in and frames it, and its name and description sit under the app */
+@media (max-width: 700px) {
+  .map { display: flex; flex-direction: column; align-items: stretch; row-gap: 0; }
+  .map-list, .map-list > div { display: contents; }
+  .map .feat-t { order: 1; margin-bottom: 24px; }
+  .map-ui { order: 2; width: 350px; height: 330px; min-height: 0; margin-top: 8px; }
+  .map-ui .nsm-box { left: 34px; top: -164px; width: 180px; }
+  .map-ui .nsm-in { top: -62px; width: 136px; }
+  .map-ui[data-lv="0"] .nsm, .map-ui[data-lv="1"] .nsm-in { display: none; }
+  .map-ui[data-lv="0"] .po-r.sel { background: none; }
+  .map-ui[data-lv="1"] .nsm-i.sel { background: none; color: inherit; }
+  .map-ui[data-lv="1"] .po .nsm-i.sel > svg:first-child { color: #5b5e64; }
+  .map-ui .pick { border-radius: 6px; background: rgba(18, 138, 79, .1); box-shadow: 0 0 0 2px var(--accent); }
+  .map-ui .po-g.pick { margin: 0 -7px; padding: 0 7px; border-radius: 8px; }
+  .map-nav { order: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; align-self: center; width: min(100%, 400px); margin-top: 16px; }
+  .map-nav button { --s: 3px; flex: none; display: grid; place-items: center; width: 46px; height: 40px; border: none; background: var(--ink); color: #fff; cursor: pointer;
+    clip-path: polygon(0 var(--s), var(--s) var(--s), var(--s) 0, calc(100% - var(--s)) 0, calc(100% - var(--s)) var(--s), 100% var(--s),
+      100% calc(100% - var(--s)), calc(100% - var(--s)) calc(100% - var(--s)), calc(100% - var(--s)) 100%, var(--s) 100%, var(--s) calc(100% - var(--s)), 0 calc(100% - var(--s))); }
+  .map-nav button:active { background: var(--accent); }
+  .map-nav button:focus-visible { outline-offset: -4px; outline-color: #fff; }
+  .map-nav svg { width: 14px; height: 14px; }
+  .map-nav button:first-child svg { transform: scaleX(-1); }
+  .map-k { min-width: 0; text-align: center; line-height: 1.3; }
+  .map-k b { display: block; font-family: var(--pixel); font-size: 15px; font-weight: 500; color: var(--accent-ink); }
+  .map-k i { display: block; font-style: normal; font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .calls { order: 4; display: block; margin: 0; }
+  .calls li { display: none; padding-left: 0; text-align: center; }
+  .calls li.cur { display: block; min-height: 96px; margin-top: 14px; }
+  .calls h4 { font-size: 19px; }
+  .calls p { max-width: 34ch; margin: 4px auto 0; font-size: 14.5px; text-wrap: balance; }
+  .calls kbd { display: none; }
+}
+@media (max-width: 560px) { .tp { padding: 20px 12px 0; } }
+@media (max-width: 380px) { .map-ui { zoom: .88; } }
+
+/* ════════════════════════════════════════════════════════════════
+   narrow screens: the hero keeps only your avatar, standing on the install button
+   ════════════════════════════════════════════════════════════════ */
+@media (max-width: 900px) {
+  .hero-copy .get { position: relative; margin-top: 44px; }
+  /* home-v8.js moves the scene into the install block here. 53px is the switch and the gap under it:
+     the avatar's feet land on the button below */
+  .get > .scene { --u: 4px; position: absolute; z-index: 1; right: 8px; top: calc(53px - var(--u) * 15); width: calc(var(--u) * 16); height: calc(var(--u) * 15); }
+  .get > .scene > :not([data-px="bot"]):not(.play-bot) { display: none; }
+  .get > .scene .px { left: calc(var(--u) * (var(--x) - 14)); top: calc(var(--u) * (var(--y) - 2)); }
+  .get > .scene .play-bot { left: 0; top: calc(var(--u) * -1); }
+  /* no pile to climb: it hops in place and paces a few steps along the button */
+  .get > .scene [data-px="bot"], .get > .scene .play-bot { translate: calc(var(--u) * -.4 * max(var(--bx, 0), -1 * var(--bx, 0))) calc(var(--u) * min(var(--by, 0), 0)); }
+  .get > .scene .play-tip { right: 2px; top: auto; bottom: calc(100% - 2px); transform: translateY(6px); }
+  .get > .scene .play-bot:hover .play-tip, .get > .scene .play-bot:focus-visible .play-tip, .get > .scene .play-bot.hint .play-tip { transform: none; }
+  .get > .scene .play-tip::after { left: auto; right: 14px; top: 100%; margin-top: 0; }
+  .get > .scene .play-say { left: auto; right: 0; bottom: calc(100% + 8px); transform: none; }
+  .get > .scene .play-say::after { left: auto; right: 12px; margin-left: 0; }
+}
+
+/* works with: centred on a phone too */
+@media (max-width: 640px) { .logostrip { justify-content: center; gap: 10px 20px; } }
+
+/* the path, stacked: the arrow sits in the middle and points down */
+@media (max-width: 860px) {
+  .evo-a { width: 24px; height: 22px; justify-self: center; background-position: center; transform-origin: center; }
+}
+
+/* team: the task keeps its icon beside the title, and "Assign to" and the four names share a line */
+@media (max-width: 520px) {
+  .team-task > div:first-of-type { flex: 1; min-width: 0; }
+  .team-who { flex-wrap: nowrap; gap: 4px; }
+  .team-who > span { font-size: 12.5px; margin-right: 3px; white-space: nowrap; }
+  .who-b { gap: 5px; padding: 5px 8px 5px 7px; font-size: 12.5px; min-height: 34px; }
+  .who-b .av.s { --s: 0px; width: 7px; height: 7px; font-size: 0; }
+}
+@media (max-width: 380px) { .who-b .av.s { display: none; } .who-b { padding-left: 8px; } }
+
+@media (max-width: 520px) { .team-task .mono { white-space: nowrap; } }
+
+/* ── the box: subscriptions and the environment, in the app and under it ── */
+.map { grid-template-columns: 640px minmax(0, 1fr); }
+.map-ui { grid-area: 1 / 1; }
+.map-list { grid-area: 1 / 2; }
+.map-more { grid-area: 1 / 1; align-self: start; position: relative; z-index: 1; width: 252px; margin: 404px 0 0 22px; }
+.map-more .calls { margin-top: 0; }
+.map-ui .po { width: 300px; }
+.map-ui .nsm-box { width: 204px; }
+.nsm-i small { margin-left: auto; font-size: 11.5px; color: #8a8a8f; }
+.po .nsm-i small + svg.ch { margin-left: 0; }
+.po-x { border-top: 1px solid #dedede; background: rgba(255, 255, 255, .55); padding: 4px 6px; }
+.po-xr { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 7px; border-radius: 6px; font-size: 12px; white-space: nowrap; }
+.po .po-xr > svg { flex: none; width: 13px; height: 13px; color: #6e6e73; }
+.po .po-xr > svg.ch { width: 8px; height: 8px; color: #a0a0a5; }
+.po-xr b { font-weight: 600; }
+.po-xr > span { font-size: 11px; color: #6e6e73; }
+.po-xr > em { margin-left: auto; font-style: normal; font-size: 11px; font-weight: 600; color: #8a6a12; }
+.po-xr .po-m { display: inline-flex; align-items: center; gap: 4px; }
+.po-xr .po-m:first-of-type { margin-left: auto; }
+.po-m img { width: 13px; height: 13px; border-radius: 3px; }
+.po-m i { width: 24px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #128a4f var(--p), #d5d5d8 0); }
+.po-xr .po-m.lim { color: #c0392b; font-weight: 600; }
+.po-m.lim i { background: #c0452f; }
+.po-xr.hot { background: rgba(18, 138, 79, .16); }
+@media (max-width: 1060px) {
+  .map { grid-template-columns: minmax(0, 1fr); }
+  .map-ui, .map-list, .map-more { grid-area: auto; }
+  .map-ui { width: 640px; }
+  .map-more { width: auto; margin: 0; }
+  .map-more .calls { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+}
+@media (max-width: 700px) {
+  .map-more { display: contents; }
+  .map-ui { width: 350px; height: 388px; }
+  .map-ui .po { width: 292px; }
+  .map-ui .nsm-box { width: 180px; }
+  .nsm-i small { display: none; }
+  .po-xr { gap: 6px; padding: 0 5px; }
+  .map-ui .po-xr.pick { border-radius: 6px; }
+}
+@media (max-width: 1060px) { .map-more { margin-top: -18px; } }
+@media (max-width: 700px) { .po .nsm-i small + svg.ch { margin-left: auto; } }
+
+/* tasks from → work as → run on stays one row on a phone: three narrow columns, small type */
+@media (max-width: 700px) {
+  .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .flow li, .flow li:first-child { display: block; padding: 10px 8px 11px 13px; border-right: 1px solid var(--line); border-bottom: none; }
+  .flow li:first-child { padding-left: 12px; }
+  .flow li:last-child { border-right: none; }
+  .flow small { padding-top: 0; font-size: 12.5px; }
+  .flow b { flex-wrap: wrap; gap: 3px 5px; min-height: 20px; margin-top: 5px; font-size: 13.5px; line-height: 1.2; }
+  .flow b svg { width: 15px; height: 15px; }
+  .flow li > span { margin-top: 3px; font-size: 11.5px; line-height: 1.35; }
+  .flow li + li::before { left: -9px; top: 9px; width: 17px; height: 17px; margin-top: 0; background-size: 11px 10px; transform: none; }
+}
+/* a long title wraps after its first word, so the icon always has text beside it */
+@media (max-width: 700px) {
+  .flow b { display: block; line-height: 1.35; }
+  .flow b svg { display: inline-block; vertical-align: -3px; margin-right: 5px; }
+  .flow b .av { display: inline-grid; vertical-align: middle; margin: -3px 5px 0 0; }
+}
+/* the three columns share their rows, so the detail lines start level whatever the title's length */
+@media (max-width: 700px) {
+  .flow li, .flow li:first-child { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; column-gap: 0; align-items: start; }
+  .flow small { grid-row: auto; }
+}
+
+/* the path stays one row when it is narrow: three small cards, number and picture on top, text under */
+@media (max-width: 860px) {
+  .evo-nav { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; }
+  .evo-a { width: 18px; height: auto; justify-self: auto; background-position: center; background-size: 18px 16px; transform: none; }
+  .evo-nav a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 12px 8px; padding: 14px 14px 15px; }
+  .evo-nav a > i, .evo-nav a > .heads { grid-area: 1 / 2; justify-self: end; align-self: center; }
+  .evo-l { grid-area: 2 / 1 / auto / -1; }
+  .evo-l b { text-wrap: balance; }
+}
+@media (max-width: 520px) {
+  .evo-nav { gap: 3px; }
+  .evo-a { width: 13px; background-size: 13px 11px; }
+  .evo-nav a { gap: 9px 5px; padding: 10px 9px 12px; }
+  .evo-n { width: 24px; height: 24px; }
+  .evo-l b { font-size: 13.5px; line-height: 1.25; }
+  .evo-l small { margin-top: 4px; font-size: 10.5px; line-height: 1.35; }
+  .evo-nav .heads i:nth-child(3) { display: none; }
+}
+@media (max-width: 520px) { .evo-x { display: none; } }
+
 /* Box Hop: the mini game behind the hero robot (game-v7.js) */
 
 /* the way in: an invisible button over the robot, with a small pixel label */
@@ -1202,6 +1330,7 @@ footer { border-top: none; }
     <symbol id="i-refresh" viewBox="0 0 16 16"><path d="M13.4 8a5.4 5.4 0 1 1-1.6-3.85M13.6 1.6v3h-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
     <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"></circle><path d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1l-1.4 1.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"></path></symbol>
     <symbol id="i-power" viewBox="0 0 16 16"><path d="M8 1.8v5.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path><path d="M11.4 3.8a5.6 5.6 0 1 1-6.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path></symbol>
+    <symbol id="i-gauge" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.7 11.6a6 6 0 1 1 10.6 0"/><path d="M8 9.2l2.7-3.4"/></g></symbol>
     <symbol id="i-chev-r" viewBox="0 0 16 16"><path d="M5.5 2.5 11 8l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></symbol>
     <symbol id="i-branch" viewBox="0 0 16 16"><circle cx="4.5" cy="3.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"></circle><circle cx="4.5" cy="12.5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"></circle><circle cx="11.5" cy="5" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"></circle><path d="M4.5 5.2v5.6M11.5 6.7c0 2.6-2.5 3.4-5 3.7" fill="none" stroke="currentColor" stroke-width="1.3"></path></symbol>
     <symbol id="i-stop" viewBox="0 0 16 16"><rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"></rect></symbol>
@@ -1242,7 +1371,7 @@ footer { border-top: none; }
       <a href="#box">box</a>
       <a href="#install">install</a>
       <a href="/docs">docs</a>
-      <a href="/bench" class="nav-ic"><i data-px="chart"></i>benchmarks</a>
+      <a href="/bench" class="nav-ic"><i data-px="chart"></i>sandbox benchmarks</a>
     </nav>
     <div class="top-ext">
       <a class="ver" id="agbVer" href="https://www.npmjs.com/package/@madarco/agentbox" target="_blank" rel="noopener" hidden></a>
@@ -1297,7 +1426,7 @@ footer { border-top: none; }
     <ol class="evo-nav">
       <li class="pxf"><a class="pxf-in" href="#run"><span class="evo-n"><svg role="img" aria-label="1"><use href="#n-1"></use></svg></span><span class="evo-l"><b>Run tasks in parallel</b><small>CLI and menu bar app</small></span><i data-px="boxes"></i></a></li>
       <li class="evo-a" aria-hidden="true"></li>
-      <li class="pxf"><a class="pxf-in" href="#factory"><span class="evo-n"><svg role="img" aria-label="2"><use href="#n-2"></use></svg></span><span class="evo-l"><b>Run your own software factory</b><small>The hub</small></span><i data-px="factory"></i></a></li>
+      <li class="pxf"><a class="pxf-in" href="#factory"><span class="evo-n"><svg role="img" aria-label="2"><use href="#n-2"></use></svg></span><span class="evo-l"><b>Run your <span class="evo-x">own software </span>factory</b><small>The hub</small></span><i data-px="factory"></i></a></li>
       <li class="evo-a" aria-hidden="true"></li>
       <li class="pxf"><a class="pxf-in" href="#together"><span class="evo-n"><svg role="img" aria-label="3"><use href="#n-3"></use></svg></span><span class="evo-l"><b>Work with a team</b><small>The team hub</small></span><span class="heads"><i data-px="head" style="--c:var(--u-marco)"></i><i data-px="head" style="--c:var(--u-sara)"></i><i data-px="head" style="--c:var(--u-dev)"></i></span></a></li>
     </ol>
@@ -1307,17 +1436,17 @@ footer { border-top: none; }
   <section class="sec pad rule evo-s" id="run">
     <div class="sec-h">
       <div><span class="evo-k"><b><svg role="img" aria-label="1"><use href="#n-1"></use></svg></b><i data-px="boxes"></i></span><h2>Run tasks in parallel</h2></div>
-      <p>Talk to one coordinator and it runs the work across boxes on your Mac and in the cloud. Your skills, memories and subscriptions teleport into every box, so there’s nothing to set up.</p>
+      <p>Talk to one manager agent and it runs the work across boxes on your Mac and in the cloud. Your skills, memories and subscriptions teleport into every box, so there’s nothing to set up.</p>
     </div>
     <div class="pxf ink"><div class="pxf-in shot">
       <ol class="flow" aria-label="How a task reaches a box">
-        <li><small>Tasks from</small><b><svg aria-hidden="true"><use href="#i-chat"></use></svg>Your coordinator</b><span>“Do all three at once.”</span></li>
+        <li><small>Tasks from</small><b><svg aria-hidden="true"><use href="#i-chat"></use></svg>Manager Agent</b><span>“Do all three at once.”</span></li>
         <li><small>Work as</small><b><span class="av s" style="--c:var(--u-marco)" aria-hidden="true">MD</span>You</b><span>14 skills, 212 memories, Claude Max</span></li>
         <li><small>Run on</small><b><svg aria-hidden="true"><use href="#i-abx"></use></svg>3 boxes</b><span>This Mac, Hetzner and Vercel</span></li>
       </ol>
-      <div class="dk dk-run" data-dk data-dk-cycle data-dk-from="#pane-app">
-        <div class="dk-mb" aria-hidden="true"><b data-dk-app>Terminal</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><i class="on"><svg aria-hidden="true"><use href="#i-abx"></use></svg></i><em>Thu Jul 9&nbsp; 10:41 AM</em></div>
-        <div class="wn tm on" id="run-wn-term" data-wn="term" role="tabpanel" aria-label="iTerm with a Claude Code session running inside the box feature1. Claude edits a file and runs the tests. The AgentBox footer at the bottom shows the box name, that it is working, and the Control+a shortcuts.">
+      <div class="dk dk-run" data-dk data-dk-cycle>
+        <div class="dk-mb" aria-hidden="true"><b data-dk-app>Claude</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><i class="on"><svg aria-hidden="true"><use href="#i-abx"></use></svg></i><em>Thu Jul 9&nbsp; 10:41 AM</em></div>
+        <div class="wn tm" id="run-wn-term" data-wn="term" role="tabpanel" aria-label="iTerm with a Claude Code session running inside the box feature1. Claude edits a file and runs the tests. The AgentBox footer at the bottom shows the box name, that it is working, and the Control+a shortcuts.">
           <div class="tm-bar"><span class="tl3"><i></i><i></i><i></i></span><span>agentbox attach feature1 — iTerm2</span></div>
           <div class="tm-tabs" aria-hidden="true"><span class="on"><b>Box 1</b><i>⌘1</i></span><span><b>Box 2</b><i>⌘2</i></span><span><b>Box 3</b><i>⌘3</i></span></div>
 <pre><s>✻</s> <strong>Claude Code</strong>
@@ -1337,24 +1466,24 @@ footer { border-top: none; }
           <div class="tm-in"><b>&gt;</b><q></q></div>
           <div class="tm-foot"><span class="tm-brand">agentbox ▸ <b>feature1 (working)</b></span><span class="tm-title">— Build feature1</span><span class="tm-keys"><span><b>Control+a</b>: Actions<i>│</i></span><b>Control+a d</b>: detach</span></div>
         </div>
-        <div class="wn cl" id="run-wn-claude" data-wn="claude" role="tabpanel" aria-label="Claude">
+        <div class="wn cl on" id="run-wn-claude" data-wn="claude" role="tabpanel" aria-label="Claude">
           <div class="cl-s">
             <span class="tl3"><i></i><i></i><i></i></span>
             <div class="cl-seg"><span>Chat</span><span>Cowork</span><span class="on">Code</span></div>
             <div class="cl-i"><svg aria-hidden="true"><use href="#i-plus"></use></svg>New session</div>
             <div class="cl-i"><svg aria-hidden="true"><use href="#i-grid"></use></svg>Customize</div>
             <small>Recents</small>
-            <div class="cl-i on"><i class="run"></i>feature1 + feature2</div>
+            <div class="cl-i on"><i class="run"></i>Work on the backlog</div>
             <div class="cl-i"><i class="run"></i>Rate limiting</div>
             <div class="cl-i"><i class="run"></i>OAuth redirect</div>
           </div>
           <div class="cl-m">
-            <div class="cl-h"><b>feature1 and feature2</b><span>my-app</span></div>
+            <div class="cl-h"><b>Work on the backlog</b><span>my-app</span></div>
             <div class="cl-b">
-              <div class="cl-u">Build feature1 and feature2 in parallel using agentboxes on daytona</div>
-              <p>I’ll start one box per feature on Daytona, each on its own branch.</p>
-              <div class="cl-k">Ran <code>agentbox daytona claude -i "Build feature1"</code></div>
-              <div class="cl-k">Ran <code>agentbox daytona claude -i "Build feature2"</code></div>
+              <div class="cl-u">Work on the backlog in parallel agentboxes with codex</div>
+              <p>The backlog has two open items. I’ll start one Codex box for each, on its own branch.</p>
+              <div class="cl-k">Ran <code>agentbox codex -i "Build feature1"</code></div>
+              <div class="cl-k">Ran <code>agentbox codex -i "Build feature2"</code></div>
               <p>Both boxes are working. I’ll tell you when their PRs are open.</p>
               <div class="cl-w"><img src="/assets/brands/claude.svg" alt="">Working…</div>
             </div>
@@ -1369,23 +1498,38 @@ footer { border-top: none; }
             <div class="cx-i"><svg aria-hidden="true"><use href="#i-spark"></use></svg>Skills</div>
             <small>Threads</small>
             <div class="cx-i"><svg aria-hidden="true"><use href="#i-folder"></use></svg>my-app</div>
-            <div class="cx-i sub on">feature1 + feature2</div>
+            <div class="cx-i sub on">Work on the backlog</div>
             <div class="cx-i sub">Bump Astro to v6</div>
             <div class="cx-i"><svg aria-hidden="true"><use href="#i-folder"></use></svg>docs-site</div>
           </div>
           <div class="cx-m">
-            <div class="cx-h"><b>feature1 and feature2</b><span>my-app</span></div>
+            <div class="cx-h"><b>Work on the backlog</b><span>my-app</span></div>
             <div class="cx-b">
-              <div class="cx-u">Build feature1 and feature2 in parallel using agentboxes on daytona</div>
+              <div class="cx-u">Work on the backlog in parallel agentboxes with claude</div>
               <div class="cx-k">Worked for 38s</div>
-              <p>I started two boxes on Daytona, one per feature. Each runs Codex on its own branch, and both are working now.</p>
-              <div class="cx-d"><div><b>2 boxes started</b><span class="pl">daytona</span></div><div>feature1 · feat/feature1<span class="pl">working</span></div><div>feature2 · feat/feature2<span class="pl">working</span></div></div>
+              <p>The backlog has two open items, so I started one box for each. Each runs Claude Code on its own branch, and both are working now.</p>
+              <div class="cx-d"><div><b>2 boxes started</b><span class="pl">docker</span></div><div>feature1 · feat/feature1<span class="pl">working</span></div><div>feature2 · feat/feature2<span class="pl">working</span></div></div>
             </div>
             <div class="cx-c"><span>Ask for follow-up changes</span><div><em>+</em><em>Full access</em><b><svg aria-hidden="true"><use href="#i-up"></use></svg></b></div></div>
             <div class="cx-f"><svg aria-hidden="true"><use href="#i-folder"></use></svg>my-app<svg aria-hidden="true"><use href="#i-branch"></use></svg>main</div>
           </div>
         </div>
-        <!-- the VS Code window is cloned here from #pane-app by home-v8.js -->
+        <div class="wn vs" id="run-wn-vscode" data-wn="vscode" role="tabpanel" aria-label="VS Code">
+                <div class="vs-tb"><span class="tl3"><i></i><i></i><i></i></span><span>my-app [SSH: box-1]</span></div>
+                <div class="vs-x">
+                  <div class="vs-a"><i class="on"><svg aria-hidden="true"><use href="#i-file"></use></svg></i><i><svg aria-hidden="true"><use href="#i-search"></use></svg></i><i><svg aria-hidden="true"><use href="#i-gitb"></use></svg><b>3</b></i><i><svg aria-hidden="true"><use href="#i-grid"></use></svg></i></div>
+                  <div class="vs-s"><small>Explorer</small><b>▾ MY-APP [SSH: BOX-1]</b><div class="" style="--d:0">▾ app</div><div class="" style="--d:1">▾ checkout</div><div class="on" style="--d:2">route.ts</div><div class="" style="--d:2">page.tsx</div><div class="" style="--d:1">▸ webhooks</div><div class="" style="--d:0">▸ lib</div><div class="" style="--d:0">▸ tests</div><div class="" style="--d:0">.env</div><div class="" style="--d:0">agentbox.yaml</div><div class="" style="--d:0">package.json</div></div>
+                  <div class="vs-m">
+                    <div class="vs-t"><span class="on"><em>TS</em>route.ts<q>M</q></span><span><em>TS</em>stripe.ts</span></div>
+                    <div class="vs-bc">app › checkout › route.ts</div>
+                    <div class="vs-c"><div><u>1</u><s class="c">import</s> { <s class="v">stripe</s> } <s class="c">from</s> <s class="t">'@/lib/stripe'</s></div><div><u>2</u><s class="c">import</s> { <s class="v">getCart</s> } <s class="c">from</s> <s class="t">'@/lib/cart'</s></div><div><u>3</u>&nbsp;</div><div><u>4</u><s class="c">export</s> <s class="k">async function</s> <s class="f">POST</s>(<s class="v">req</s>: <s class="y">Request</s>) {</div><div><u>5</u>  <s class="k">const</s> <s class="v">cart</s> = <s class="c">await</s> <s class="f">getCart</s>(<s class="v">req</s>)</div><div class="ad"><u>6</u>  <s class="k">const</s> <s class="v">session</s> = <s class="c">await</s> <s class="v">stripe</s></div><div class="ad"><u>7</u>    .<s class="v">checkout</s>.<s class="v">sessions</s>.<s class="f">create</s>({</div><div class="ad"><u>8</u>      <s class="v">mode</s>: <s class="t">'payment'</s>,</div><div class="ad"><u>9</u>      <s class="v">line_items</s>: <s class="f">toLines</s>(<s class="v">cart</s>),</div><div class="ad"><u>10</u>      <s class="v">success_url</s>: <s class="f">url</s>(<s class="t">'/thanks'</s>),</div><div class="ad"><u>11</u>    })</div><div><u>12</u>  <s class="c">return</s> <s class="y">Response</s>.<s class="f">redirect</s>(<s class="v">session</s>.<s class="v">url</s>)</div><div><u>13</u>}</div></div>
+                    <div class="vs-p"><div><span>Problems</span><span class="on">Terminal</span><span>Ports</span></div><pre><i>vscode@box-1</i>:<u>/workspace</u>$ pnpm test checkout
+<i> ✓</i> tests/checkout.test.ts (18)
+<i>vscode@box-1</i>:<u>/workspace</u>$ ▯</pre></div>
+                  </div>
+                </div>
+                <div class="vs-f"><b>&gt;&lt; SSH: box-1</b><span><svg aria-hidden="true"><use href="#i-branch"></use></svg>feat/stripe*</span><span>0 errors</span></div>
+              </div>
         <div class="desk-tray">
           <img src="/assets/shot-tray.webp?v=3" width="380" height="620" loading="lazy" alt="The AgentBox menu bar app. At the top are two local VMs on this Mac, one macOS and one Omarchy. Below them are the boxes of each project with their status, then your subscriptions and your environment.">
           <button class="spot" type="button" data-tour="screen" aria-haspopup="dialog" aria-label="Show the screen of the macOS box “Fix the Safari print layout”" style="left:1.84%;top:12.9%;width:96.32%;height:6.77%"><i style="left:78.96%;top:24%;margin-left:3px"></i></button>
@@ -1428,10 +1572,10 @@ footer { border-top: none; }
         </div>
         </div>
         <div class="dk-dock" role="tablist" aria-label="Work with your boxes from">
-        <button class="dk-b" type="button" role="tab" aria-selected="true" data-wn="term" data-app="Terminal"><span class="dk-ti" aria-hidden="true"><svg><use href="#i-term"></use></svg></span><span>Terminal</span></button>
-        <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="claude" data-app="Claude"><img src="/assets/brands/claude.svg" alt=""><span>Claude</span></button>
+        <button class="dk-b" type="button" role="tab" aria-selected="true" data-wn="claude" data-app="Claude"><img src="/assets/brands/claude.svg" alt=""><span>Claude</span></button>
         <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="codex" data-app="Codex"><img src="/assets/agent-codex.png" alt=""><span>Codex</span></button>
         <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="vscode" data-app="Code"><img src="/assets/brands/vscode.svg" alt=""><span>VS Code</span></button>
+        <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="term" data-app="Terminal"><span class="dk-ti" aria-hidden="true"><svg><use href="#i-term"></use></svg></span><span>Terminal</span></button>
       </div>
       </div>
     </div></div>
@@ -1441,11 +1585,11 @@ footer { border-top: none; }
   <section class="sec pad rule evo-s" id="factory">
     <div class="sec-h">
       <div><span class="evo-k"><b><svg role="img" aria-label="2"><use href="#n-2"></use></svg></b><i data-px="factory"></i></span><h2>Run your own software factory</h2></div>
-      <p>Launch tasks from your coordinator, Linear, Slack or any MCP. Your skills, memories and subscriptions stay synced on all your PCs and cloud boxes.</p>
+      <p>Launch tasks from your manager agent, Linear, Slack or any MCP. Your skills, memories and subscriptions stay synced on all your PCs and cloud boxes.</p>
     </div>
     <div class="pxf ink"><div class="pxf-in shot hubx" id="hubx">
       <ol class="flow" aria-label="How a task reaches a box">
-        <li><small>Tasks from</small><b><svg aria-hidden="true"><use href="#i-chat"></use></svg><svg aria-hidden="true"><use href="#i-linear"></use></svg><svg aria-hidden="true"><use href="#i-slack"></use></svg><svg aria-hidden="true"><use href="#i-plug"></use></svg></b><span>Coordinator, Linear, Slack, any MCP</span></li>
+        <li><small>Tasks from</small><b><svg aria-hidden="true"><use href="#i-chat"></use></svg><svg aria-hidden="true"><use href="#i-linear"></use></svg><svg aria-hidden="true"><use href="#i-slack"></use></svg><svg aria-hidden="true"><use href="#i-plug"></use></svg></b><span>Manager Agent, Linear, Slack, any MCP</span></li>
         <li><small>Work as</small><b><span class="av s" style="--c:var(--u-marco)" aria-hidden="true">MD</span>You</b><span>Synced to 2 PCs and 5 boxes</span></li>
         <li><small>Run on</small><b><svg aria-hidden="true"><use href="#i-abx"></use></svg>5 boxes</b><span>Your Mac, a Mac mini, Hetzner and Vercel</span></li>
       </ol>
@@ -1465,13 +1609,12 @@ footer { border-top: none; }
     </div>
     <div class="pxf ink"><div class="pxf-in shot">
       <ol class="flow" aria-label="How a task reaches a box">
-        <li><small>Tasks from</small><b role="img" aria-label="Linear, Slack or your coordinator"><svg aria-hidden="true"><use href="#i-linear"></use></svg><svg aria-hidden="true"><use href="#i-slack"></use></svg><svg aria-hidden="true"><use href="#i-chat"></use></svg></b><span>Assigned to a person</span></li>
+        <li><small>Tasks from</small><b role="img" aria-label="Linear, Slack or your manager agent"><svg aria-hidden="true"><use href="#i-linear"></use></svg><svg aria-hidden="true"><use href="#i-slack"></use></svg><svg aria-hidden="true"><use href="#i-chat"></use></svg></b><span>Assigned to a person</span></li>
         <li><small>Work as</small><b><span class="av s" style="--c:var(--u-marco)" aria-hidden="true">MD</span><span class="av s" style="--c:var(--u-sara)" aria-hidden="true">SL</span><span class="av s" style="--c:var(--u-dev)" aria-hidden="true">DP</span></b><span>That person’s double</span></li>
         <li><small>Run on</small><b><svg aria-hidden="true"><use href="#i-abx"></use></svg>Their boxes</b><span>Each one signed in as its owner</span></li>
       </ol>
       <a class="shot-img" href="#team">
         <picture>
-          <source media="(max-width: 640px)" srcset="/assets/shot-team-m.webp" width="480" height="720">
           <img src="/assets/shot-team.webp" width="1280" height="800" loading="lazy" alt="The Members page of the AgentBox team hub. Five people, each with a role, the agents they use, the skills, memories and past sessions in their profile, and their running boxes.">
         </picture>
         <span>See how a double works</span>
@@ -1485,16 +1628,10 @@ footer { border-top: none; }
       <div><i class="pict" data-px="computer"></i><h2>Every task gets a whole computer</h2></div>
       <p>A box is an isolated machine with your project, your setup and an agent already running. You can open it like it never left your laptop.</p>
     </div>
-    <div class="pxf ink"><div class="abox pxf-in">
-      <div class="abox-bar"><svg aria-hidden="true"><use href="#i-abx"></use></svg><span>box-1</span><span class="where">docker, your hardware or any cloud</span></div>
-      <div class="abox-in">
-        <div class="abox-tabs" role="tablist" aria-label="What a box gives you">
-          <button class="abox-tab" type="button" role="tab" aria-selected="true" aria-controls="pane-tp">Teleport</button>
-          <button class="abox-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-pc">Full PC</button>
-          <button class="abox-tab" type="button" role="tab" aria-selected="false" aria-controls="pane-app">Don’t change how you work</button>
-        </div>
-        <div>
-          <div class="abox-pane on" id="pane-tp" role="tabpanel" aria-label="Teleport"><div class="fl" id="fl" data-phase="ask">
+    <div class="feats">
+      <div class="feat-tp">
+        <div class="feat-t"><i data-px="bolt"></i><h3>Teleport</h3><p>Launch your project in a box with a single command, with your logins and skills. If the agent needs more, it can request extra files from your PC.</p></div>
+        <div class="pxf ink"><div class="tp pxf-in"><div class="fl" id="fl" data-phase="ask">
             <div class="fl-stage">
               <div class="fl-scene" role="img" aria-label="Three machines in a row: box-1, the hub and your PC. The agent in box-1 needs db-dump.sql. The request goes from box-1 to the hub, the hub passes it to your PC, and the file comes back the same way into box-1.">
                 <span class="fl-track"></span>
@@ -1515,247 +1652,57 @@ footer { border-top: none; }
               </div>
             </div>
             <div class="fl-foot"><span class="fl-say" data-readout>The agent in box-1 needs db-dump.sql</span></div>
-          </div></div>
-          <div class="abox-pane" id="pane-pc" role="tabpanel" aria-label="Full PC"><div class="ax" id="ax">
-      <div class="ax-tabs" role="tablist">
-        <button class="ax-tab is-on" data-view="vms" type="button">Any OS</button>
-        <button class="ax-tab" data-view="screen" type="button">Screen share</button>
-        <button class="ax-tab" data-view="preview" type="button">Local preview</button>
-        <button class="ax-tab" data-view="editor" type="button">VS Code / Cursor</button>
-        <button class="ax-tab" data-view="term" type="button">Terminal</button>
+          </div></div></div>
       </div>
-
-      <div class="crt">
-        <div class="crt-mon"><div class="crt-case">
-          <div class="crt-tube"><div class="crt-screen">
-      <div class="ax-stage">
-
-        <!-- local VMs -->
-        <div class="ax-view is-on" data-view="vms" role="tabpanel" aria-label="Any OS: macOS and Omarchy as local VMs, Ubuntu in the cloud">
-          <div class="axw">
-            <div class="ax-vms" aria-hidden="true">
-              <div class="vm"><div class="vm-scr vm-mac"><i class="bar"></i><i class="win"><b></b></i><i class="dock"><b></b><b></b><b></b><b></b><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-apple"></use></svg><b>macOS</b><span>vm</span></div></div>
-              <div class="vm"><div class="vm-scr vm-om"><i class="bar"></i><i class="t t1"><b></b></i><i class="t t2"><b></b></i><i class="t t3"><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-omarchy"></use></svg><b>Omarchy</b><span>vm</span></div></div>
-              <div class="vm"><div class="vm-scr vm-ub"><i class="bar"></i><i class="dock"><b></b><b></b><b></b><b></b></i><i class="win"><b></b></i></div><div class="vm-l"><svg aria-hidden="true"><use href="#l-ubuntu"></use></svg><b>Ubuntu</b><span class="cloud">cloud</span></div></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- screen share -->
-        <div class="ax-view" data-view="screen" role="tabpanel">
-          <div class="axw">
-            <div class="axw-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span><span class="axw-t mono">webVNC · box-1 :5900</span><span class="ax-live mono">● live</span></div>
-            <div class="ax-desk" id="ax-desk">
-              <div class="ax-desk-top"><span>box-1 · ubuntu</span><span>drag the windows ↔</span></div>
-
-              <div class="ax-win" id="ax-win1" style="left:20px;top:16px;">
-                <div class="ax-win-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span></div>
-                <div class="ax-url">
-                  <span class="ax-nav">‹ ›</span>
-                  <span class="ax-urlbar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>shop.localhost</span>
-                </div>
-                <div class="ax-web ax-web-shop">
-                  <div class="ax-wnav"><span class="ax-wlogo"></span><span class="ax-wl"></span><span class="ax-wl"></span><span class="ax-wbtn"></span></div>
-                  <div class="ax-whero">
-                    <div class="ax-wtext"><span class="t"></span><span></span><span class="s"></span><span class="ax-wcta"></span></div>
-                    <div class="ax-wimg"></div>
-                  </div>
-                  <div class="ax-wcards"><span></span><span></span><span></span></div>
-                </div>
+      <div class="map">
+        <div class="map-ui" data-lv="0" role="img" aria-label="The AgentBox menu bar app. It lists a macOS box and an Omarchy box running as local VMs, an Ubuntu box in the cloud and a Docker box. The menu of the Docker box is open with Open Web, Open Screen and Open In, and Open In lists Claude, Codex, VS Code, Cursor, iTerm2 and cmux. The same menu has Subscription, to move the box to another account. Under the boxes, Subscriptions shows the Claude plan at 64% and the Codex plan at its limit, and Environment shows 8 skills and 5 MCP servers.">
+          <div class="po">
+            <div class="po-a">
+              <div class="po-h"><b>AgentBox</b><svg><use href="#i-refresh"></use></svg><span class="po-n"><i>+</i>New Box</span></div>
+              <div class="po-g" data-wire="os">
+                <div class="po-p"><svg><use href="#i-laptop"></use></svg><b>This Mac</b><span>2 local VMs</span></div>
+                <div class="po-r"><span class="po-os "><svg><use href="#l-apple"></use></svg></span><div><b>Fix the Safari print layout</b><small><em>Working</em> · macos-1 · vm</small></div><svg><use href="#i-info"></use></svg><svg><use href="#i-chev-r"></use></svg></div>
+                <div class="po-r"><span class="po-os om"><svg><use href="#l-omarchy"></use></svg></span><div><b>Package the app for Arch</b><small>Idle 4 min · omarchy-1 · vm</small></div><svg><use href="#i-info"></use></svg><svg><use href="#i-chev-r"></use></svg></div>
+                <div class="po-p"><svg><use href="#i-layers"></use></svg><b>my-app</b><span>claude · session a9ef</span></div>
+                <div class="po-r"><span class="po-os ub"><svg><use href="#l-ubuntu"></use></svg></span><div><b>Rate limit webhooks</b><small><em>Working</em> · hetzner · <span class="cloud">cloud</span></small></div><svg><use href="#i-info"></use></svg><svg><use href="#i-chev-r"></use></svg></div>
               </div>
-
-              <div class="ax-win" id="ax-win2" style="left:300px;top:96px;">
-                <div class="ax-win-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span></div>
-                <div class="ax-url">
-                  <span class="ax-nav">‹ ›</span>
-                  <span class="ax-urlbar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>localhost:5173/admin</span>
-                </div>
-                <div class="ax-web ax-web-dash">
-                  <div class="ax-dhead"><span class="ax-dtitle"></span><span class="ax-dpill"></span></div>
-                  <div class="ax-dstats"><span></span><span></span><span></span></div>
-                  <div class="ax-dchart"><i style="height:42%"></i><i style="height:68%"></i><i style="height:54%"></i><i style="height:82%"></i><i style="height:60%"></i><i style="height:95%"></i></div>
-                </div>
-              </div>
+              <div class="po-r sel"><img src="/assets/agent-claude.png" alt=""><div><b>Stripe checkout</b><small><em>Working</em> · checkout · docker</small></div><svg><use href="#i-info"></use></svg><svg><use href="#i-chev-r"></use></svg><div class="nsm nsm-box"><div class="nsm-h">Working · checkout · docker</div><i class="nsm-sep"></i><div class="nsm-i"><svg><use href="#i-info"></use></svg>Details…</div><i class="nsm-sep"></i><div class="nsm-i" data-wire="web"><svg><use href="#i-globe"></use></svg>Open Web<kbd>↩</kbd></div><div class="nsm-i" data-wire="screen"><svg><use href="#i-display"></use></svg>Open Screen</div><div class="nsm-i sel"><svg><use href="#i-openin"></use></svg>Open In…<svg class="ch"><use href="#i-chev-r"></use></svg><div class="nsm nsm-in"><div class="nsm-g" data-wire="apps"><div class="nsm-i"><svg><use href="#i-asterisk"></use></svg>Claude</div><div class="nsm-i"><svg><use href="#i-spark"></use></svg>Codex</div></div><div class="nsm-g" data-wire="ide"><div class="nsm-i"><svg><use href="#i-code"></use></svg>VS Code</div><div class="nsm-i"><svg><use href="#i-edit"></use></svg>Cursor</div></div><div class="nsm-g" data-wire="term"><div class="nsm-i"><svg><use href="#i-term"></use></svg>iTerm2</div><div class="nsm-i"><svg><use href="#i-termsq"></use></svg>cmux</div></div><i class="nsm-sep"></i><div class="nsm-i"><svg><use href="#i-doc-copy"></use></svg>Copy Web URL</div></div></div><i class="nsm-sep"></i><div class="nsm-i" data-also="subs"><svg><use href="#i-gauge"></use></svg>Subscription<small>work · Max</small><svg class="ch"><use href="#i-chev-r"></use></svg></div><div class="nsm-i"><svg><use href="#i-branch"></use></svg>Git<svg class="ch"><use href="#i-chev-r"></use></svg></div><div class="nsm-i"><svg><use href="#i-stop"></use></svg>Stop</div><div class="nsm-i"><svg><use href="#i-restart"></use></svg>Restart Services</div><i class="nsm-sep"></i><div class="nsm-i red"><svg><use href="#i-trash"></use></svg>Destroy…</div></div></div>
             </div>
+            <div class="po-x">
+              <div class="po-xr" data-wire="subs"><svg><use href="#i-gauge"></use></svg><b>Subscriptions</b><span class="po-m"><img src="/assets/agent-claude.png" alt=""><i style="--p:64%"></i>64%</span><span class="po-m lim"><img src="/assets/agent-codex.png" alt=""><i></i>limit</span><svg class="ch"><use href="#i-chev-r"></use></svg></div>
+              <div class="po-xr" data-wire="env"><svg><use href="#i-layers"></use></svg><b>Environment</b><span>8 skills · 5 MCPs</span><em>4 not in sync</em><svg class="ch"><use href="#i-chev-r"></use></svg></div>
+            </div>
+            <div class="po-f"><span>Refreshed just now</span><svg><use href="#i-layers"></use></svg><svg><use href="#i-globe"></use></svg><svg><use href="#i-dl"></use></svg><svg><use href="#i-gear"></use></svg><svg><use href="#i-power"></use></svg></div>
           </div>
         </div>
-
-        <!-- local preview -->
-        <div class="ax-view" data-view="preview" role="tabpanel">
-          <div class="axw">
-            <div class="axw-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span>
-              <span class="ax-addr mono"><span class="ax-lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>shop.localhost<span class="ax-tunnel">tunnel</span></span>
-            </div>
-            <div class="ax-page">
-              <div class="ax-pg-nav"><span class="ax-pg-logo"></span><span class="ax-pg-link"></span><span class="ax-pg-link"></span><span class="ax-pg-btn"></span></div>
-              <div class="ax-pg-hero">
-                <div class="ax-pg-htext"><span class="h"></span><span class="w95"></span><span class="w60"></span><span class="ax-pg-cta"></span></div>
-                <div class="ax-pg-himg"></div>
-              </div>
-              <div class="ax-pg-cards"><span></span><span></span><span></span></div>
-            </div>
+        <div class="map-list">
+          <div>
+            <div class="feat-t"><i data-px="monitor"></i><h3>Full PC</h3><p>Each box is a whole machine, with a desktop you can watch and a dev server you can open.</p></div>
+            <ul class="calls">
+              <li class="cur" data-wire="os"><h4>Any OS<kbd>vm · cloud</kbd></h4><p>macOS and Omarchy run as local VMs on your Mac. Ubuntu runs in Docker or in the cloud.</p></li>
+              <li data-wire="web"><h4>Local preview<kbd>Open Web</kbd></h4><p>Open the box’s dev server in your own browser.</p></li>
+              <li data-wire="screen"><h4>Screen share<kbd>Open Screen</kbd></h4><p>Watch the box’s desktop live and take control when you want.</p></li>
+            </ul>
+          </div>
+          <div>
+            <div class="feat-t"><i data-px="laptop"></i><h3>Don’t change how you work</h3><p>Open a box in Claude, Codex, VS Code or any program you use. AgentBox stays in the menu bar.</p></div>
+            <ul class="calls">
+              <li data-wire="apps"><h4>Claude and Codex<kbd>Open In…</kbd></h4><p>Talk to the box’s agent from the desktop app you already have.</p></li>
+              <li data-wire="ide"><h4>VS Code or Cursor<kbd>Open In…</kbd></h4><p>Edit the box’s files over SSH, with its ports forwarded.</p></li>
+              <li data-wire="term"><h4>Terminal<kbd>Open In…</kbd></h4><p>Attach to the agent’s session from iTerm2 or cmux. Shells stay open.</p></li>
+            </ul>
           </div>
         </div>
-
-        <!-- editor -->
-        <div class="ax-view" data-view="editor" role="tabpanel">
-          <div class="axw">
-            <div class="axw-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span><span class="axw-t mono">shop — Dev Containers: box-1</span></div>
-            <div class="ax-code">
-              <div class="ax-tree"><span class="on">src</span><span>app.ts</span><span>routes.ts</span><span>db.ts</span><span>Dockerfile</span></div>
-              <div class="ax-editor">
-                <div class="ax-cl"><span class="t-com">// box-1 · the same files as your laptop</span></div>
-                <div class="ax-cl"><span class="t-key">import</span> <span class="t-var">{ db }</span> <span class="t-key">from</span> <span class="t-str">'./db'</span></div>
-                <div class="ax-cl"> </div>
-                <div class="ax-cl"><span class="t-key">export</span> <span class="t-fn">async function</span> <span class="t-var">checkout</span>(<span class="t-var">cart</span>) {</div>
-                <div class="ax-cl">  <span class="t-key">const</span> <span class="t-var">order</span> = <span class="t-key">await</span> <span class="t-var">db</span>.<span class="t-fn">insert</span>(<span class="t-var">cart</span>)</div>
-                <div class="ax-cl">  <span class="t-key">return</span> { <span class="t-var">id</span>: <span class="t-var">order</span>.<span class="t-num">id</span> }</div>
-                <div class="ax-cl">}</div>
-              </div>
-            </div>
-            <div class="ax-status mono"><span class="ax-st-dot"></span> SSH: box-1 · port 5173 forwarded</div>
-          </div>
+        <div class="map-more" data-k="Don’t change how you work">
+          <ul class="calls">
+            <li data-wire="env"><h4>Skills and MCPs<kbd>Environment</kbd></h4><p>Every box starts with your skills and MCP servers. The menu bar flags the ones that are out of sync.</p></li>
+            <li data-wire="subs"><h4>Subscriptions<kbd>Subscription</kbd></h4><p>Boxes run on your own Claude and Codex plans. When one hits its limit, move a running box to another account and the session resumes.</p></li>
+          </ul>
         </div>
-
-        <!-- terminal -->
-        <div class="ax-view" data-view="term" role="tabpanel">
-          <div class="axw">
-            <div class="axw-bar"><span class="td r"></span><span class="td y"></span><span class="td g"></span><span class="axw-t mono">cmux · box-1</span></div>
-            <div class="ax-tmux"><span class="on">1:claude</span><span>2:codex</span><span>3:shell</span><span>4:logs</span></div>
-            <div class="ax-term mono">
-              <div><span class="pr">$</span> agentbox shell 1</div>
-              <div class="dim">↳ attaching to box-1 · iTerm</div>
-              <div><span class="shellp">user@box-1:~/workspace$</span> npm run dev</div>
-              <div class="ok">  ➜ Local:  http://shop.localhost</div>
-              <div><span class="shellp">user@box-1:~/workspace$</span> <span class="cur2"></span></div>
-            </div>
-          </div>
-        </div>
-
+        <div class="map-nav"><button type="button" data-step="-1" aria-label="Previous feature"><svg aria-hidden="true"><use href="#i-chev-r"></use></svg></button><span class="map-k" aria-live="polite"><b>Full PC</b><i>1 / 8</i></span><button type="button" data-step="1" aria-label="Next feature"><svg aria-hidden="true"><use href="#i-chev-r"></use></svg></button></div>
+        <svg class="map-wires" aria-hidden="true"></svg>
       </div>
-            <span class="crt-roll" aria-hidden="true"></span>
-          </div></div>
-          <div class="crt-chin" aria-hidden="true"><b>box-1</b><i class="crt-btn"></i><i class="crt-btn"></i><i class="crt-led"></i></div>
-        </div></div>
-        <div class="crt-neck" aria-hidden="true"></div>
-        <div class="crt-base" aria-hidden="true"><div class="crt-base-in"><i class="crt-slot"></i><i class="crt-vent"></i><i class="crt-led"></i></div></div>
-        <div class="crt-ground" aria-hidden="true"></div>
-      </div>
-    </div></div>
-          <div class="abox-pane" id="pane-app" role="tabpanel" aria-label="Don’t change how you work">
-            <div class="dk" data-dk>
-              <div class="dk-mb" aria-hidden="true"><b data-dk-app>Claude</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><i class="on"><svg aria-hidden="true"><use href="#i-abx"></use></svg></i><em>Mon Nov 30  9:41 AM</em></div>
-              <div class="wn cl on" id="wn-claude" data-wn="claude" role="tabpanel" aria-label="Claude">
-                <div class="cl-s">
-                  <span class="tl3"><i></i><i></i><i></i></span>
-                  <div class="cl-seg"><span>Chat</span><span>Cowork</span><span class="on">Code</span></div>
-                  <div class="cl-i"><svg aria-hidden="true"><use href="#i-plus"></use></svg>New session</div>
-                  <div class="cl-i"><svg aria-hidden="true"><use href="#i-grid"></use></svg>Customize</div>
-                  <small>Recents</small>
-                  <div class="cl-i on"><i class="run"></i>Stripe checkout</div>
-                  <div class="cl-i"><i class="run"></i>Rate limiting</div>
-                  <div class="cl-i"><i class="run"></i>OAuth redirect</div>
-                </div>
-                <div class="cl-m">
-                  <div class="cl-h"><b>Stripe checkout</b><span>my-app</span></div>
-                  <div class="cl-b">
-                    <div class="cl-u">Finish the Stripe checkout and run the tests.</div>
-                    <p>The cart total is computed on the client. I’ll move the session to the server first.</p>
-                    <div class="cl-k">Edited <code>route.ts</code> <span class="pl">+24</span> <span class="mi">-6</span></div>
-                    <div class="cl-k">Ran <code>pnpm test checkout</code></div>
-                    <p>All 18 tests pass. Adding the webhook now.</p>
-                    <div class="cl-w"><img src="/assets/brands/claude.svg" alt="">Working…</div>
-                  </div>
-                  <div class="cl-c"><span>Reply to Claude</span><div><em><svg aria-hidden="true"><use href="#i-abx"></use></svg>box-1</em><em><svg aria-hidden="true"><use href="#i-branch"></use></svg>feat/stripe</em><b><svg aria-hidden="true"><use href="#i-up"></use></svg></b></div></div>
-                </div>
-              </div><div class="wn cx" id="wn-codex" data-wn="codex" role="tabpanel" aria-label="Codex">
-                <div class="cx-s">
-                  <span class="tl3"><i></i><i></i><i></i></span>
-                  <div class="cx-i"><svg aria-hidden="true"><use href="#i-edit"></use></svg>New thread</div>
-                  <div class="cx-i"><svg aria-hidden="true"><use href="#i-clock"></use></svg>Automations</div>
-                  <div class="cx-i"><svg aria-hidden="true"><use href="#i-spark"></use></svg>Skills</div>
-                  <small>Threads</small>
-                  <div class="cx-i"><svg aria-hidden="true"><use href="#i-folder"></use></svg>my-app</div>
-                  <div class="cx-i sub on">Stripe checkout</div>
-                  <div class="cx-i sub">Bump Astro to v6</div>
-                  <div class="cx-i"><svg aria-hidden="true"><use href="#i-folder"></use></svg>docs-site</div>
-                </div>
-                <div class="cx-m">
-                  <div class="cx-h"><b>Stripe checkout</b><span>my-app</span></div>
-                  <div class="cx-b">
-                    <div class="cx-u">Finish the Stripe checkout and run the tests.</div>
-                    <div class="cx-k">Worked for 4m 12s</div>
-                    <p>Checkout sessions are created on the server now, and the webhook marks the order as paid. All 18 tests pass.</p>
-                    <div class="cx-d"><div><b>2 files changed</b><span class="pl">+72</span><span class="mi">-6</span></div><div>app/checkout/route.ts<span class="pl">+24</span><span class="mi">-6</span></div><div>app/webhooks/stripe.ts<span class="pl">+48</span><span class="mi">-0</span></div></div>
-                  </div>
-                  <div class="cx-c"><span>Ask for follow-up changes</span><div><em>+</em><em>Full access</em><b><svg aria-hidden="true"><use href="#i-up"></use></svg></b></div></div>
-                  <div class="cx-f"><svg aria-hidden="true"><use href="#i-abx"></use></svg>box-1 over SSH<svg aria-hidden="true"><use href="#i-branch"></use></svg>feat/stripe</div>
-                </div>
-              </div><div class="wn vs" id="wn-vscode" data-wn="vscode" role="tabpanel" aria-label="VS Code">
-                <div class="vs-tb"><span class="tl3"><i></i><i></i><i></i></span><span>my-app [SSH: box-1]</span></div>
-                <div class="vs-x">
-                  <div class="vs-a"><i class="on"><svg aria-hidden="true"><use href="#i-file"></use></svg></i><i><svg aria-hidden="true"><use href="#i-search"></use></svg></i><i><svg aria-hidden="true"><use href="#i-gitb"></use></svg><b>3</b></i><i><svg aria-hidden="true"><use href="#i-grid"></use></svg></i></div>
-                  <div class="vs-s"><small>Explorer</small><b>▾ MY-APP [SSH: BOX-1]</b><div class="" style="--d:0">▾ app</div><div class="" style="--d:1">▾ checkout</div><div class="on" style="--d:2">route.ts</div><div class="" style="--d:2">page.tsx</div><div class="" style="--d:1">▸ webhooks</div><div class="" style="--d:0">▸ lib</div><div class="" style="--d:0">▸ tests</div><div class="" style="--d:0">.env</div><div class="" style="--d:0">agentbox.yaml</div><div class="" style="--d:0">package.json</div></div>
-                  <div class="vs-m">
-                    <div class="vs-t"><span class="on"><em>TS</em>route.ts<q>M</q></span><span><em>TS</em>stripe.ts</span></div>
-                    <div class="vs-bc">app › checkout › route.ts</div>
-                    <div class="vs-c"><div><u>1</u><s class="c">import</s> { <s class="v">stripe</s> } <s class="c">from</s> <s class="t">'@/lib/stripe'</s></div><div><u>2</u><s class="c">import</s> { <s class="v">getCart</s> } <s class="c">from</s> <s class="t">'@/lib/cart'</s></div><div><u>3</u>&nbsp;</div><div><u>4</u><s class="c">export</s> <s class="k">async function</s> <s class="f">POST</s>(<s class="v">req</s>: <s class="y">Request</s>) {</div><div><u>5</u>  <s class="k">const</s> <s class="v">cart</s> = <s class="c">await</s> <s class="f">getCart</s>(<s class="v">req</s>)</div><div class="ad"><u>6</u>  <s class="k">const</s> <s class="v">session</s> = <s class="c">await</s> <s class="v">stripe</s></div><div class="ad"><u>7</u>    .<s class="v">checkout</s>.<s class="v">sessions</s>.<s class="f">create</s>({</div><div class="ad"><u>8</u>      <s class="v">mode</s>: <s class="t">'payment'</s>,</div><div class="ad"><u>9</u>      <s class="v">line_items</s>: <s class="f">toLines</s>(<s class="v">cart</s>),</div><div class="ad"><u>10</u>      <s class="v">success_url</s>: <s class="f">url</s>(<s class="t">'/thanks'</s>),</div><div class="ad"><u>11</u>    })</div><div><u>12</u>  <s class="c">return</s> <s class="y">Response</s>.<s class="f">redirect</s>(<s class="v">session</s>.<s class="v">url</s>)</div><div><u>13</u>}</div></div>
-                    <div class="vs-p"><div><span>Problems</span><span class="on">Terminal</span><span>Ports</span></div><pre><i>vscode@box-1</i>:<u>/workspace</u>$ pnpm test checkout
-<i> ✓</i> tests/checkout.test.ts (18)
-<i>vscode@box-1</i>:<u>/workspace</u>$ ▯</pre></div>
-                  </div>
-                </div>
-                <div class="vs-f"><b>&gt;&lt; SSH: box-1</b><span><svg aria-hidden="true"><use href="#i-branch"></use></svg>feat/stripe*</span><span>0 errors</span></div>
-              </div><div class="wn tm" id="wn-term" data-wn="term" role="tabpanel" aria-label="iTerm with a Claude Code session running inside box-1, and the AgentBox footer at the bottom.">
-                <div class="tm-bar"><span class="tl3"><i></i><i></i><i></i></span><span>agentbox attach box-1 — iTerm2</span></div>
-          <div class="tm-tabs" aria-hidden="true"><span class="on"><b>Box 1</b><i>⌘1</i></span><span><b>Box 2</b><i>⌘2</i></span><span><b>Box 3</b><i>⌘3</i></span></div>
-<pre><s>✻</s> <strong>Claude Code</strong>
-<u>  /workspace · feat/stripe</u>
-
-<b>&gt;</b> Finish the Stripe checkout and run the tests.
-
-<i>●</i> The cart total is computed on the client. I’ll move the session to the server first.
-
-<i>●</i> <strong>Update</strong>(app/checkout/route.ts)
-<u>  └  Updated with 24 additions and 6 removals</u>
-
-<i>●</i> <strong>Bash</strong>(pnpm test checkout)
-<u>  └  18 passed</u>
-
-<s>✻</s> Adding the webhook… <u>(4m 12s · esc to interrupt)</u></pre>
-                <div class="tm-in"><b>&gt;</b><q></q></div>
-                <div class="tm-foot"><span class="tm-brand">agentbox ▸ <b>box-1 (working)</b></span><span class="tm-title">— Stripe checkout</span><span class="tm-keys"><span><b>Control+a</b>: Actions<i>│</i></span><b>Control+a d</b>: detach</span></div>
-              </div><div class="po" aria-hidden="true">
-                <div class="po-a">
-                  <div class="po-h"><b>AgentBox</b><span class="po-s"><i></i>23 h saved <svg aria-hidden="true"><use href="#i-ne"></use></svg></span><svg aria-hidden="true"><use href="#i-refresh"></use></svg><span class="po-n"><i>+</i>New Box</span></div>
-                  <div class="po-p"><svg aria-hidden="true"><use href="#i-layers"></use></svg><b>my-app</b><span>claude · session a9ef</span><em>manager</em></div>
-                  <div class="po-r"><img src="/assets/agent-claude.png" alt=""><div><b>Stripe checkout</b><small><em>Working</em> · checkout · docker</small></div><svg aria-hidden="true"><use href="#i-info"></use></svg><svg aria-hidden="true"><use href="#i-chev-r"></use></svg></div><div class="po-r"><img src="/assets/agent-claude.png" alt=""><div><b>Rate limit webhooks</b><small><em>Working</em> · webhooks · hetzner</small></div><svg aria-hidden="true"><use href="#i-info"></use></svg><svg aria-hidden="true"><use href="#i-chev-r"></use></svg></div><div class="po-r"><img src="/assets/agent-claude.png" alt=""><div><b>Fix OAuth redirect</b><small><em>Working</em> · oauth-loop · hetzner</small></div><svg aria-hidden="true"><use href="#i-info"></use></svg><svg aria-hidden="true"><use href="#i-chev-r"></use></svg></div>
-                </div>
-                <div class="po-b">
-                  <div class="po-t"><b>Subscriptions</b><em>Manage…</em></div>
-                  <div class="po-r"><img src="/assets/agent-claude.png" alt=""><div><b>Default login <kbd>login</kbd><span>default</span></b><small><span class="pm">week<i style="--p:9%"></i>9%</span><span class="pm">Fable<i style="--p:2%"></i>2%</span></small></div><span class="po-c">1 box</span><svg aria-hidden="true"><use href="#i-chev-r"></use></svg></div>
-                  <div class="po-r"><img src="/assets/agent-codex.png" alt=""><div><b>Default login <kbd>login</kbd><span>default</span></b><small>limits appear after its first session</small></div><span class="po-c">no boxes</span></div>
-                  <div class="po-r"><img src="/assets/agent-claude.png" alt=""><div><b>second <kbd>Max</kbd></b><small><span class="pm">5h<i style="--p:47%"></i>47%</span><span class="pm">week<i style="--p:19%"></i>19%</span></small></div><span class="po-c">2 boxes</span><svg aria-hidden="true"><use href="#i-chev-r"></use></svg></div>
-                  <div class="po-e"><svg aria-hidden="true"><use href="#i-layers"></use></svg><b>Environment</b><span>14 skills</span><span>In sync</span></div>
-                </div>
-                <div class="po-f"><span>Refreshed just now</span><svg aria-hidden="true"><use href="#i-layers"></use></svg><svg aria-hidden="true"><use href="#i-globe"></use></svg><svg aria-hidden="true"><use href="#i-dl"></use></svg><svg aria-hidden="true"><use href="#i-gear"></use></svg><svg aria-hidden="true"><use href="#i-power"></use></svg></div>
-              </div>
-              <div class="dk-dock" role="tablist" aria-label="Open the box in">
-                <button class="dk-b" type="button" role="tab" aria-selected="true" data-wn="claude" data-app="Claude"><img src="/assets/brands/claude.svg" alt=""><span>Claude</span></button>
-                <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="codex" data-app="Codex"><img src="/assets/agent-codex.png" alt=""><span>Codex</span></button>
-                <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="vscode" data-app="Code"><img src="/assets/brands/vscode.svg" alt=""><span>VS Code</span></button>
-                <button class="dk-b" type="button" role="tab" aria-selected="false" data-wn="term" data-app="Terminal"><span class="dk-ti" aria-hidden="true"><svg><use href="#i-term"></use></svg></span><span>Terminal</span></button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="abox-descs">
-          <p class="on">Launch your project in a box with a single command, with your logins and skills. If the agent needs more, it can request extra files from your PC.</p>
-          <p>Each box has a live browser, local previews, VS Code or Cursor, and shells that stay open.</p>
-          <p>Open a box in Claude, Codex, VS Code or any program you use. AgentBox stays in the menu bar.</p>
-        </div>
-      </div>
-    </div></div>
+    </div>
   </section>
 
   <!-- BOX FACTS: their own band, out of the box frame -->
@@ -1883,100 +1830,6 @@ footer { border-top: none; }
     window.addEventListener('resize', onScroll);
     if (near()) go();
   }
-
-  /* ── 02 · access switcher ─────────────────────────────── */
-  (function () {
-    var ax = document.getElementById('ax');
-    if (!ax) return;
-    var tabs = [].slice.call(ax.querySelectorAll('.ax-tab'));
-    var views = [].slice.call(ax.querySelectorAll('.ax-view'));
-    var auto = true, idx = 0, timer = null;
-    window.__axStopAuto = function () { auto = false; if (timer) clearInterval(timer); };
-
-    function show(v) {
-      tabs.forEach(function (t) { t.classList.toggle('is-on', t.getAttribute('data-view') === v); });
-      views.forEach(function (x) { x.classList.toggle('is-on', x.getAttribute('data-view') === v); });
-    }
-    tabs.forEach(function (t, i) {
-      t.addEventListener('click', function () {
-        auto = false; if (timer) clearInterval(timer);
-        idx = i; show(t.getAttribute('data-view'));
-      });
-    });
-    onVisible(ax, function () {
-      if (RM) return;
-      timer = setInterval(function () {
-        if (!auto) return;
-        idx = (idx + 1) % tabs.length;
-        show(tabs[idx].getAttribute('data-view'));
-      }, 3400);
-    });
-  })();
-
-  /* ── 02b · draggable screen-share windows ─────────────── */
-  (function () {
-    var desk = document.getElementById('ax-desk');
-    if (!desk) return;
-    var wins = [].slice.call(desk.querySelectorAll('.ax-win'));
-    var z = 5, touched = false;
-    function front(w) { w.style.zIndex = (++z); }
-    function clamp(w) {
-      var cw = desk.clientWidth, ch = desk.clientHeight;
-      if (!cw || !ch) return;
-      var x = Math.max(0, Math.min(w.offsetLeft, cw - w.offsetWidth));
-      var y = Math.max(0, Math.min(w.offsetTop, ch - w.offsetHeight));
-      w.style.left = x + 'px'; w.style.top = y + 'px';
-    }
-    wins.forEach(function (w) {
-      front(w);
-      var handles = [w.querySelector('.ax-win-bar'), w.querySelector('.ax-url')].filter(Boolean);
-      var sx, sy, ox, oy, drag = false;
-      function down(e) {
-        drag = true; front(w); w.classList.add('drag'); touched = true;
-        if (window.__axStopAuto) window.__axStopAuto();
-        sx = e.clientX; sy = e.clientY; ox = w.offsetLeft; oy = w.offsetTop;
-        try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
-        e.preventDefault();
-      }
-      function move(e) {
-        if (!drag) return;
-        var cw = desk.clientWidth, ch = desk.clientHeight;
-        var nx = Math.max(0, Math.min(ox + (e.clientX - sx), cw - w.offsetWidth));
-        var ny = Math.max(0, Math.min(oy + (e.clientY - sy), ch - w.offsetHeight));
-        w.style.left = nx + 'px'; w.style.top = ny + 'px';
-      }
-      function end() { drag = false; w.classList.remove('drag'); }
-      handles.forEach(function (h) {
-        h.addEventListener('pointerdown', down);
-        h.addEventListener('pointermove', move);
-        h.addEventListener('pointerup', end);
-        h.addEventListener('pointercancel', end);
-      });
-      w.addEventListener('pointerdown', function () { front(w); });
-    });
-    function clampAll() { wins.forEach(clamp); }
-    function layout() {
-      var cw = desk.clientWidth, ch = desk.clientHeight;
-      if (!cw || !ch || wins.length < 2) { clampAll(); return; }
-      var w1 = wins[0], w2 = wins[1];
-      var maxW = Math.max(w1.offsetWidth, w2.offsetWidth);
-      var maxH = Math.max(w1.offsetHeight, w2.offsetHeight);
-      var dx = Math.max(12, Math.min(52, cw - maxW - 8));
-      var dy = Math.max(14, Math.min(44, ch - maxH - 8));
-      var bboxW = Math.max(w1.offsetWidth, dx + w2.offsetWidth);
-      var bboxH = Math.max(w1.offsetHeight, dy + w2.offsetHeight);
-      var sx = Math.max(0, Math.round((cw - bboxW) / 2));
-      var sy = Math.max(0, Math.round((ch - bboxH) / 2));
-      w1.style.left = sx + 'px'; w1.style.top = sy + 'px';
-      w2.style.left = (sx + dx) + 'px'; w2.style.top = (sy + dy) + 'px';
-      clampAll();
-    }
-    function arrange() { if (touched) clampAll(); else layout(); }
-    arrange();
-    window.addEventListener('resize', arrange);
-    setTimeout(arrange, 320);
-    onVisible(desk, function () { setTimeout(arrange, 60); });
-  })();
 
 })();
 </script>
@@ -3203,7 +3056,7 @@ footer { border-top: none; }
 })();
 </script>
 <script>
-/* AgentBox Home v8: box tabs, hub, team doubles, install methods */
+/* AgentBox Home v8: box feature wires, desktops, hub, team doubles, install methods */
 (function () {
   var RM = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -3236,17 +3089,77 @@ footer { border-top: none; }
     return pick;
   }
 
-  /* ── the box: three titles, one frame, one description under it ── */
-  (function () {
-    var list = $$('.abox-tab'), panes = $$('.abox-pane'), descs = $$('.abox-descs p');
-    if (!list.length) return;
-    tabs(list, function (i) {
-      panes.forEach(function (p, k) { p.classList.toggle('on', k === i); });
-      descs.forEach(function (p, k) { p.classList.toggle('on', k === i); });
-      window.dispatchEvent(new Event('resize'));
-    });
-    if (window.__axStopAuto) window.__axStopAuto();
-  })();
+  /* ── the box: wires from the menu bar app to what each menu item gives you ──
+     Each callout names a part of the app with data-wire. The wire leaves that part on the
+     right, turns once and ends at the callout. Wires that turn the same way get their own
+     lane so they never cross. Below the desktop layout the wires are hidden and nothing is drawn. */
+  $$('.map').forEach(function (map) {
+    var svg = $('.map-wires', map), ui = $('.map-ui', map), calls = $$('.calls [data-wire]', map);
+    if (!svg || !ui) return;
+    var NS = 'http://www.w3.org/2000/svg';
+    var el = function (n, at, to) { var e = document.createElementNS(NS, n); for (var k in at) e.setAttribute(k, at[k]); to.appendChild(e); return e; };
+    function draw() {
+      svg.textContent = '';
+      if (getComputedStyle(svg).display === 'none') return;
+      var m = map.getBoundingClientRect();
+      var ws = calls.map(function (li) {
+        var src = $('[data-wire="' + li.dataset.wire + '"]', ui); if (!src) return null;
+        var s = src.getBoundingClientRect(), h = (src.closest('.nsm') || src.closest('.po')).getBoundingClientRect(), t = li.getBoundingClientRect();
+        var sy = Math.round((s.top + s.bottom) / 2 - m.top), top = t.top - m.top, bot = t.bottom - m.top;
+        // a feature set under the app is reached from the app's left edge
+        var under = t.left < h.right - 40;
+        return { li: li, src: src, under: under, sx: under ? Math.round(h.left - m.left) - 7 : Math.round(h.right - m.left) + 7, sy: sy, s0: Math.round(s.top - m.top), s1: Math.round(s.bottom - m.top),
+          tx: Math.round(t.left - m.left) + 2, ty: sy > top + 9 && sy < bot - 9 ? sy : Math.round(top + 11), many: src.children.length > 1 && !src.classList.contains('nsm-i') };
+      }).filter(Boolean).sort(function (a, b) { return a.sy - b.sy; });
+      // lanes: among wires that turn the same way, the one that travels furthest turns first
+      var run = [];
+      var lanes = function () { run.forEach(function (w, k) { w.lane = run[0].ty < run[0].sy ? k : run.length - 1 - k; }); run = []; };
+      var un = ws.filter(function (w) { return w.under; });
+      un.forEach(function (w, k) { w.lane = un.length - 1 - k; });
+      ws.forEach(function (w) {
+        if (w.under) return;
+        var d = Math.sign(w.ty - w.sy);
+        if (run.length && (d !== run.d || !d)) lanes();
+        w.lane = 0; if (d) { run.push(w); run.d = d; }
+      });
+      lanes();
+      ws.forEach(function (w) {
+        var g = el('g', {}, svg), x = w.under ? w.sx - 12 - w.lane * 9 : Math.min(w.sx + 12 + w.lane * 9, w.tx - 14), k = w.under ? 4 : -4;
+        var also = $$('[data-also="' + w.li.dataset.wire + '"]', ui);
+        // a bracket over several rows, or a stub at one row
+        el('path', { d: w.many ? 'M' + (w.sx + k) + ' ' + (w.s0 + 6) + 'H' + w.sx + 'V' + (w.s1 - 6) + 'H' + (w.sx + k) : 'M' + (w.sx + k) + ' ' + w.sy + 'H' + w.sx }, g);
+        el('path', { d: 'M' + w.sx + ' ' + w.sy + (w.ty === w.sy ? '' : 'H' + x + 'V' + w.ty) + 'H' + (w.tx - 7) }, g);
+        el('path', { 'class': 'tip', d: 'M' + (w.tx - 8) + ' ' + (w.ty - 7) + 'h2v2h2v2h2v2h2v2h-2v2h-2v2h-2v2h-2z' }, g);
+        w.li.onmouseenter = function () { g.classList.add('on'); [w.src].concat(also).forEach(function (e) { e.classList.add('hot'); }); };
+        w.li.onmouseleave = function () { g.classList.remove('on'); [w.src].concat(also).forEach(function (e) { e.classList.remove('hot'); }); };
+      });
+    }
+    draw();
+    // on a phone the arrows step through the features one at a time; the app opens as many menus as the feature needs
+    var nav = $('.map-nav', map);
+    if (nav) {
+      var kick = $('.map-k', nav), cur = 0;
+      var go = function (i) {
+        cur = (i + calls.length) % calls.length;
+        calls.forEach(function (li, n) {
+          var src = $('[data-wire="' + li.dataset.wire + '"]', ui), lv = 0, e = src;
+          li.classList.toggle('cur', n === cur);
+          if (!src) return;
+          src.classList.toggle('pick', n === cur);
+          if (n !== cur) return;
+          while ((e = e.parentElement.closest('.nsm'))) lv++;
+          ui.dataset.lv = lv;
+        });
+        var box = calls[cur].closest('div');
+        kick.innerHTML = '<b>' + (box.dataset.k || $('h3', box).textContent) + '</b><i>' + (cur + 1) + ' / ' + calls.length + '</i>';
+      };
+      $$('button', nav).forEach(function (b) { b.addEventListener('click', function () { go(cur + +b.dataset.step); }); });
+      go(0);
+    }
+    if ('ResizeObserver' in window) new ResizeObserver(draw).observe(map);
+    window.addEventListener('load', draw);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+  });
 
   /* ── desktops: the dock picks the window under the menu bar ──────
      A desktop with data-dk-from borrows the windows it lacks from another one, and one with
@@ -3372,8 +3285,11 @@ footer { border-top: none; }
   (function () {
     var hub = $('#hubx'); if (!hub) return;
     var view = $('.hubx-view', hub), fr = $('iframe', hub), cover = $('.hubx-cover', hub);
+    // a phone shows the desktop hub scaled down, and it stays that size when you use it
     function fit() {
-      var W = view.clientWidth, s = W < 560 ? 1 : Math.max(.72, Math.min(1, W / 1280));
+      var W = view.clientWidth, mini = W < 560;
+      var s = mini ? W / 1180 : Math.max(.72, Math.min(1, W / 1280));
+      view.style.height = mini ? Math.round(W * .66) + 'px' : '';
       fr.style.width = (W / s) + 'px'; fr.style.height = (view.clientHeight / s) + 'px';
       fr.style.transform = s === 1 ? 'none' : 'scale(' + s + ')';
     }
@@ -3521,6 +3437,15 @@ footer { border-top: none; }
     document.addEventListener('click', function (e) { if (e.target.closest('#topnav a') || !bar.contains(e.target)) open(false); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') open(false); });
   })();
+  // narrow screens: the hero's avatar leaves the pile and stands on the install button
+  (function () {
+    var scene = $('#scene'), get = $('.hero-copy .get'), top = $('.hero-top');
+    if (!scene || !get || !top || !window.matchMedia) return;
+    var mq = window.matchMedia('(max-width: 900px)');
+    var put = function () { var to = mq.matches ? get : top; if (scene.parentNode !== to) to.appendChild(scene); };
+    put(); mq.addEventListener('change', put);
+  })();
+
   // npm version pill: filled by the site's /api/version, hidden when that isn't there
   fetch('/api/version').then(function (r) { return r.json(); }).then(function (d) {
     if (d && d.version) { var el = $('#agbVer'); el.textContent = 'v' + d.version; el.hidden = false; }
