@@ -18,7 +18,6 @@ function makeCfg(box: Record<string, unknown> = {}): EffectiveConfig {
       vercelTimeoutMs: 2_700_000,
       vercelNetworkPolicy: 'strict',
       e2bTimeoutMs: 120_000,
-      daytonaClass: 'linux-vm',
       daytonaRegion: '',
       daytonaTimeoutMs: 1_500_000,
       defaultCheckpoint: '',

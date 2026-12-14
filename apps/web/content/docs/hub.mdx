@@ -31,7 +31,7 @@ That starts the hub if it isn't running and opens it at `https://agentbox.localh
 - **Approvals**: the host actions a box is waiting on, such as a destructive `git push`. **Approve** unblocks the box and **Deny** returns an error to it.
 - **Live updates**: box states and approvals update on their own, no refresh needed.
 
-- **Create boxes**: register a project folder and start a box from the dashboard, with the build log streaming live. Pick **Empty — just create the box** to skip the agent. The pickers remember what the project's last box used. Under **Advanced**, choose a **Size**, and on Hetzner, DigitalOcean and Daytona a **Location**. On Daytona and E2B a new size rebuilds the base first, and the form says so. A project with no `agentbox.yaml` gets a **Run setup wizard** toggle.
+- **Create boxes**: register a project folder and start a box from the dashboard, with the build log streaming live. Pick **Empty — just create the box** to skip the agent. The pickers remember what the project's last box used. Under **Advanced**, choose a **Size**, and on Hetzner, DigitalOcean and Daytona a **Location**. On E2B a new size rebuilds the base first, and the form says so; Daytona applies the size to each box at create. A project with no `agentbox.yaml` gets a **Run setup wizard** toggle.
 
 - **Manage projects**: register a folder, or create a new empty one (optionally with `git init`). **Delete** removes an empty project from the hub. Its files, repo and checkpoints stay.
 
@@ -80,7 +80,7 @@ The **Usage** page shows how much your agents did in parallel and what they ship
 A hub with a password also has **Settings → Devices** for the computers enrolled with `agentbox hub login`, and a **Team** group with members, teams and invitations. See [Using the hub from another computer](/docs/deployed-hub#using-the-hub-from-another-computer) and [Members, teams and invitations](/docs/deployed-hub#members-teams-and-invitations).
 
 <Callout type="info" title="Requirements">
-  AgentBox, the hub included, needs **Node ≥ 22.12**. On an older Node, `agentbox` stops with a
+  AgentBox, the hub included, needs **Node ≥ 22.15**. On an older Node, `agentbox` stops with a
   message saying which version to install.
 </Callout>
 

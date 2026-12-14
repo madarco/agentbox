@@ -13,7 +13,7 @@ Before the quickstart, make sure you have the runtime in place. Everything here 
 the **local Docker** provider, which needs no account.
 
 - **Docker** — Desktop or OrbStack, running.
-- **Node** `>=22.12` on your `PATH`. On an older Node, `agentbox` stops with a message saying which version to install.
+- **Node** `>=22.15` on your `PATH`. On an older Node, `agentbox` stops with a message saying which version to install.
 - **MacOS** or **Linux**
 - An agent CLI — e.g. `claude`, `codex`, `opencode` or `pi`.
 - (Optional) an account for Vercel, Hetzner, DigitalOcean or Daytona.

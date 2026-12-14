@@ -16,7 +16,6 @@ function makeCfg(box: Record<string, unknown> = {}): EffectiveConfig {
       vercelTimeoutMs: 2_700_000,
       vercelNetworkPolicy: 'strict',
       e2bTimeoutMs: 120_000,
-      daytonaClass: 'linux-vm',
       daytonaRegion: '',
       daytonaTimeoutMs: 1_500_000,
       ...box,
@@ -27,16 +26,11 @@ function makeCfg(box: Record<string, unknown> = {}): EffectiveConfig {
 /**
  * What every daytona call emits on top of whatever the test is asserting.
  *
- * No `location`: only an EXPLICIT `box.daytonaRegion` is threaded. The
- * class-derived region (linux-vm => us-east-1, the only region with VM runners)
- * belongs to the backend, which derives it from the class it actually boots —
- * and that is the class the base was BAKED as, which is not always the one
- * asked for. Pre-deriving it here sent container-base lookups to the one region
- * with no container runners, where the snapshot reads as missing.
+ * No `location`: only an EXPLICIT `box.daytonaRegion` is threaded; unset, the
+ * backend creates in `earth`.
  */
 const DAYTONA_BASE = {
   timeoutMs: 1_500_000,
-  sandboxClass: 'linux-vm',
 };
 
 describe('cloudSizingProviderOptions', () => {
@@ -143,13 +137,7 @@ describe('cloudSizingProviderOptions', () => {
     ).not.toHaveProperty('locationPinned');
   });
 
-  it('threads only an explicitly pinned daytona region, never the class-derived one', () => {
-    // Default config asks for linux-vm, which implies us-east-1 — but that must
-    // NOT be threaded: the base may have been baked as a container (the linux-vm
-    // bake falls back when no box image is published), and us-east-1 has no
-    // container runners, so the backend would look the snapshot up in the wrong
-    // region and report it missing. The backend derives the region from the class
-    // it actually boots.
+  it('threads only an explicitly pinned daytona region', () => {
     expect(cloudSizingProviderOptions('daytona', makeCfg())).not.toHaveProperty('location');
     expect(cloudSizingProviderOptions('daytona', makeCfg({ daytonaRegion: 'eu' }))).toEqual({
       ...DAYTONA_BASE,
@@ -158,26 +146,11 @@ describe('cloudSizingProviderOptions', () => {
   });
 });
 
-describe('daytona class / region coupling', () => {
-  it('threads the requested class but leaves the derived region to the backend', () => {
-    // linux-vm implies us-east-1 (the only region with VM runners), but deriving
-    // that HERE is what broke: the base may have been baked as a container (the
-    // linux-vm bake falls back when no box image is published for the build), and
-    // us-east-1 has no container runners — so the snapshot lookup went to the
-    // wrong region and the create died with "no linux-vm base snapshot" right
-    // after a successful `prepare`. The backend derives the region from the class
-    // it actually boots.
+describe('daytona region', () => {
+  it('emits no region by default, leaving the backend on earth', () => {
     const out = cloudSizingProviderOptions('daytona', makeCfg());
-    expect(out).toMatchObject({ sandboxClass: 'linux-vm' });
     expect('location' in out).toBe(false);
-  });
-
-  it('emits no region for container boxes, leaving them on the account default', () => {
-    // This is what preserves today's behavior byte-for-byte for anyone who opts
-    // out of VMs (e.g. for EU data residency).
-    const out = cloudSizingProviderOptions('daytona', makeCfg({ daytonaClass: 'container' }));
-    expect(out).toMatchObject({ sandboxClass: 'container' });
-    expect('location' in out).toBe(false);
+    expect('sandboxClass' in out).toBe(false);
   });
 
   it('threads an explicitly pinned region', () => {
@@ -186,7 +159,7 @@ describe('daytona class / region coupling', () => {
     });
   });
 
-  it('leaves timeoutMs to the backend when daytonaTimeoutMs is unset (it picks by class)', () => {
+  it('leaves timeoutMs to the backend when daytonaTimeoutMs is unset', () => {
     const out = cloudSizingProviderOptions('daytona', makeCfg({ daytonaTimeoutMs: undefined }));
     expect('timeoutMs' in out).toBe(false);
   });

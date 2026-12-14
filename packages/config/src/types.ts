@@ -207,7 +207,6 @@ export interface UserConfig {
     pidsLimit?: number;
     disk?: string;
     bundleDepth?: number;
-    daytonaClass?: string;
     daytonaRegion?: string;
     daytonaTimeoutMs?: number;
     daytonaVmBaseImage?: string;
@@ -535,7 +534,6 @@ export interface EffectiveConfig {
     pidsLimit: number;
     disk: string;
     bundleDepth: number | undefined;
-    daytonaClass: string;
     daytonaRegion: string;
     daytonaTimeoutMs: number | undefined;
     daytonaVmBaseImage: string;
@@ -789,12 +787,9 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     pidsLimit: 0,
     disk: '',
     bundleDepth: undefined,
-    daytonaClass: 'container',
-    // Empty = derive from the class: linux-vm implies us-east-1 (the only
-    // region with VM runners), container keeps Daytona's own default.
+    // Empty = `earth` (DAYTONA_DEFAULT_REGION).
     daytonaRegion: '',
-    // Unset = by class: 25 min for linux-vm (its pause keeps memory), none for
-    // a container (its pause is a stop that ends every process).
+    // Unset = 25 min (a pause keeps memory, so nothing is lost by it).
     daytonaTimeoutMs: undefined,
     // Empty = the fingerprint-tagged image CI publishes to GHCR.
     daytonaVmBaseImage: '',
@@ -1321,28 +1316,22 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
       'Cap git bundle history shipped to cloud sandboxes (daytona, hetzner). 0 = full history. Unset = adaptive default (last 200 commits; re-bundle at 100 if the bundle exceeds 20 MB). Ignored for docker (which bind-mounts .git/).',
   },
   {
-    key: 'box.daytonaClass',
-    type: 'string',
-    description:
-      'Daytona sandbox class for new --provider daytona boxes: `container` (default) or `linux-vm`. `linux-vm` gives real pause/resume (CPU + memory frozen, running processes survive) and a much faster base bake, but runs only in `us-east-1` — a *dedicated* region Daytona enables per organization, so most accounts cannot bake one at all. Set it when your org has a VM region. `container` builds its base from the Dockerfile (no published image needed) and runs in the shared regions (`us`, `eu`). Changing this needs a re-bake: `agentbox prepare --provider daytona --force`. Daytona-only.',
-  },
-  {
     key: 'box.daytonaRegion',
     type: 'string',
     description:
-      'Daytona region new --provider daytona boxes are created in (e.g. `us`, `eu`, `us-east-1`). Empty (the default) derives it from `box.daytonaClass`: `container` (the default class) uses the account default, `linux-vm` implies `us-east-1`. Only `us-east-1` has linux-vm runners, so pairing `linux-vm` with another region fails at create. Daytona-only.',
+      'Daytona region new --provider daytona boxes are created in (e.g. `earth`, `us`, `us-east`, `us-east-ash-1`). Empty (the default) is `earth`, the cheapest price multiplier, where Daytona places the box in any city that holds its image. The base image is baked in this region when it names a single area such as `us-east`, else in `us-east` (Daytona refuses `earth`, `us` and `eu` as an image region). Daytona-only.',
   },
   {
     key: 'box.daytonaTimeoutMs',
     type: 'int',
     description:
-      'Idle timeout (ms) a new --provider daytona box is created with: once its agent has been idle this long, the box is paused. Unset (the default) depends on the class the box boots: `linux-vm` gets 1500000 (25 min), since its pause freezes memory and running processes survive; `container` gets none, since its pause is a stop that ends the dev server, test runs and the agent session. Set it to stop idle container boxes anyway (they bill while running); 0 disables auto-stop for both classes. Read when a box is created, on the machine that creates it (the control box for a box made from the web UI or the tray), so a change applies to new boxes only. Daytona-only.',
+      'Idle timeout (ms) a new --provider daytona box is created with: once its agent has been idle this long, the box is paused. Unset (the default) is 1500000 (25 min). A pause keeps memory, so running processes, dev servers and the agent session survive it. 0 disables the idle pause. Read when a box is created, on the machine that creates it (the control box for a box made from the web UI or the tray), so a change applies to new boxes only. Daytona-only.',
   },
   {
     key: 'box.daytonaVmBaseImage',
     type: 'string',
     description:
-      'Registry image the daytona `linux-vm` base snapshot is baked from. Empty (the default) uses the fingerprint-tagged box image CI publishes (`ghcr.io/madarco/agentbox/box:sha-<context-sha>`). Daytona can only build a VM snapshot from a prebuilt image, never a Dockerfile, so a build context with no published image (a locally modified `Dockerfile.box`) has nothing to boot and falls back to the container class -- set this to bake a VM from your own published image instead. Must be amd64 and carry an explicit tag or digest. Daytona-only.',
+      'Registry image the daytona base image is built FROM. Empty (the default) uses the fingerprint-tagged box image CI publishes (`ghcr.io/madarco/agentbox/box:sha-<context-sha>`), and builds the whole `Dockerfile.box` on Daytona when that tag is not published (a locally modified Dockerfile). Must be amd64 and carry an explicit tag or digest. Daytona-only.',
   },
   {
     key: 'box.hetznerLocation',

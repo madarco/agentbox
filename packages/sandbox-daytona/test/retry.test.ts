@@ -1,75 +1,82 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  DaytonaAuthenticationError,
-  DaytonaConflictError,
-  DaytonaConnectionError,
-  DaytonaError,
-  DaytonaNotFoundError,
-  DaytonaRateLimitError,
-  DaytonaTimeoutError,
-  DaytonaValidationError,
-} from '@daytona/sdk';
-import { isRetriable, withDaytonaRetry } from '../src/retry.js';
+import { isDaytonaNotFound, isRetriable, withDaytonaRetry } from '../src/retry.js';
+
+/** An SDK 2.x-shaped error: `statusCode` plus an open-vocabulary `code`. */
+function apiError(name: string, statusCode: number | undefined, code?: string): Error {
+  const e = Object.assign(new Error(`${name} ${String(statusCode)}`), { statusCode, code });
+  e.name = name;
+  return e;
+}
 
 describe('isRetriable', () => {
-  it('always retries DaytonaRateLimitError', () => {
-    const err = new DaytonaRateLimitError('too many requests', 429);
-    expect(isRetriable(err, true)).toBe(true);
-    expect(isRetriable(err, false)).toBe(true);
+  it('always retries a rate limit or an overloaded queue', () => {
+    for (const err of [
+      apiError('RateLimitError', 429, 'RATE_LIMITED'),
+      apiError('RateLimitError', 429, 'OVERLOADED'),
+      apiError('DaytonaError', 429),
+    ]) {
+      expect(isRetriable(err, true)).toBe(true);
+      expect(isRetriable(err, false)).toBe(true);
+    }
   });
 
-  it('retries DaytonaConnectionError only when ambiguous allowed', () => {
-    const err = new DaytonaConnectionError('connect ECONNRESET');
-    expect(isRetriable(err, true)).toBe(true);
-    expect(isRetriable(err, false)).toBe(false);
+  it('never retries an organization limit: waiting does not free capacity', () => {
+    expect(isRetriable(apiError('LimitExceededError', 429, 'LIMIT_EXCEEDED'), true)).toBe(false);
   });
 
-  it('retries DaytonaTimeoutError only when ambiguous allowed', () => {
-    const err = new DaytonaTimeoutError('timed out');
-    expect(isRetriable(err, true)).toBe(true);
-    expect(isRetriable(err, false)).toBe(false);
+  it('retries a connection or request timeout only when ambiguous allowed', () => {
+    for (const name of ['ConnectionError', 'ClientTimeoutError', 'RequestTimeoutError']) {
+      const err = apiError(name, undefined);
+      expect(isRetriable(err, true)).toBe(true);
+      expect(isRetriable(err, false)).toBe(false);
+    }
   });
 
-  it('retries DaytonaError with 5xx status only when ambiguous allowed', () => {
-    const err504 = new DaytonaError('gateway timeout', 504);
-    expect(isRetriable(err504, true)).toBe(true);
-    expect(isRetriable(err504, false)).toBe(false);
-    const err503 = new DaytonaError('service unavailable', 503);
-    expect(isRetriable(err503, true)).toBe(true);
-    const err502 = new DaytonaError('bad gateway', 502);
-    expect(isRetriable(err502, true)).toBe(true);
+  it('retries a 5xx only when ambiguous allowed', () => {
+    expect(isRetriable(apiError('InternalServerError', 500), true)).toBe(true);
+    expect(isRetriable(apiError('ServiceUnavailableError', 503), true)).toBe(true);
+    expect(isRetriable(apiError('DaytonaError', 504), false)).toBe(false);
   });
 
-  it('never retries permanent 4xx errors', () => {
-    expect(isRetriable(new DaytonaNotFoundError('not found', 404), true)).toBe(false);
-    expect(isRetriable(new DaytonaAuthenticationError('unauthorized', 401), true)).toBe(false);
-    expect(isRetriable(new DaytonaValidationError('bad request', 400), true)).toBe(false);
-    expect(isRetriable(new DaytonaConflictError('conflict', 409), true)).toBe(false);
+  it('never retries a permanent 4xx', () => {
+    expect(isRetriable(apiError('NotFoundError', 404, 'NOT_FOUND'), true)).toBe(false);
+    expect(isRetriable(apiError('AuthenticationError', 401), true)).toBe(false);
+    expect(isRetriable(apiError('BadRequestError', 400, 'BAD_REQUEST'), true)).toBe(false);
+    expect(isRetriable(apiError('ConflictError', 409), true)).toBe(false);
+    expect(isRetriable(apiError('ForbiddenError', 403), true)).toBe(false);
   });
 
-  it('never retries DaytonaError with unknown / 4xx status code', () => {
-    expect(isRetriable(new DaytonaError('teapot', 418), true)).toBe(false);
-    expect(isRetriable(new DaytonaError('no status'), true)).toBe(false);
-  });
-
-  it('retries axios-style ECONNRESET / ETIMEDOUT when ambiguous allowed', () => {
+  it('retries socket-level failures when ambiguous allowed', () => {
     expect(isRetriable({ code: 'ECONNRESET', message: 'reset' }, true)).toBe(true);
     expect(isRetriable({ code: 'ECONNRESET', message: 'reset' }, false)).toBe(false);
     expect(isRetriable({ code: 'ETIMEDOUT', message: 'timeout' }, true)).toBe(true);
     expect(isRetriable({ code: 'EAI_AGAIN', message: 'dns' }, true)).toBe(true);
   });
 
-  it('retries axios-style 5xx response when ambiguous allowed', () => {
+  it('reads a status from older response shapes too', () => {
     expect(isRetriable({ response: { status: 502 } }, true)).toBe(true);
-    expect(isRetriable({ response: { status: 503 } }, false)).toBe(false);
     expect(isRetriable({ status: 504 }, true)).toBe(true);
-    expect(isRetriable({ statusCode: 500 }, true)).toBe(true);
   });
 
   it('does not retry random thrown values', () => {
     expect(isRetriable('boom', true)).toBe(false);
     expect(isRetriable(undefined, true)).toBe(false);
     expect(isRetriable(new Error('plain'), true)).toBe(false);
+  });
+});
+
+describe('isDaytonaNotFound', () => {
+  it('reads the code, the status or the message', () => {
+    expect(isDaytonaNotFound(apiError('NotFoundError', 404, 'NOT_FOUND'))).toBe(true);
+    expect(isDaytonaNotFound({ statusCode: 404 })).toBe(true);
+    expect(isDaytonaNotFound(new Error('sandbox not found'))).toBe(true);
+    expect(isDaytonaNotFound(apiError('ConflictError', 409))).toBe(false);
+  });
+
+  it('does not read a scope error that says "not found" as a missing resource', () => {
+    expect(isDaytonaNotFound(apiError('BadRequestError', 400, 'BAD_REQUEST'))).toBe(false);
+    const scoped = Object.assign(new Error('project not found'), { statusCode: 403 });
+    expect(isDaytonaNotFound(scoped)).toBe(false);
   });
 });
 
@@ -87,7 +94,7 @@ describe('withDaytonaRetry', () => {
       },
       async () => {
         calls += 1;
-        if (calls < 3) throw new DaytonaError('gateway timeout', 504);
+        if (calls < 3) throw apiError('DaytonaError', 504);
         return 'ok';
       },
     );
@@ -100,7 +107,7 @@ describe('withDaytonaRetry', () => {
 
   it('does not retry on a 404 — surfaces the original typed error', async () => {
     let calls = 0;
-    const original = new DaytonaNotFoundError('missing', 404);
+    const original = apiError('NotFoundError', 404, 'NOT_FOUND');
     await expect(
       withDaytonaRetry(
         { method: 'test', retryOnAmbiguous: true, backoffMs: [1, 1, 1], onRetry: () => {} },
@@ -115,7 +122,7 @@ describe('withDaytonaRetry', () => {
 
   it('does not retry on 504 when retryOnAmbiguous=false', async () => {
     let calls = 0;
-    const original = new DaytonaError('gateway timeout', 504);
+    const original = apiError('DaytonaError', 504);
     await expect(
       withDaytonaRetry(
         { method: 'test', retryOnAmbiguous: false, backoffMs: [1, 1, 1], onRetry: () => {} },
@@ -162,7 +169,7 @@ describe('withDaytonaRetry', () => {
 
   it('surfaces the original error after exhausting all retries', async () => {
     let calls = 0;
-    const original = new DaytonaError('gateway timeout', 504);
+    const original = apiError('DaytonaError', 504);
     await expect(
       withDaytonaRetry(
         {

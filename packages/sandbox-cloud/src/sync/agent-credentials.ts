@@ -15,12 +15,13 @@
  * baked into the box image route the agent-expected paths
  * (`~/.claude/.credentials.json` etc.) through to the volume.
  *
- * `seedAgentVolumesIfFresh` runs at every `agentbox create --provider
- * daytona`: it probes the per-agent marker file in the credentials volume
- * and uploads a tiny credentials-only tarball when missing. Re-seeding is
- * **explicit only** — vanilla create never overwrites credentials it
- * already finds. `agentbox daytona resync` passes `force: true` to refresh
- * after a host re-auth.
+ * `seedAgentVolumesIfFresh` runs at every create on a backend with a volume
+ * primitive (`ensureVolume`): it probes the per-agent marker file in the
+ * credentials volume and uploads a tiny credentials-only tarball when
+ * missing. Re-seeding is **explicit only** — vanilla create never
+ * overwrites credentials it already finds; `force: true` refreshes after a
+ * host re-auth. No built-in backend has volumes since Daytona v2 (a box
+ * with a volume cannot pause there); they all upload per create.
  */
 
 import type { AccountEnvAuthority } from '../agent-env-file.js';
@@ -393,8 +394,8 @@ export interface SeedAgentVolumesOptions {
    */
   hostWorkspace?: string;
   /**
-   * When true, ignore the in-volume seed marker and re-upload. Used by
-   * `agentbox daytona resync` and by the host-login flow. Default: false
+   * When true, ignore the in-volume seed marker and re-upload. Used by the
+   * host-login flow. Default: false
    * (vanilla create never overwrites a seeded volume).
    */
   force?: boolean;

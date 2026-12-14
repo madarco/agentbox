@@ -1,84 +1,55 @@
 # Daytona
 
-Run your agents in a managed Daytona cloud sandbox seeded from your host repo
+Run your agents in a managed **Daytona** cloud sandbox when the work outgrows your laptop or a teammate needs to attach. No local Docker is needed. A box defaults to **2 cores / 4 GB RAM / 20 GB disk**, and you drive it with the same `agentbox` commands as a local box.
 
-Run your agents in a managed Daytona cloud sandbox (default **2 vCPU / 4 GB RAM / 8 GB disk**) when the work outgrows your laptop or a teammate needs to attach — no local Docker needed. Each box is a remote Daytona sandbox you drive with the same `agentbox` commands as a local box, seeded from your host repo.
+AgentBox runs on **Daytona v2** (app.daytona.com, SDK `@daytona/sdk` 2.x). Every box is a **Linux VM** (Firecracker) created as a persistent sandbox, so `agentbox pause` keeps CPU state and memory: a running agent, build or dev server picks up where it left off. Pause takes about 2.5 s and resume about 3 s (measured).
 
-A Daytona box is a **container** by default. If your organization is authorized for VM sandboxes, `box.daytonaClass: linux-vm` upgrades it to a real Linux VM — and then `agentbox pause` genuinely freezes the box, CPU _and memory_, so a long build or a running agent picks up exactly where it left off on `unpause`. No other AgentBox provider preserves running processes across a pause.
+Use it for one box with `--provider daytona`, or for a whole project with `box.provider: daytona` in [`agentbox.yaml`](agentbox-yaml.md). Compare with [local-docker](local-docker.md), [hetzner](hetzner.md), [vercel](vercel.md) and [e2b](e2b.md).
 
-> **VM sandboxes need an authorized Daytona org**
+> **Moving from an older AgentBox (Daytona v0)**
 >
-> Daytona runs VM sandboxes only in a **dedicated** region — `us-east-1` — and dedicated regions are
->   **not generally available**. Daytona has to enable one for your organization; creating a new org
->   or adding credit does **not** grant it, and the shared regions (`us`, `eu`) have no VM runners at
->   all. That is why `container` is the default: it works on every account.
+> Boxes, snapshots and credential volumes made by an AgentBox before Daytona v2 live on Daytona v0 (app.daytona.io), which this version no longer drives. Your API key works on both. Then:
 >
-> Check what yours has before setting `box.daytonaClass: linux-vm`:
->
-> ```bash
-> curl -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/regions
-> ```
->
-> If the list has no region with `"regionType": "dedicated"`, a `linux-vm` bake fails with `your
-> Daytona organization has no 'us-east-1' region` — ask Daytona to authorize your org, or stay on
-> `container`.
-
-Switch per box with `--provider daytona`, or pin it project-wide with `box.provider: daytona` in [`agentbox.yaml`](agentbox-yaml.md). Comparing options? See [local-docker](local-docker.md), [hetzner](hetzner.md), [vercel](vercel.md), and [e2b](e2b.md).
-
-## Sandbox class
-
-Daytona offers two sandbox classes. `box.daytonaClass` selects one; changing it needs a re-bake (`agentbox prepare --provider daytona --force`), because the class is baked into the snapshot and a snapshot of one class can't create a box of the other.
-
-|                    | `container` _(default)_        | `linux-vm`                                                             |
-| ------------------ | ------------------------------ | ---------------------------------------------------------------------- |
-| Availability       | every account                  | **authorized orgs only** (dedicated region)                            |
-| `agentbox pause`   | cold storage (filesystem only) | **freezes CPU + memory** — running processes and tmux sessions survive |
-| Base bake          | ~7 min, from the Dockerfile    | ~1 min, from a published image                                         |
-| Checkpoint capture | ~2 s                           | ~2 s                                                                   |
-| Region             | any (`us`, `eu`, …)            | **`us-east-1` only**                                                   |
-
-> **THE TRADEOFF**
->
-> Daytona runs VM sandboxes in **`us-east-1` only** — it's the sole region with VM runners. Choosing
-> `linux-vm` therefore pins your boxes to US-East, and needs an org Daytona has authorized. If you
-> need EU data residency or lower EU latency, stay on `container` and pick a region with
-> `box.daytonaRegion`, or per box with `--location eu` (a typed `--location` wins over the config
-> key).
+> - Every command on an old box fails with a message saying so. Delete the sandbox from [app.daytona.io](https://app.daytona.io) (it keeps billing while it runs there), then drop the local record with `agentbox destroy <name>` (it removes only the record; the v0 sandbox is not touched).
+> - The old base snapshot can't boot on v2: `daytona-prepared.json` from before reads as "not prepared". Run `agentbox prepare --provider daytona` once.
+> - A `box.imageDaytona` pin naming an old `agentbox-base-*` snapshot fails the create with a message to re-bake.
+> - Old checkpoints don't carry over; take new ones.
+> - `box.daytonaClass` is gone (there is one class). An old config still loads, with a warning that the key was removed.
+> - `agentbox daytona resync` is gone with the credential volumes (see [Credentials](#credentials)).
 
 ## Idle boxes
 
-What happens to an idle box depends on its class, because only one of them can pause without losing anything:
+AgentBox pauses a box after **25 idle minutes**. The pause keeps memory, so the dev server, tmux sessions and the agent's session are still there when it resumes.
 
-- **`linux-vm`**: paused after **25 idle minutes**. The pause freezes CPU and memory, so running processes and tmux sessions survive.
-- **`container`** (the default): **never paused for being idle**. A container's "pause" is a stop plus archive to cold storage (filesystem only), which ends the dev server, test runs and the agent's session, so it only happens when you ask for it.
+Set `box.daytonaTimeoutMs` to choose the idle time (`5400000` for 90 minutes), or `0` to never pause for idleness. A box is never paused while an agent is working, and a box you use only through an attached shell, with no agent running, is left alone.
 
-`box.daytonaTimeoutMs` sets the idle time for either class (e.g. `5400000` = 90 min); `0` means never. Set it on a container box if you'd rather stop idle boxes than pay for them running. While an agent is working the box is held open, so only a genuinely idle one is paused. Using a paused box again (`agentbox shell`, `agentbox claude`, …) resumes it automatically.
+The setting is read when a box is created, on the machine that creates it: your PC for `agentbox create`, the control box for a box made from the web UI or the tray. A change applies to new boxes only.
 
-**When the setting applies.** It is read once, when the box is created, by the machine that creates it: your PC for `agentbox create` / `agentbox claude` (project config included, sent along to a control box), the control box's own config for a box made from the web UI, the tray or a manager. It is stored on the box, so changing it later does not reach existing boxes; recreate the box (or clone it) to pick up a new value. `autopause.idleMinutes` does not set this: it is docker's auto-pause threshold and the renewal step for cloud sessions.
-
-Boxes created before this rule (with the old 25-minute window recorded) are treated the same way: a container one is never paused for being idle, a `linux-vm` one keeps its recorded window.
+Use a paused box (`agentbox shell`, `agentbox claude`, …) and it resumes.
 
 > **The host does this, not Daytona**
 >
-> Daytona's own idle timer is an *inactivity* window that any request to the sandbox resets — including the continuous polling AgentBox's host relay does to talk to the box. That polling is itself activity, so Daytona's timer never fires for a box AgentBox is tracking. The host therefore enforces the timeout itself. Daytona's timer is still set to the same value, as a backstop for when the relay isn't running (laptop asleep, `agentbox relay stop`); a container box with no idle time has none.
->
-> One consequence: the timeout is measured against your **agent's** activity, not raw requests to the box. A box you're only using through an attached shell, with no agent running, is left alone entirely.
+> Daytona's idle timer counts authenticated preview traffic as activity, and the host relay polls every box continuously, so Daytona's timer never runs out for a box AgentBox is tracking. The host enforces the timeout itself. Daytona's timer is set to the same window with a **pause** action, as the backstop for when the relay isn't running (laptop asleep, `agentbox relay stop`). That backstop pauses a box even while its agent is working, since work inside the box is not activity to Daytona. A pause loses nothing, and the box is created with `wakeOnRequest`, so the hub's next poll (or an attach, or a preview link) resumes it and the agent carries on.
+
+### The 24-hour lifetime
+
+Daytona also has a wall-clock lifetime per start or resume, 24 hours at most on the Starter plan (a longer one is refused). AgentBox sets it to 24 hours with a pause at the end, and the keepalive re-anchors it to a full 24 hours whenever it holds a working box open. A box that does reach it is paused, not deleted, and resumes on next use. Unset, Daytona's default would have been 300 s.
 
 ## Set up
 
-The easiest path is the interactive wizard — it takes your API key and bakes the base snapshot in one flow:
+The interactive wizard takes your API key and bakes the base image in one flow:
 
 ```bash
 agentbox install        # then select daytona
 ```
 
-Paste a **`DAYTONA_API_KEY`** when prompted; the wizard offers to open [the keys page](https://app.daytona.io/dashboard/keys) in your browser first so you can generate one. (There's no browser sign-in — the key is the whole auth. If you paste a **JWT** instead of an API key, you'll also be asked for a `DAYTONA_ORGANIZATION_ID`, which an API key doesn't need: the SDK derives the org from it.) Credentials persist to `~/.agentbox/secrets.env`; project `.env` files are never harvested. `install` also bakes the base snapshot (a one-time `agentbox prepare --provider daytona` under the hood) with the AgentBox runtime — `agentbox-ctl`, tmux, the browser stack — so every new box boots in seconds instead of eating a ~7-minute cold Dockerfile build.
+Paste a **`DAYTONA_API_KEY`** when prompted; the wizard offers to open [the keys page](https://app.daytona.com/dashboard/keys) first. There is no browser sign-in: the key is the whole auth. If you paste a **JWT** instead, you're also asked for a **project ID** (`DAYTONA_PROJECT_ID`): Daytona v2 scopes a JWT to a project, while an API key carries its own. Credentials persist to `~/.agentbox/secrets.env`; project `.env` files are never harvested. `DAYTONA_V2_API_URL` overrides the API endpoint (the v0-era `DAYTONA_API_URL` / `DAYTONA_TARGET` mean nothing to the v2 client).
 
-For CI or scripted setup, run the explicit equivalents:
+For CI or scripted setup:
 
 ```bash
 agentbox daytona login                 # credentials only
-agentbox prepare --provider daytona    # bake the base snapshot
+agentbox prepare --provider daytona    # bake the base image
 ```
 
 ## Use it
@@ -91,163 +62,128 @@ agentbox daytona claude
 
 ## Prepare image
 
-Unlike Docker, Daytona does **not** auto-build the box image on first `create`. Run `agentbox prepare --provider daytona` once per org: it builds a **base snapshot** server-side (runtime + your agent static config — plugins, skills, settings, Codex/OpenCode config) and pins it into project config as `box.image`, so later creates boot in seconds.
+Daytona does **not** build the box image on first `create`. Run `agentbox prepare --provider daytona` once: it builds a **base image** on Daytona (runtime + your agent static config: plugins, skills, settings, Codex/OpenCode config) and pins its id into config as `box.imageDaytona`, so later creates boot in seconds.
 
 ```bash
-# one-off — bakes the base snapshot (~7 min for container, ~1 min for linux-vm)
 agentbox prepare --provider daytona
 ```
 
-The default `container` base is built from the Dockerfile, so it needs nothing published and works on any account.
+How the build works: AgentBox writes a Dockerfile whose first line is `FROM` the box image CI publishes for this exact build context (`ghcr.io/madarco/agentbox/box:sha-<context-sha>`), then the seed layers, and hands it to Daytona's builder (`images.buildFromContext`). Nothing is booted. Measured: about 45 s for a small layer on top, about 2 minutes for the whole bake.
 
-If `box.imageDaytona` names an `agentbox-base-*` snapshot that no longer exists (a bake on another machine, such as a control box's hub, replaced it), `create` boots the current prepared base and warns that the pin is stale; clear it with `agentbox config unset box.imageDaytona --global` (or `--project`).
+- **A locally modified `Dockerfile.box`** (you're developing AgentBox itself) has no published image, so the bake builds the whole Dockerfile on Daytona instead, from exactly the files it COPYs. Measured at about 2 minutes 15 s.
+- **`box.daytonaVmBaseImage`** names another published image to build FROM (a private mirror, your own build). It must be amd64 with an explicit tag or digest; changing it changes the bake fingerprint.
 
-A `linux-vm` base is instead baked from the prebuilt box image AgentBox publishes, which is why it's fast — Daytona can only build a VM snapshot from a published image, never from a Dockerfile. One case has no published image to boot, and falls back to a `container` snapshot with a warning rather than failing:
+The image lives in a **city-level region**: Daytona refuses `earth`, `us` and `eu` as an image's home ("too broad for an image"), so the bake goes to `us-east` unless `box.daytonaRegion` names a narrower region, which is then used for both. A box requested in `earth` boots from it.
 
-- **A locally modified `Dockerfile.box`** — i.e. you're developing on the AgentBox repo itself. Point `box.daytonaVmBaseImage` at an image you've published to bake a VM anyway. It's also the knob for a private registry mirror.
-
-An agent setting like [`claude.install: npm`](configuration.md#agent-settings) no longer forces the container fallback: the published base is agentless, so there is one image per build context and the setting reaches the derived agent tier below instead.
+If `box.imageDaytona` names a base image that no longer exists (a bake on another machine, such as a control box's hub, replaced it), `create` boots the current prepared base and warns that the pin is stale; clear it with `agentbox config unset box.imageDaytona --global` (or `--project`).
 
 ### Agents are a separate tier
 
-The base carries **no agent**. Add one as its own snapshot on top of it:
+The base carries **no agent**. Add one as its own image:
 
 ```bash
 agentbox prepare --provider daytona --agents claude
 ```
 
-How that derives depends on the class the base was baked as — a snapshot's class is immutable, so the variant always matches its base rather than `box.daytonaClass`:
+The agent recipe is appended to the same Dockerfile, so Daytona's builder serves every layer below it from cache. Each agent set gets its own record, so baking `--agents codex` later does not invalidate the claude one, and each rebake deletes only the image it replaces.
 
-- **container** — the agent recipe is appended to the same Dockerfile build. Daytona's builder serves every layer below it from cache, so a variant takes about a minute against the base's several.
-- **linux-vm** — the base snapshot is booted, the agent installed, and the result cold-snapshotted.
+Skipping this is fine: a box whose agent isn't baked installs it on first use (~30–60 s), and the result is identical — the bake and the on-demand install run the same recipe.
 
-Each agent set gets its own record, so baking `--agents codex` later does not invalidate the claude one, and each rebake deletes only the snapshot it replaces.
+When you upgrade AgentBox, `create --provider daytona` notices if the new install would bake a different image (checksum-based on the baked files) and offers to rebake inline; with `-y` or non-TTY it warns and boots the existing image. `agentbox daytona login` also nudges you toward `prepare` on the first successful login.
 
-Skipping this is fine: a box whose agent isn't baked installs it on first use (~30–60s), and the result is identical — the bake and the on-demand install run the same recipe.
+### Size
 
-When you upgrade AgentBox, `create --provider daytona` notices if the new install would bake a different snapshot (the comparison is checksum-based on the baked files — CLI version strings on their own don't count) and offers to rebake inline; with `-y` or non-TTY it instead warns loudly and boots on the existing snapshot. `agentbox daytona login` also nudges you toward `agentbox prepare --provider daytona` on the first successful login.
-
-### Sizing (bake-time)
-
-Daytona resources are fixed **at snapshot-bake time** — the SDK rejects custom resources on the snapshot-resume path, so `--size` on `create` doesn't resize a snapshot-booted box. Bake the size you want with `agentbox prepare --provider daytona --size <cpu-memory-disk>` (GB, e.g. `4-8-20`), or pin it with `box.sizeDaytona` / `box.size`:
+Resources apply **per box at create**: `--size <cores>-<GB RAM>-<GB disk>`, or `box.sizeDaytona` / `box.size`.
 
 ```bash
-agentbox prepare --provider daytona --size 4-8-20 --force
+agentbox create --provider daytona --size 4-8-40
 ```
 
-Every bake sends an explicit size — the default is **2 vCPU / 4 GB / 8 GB disk**. Leaving it to Daytona is not an option: a snapshot created with no resources takes Daytona's own 1 vCPU / 1 GB / 3 GB default, and because resources are rejected on the snapshot-resume path, every box booted from that snapshot stays that small for its whole life.
+The default is **2 cores / 4 GB / 20 GB disk**. The Starter plan allows up to 64 cores, 128 GB RAM and 512 GB disk per sandbox. A box booted from a checkpoint can have a different size from the box it was captured from.
 
-Your **Daytona plan** caps resources per sandbox, and a bigger ask is refused at bake time rather than silently clamped:
+### Region and price
 
-```
-Disk request 20GB exceeds maximum allowed per sandbox (10GB).
-```
+Boxes run in **`earth`** by default: Daytona's cheapest price multiplier (1.0x), where Daytona places the box in a city that holds its image. Pin one with `box.daytonaRegion` or `--location` (`us`, `us-east`, `us-east-ash-1`, …); a narrower region costs more (`us-east-ash-1` measured at 2.0x). Which regions an organization may use is Daytona's answer at create: `eu` was "unavailable" for our org.
 
-On the free tier that makes `4-8-10` the practical maximum; email support@daytona.io to raise it. The 10 GB disk is usually what binds first on a large monorepo — the box image, an in-box `pnpm install`, and any containers the box runs itself all share it.
-
-The snapshot name carries a size suffix (`agentbox-base-<sha>-4-8-20`), so re-sized bakes don't collide. If you later `create --provider daytona --size 2-4-8` against a snapshot baked at a different size, the box still boots — AgentBox warns loudly that the size is fixed at bake time and points you at `prepare --provider daytona --size 2-4-8 --force`. Re-running `prepare` with the same size skips the rebuild. `--size` (and `box.sizeDaytona` / `box.daytonaClass`) travel with the bake request, so a bake through a [control box](deployed-hub.md) uses the size you ask for, falling back to the control box's own pins when you omit the flag.
-
-See [CLI commands](cli.md) for all flags.
-
-> **HEADS UP**
->
-> Without `prepare`, every first box in a new project eats a ~7-minute cold Dockerfile build on
-> Daytona (Playwright + Google Chrome). Run `prepare` once.
-
-The base snapshot is shared org-wide and holds only runtime + agent config. A later **project setup snapshot** captured with `agentbox checkpoint create` also includes `/workspace`. See [checkpoints & pausing](checkpoints-and-pausing.md).
+Pricing is per second: CPU per core-hour, RAM $0.0162/GiB-h, persistent disk $0.000108/GiB-h, all times the region multiplier. A paused box holds no CPU or memory.
 
 ## Workspace seeding
 
-Docker bind-mounts your `.git/`; Daytona can't, so each box is seeded from a host git clone plus your uncommitted and untracked files. Booting from a checkpoint skips the seed entirely. See [teleport a project](teleport-a-project.md) for how files reach the box.
+Docker bind-mounts your `.git/`; Daytona can't, so each box is seeded from a host git clone plus your uncommitted and untracked files. Booting from a checkpoint skips the seed entirely. See [teleport a project](teleport-a-project.md).
 
 > **WHY**
 >
 > `git push` from inside a Daytona box works without your SSH keys ever entering the sandbox —
 > pushes tunnel back through the host relay. See [sync & git](sync-and-git.md).
 
-## Credentials & resync
+## Credentials
 
-Agent _static config_ is baked into the snapshot at `prepare` time. _Renewable tokens_ (Claude `.credentials.json`, Codex/OpenCode `auth.json`) are kept separate so they refresh without republishing the snapshot.
+Agent _static config_ is baked into the image at `prepare` time. _Renewable tokens_ (Claude `.credentials.json`, Codex/OpenCode `auth.json`) are uploaded into each box at create, the way [Hetzner](hetzner.md) does it, and the hub's credential fan-out sends fresh tokens to running boxes after you log an agent in again on the host.
 
-Where those tokens live depends on the class. A `container` box mounts them from a shared per-org volume, so one re-upload reaches every box. A `linux-vm` box **can't** — Daytona VMs silently ignore volume mounts — so each box gets its own copy uploaded at create time (the same approach [Hetzner](hetzner.md) uses). The practical difference: on `linux-vm`, refreshing credentials affects boxes created _after_ the refresh; already-running boxes keep the copy they booted with.
+There are no credential volumes any more: on Daytona v2 a sandbox with a volume attached cannot pause, and disk volumes were not enabled for our organization. See [run an agent](run-an-agent.md) for logging agents in on the host.
 
-After re-authing an agent on the host, run `agentbox daytona resync` to re-upload the tokens.
+## Docker in the box
 
-```bash
-# re-upload all agent credentials after a host re-auth
-agentbox daytona resync
-```
+Docker works in every box. The image ships `dockerd`; AgentBox creates the box with `DAYTONA_DOCKER_START=off` and starts it with its own launcher (overlay2 storage), because Daytona's own start mode leaves the socket unusable for the `vscode` user. `docker run` works as `vscode`, including non-root containers. See [docker in docker](docker-in-docker.md).
 
-See [run an agent](run-an-agent.md) for logging agents in on the host first, and [CLI commands](cli.md) for all flags.
+## Attach and exec
+
+Interactive attach goes over Daytona's **SSH gateway** with a per-box access token scoped to SSH on that one sandbox (`ssh -p 2222 '<sandboxId>#<token>'@<gateway>`), valid for an hour. v2 has no token revoke call, so the token's lifetime bounds it. Exec and file transfer go through the Daytona SDK. Both land as `vscode`, in `/workspace`.
 
 ## Preview URLs
 
 Cloud boxes run the same `@agentbox/relay` in box mode, reached over preview URLs:
 
-- **Signed** — token embedded in the URL; a browser attaches by click. Used by `agentbox url` and `agentbox screen`.
-- **Header-token** — used by programmatic clients (the poller, cp/upload helpers).
+- **Signed** — token embedded in the URL; a browser attaches by click. Used by `agentbox url` and `agentbox screen`. Up to 7 days.
+- **Header-token** — used by programmatic clients (the host poller, cp/upload helpers). This token expires an hour after it is minted and changes on resume; the host poller re-mints it when the proxy refuses a poll. The URL itself stays the same across pause and resume.
 - **Per-service** — every `services.*.expose.port` in `agentbox.yaml` gets its own URL, alongside the WebProxy URL on port **8080**.
 
 ```bash
-# open / print the box's web preview URL
-agentbox url
-```
-
-```bash
-# the noVNC desktop (port 6080)
-agentbox screen
+agentbox url       # the box's web preview URL
+agentbox screen    # the noVNC desktop (port 6080)
 ```
 
 > **TIP**
 >
-> AgentBox gives the host browser and the in-box agent **symmetric** `https://<box-name>.localhost` URLs via Portless, so a URL doesn't change depending on which side you're on. See [web apps & tunnels](web-apps-and-tunnels.md) and [browser & screen](browser-and-screen.md).
+> AgentBox gives the host browser and the in-box agent **symmetric** `https://<box-name>.localhost` URLs via Portless. See [web apps & tunnels](web-apps-and-tunnels.md) and [browser & screen](browser-and-screen.md).
 
-## Checkpoints & snapshots
+## Checkpoints
 
-Cloud checkpoints map to Daytona snapshots, each paired with a local host manifest. Capture takes about two seconds.
-
-> **THE BOX REBOOTS**
->
-> Daytona can only capture a snapshot while the sandbox is **stopped**, so `agentbox checkpoint
-> create` stops the box, captures, and starts it again — then reconnects it. On-disk state survives;
-> anything *running* (your agent's tmux session, a dev server) does not. AgentBox asks you to
-> confirm first; pass `-y` to skip the prompt.
+A checkpoint is a **Daytona image** captured from the running box (`captureImage`, filesystem only), paired with a local host manifest. The capture is live: the box keeps running, and nothing reconnects. Measured at about 55 s until the image is ready.
 
 ```bash
 # capture /workspace state (deps installed, DB seeded, …) and make it the default
 agentbox checkpoint create --set-default
 ```
 
-`--set-default` writes `box.defaultCheckpointDaytona`, a per-provider key so Docker creates in the same project don't pick up a snapshot they can't resolve. Booting from a snapshot **skips workspace seeding** entirely — cold create is seconds.
+`--set-default` writes `box.defaultCheckpointDaytona`, a per-provider key so Docker creates in the same project don't pick up an image they can't resolve. Booting from a checkpoint **skips workspace seeding** and starts fresh (no processes from the source box), at any size:
 
 ```bash
-# boot a fresh box straight from a saved snapshot (no reseed)
 agentbox create --provider daytona --checkpoint setup
 ```
 
-Two differences from Docker: there is no `--merged` (Daytona snapshots are flattened by construction) and no `--replace` (deletes are async — `checkpoint rm` then recreate). Full mechanics live in [checkpoints & pausing](checkpoints-and-pausing.md).
+Differences from Docker: no `--merged` (images are flattened by construction) and no `--replace` (`checkpoint rm` then recreate). Daytona's memory snapshots (processes included) are not used: a restored box would come back running the source box's relay with its identity. Full mechanics in [checkpoints & pausing](checkpoints-and-pausing.md).
 
 ## Specs
 
-| Spec             |                                                                                                                                                                                         |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Base image       | Daytona snapshot baked from `Dockerfile.box`                                                                                                                                            |
-| Build method     | Server-side snapshot via `agentbox prepare --provider daytona` (~1 min for `linux-vm` from the published image; ~7 min for `container` from the Dockerfile); no first-create auto-build |
-| Docker-in-Docker | Yes (CAP_SYS_ADMIN; dockerd at create + start)                                                                                                                                          |
-| SSH              | None — in-box bridge relay long-polled by the host (SSH-token attach for interactive sessions)                                                                                          |
-| Arch             | x86_64 (amd64)                                                                                                                                                                          |
-| Live snapshots   | ~2 s filesystem capture; the box stops and reboots for it                                                                                                                               |
-| Pause            | `linux-vm`: true VM freeze (CPU + memory, running processes survive). `container`: archive to cold storage — no quota while archived, slower first resume                               |
-| Idle             | `linux-vm`: paused after 25 min idle; `container`: never, unless `box.daytonaTimeoutMs` is set. Done by the host (Daytona's own timer never fires while the relay polls); held open while an agent works |
-| Preview URL      | Signed CloudFront `https://{port}-{token}.proxy.daytona.work` (1h TTL, up to 24h via `--ttl`)                                                                                           |
+| Spec             |                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| Platform         | Daytona v2, Firecracker VM, persistent sandbox, user `vscode`                                         |
+| Base image       | Daytona image built by `agentbox prepare --provider daytona` FROM the published box image             |
+| Docker-in-Docker | Yes (`dockerd` started by AgentBox, overlay2)                                                         |
+| SSH              | Daytona SSH gateway with a per-box access token (interactive attach)                                  |
+| Arch             | x86_64 (amd64)                                                                                        |
+| Checkpoints      | Live image capture, ~55 s; the box keeps running                                                      |
+| Pause            | Keeps CPU state and memory; ~2.5 s pause, ~3 s resume                                                 |
+| Idle             | Paused after 25 min idle by the host (Daytona pauses at the same window as a backstop)                |
+| Lifetime         | 24 h per start or resume, re-anchored while an agent works; paused, not deleted, when reached         |
+| Preview URL      | Signed link per port (1 h default, up to 7 days); header token for the host poller, re-minted hourly |
 
 ## Caveats
 
-- **Size is fixed at bake time** — snapshot-based creates inherit the snapshot's baked resources; use `agentbox prepare --provider daytona --size 4-8-20` to change them (a `create --size` that differs just prints a warning).
-- **No base image auto-build** — `prepare --provider daytona` is required, unlike Docker.
-- **No swap** — a `container` box cannot turn swap on (its memory limit is the runner's cgroup), so `box.swap` does not apply; bake a bigger size for a memory-hungry project (`agentbox prepare --provider daytona --size 4-8-20`).
+- **`prepare` is required** — Daytona doesn't build the image on first create.
+- **Regions depend on your Daytona organization** — a region it can't use fails at create (`region 'eu' is unavailable`).
 - **No live stats** — `agentbox top` and `dashboard` render `—` for cloud CPU/mem and no live attach pane.
-- **Destroy lag in the dashboard** — the resource is gone immediately, but the Daytona web UI lags ~30s (cosmetic).
 - **`download.env|config|claude` not implemented for cloud** — `download.workspace` works.
 
 ```bash
@@ -255,4 +191,4 @@ Two differences from Docker: there is no `--merged` (Daytona snapshots are flatt
 agentbox prune --provider daytona
 ```
 
-Every command honors `box.provider`, so once a project pins Daytona the whole CLI routes there. Flag-level detail is in the [CLI reference](cli.md); the per-provider config keys (`box.imageDaytona`, `box.sizeDaytona`, `box.defaultCheckpointDaytona`, `box.bundleDepth`, `box.provider`) are in [configuration](configuration.md).
+Every command honors `box.provider`, so once a project pins Daytona the whole CLI routes there. Flag-level detail is in the [CLI reference](cli.md); the per-provider config keys (`box.imageDaytona`, `box.sizeDaytona`, `box.daytonaRegion`, `box.daytonaTimeoutMs`, `box.daytonaVmBaseImage`, `box.defaultCheckpointDaytona`, `box.bundleDepth`, `box.provider`) are in [configuration](configuration.md).

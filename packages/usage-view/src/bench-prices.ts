@@ -33,8 +33,8 @@ export const PRICE_SOURCES: PriceSource[] = [
   },
   {
     provider: 'daytona',
-    url: 'https://www.daytona.io/pricing',
-    note: '$0.0504 per vCPU-hour, $0.0162 per GiB-hour of memory, $0.000108 per GiB-hour of disk after the first 5 GiB. Billed per second while the sandbox runs.',
+    url: 'https://www.daytona.com/pricing',
+    note: 'Daytona v2: $0.0504 per core-hour, $0.0162 per GiB-hour of memory, $0.000108 per GiB-hour of persistent disk, times the region multiplier (earth, the default, is 1.0x). Billed per second while the sandbox runs; a paused box holds no CPU or memory.',
   },
   {
     provider: 'e2b',
@@ -108,7 +108,7 @@ const DIGITALOCEAN_USD: Record<string, number> = {
 export const DEFAULT_SIZE: Record<string, string> = {
   hetzner: 'cx23',
   digitalocean: 's-2vcpu-4gb',
-  daytona: '2-4-8',
+  daytona: '2-4-20',
   e2b: '2-4',
   vercel: '2',
   islo: '2-4-20',
@@ -160,11 +160,13 @@ export function listPrice(
   }
   const nums = s.split('-').map(Number);
   if (nums.some((n) => !Number.isFinite(n) || n <= 0)) return null;
-  // Luxor Sandbox (tenki) publishes Daytona's per-second rates, disk past 5 GiB included.
-  if (
-    (provider === 'daytona' || provider === 'tenki') &&
-    (nums.length === 2 || nums.length === 3)
-  ) {
+  // Daytona v2 at the earth multiplier (1.0x): every GiB of persistent disk bills.
+  if (provider === 'daytona' && (nums.length === 2 || nums.length === 3)) {
+    const [cpu, mem, disk = 20] = nums as [number, number, number?];
+    return { usdPerHour: cpu * 0.0504 + mem * 0.0162 + disk * 0.000108, size: s };
+  }
+  // Luxor Sandbox (tenki) publishes Daytona v0's per-second rates, disk past 5 GiB included.
+  if (provider === 'tenki' && (nums.length === 2 || nums.length === 3)) {
     const [cpu, mem, disk = 8] = nums as [number, number, number?];
     return { usdPerHour: cpu * 0.0504 + mem * 0.0162 + Math.max(0, disk - 5) * 0.000108, size: s };
   }

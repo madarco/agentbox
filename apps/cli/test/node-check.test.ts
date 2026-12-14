@@ -5,13 +5,13 @@ import { MIN_NODE, nodeSatisfies, nodeVersionProblem } from '../bin/node-check.j
 describe('bin node-version gate', () => {
   it('accepts the floor and anything newer', () => {
     expect(nodeVersionProblem(MIN_NODE)).toBeNull();
-    expect(nodeVersionProblem('22.13.0')).toBeNull();
+    expect(nodeVersionProblem('22.16.0')).toBeNull();
     expect(nodeVersionProblem('v24.1.0')).toBeNull();
     expect(nodeVersionProblem('23.0.0')).toBeNull();
   });
 
   it('rejects older Nodes with the found and needed versions and a fix', () => {
-    for (const v of ['14.21.3', '20.10.0', '20.20.2', '22.5.0', '22.11.9']) {
+    for (const v of ['14.21.3', '20.10.0', '20.20.2', '22.5.0', '22.11.9', '22.14.0']) {
       const msg = nodeVersionProblem(v);
       expect(msg, v).toContain(`Node.js ${v}`);
       expect(msg).toContain(MIN_NODE);

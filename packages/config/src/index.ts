@@ -106,10 +106,10 @@ export { resolveBoxSize } from './size.js';
 export { resolvePrepareLocation } from './location.js';
 
 export {
-  DAYTONA_VM_REGION,
-  resolveDaytonaClass,
+  DAYTONA_DEFAULT_REGION,
+  DAYTONA_IMAGE_REGION,
+  daytonaImageRegionFor,
   resolveDaytonaRegion,
-  type DaytonaSandboxClass,
 } from './daytona.js';
 
 export { boxImageConfigKey, resolveBoxImage } from './image.js';

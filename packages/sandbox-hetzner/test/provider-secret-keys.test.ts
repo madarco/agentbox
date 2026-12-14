@@ -5,12 +5,13 @@ import { PROVIDER_SECRET_KEYS, filterProviderSecrets } from '../src/control-plan
 // (`packages/sandbox-*/src/env-loader.ts`) actually reads at create time — a key
 // that isn't copied lands the provider "not configured" on the control box. These
 // tests pin the exact contract; the standout regression they guard is the Daytona
-// JWT org id (was wrongly `DAYTONA_ORG_ID`; the real key is `DAYTONA_ORGANIZATION_ID`).
+// JWT companion key (v0: `DAYTONA_ORGANIZATION_ID`; Daytona v2: `DAYTONA_PROJECT_ID`).
 describe('PROVIDER_SECRET_KEYS (deploy → control box)', () => {
   const keys = new Set<string>(PROVIDER_SECRET_KEYS);
 
-  it('carries the Daytona JWT org id under its real key, not the old wrong one', () => {
-    expect(keys.has('DAYTONA_ORGANIZATION_ID')).toBe(true);
+  it('carries the Daytona v2 JWT project id, not the v0 org id', () => {
+    expect(keys.has('DAYTONA_PROJECT_ID')).toBe(true);
+    expect(keys.has('DAYTONA_ORGANIZATION_ID')).toBe(false);
     expect(keys.has('DAYTONA_ORG_ID')).toBe(false);
   });
 
@@ -23,9 +24,8 @@ describe('PROVIDER_SECRET_KEYS (deploy → control box)', () => {
       'E2B_DOMAIN',
       'DAYTONA_API_KEY',
       'DAYTONA_JWT_TOKEN',
-      'DAYTONA_ORGANIZATION_ID',
-      'DAYTONA_API_URL',
-      'DAYTONA_TARGET',
+      'DAYTONA_PROJECT_ID',
+      'DAYTONA_V2_API_URL',
       'VERCEL_TOKEN',
       'VERCEL_OIDC_TOKEN',
       'VERCEL_TEAM_ID',
@@ -42,11 +42,12 @@ describe('PROVIDER_SECRET_KEYS (deploy → control box)', () => {
 });
 
 describe('filterProviderSecrets', () => {
-  it('migrates a JWT-mode Daytona setup WITH its org id + endpoint overrides', () => {
+  it('migrates a JWT-mode Daytona setup WITH its project id + endpoint override', () => {
     const body = [
       'export DAYTONA_JWT_TOKEN=jwt-abc',
-      'DAYTONA_ORGANIZATION_ID=org-123',
-      'DAYTONA_API_URL=https://daytona.example',
+      'DAYTONA_PROJECT_ID=prj-123',
+      'DAYTONA_V2_API_URL=https://daytona.example',
+      'DAYTONA_ORGANIZATION_ID=org-v0',
       'HCLOUD_TOKEN=hc-secret',
       'HCLOUD_ENDPOINT=https://hetzner.example/v1',
       '',
@@ -56,8 +57,10 @@ describe('filterProviderSecrets', () => {
     ].join('\n');
     const out = filterProviderSecrets(body);
     expect(out).toContain('DAYTONA_JWT_TOKEN=jwt-abc');
-    expect(out).toContain('DAYTONA_ORGANIZATION_ID=org-123'); // the fixed bug
-    expect(out).toContain('DAYTONA_API_URL=https://daytona.example');
+    expect(out).toContain('DAYTONA_PROJECT_ID=prj-123');
+    expect(out).toContain('DAYTONA_V2_API_URL=https://daytona.example');
+    // The v0 JWT companion means nothing to the v2 client.
+    expect(out).not.toContain('DAYTONA_ORGANIZATION_ID');
     expect(out).toContain('HCLOUD_ENDPOINT=https://hetzner.example/v1');
     // never forward unrelated secrets or the CLI-login marker
     expect(out).not.toContain('UNRELATED_SECRET');

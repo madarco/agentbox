@@ -32,7 +32,7 @@ Select it per box with `--provider sprites`. Comparing options? See the built-in
 
 ## Install
 
-Requirements: Node.js 22.12 or newer, an AgentBox release that supports provider SDK API v2, the
+Requirements: Node.js 22.15 or newer, an AgentBox release that supports provider SDK API v2, the
 official `sprite` CLI, and an authenticated Sprites organization.
 
 Install the plugin, then register it so `--provider sprites` resolves:

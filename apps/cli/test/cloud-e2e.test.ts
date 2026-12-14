@@ -1,6 +1,6 @@
 /**
  * Cloud end-to-end smoke test. Real Daytona sandbox lifecycle gated on
- * `DAYTONA_API_KEY` (and optionally `DAYTONA_ORGANIZATION_ID`). Skipped
+ * `DAYTONA_API_KEY`. Skipped
  * silently when the env isn't configured — CI without the secrets sees
  * nothing; a developer with `~/.agentbox/secrets.env` exported can run
  * `pnpm --filter @madarco/agentbox test cloud-e2e` and exercise the full

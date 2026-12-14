@@ -12,9 +12,9 @@
  *     S3-backed FUSE volume.
  *
  *   - **credentials**: the renewable OAuth/auth files only (a handful of KB).
- *     The cloud path uploads these into a per-org `agentbox-credentials`
- *     volume on every create (cheap) and `agentbox daytona resync` refreshes
- *     them after a re-auth — without touching the snapshot.
+ *     The cloud path uploads these into each box at create (or into a
+ *     credentials volume, for a backend with one) and the relay's credential
+ *     fan-out refreshes them after a re-auth — without touching the snapshot.
  *
  * Each `stage*ForUpload(opts)` returns a `StageResult`:
  *   - `tarballPath`: absolute path to a `.tar.gz`, or `null` when the host has

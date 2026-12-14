@@ -395,7 +395,10 @@ export function startCloudKeepaliveLoop(deps: CloudKeepaliveLoopDeps): CloudKeep
           const backend = await resolveCached(d.backend);
           if (!backend?.renewTimeout) continue;
           await backend.renewTimeout(
-            { sandboxId: lookup.sandboxId },
+            {
+              sandboxId: lookup.sandboxId,
+              ...(lookup.sandboxClass ? { sandboxClass: lookup.sandboxClass } : {}),
+            },
             d.targetDeadlineEpochMs,
             current,
           );

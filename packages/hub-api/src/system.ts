@@ -537,7 +537,7 @@ export const hostAddSchema = z
 /** Provider-specific credential fields; each provider's setter checks its own. */
 const credentialsBodySchema = credentialFieldsInput.check(
   describeMini(
-    'Provider-specific fields, e.g. { apiKey } (e2b), { token } (hetzner), { apiKey } or { jwtToken, organizationId } (daytona), { token, teamId?, projectId? } (vercel).',
+    'Provider-specific fields, e.g. { apiKey } (e2b), { token } (hetzner), { apiKey } or { jwtToken, projectId } (daytona), { token, teamId?, projectId? } (vercel).',
   ),
 );
 

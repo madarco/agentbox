@@ -78,9 +78,9 @@ describe('bench providers', () => {
       expect(PLUGIN_PROVIDERS[id].plugin.url).toMatch(/^https:\/\/www\.npmjs\.com\//);
   });
 
-  it('prices tenki like daytona, and never islo or sprites', () => {
+  it("prices tenki at Daytona v0's rates (first 5 GiB of disk free), and never islo or sprites", () => {
     expect(listPrice('tenki', '2-4-8')!.usdPerHour).toBeCloseTo(
-      listPrice('daytona', '2-4-8')!.usdPerHour,
+      2 * 0.0504 + 4 * 0.0162 + 3 * 0.000108,
     );
     expect(typicalPrice('tenki')!.size).toBe('2-4-8');
     expect(pricedProvider('islo')).toBe(false);

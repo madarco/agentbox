@@ -18,7 +18,7 @@ import { makeDaytonaCheckpoint } from './checkpoint.js';
 import { cleanupDaytonaBakeResources, prepareDaytona } from './prepare.js';
 import { currentDaytonaBaseFingerprintLive } from './prepared-state.js';
 import { ensureDaytonaCredentials, setDaytonaCredentials } from './credentials.js';
-import { doctorChecks, readCredStatusSummary, sizeIgnoredReason } from './provider-module.js';
+import { doctorChecks, readCredStatusSummary } from './provider-module.js';
 
 const cloudProvider = createCloudProvider(daytonaBackend, {
   defaultResources: { ...DAYTONA_DEFAULT_RESOURCES },
@@ -28,10 +28,7 @@ export const daytonaProvider: Provider = {
   ...cloudProvider,
   prepare: prepareDaytona,
   cleanupBakeResources: (resources, opts) => cleanupDaytonaBakeResources(resources, opts),
-  // Overrides the generic cloud checkpoint: a Daytona cold snapshot needs the
-  // sandbox stopped, which kills the in-box daemons, so the capture has to
-  // reconnect the box afterwards. See `makeDaytonaCheckpoint`.
-  checkpoint: makeDaytonaCheckpoint(cloudProvider),
+  checkpoint: makeDaytonaCheckpoint(),
   baseFingerprint: () => currentDaytonaBaseFingerprintLive(),
 };
 
@@ -44,7 +41,6 @@ export const providerModule: ProviderModule = {
   preparedBaseExists: daytonaPreparedBaseExists,
   setCredentials: setDaytonaCredentials,
   currentBaseFingerprintLive: () => currentDaytonaBaseFingerprintLive(),
-  sizeIgnoredReason,
   checkPlacement: (q) => checkDaytonaPlacement(q),
   doctorChecks,
 };

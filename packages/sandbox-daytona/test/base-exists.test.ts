@@ -1,44 +1,44 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const get = vi.fn();
-const regions: string[] = [];
 vi.mock('../src/backend.js', () => ({
-  getClient: (region = '') => {
-    regions.push(region);
-    return { snapshot: { get } };
-  },
+  getClient: () => ({ images: { get } }),
 }));
 vi.mock('../src/credentials.js', () => ({ readDaytonaCredStatus: () => ({ source: 'env' }) }));
 const { daytonaPreparedBaseExists } = await import('../src/base-exists.js');
-const { DAYTONA_VM_REGION } = await import('@agentbox/config');
 
 const record = {
-  schema: 2,
-  base: { imageRef: 'agentbox-base', contextSha256: 'x', cliVersion: '1', createdAt: 'x' },
+  schema: 3,
+  base: { imageRef: 'img_base', contextSha256: 'x', cliVersion: '1', createdAt: 'x' },
   variants: {
-    '': { imageRef: 'agentbox-base', extras: { class: 'container' } },
-    claude: { imageRef: 'agentbox-claude', extras: { class: 'linux-vm' } },
+    '': { imageRef: 'img_base' },
+    claude: { imageRef: 'img_claude' },
   },
 };
 
+const notFound = Object.assign(new Error('not found'), { code: 'NOT_FOUND', statusCode: 404 });
+
 describe('daytonaPreparedBaseExists', () => {
-  it('an active snapshot exists; a removing one, or a 404, is gone', async () => {
-    get.mockResolvedValueOnce({ name: 'agentbox-base', state: 'active' });
+  it('a ready image exists; a building or failed one, or a 404, does not boot', async () => {
+    get.mockResolvedValueOnce({ id: 'img_base', status: 'ready' });
     expect(await daytonaPreparedBaseExists(record)).toBe(true);
-    get.mockResolvedValueOnce({ name: 'agentbox-base', state: 'removing' });
+    get.mockResolvedValueOnce({ id: 'img_base', status: 'building' });
     expect(await daytonaPreparedBaseExists(record)).toBe(false);
-    get.mockRejectedValueOnce(new Error('Snapshot not found'));
+    get.mockResolvedValueOnce({ id: 'img_base', status: 'failed' });
+    expect(await daytonaPreparedBaseExists(record)).toBe(false);
+    get.mockRejectedValueOnce(notFound);
     expect(await daytonaPreparedBaseExists(record)).toBe(false);
   });
-  it('asks a linux-vm snapshot in the VM region, a container one in the default one', async () => {
-    regions.length = 0;
-    get.mockResolvedValue({ name: 'x', state: 'active' });
+
+  it('looks up the variant the caller asks for', async () => {
+    get.mockReset();
+    get.mockResolvedValue({ status: 'ready' });
     await daytonaPreparedBaseExists(record, 'claude');
-    await daytonaPreparedBaseExists(record, '');
-    expect(regions).toEqual([DAYTONA_VM_REGION, '']);
+    expect(get).toHaveBeenCalledWith('img_claude');
   });
+
   it('any other failure is "cannot tell"', async () => {
-    get.mockRejectedValueOnce(new Error('503 Service Unavailable'));
+    get.mockRejectedValueOnce(Object.assign(new Error('unavailable'), { statusCode: 503 }));
     expect(await daytonaPreparedBaseExists(record)).toBeUndefined();
   });
 });

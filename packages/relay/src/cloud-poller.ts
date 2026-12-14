@@ -22,6 +22,7 @@ import type {
   HostActionResult,
   RelayEvent,
 } from './types.js';
+import { BRIDGE_TOKEN_HEADER } from './types.js';
 
 export interface CloudBoxPollerDeps {
   boxId: string;
@@ -49,19 +50,21 @@ export interface CloudBoxPollerDeps {
   ) => Promise<void> | void;
   /**
    * Optional: called when the poller observes a connection-level failure
-   * (ECONNREFUSED, ENOTFOUND, etc.) on `previewUrl`. Should re-establish
-   * whatever underlying transport powers the URL (e.g. reopen an SSH
-   * ControlMaster + re-mint its `-L` forward) and return the (possibly new)
-   * URL the poller should use from here on. Return `null`/`undefined` to
-   * keep the current URL.
+   * (ECONNREFUSED, ENOTFOUND, etc.) on `previewUrl`, or a 401/403 from the
+   * preview proxy. Should re-establish whatever underlying transport powers
+   * the URL (e.g. reopen an SSH ControlMaster + re-mint its `-L` forward) or
+   * re-mint its credential, and return the (possibly new) URL — with a new
+   * preview token when it has one — the poller should use from here on.
+   * Return `null`/`undefined` to keep the current URL.
    *
-   * Use case: Hetzner's preview URLs are SSH `-L` forwards. If the
+   * Use cases: Hetzner's preview URLs are SSH `-L` forwards. If the
    * ControlMaster dies (host sleep/wake, network blip), the local port
    * stops listening — without this callback the poller would back off
-   * forever against a dead `127.0.0.1:<localPort>`. Daytona's preview is a
-   * permanent CloudFront alias and doesn't need this.
+   * forever against a dead `127.0.0.1:<localPort>`. Daytona's URL is stable,
+   * but its preview token expires an hour after minting and changes on
+   * resume, so a refused poll re-mints it here.
    */
-  recoverPreviewUrl?: () => Promise<string | null | undefined>;
+  recoverPreviewUrl?: () => Promise<string | { url: string; token?: string } | null | undefined>;
   logger?: (line: string) => void;
 }
 
@@ -88,6 +91,8 @@ const FAST_REQUEST_TIMEOUT_MS = 8_000;
  */
 const FAST_MODE_DECAY_POLLS = 5;
 const STOPPED_TICK_MS = 250;
+/** Least time between two preview-token re-mints within one refusal streak. */
+const AUTH_REMINT_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
  * True for connection-level failures — the local transport behind
@@ -103,6 +108,11 @@ function isConnectionLevelError(err: unknown): boolean {
   // node:http surfaces the underlying error message rather than a code on
   // some failure paths — match the well-known signatures too.
   return /\b(ECONNREFUSED|ENOTFOUND|EHOSTUNREACH|ECONNRESET|EPIPE)\b/.test(msg);
+}
+/** True for the preview proxy refusing our credential (an expired Daytona preview token). */
+function isAuthRefusal(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /→ (401|403)\b/.test(msg);
 }
 const CONNECTION_LEVEL_CODES = new Set([
   'ECONNREFUSED',
@@ -132,6 +142,8 @@ export class CloudBoxPoller {
    * forward gets a new ephemeral local port).
    */
   private currentPreviewUrl: string;
+  /** Mutable copy of `deps.previewToken`, which `recoverPreviewUrl` may re-mint. */
+  private currentPreviewToken: string | undefined;
   /** Guards against recovery storms — at most one recovery attempt in flight. */
   private recovering: Promise<void> | null = null;
   /**
@@ -146,6 +158,7 @@ export class CloudBoxPoller {
 
   constructor(private deps: CloudBoxPollerDeps) {
     this.currentPreviewUrl = deps.previewUrl;
+    this.currentPreviewToken = deps.previewToken;
   }
 
   start(): void {
@@ -164,7 +177,8 @@ export class CloudBoxPoller {
     const sameBridge =
       (deps.previewUrl === this.deps.previewUrl || deps.previewUrl === this.currentPreviewUrl) &&
       deps.bridgeToken === this.deps.bridgeToken &&
-      deps.previewToken === this.deps.previewToken;
+      (deps.previewToken === this.deps.previewToken ||
+        deps.previewToken === this.currentPreviewToken);
     if (this.stopped || !sameBridge) return false;
     this.deps = deps;
     // As for a new poller: from the first event (the box's relay may have restarted
@@ -199,6 +213,44 @@ export class CloudBoxPoller {
    * and the in-box agent finally sees the answer.
    */
   async respond(actionId: string, result: HostActionResult): Promise<void> {
+    try {
+      await this.postActionResult(actionId, result);
+    } catch (err) {
+      // An action can finish long after the last poll (an approval waited an
+      // hour), when the preview token has just expired: re-mint and send once more.
+      if (!this.canRemintToken() || !isAuthRefusal(err)) throw err;
+      await this.tryRecoverPreviewUrl({ onlyIfTokenChanged: true });
+      await this.postActionResult(actionId, result);
+    }
+  }
+
+  /**
+   * A 401/403 means an expired preview token only on a bridge that carries one
+   * (Daytona). Elsewhere it is the box refusing the bridge token, which no
+   * re-mint fixes, and a recovery there would rebuild an SSH tunnel.
+   */
+  /**
+   * Headers that authenticate a request to the in-box bridge. The bridge token
+   * always rides in its own header. On a bridge behind a Daytona preview proxy
+   * (it carries a preview token) the bearer is left out: that proxy reads
+   * `Authorization: Bearer` as a Daytona access token and strips it. Elsewhere
+   * the bearer stays, for in-box relays that predate the header.
+   */
+  private bridgeAuthHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { [BRIDGE_TOKEN_HEADER]: this.deps.bridgeToken };
+    if (this.currentPreviewToken) {
+      headers['x-daytona-preview-token'] = this.currentPreviewToken;
+    } else {
+      headers.Authorization = `Bearer ${this.deps.bridgeToken}`;
+    }
+    return headers;
+  }
+
+  private canRemintToken(): boolean {
+    return this.currentPreviewToken !== undefined && this.deps.recoverPreviewUrl !== undefined;
+  }
+
+  private async postActionResult(actionId: string, result: HostActionResult): Promise<void> {
     const base = this.currentPreviewUrl.replace(/\/+$/, '');
     const url = new URL(`${base}/bridge/action-result`);
     const isHttps = url.protocol === 'https:';
@@ -215,11 +267,8 @@ export class CloudBoxPoller {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         'Content-Length': Buffer.byteLength(payload).toString(),
-        Authorization: `Bearer ${this.deps.bridgeToken}`,
       };
-      if (this.deps.previewToken) {
-        headers['x-daytona-preview-token'] = this.deps.previewToken;
-      }
+      Object.assign(headers, this.bridgeAuthHeaders());
       const req = transport(
         {
           host: url.hostname,
@@ -325,6 +374,7 @@ export class CloudBoxPoller {
       try {
         const body = await this.pollOnce();
         this.currentBackoffMs = 0;
+        this.authRemintAt = undefined;
         if (body.events.length > 0) this.deps.onEvents?.(body.events);
         if (body.status != null) this.deps.onStatus?.(body.status);
         // An action waiting for an approval must not hold the box's other
@@ -356,6 +406,14 @@ export class CloudBoxPoller {
         // recovery hook reopens it and hands us a fresh URL.
         if (this.deps.recoverPreviewUrl && isConnectionLevelError(err)) {
           await this.tryRecoverPreviewUrl();
+        } else if (this.canRemintToken() && isAuthRefusal(err) && this.mayRemintNow()) {
+          // A refused credential: re-mint the preview token, ONCE per refusal
+          // streak. Daytona mints a new token on every call, so "the token
+          // changed" proves nothing; a 401 that survives a fresh token is the
+          // box refusing the BRIDGE token, which no re-mint fixes, and must
+          // keep backing off rather than call the API every 1.5 s.
+          this.authRemintAt = Date.now();
+          await this.tryRecoverPreviewUrl({ onlyIfTokenChanged: true });
         }
         await this.backoff();
       }
@@ -383,7 +441,20 @@ export class CloudBoxPoller {
     this.backoffWake = null;
   }
 
-  private async tryRecoverPreviewUrl(): Promise<void> {
+  /**
+   * When the last re-mint of this refusal streak happened (undefined: none, or
+   * a poll got through since). A streak re-mints again only after
+   * {@link AUTH_REMINT_INTERVAL_MS}, in case the token expired once more.
+   */
+  private authRemintAt: number | undefined;
+
+  private mayRemintNow(): boolean {
+    return (
+      this.authRemintAt === undefined || Date.now() - this.authRemintAt >= AUTH_REMINT_INTERVAL_MS
+    );
+  }
+
+  private async tryRecoverPreviewUrl(opts: { onlyIfTokenChanged?: boolean } = {}): Promise<void> {
     if (!this.deps.recoverPreviewUrl) return;
     // De-dupe: a poll storm shouldn't spawn N parallel recoveries.
     if (this.recovering) {
@@ -392,7 +463,20 @@ export class CloudBoxPoller {
     }
     this.recovering = (async () => {
       try {
-        const next = await this.deps.recoverPreviewUrl!();
+        const recovered = await this.deps.recoverPreviewUrl!();
+        const next =
+          typeof recovered === 'object' && recovered !== null ? recovered.url : recovered;
+        let tokenChanged = false;
+        if (typeof recovered === 'object' && recovered?.token) {
+          tokenChanged = recovered.token !== this.currentPreviewToken;
+          if (tokenChanged) this.log('preview token re-minted');
+          this.currentPreviewToken = recovered.token;
+        }
+        if (opts.onlyIfTokenChanged) {
+          if (tokenChanged) this.currentBackoffMs = 0;
+          if (typeof next === 'string' && next.length > 0) this.currentPreviewUrl = next;
+          return;
+        }
         if (typeof next === 'string' && next.length > 0 && next !== this.currentPreviewUrl) {
           this.log(`preview URL recovered: ${this.currentPreviewUrl} → ${next}`);
           this.currentPreviewUrl = next;
@@ -422,12 +506,9 @@ export class CloudBoxPoller {
 
     return new Promise<BridgePollResponse>((resolve, reject) => {
       const headers: Record<string, string> = {
-        Authorization: `Bearer ${this.deps.bridgeToken}`,
         Accept: 'application/json',
+        ...this.bridgeAuthHeaders(),
       };
-      if (this.deps.previewToken) {
-        headers['x-daytona-preview-token'] = this.deps.previewToken;
-      }
       const req = transport(
         {
           host: url.hostname,
