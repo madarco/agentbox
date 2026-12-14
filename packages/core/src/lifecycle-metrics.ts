@@ -230,7 +230,7 @@ const CAPACITY_RE =
 // nobody sells (a typo), and "is not offered in" for a real place that lacks
 // the size: the first is config, the second capacity.
 const CONFIG_RE =
-  /(server type|size|location|region) "[^"]*" (does not exist|is deprecated)|arm types .* are not supported|agentbox\.yaml validation failed|yaml parse error|ignoring invalid size|unknown provider|unknown remote-docker host|workspace (\S+ )?does not exist/;
+  /(server type|size|location|region) "[^"]*" (does not exist|is deprecated)|arm types .* are not supported|agentbox\.yaml validation failed|yaml parse error|ignoring invalid size|unknown provider|unknown remote-docker host|workspace (\S+ )?does not exist|exists in [^']*, not in '|runs only in \S+, not '/;
 
 const AUTH_RE =
   /\b(http|status|error)[: ]*40[13]\b|\bunauthorized\b|unauthenticated|unable to authenticate|authentication (failed|required|error)|\bforbidden\b|invalid (api )?(token|key)|token (is )?(invalid|expired|revoked)|no credentials for|credentials? (are )?(missing|invalid)|permission denied \(publickey|(?<!pull )access denied|not authorized|hcloud_token|run `agentbox [a-z-]+ login`|refusing to allow an? (oauth|github) app|without `?workflow`? scope/;

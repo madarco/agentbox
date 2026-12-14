@@ -93,6 +93,7 @@ const DIGITALOCEAN_USD: Record<string, number> = {
   's-1vcpu-2gb': 0.01786,
   's-2vcpu-2gb': 0.02679,
   's-2vcpu-4gb': 0.03571,
+  's-2vcpu-4gb-intel': 0.04167,
   's-4vcpu-8gb': 0.07143,
   's-8vcpu-16gb': 0.14286,
   'c-2': 0.0625,

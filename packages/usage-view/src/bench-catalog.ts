@@ -95,6 +95,7 @@ export const BENCH_CATALOG: Record<string, Allow> = {
       's-1vcpu-2gb',
       's-2vcpu-2gb',
       's-2vcpu-4gb',
+      's-2vcpu-4gb-intel',
       's-4vcpu-8gb',
       's-8vcpu-16gb',
       'c-2',
