@@ -273,8 +273,8 @@ export const PROVIDERS = [
     },
     capabilities: {
       checkpoints: true,
-      // `sb._experimental_createSnapshot` stops the sandbox to capture it.
-      checkpointReboots: true,
+      // `captureImage` runs on the live box (Daytona v2): no stop, no reboot.
+      checkpointReboots: false,
       ssh: true,
       // The SSH gateway is reached with an expiring token, so an app that dials
       // in on its own later (codex) finds a dead credential.

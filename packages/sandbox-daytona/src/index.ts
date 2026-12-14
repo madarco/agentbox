@@ -28,7 +28,7 @@ export const daytonaProvider: Provider = {
   ...cloudProvider,
   prepare: prepareDaytona,
   cleanupBakeResources: (resources, opts) => cleanupDaytonaBakeResources(resources, opts),
-  checkpoint: makeDaytonaCheckpoint(cloudProvider),
+  checkpoint: makeDaytonaCheckpoint(),
   baseFingerprint: () => currentDaytonaBaseFingerprintLive(),
 };
 

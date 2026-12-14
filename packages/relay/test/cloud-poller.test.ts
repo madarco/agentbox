@@ -232,6 +232,69 @@ describe('CloudBoxPoller refused bridge token', () => {
   });
 });
 
+describe('CloudBoxPoller 401 without a preview token', () => {
+  // On an SSH-tunnelled backend (no preview token) a 401 is the box refusing
+  // the bridge token; recovering would rebuild the tunnel every backoff cycle.
+  it('does not call recoverPreviewUrl', async () => {
+    const server = createServer((_req, res) => {
+      res.statusCode = 401;
+      res.end('invalid bridge token');
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    let recoveries = 0;
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'wrong',
+      logger: () => {},
+      recoverPreviewUrl: async () => {
+        recoveries += 1;
+        return url;
+      },
+    });
+    poller.start();
+    await new Promise((r) => setTimeout(r, 1000));
+    await poller.stop();
+    expect(recoveries).toBe(0);
+  });
+});
+
+describe('CloudBoxPoller respond with an expired preview token', () => {
+  it('re-mints the token and sends the result once more', async () => {
+    const results: string[] = [];
+    const server = createServer((req, res) => {
+      const tok = String(req.headers['x-daytona-preview-token'] ?? '');
+      if (req.url?.startsWith('/bridge/action-result')) {
+        results.push(tok);
+        res.statusCode = tok === 'fresh' ? 204 : 401;
+        res.end();
+        return;
+      }
+      res.statusCode = 404;
+      res.end();
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const addr = server.address();
+    if (!addr || typeof addr === 'string') throw new Error('no addr');
+    const url = `http://127.0.0.1:${String(addr.port)}`;
+    cleanups.push(() => new Promise((r, j) => server.close((e) => (e ? j(e) : r()))));
+    const poller = new CloudBoxPoller({
+      boxId: 'test-box',
+      previewUrl: url,
+      bridgeToken: 'tok',
+      previewToken: 'expired',
+      logger: () => {},
+      recoverPreviewUrl: async () => ({ url, token: 'fresh' }),
+    });
+    await poller.respond('a1', { exitCode: 0, stdout: '', stderr: '' });
+    expect(results).toEqual(['expired', 'fresh']);
+  });
+});
+
 describe('CloudBoxPoller stop', () => {
   /** A bridge that accepts `/bridge/poll` and never answers — a real long-poll. */
   function hangingBridge(): Promise<{ url: string; close: () => Promise<void> }> {

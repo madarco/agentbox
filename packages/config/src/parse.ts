@@ -40,6 +40,11 @@ const REMOVED_KEYS: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
+/** True for a key in {@link REMOVED_KEYS}: unknown to the registry, but unsettable. */
+export function isRemovedKey(key: string): boolean {
+  return REMOVED_KEYS.has(key);
+}
+
 export interface ParseOptions {
   /**
    * Called once per unknown key/section. Unknown keys are IGNORED, not fatal:

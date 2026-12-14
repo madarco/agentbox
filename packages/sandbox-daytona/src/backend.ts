@@ -15,7 +15,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { Daytona, type DaytonaV2Client } from '@daytona/sdk';
-import type { Sandbox } from '@daytona/sdk/v2';
+import type { CreateSandboxOptions, Sandbox } from '@daytona/sdk/v2';
 import { DAYTONA_DEFAULT_REGION } from '@agentbox/config';
 import type {
   CloudBackend,
@@ -182,6 +182,29 @@ export function getClient(): DaytonaV2Client {
   return client;
 }
 
+/**
+ * Delete a v2 image by id or name; a missing one is success. `images.get`
+ * resolves either; the list (an eventually consistent search) is only a
+ * fallback for a name the get missed, and only an exact name match counts.
+ */
+export async function deleteImageQuietly(ref: string): Promise<void> {
+  const client = getClient();
+  let id: string | undefined;
+  try {
+    id = (await client.images.get(ref)).id;
+  } catch (err) {
+    if (!isDaytonaNotFound(err)) throw err;
+    const hit = (await client.images.list({ name: ref, limit: 1 })).items[0];
+    id = hit?.name === ref ? hit.id : undefined;
+  }
+  if (!id) return;
+  try {
+    await client.images.delete(id);
+  } catch (err) {
+    if (!isDaytonaNotFound(err)) throw err;
+  }
+}
+
 async function getSandbox(id: string): Promise<Sandbox> {
   return getClient().get(id);
 }
@@ -323,6 +346,28 @@ async function resolveBootImage(req: CloudProvisionRequest): Promise<string> {
   return entry.imageRef;
 }
 
+/**
+ * `create`, restating a missing checkpoint image: a checkpoint taken on
+ * Daytona v0 was a v0 snapshot, which did not carry over to v2.
+ */
+async function createOrExplain(
+  req: CloudProvisionRequest,
+  image: string,
+  opts: CreateSandboxOptions,
+): Promise<Sandbox> {
+  try {
+    return await getClient().create(image, opts);
+  } catch (err) {
+    if (req.snapshot && isDaytonaNotFound(err)) {
+      throw new Error(
+        `daytona: checkpoint image '${req.snapshot}' does not exist. A checkpoint taken on ` +
+          'Daytona v0 did not carry over to v2: take a new one with `agentbox checkpoint create`.',
+      );
+    }
+    throw err;
+  }
+}
+
 export const daytonaBackend: CloudBackend = {
   name: 'daytona',
 
@@ -351,7 +396,7 @@ export const daytonaBackend: CloudBackend = {
         const region =
           req.location && req.location.length > 0 ? req.location : DAYTONA_DEFAULT_REGION;
         const idleStopMs = daytonaIdleStopMs(req.timeoutMs);
-        const sandbox = await getClient().create(image, {
+        const sandbox = await createOrExplain(req, image, {
           region,
           persistent: true,
           user: BOX_USER,
@@ -620,6 +665,41 @@ export const daytonaBackend: CloudBackend = {
       });
       return { url: s.url, token: s.token };
     });
+  },
+
+  /**
+   * A checkpoint is a v2 image captured from the running box (filesystem
+   * only). It runs live: Phase 0 measured ~54 s to ready with no stop, so the
+   * box keeps its processes. A box booted from it starts fresh, at any size.
+   * No retry on ambiguous failures: a retried capture would collide on the name.
+   */
+  async createSnapshot(h: CloudHandle, snapshotName: string): Promise<void> {
+    assertV2(h);
+    // The capture itself runs once: a retried `captureImage` would collide on
+    // the name it already took. Only the wait is retried.
+    const sb = await retry('createSnapshot.get', () => getSandbox(h.sandboxId));
+    const started = await retry(
+      'createSnapshot.capture',
+      () => sb.captureImage({ name: snapshotName }),
+      { noRetry: true, attemptTimeoutMs: 120_000 },
+    );
+    const img = await retry(
+      'createSnapshot.wait',
+      () => getClient().images.get(started.id, { wait: 'ready', timeoutSeconds: 1800 }),
+      { attemptTimeoutMs: 1_900_000 },
+    );
+    if (img.status !== 'ready') {
+      // A failed capture would otherwise sit there under the name, unrecorded.
+      await deleteImageQuietly(started.id).catch(() => {});
+      throw new Error(
+        `daytona: checkpoint image '${snapshotName}' ended ${img.status}` +
+          (img.error ? `: ${img.error}` : ''),
+      );
+    }
+  },
+
+  async deleteSnapshot(snapshotName: string): Promise<void> {
+    return retry('deleteSnapshot', () => deleteImageQuietly(snapshotName));
   },
 
   async attachArgv(h: CloudHandle): Promise<string[]> {

@@ -31,7 +31,7 @@ function exitOnCancel<T>(v: T | symbol): T {
   return v as T;
 }
 
-const DASHBOARD_KEYS_URL = 'https://app.daytona.io/dashboard/keys';
+const DASHBOARD_KEYS_URL = 'https://app.daytona.com/dashboard/keys';
 
 /**
  * Keys we manage in `~/.agentbox/secrets.env`. When the user reconfigures we

@@ -24,7 +24,7 @@ export const GENERATED_PROVIDERS = {
     "kind": "cloud",
     "capabilities": {
       "checkpoints": true,
-      "checkpointReboots": true,
+      "checkpointReboots": false,
       "ssh": true,
       "dind": true,
       "vnc": true,

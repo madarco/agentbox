@@ -43,7 +43,7 @@ import {
   registryRefForSha,
 } from '@agentbox/sandbox-core';
 import { stageAllAgentStatic } from '@agentbox/sandbox-cloud';
-import { getClient, parseDaytonaSize } from './backend.js';
+import { deleteImageQuietly, getClient, parseDaytonaSize } from './backend.js';
 import { reapDaytonaSuperseded } from './bake-reap.js';
 import { resolveDaytonaCustomClaudeMd, resolveDockerfileContext } from './dockerfile-context.js';
 import { ensureDaytonaEnvLoaded } from './env-loader.js';
@@ -106,17 +106,6 @@ export async function ghcrTagExists(ref: string): Promise<boolean> {
     // Network trouble is not "the tag is missing": let the build surface the
     // real error rather than silently building the whole Dockerfile.
     return true;
-  }
-}
-
-/** Delete a v2 image by id or name; a missing one is success. */
-export async function deleteImageQuietly(ref: string): Promise<void> {
-  const client = getClient();
-  try {
-    const img = await client.images.get(ref);
-    await client.images.delete(img.id);
-  } catch (err) {
-    if (!isDaytonaNotFound(err)) throw err;
   }
 }
 

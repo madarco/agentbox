@@ -9,7 +9,7 @@ import {
   projectConfigFile,
   projectMetaFile,
 } from './paths.js';
-import { coerceFromString, parseUserConfig, unknownKeyError } from './parse.js';
+import { coerceFromString, parseUserConfig, isRemovedKey, unknownKeyError } from './parse.js';
 import { parseProviderSpec } from './provider-spec.js';
 import { withFileLock } from './file-lock.js';
 import { type ConfigScope, lookupKey, type UserConfig, UserConfigError } from './types.js';
@@ -188,7 +188,8 @@ export async function unsetConfigValue(
   key: string,
   cwd: string,
 ): Promise<{ path: string; existed: boolean }> {
-  if (!lookupKey(key)) {
+  // A removed key may still be unset: its warning tells the user to delete it.
+  if (!lookupKey(key) && !isRemovedKey(key)) {
     throw unknownKeyError(key);
   }
   const path = await configPathFor(scope, cwd);

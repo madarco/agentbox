@@ -991,7 +991,7 @@ export function createCloudProvider(
       const hostOpt = req.providerOptions?.['remoteHost'];
       const host =
         typeof hostOpt === 'string' && hostOpt.trim() !== '' ? hostOpt.trim() : undefined;
-      // Sandbox class (daytona's `box.daytonaClass`): `linux-vm` | `container`.
+      // Backend-interpreted sandbox class (no built-in backend reads it now).
       const classOpt = req.providerOptions?.['sandboxClass'];
       const sandboxClass =
         typeof classOpt === 'string' && classOpt.trim() !== '' ? classOpt.trim() : undefined;
@@ -1165,7 +1165,7 @@ export function createCloudProvider(
       }
 
       // The window the box actually got: a backend that picks its own default
-      // (daytona, from the class it booted) reports it on the handle.
+      // (daytona: 25 min unless the key is set) reports it on the handle.
       const appliedTimeoutMs = handle.sessionTimeoutMs ?? timeoutMs;
 
       // From here a sandbox exists: a cancel destroys it at once, which also ends
@@ -1849,7 +1849,11 @@ export function createCloudProvider(
                 : undefined,
             // The host stands in for an inactivity-model provider's idle timer
             // (see cloud-keepalive), so it needs the window this box was given.
-            ...(backend.timeoutModel === 'inactivity' ? { idleStopMs: appliedTimeoutMs ?? 0 } : {}),
+            // Unknown window: leave it out, so the keepalive falls back to its own
+            // default rather than reading 0 as "never idle-pause".
+            ...(backend.timeoutModel === 'inactivity' && appliedTimeoutMs != null
+              ? { idleStopMs: appliedTimeoutMs }
+              : {}),
             // Real resources the backend reported (Hetzner: the plan's actual
             // cores/memory/disk). Absent → readers fall back to defaultResources.
             resources: handle.resources,

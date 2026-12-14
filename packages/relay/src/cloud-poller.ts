@@ -210,6 +210,27 @@ export class CloudBoxPoller {
    * and the in-box agent finally sees the answer.
    */
   async respond(actionId: string, result: HostActionResult): Promise<void> {
+    try {
+      await this.postActionResult(actionId, result);
+    } catch (err) {
+      // An action can finish long after the last poll (an approval waited an
+      // hour), when the preview token has just expired: re-mint and send once more.
+      if (!this.canRemintToken() || !isAuthRefusal(err)) throw err;
+      await this.tryRecoverPreviewUrl({ onlyIfTokenChanged: true });
+      await this.postActionResult(actionId, result);
+    }
+  }
+
+  /**
+   * A 401/403 means an expired preview token only on a bridge that carries one
+   * (Daytona). Elsewhere it is the box refusing the bridge token, which no
+   * re-mint fixes, and a recovery there would rebuild an SSH tunnel.
+   */
+  private canRemintToken(): boolean {
+    return this.currentPreviewToken !== undefined && this.deps.recoverPreviewUrl !== undefined;
+  }
+
+  private async postActionResult(actionId: string, result: HostActionResult): Promise<void> {
     const base = this.currentPreviewUrl.replace(/\/+$/, '');
     const url = new URL(`${base}/bridge/action-result`);
     const isHttps = url.protocol === 'https:';
@@ -367,7 +388,7 @@ export class CloudBoxPoller {
         // recovery hook reopens it and hands us a fresh URL.
         if (this.deps.recoverPreviewUrl && isConnectionLevelError(err)) {
           await this.tryRecoverPreviewUrl();
-        } else if (this.deps.recoverPreviewUrl && isAuthRefusal(err)) {
+        } else if (this.canRemintToken() && isAuthRefusal(err)) {
           // A refused credential: re-mint the preview token. Only a token that
           // actually changed skips the backoff — a 401 for a wrong BRIDGE token
           // (which no re-mint fixes) must keep backing off, not re-mint every 1.5 s.

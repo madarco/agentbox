@@ -39,3 +39,12 @@ describe('box.daytonaClass', () => {
     expect((err as Error).message).toMatch(/^box\.daytonaClass was removed: Daytona v2/);
   });
 });
+
+describe('unsetting a removed key', () => {
+  it('`config unset box.daytonaClass` is accepted (the warning says to delete it)', async () => {
+    const { unsetConfigValue } = await import('../src/write.js');
+    await expect(unsetConfigValue('global', 'box.daytonaClass', cwd)).resolves.toMatchObject({
+      existed: false,
+    });
+  });
+});
