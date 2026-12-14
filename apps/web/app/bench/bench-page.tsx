@@ -475,7 +475,7 @@ function Methodology() {
       <ul className="mt-2 list-disc space-y-1 pl-5">
         <li>
           <b>User data</b>: numbers from AgentBox hubs whose owners opted in, measured while people
-          use their boxes. Shown only where {BENCH_MIN_SUBMITTERS} hubs contributed (below), over
+          use their boxes. Shown only where {MIN_HUBS} contributed (below), over
           the {BENCH_WINDOW_DAYS} most recent closed days.
         </li>
         <li>
@@ -596,9 +596,19 @@ function Methodology() {
         {BENCH_WINDOW_DAYS} closed days, merged: days the site no longer takes submissions for
         (older than a week), so the page, rebuilt once a day and when a lab run arrives, never
         changes by one hub&apos;s post. Percentiles are read from the bucketed histograms, so they
-        are approximate. A day counts toward a row only when at least {BENCH_MIN_SUBMITTERS}{' '}
-        distinct hubs, from {BENCH_MIN_SUBMITTERS} distinct network addresses, contributed to it
-        that day (IPv6 counted per /48). Each network address weighs at most one busy hub per row
+        are approximate.{' '}
+        {BENCH_MIN_SUBMITTERS > 1 ? (
+          <>
+            A day counts toward a row only when at least {BENCH_MIN_SUBMITTERS} distinct hubs, from{' '}
+            {BENCH_MIN_SUBMITTERS} distinct network addresses, contributed to it that day (IPv6
+            counted per /48).
+          </>
+        ) : (
+          <>
+            While few hubs share, a day counts toward a row as soon as one hub contributed to it, so
+            a row can show a single hub&apos;s numbers.
+          </>
+        )} Each network address weighs at most one busy hub per row
         and day, however many submitter ids and rows it sends: 100 creates, 5000 turns, ten box-days
         of minutes, 20 boxes (an honest hub stays under these). One address also feeds at most 200
         distinct rows a day. Every bar of the ranking is one size and location, so its numbers are
@@ -609,10 +619,17 @@ function Methodology() {
       </p>
       <h3 className="mt-5 font-semibold">What is left</h3>
       <p className="mt-2">
-        The opt-in is anonymous, so the site cannot tell a real hub from a made-up one. Someone with
-        two or three network addresses (cheap: a cloud VM or an IPv6 tunnel each) can still unlock a
-        row alone, or send {BENCH_MIN_SUBMITTERS - 1} fake hubs beside one real one and learn that
-        hub&apos;s day from the result; many addresses can move a row, each as one capped hub. A
+        The opt-in is anonymous, so the site cannot tell a real hub from a made-up one.{' '}
+        {BENCH_MIN_SUBMITTERS > 1 ? (
+          <>
+            Someone with two or three network addresses (cheap: a cloud VM or an IPv6 tunnel each)
+            can still unlock a row alone, or send {BENCH_MIN_SUBMITTERS - 1} fake hubs beside one
+            real one and learn that hub&apos;s day from the result;
+          </>
+        ) : (
+          <>While the threshold is one hub, a row can be one hub&apos;s day, shown as it is;</>
+        )}{' '}
+        many addresses can move a row, each as one capped hub. A
         real hub that deletes its submissions changes days the page already showed, at the next
         rebuild. The thresholds and caps make abuse expensive; they do not make it impossible.
       </p>
@@ -646,6 +663,7 @@ function SourceSwitch({ current }: { current: BenchSource }) {
 
 const plural = (n: number, one: string, many = `${one}s`): string =>
   `${int(n)} ${n === 1 ? one : many}`;
+const MIN_HUBS = plural(BENCH_MIN_SUBMITTERS, 'hub');
 
 export async function BenchPage({ source }: { source: BenchSource }) {
   const view = await loadBench(source);
@@ -663,8 +681,8 @@ export async function BenchPage({ source }: { source: BenchSource }) {
         : 'No lab run and no provider with enough hubs yet.';
   const waiting = (n: number): string =>
     source === 'all'
-      ? `${plural(n, 'more provider')} with user data still ${n === 1 ? 'waits' : 'wait'} for ${BENCH_MIN_SUBMITTERS} hubs.`
-      : `${plural(n, 'more provider')} hidden until ${BENCH_MIN_SUBMITTERS} hubs contribute.`;
+      ? `${plural(n, 'more provider')} with user data still ${n === 1 ? 'waits' : 'wait'} for ${MIN_HUBS}.`
+      : `${plural(n, 'more provider')} hidden until ${MIN_HUBS} contribute.`;
   return (
     <div className="mx-auto w-full max-w-[1240px] px-4 pb-20 pt-6 sm:px-6">
       <div className="flex items-center justify-between gap-4 font-mono text-[13px] text-fd-muted-foreground">
@@ -693,7 +711,7 @@ export async function BenchPage({ source }: { source: BenchSource }) {
             Object.values(view.rankings).map((r) => [
               r.metric,
               r.metric === 'cost' && source !== 'users'
-                ? `${plural(r.hidden, 'more provider')} with user data ${r.hidden === 1 ? 'has' : 'have'} no priced size from ${BENCH_MIN_SUBMITTERS} hubs yet.`
+                ? `${plural(r.hidden, 'more provider')} with user data ${r.hidden === 1 ? 'has' : 'have'} no priced size from ${MIN_HUBS} yet.`
                 : waiting(r.hidden),
             ]),
           )}
@@ -707,7 +725,7 @@ export async function BenchPage({ source }: { source: BenchSource }) {
             <p className="mt-1">
               {source === 'lab'
                 ? 'Lab runs appear here once AgentBox has run its first scheduled matrix.'
-                : `A user-data row appears once at least ${BENCH_MIN_SUBMITTERS} hubs have sent numbers for it.`}
+                : `A user-data row appears once ${BENCH_MIN_SUBMITTERS > 1 ? `at least ${MIN_HUBS} have` : 'a hub has'} sent numbers for it.`}
               {source !== 'lab' && view && view.hidden > 0
                 ? ` ${plural(view.hidden, 'row is', 'rows are')} waiting for more hubs.`
                 : ''}{' '}
@@ -771,7 +789,7 @@ export async function BenchPage({ source }: { source: BenchSource }) {
           </Section>
           {view.hidden > 0 && (
             <p className="mt-6 text-sm text-fd-muted-foreground">
-              {plural(view.hidden, 'more user-data row')} hidden until {BENCH_MIN_SUBMITTERS} hubs
+              {plural(view.hidden, 'more user-data row')} hidden until {MIN_HUBS}{' '}
               contribute.
             </p>
           )}

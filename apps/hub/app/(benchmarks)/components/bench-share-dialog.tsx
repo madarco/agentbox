@@ -8,6 +8,7 @@
 // typed RPC client (lib/orpc-client.ts).
 
 import { useState } from 'react';
+import { BENCH_MIN_SUBMITTERS } from '@agentbox/usage-view';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -133,8 +134,10 @@ export function BenchShareDialog({
           >
             agent-box.sh/bench
           </a>
-          , a public comparison of sandbox providers. A number appears there only once at least 3
-          hubs report it.
+          , a public comparison of sandbox providers.{' '}
+          {BENCH_MIN_SUBMITTERS > 1
+            ? `A number appears there only once at least ${BENCH_MIN_SUBMITTERS} hubs report it.`
+            : "While few hubs share, a number appears there as soon as one hub reports it, so your hub's numbers can show on their own."}
         </p>
         <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
           <div>
