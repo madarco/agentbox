@@ -524,8 +524,12 @@ rebuilt once under a never-used name.
 
 #### Idle handling
 
-`box.daytonaTimeoutMs` (default **25 min**, `0` disables) is passed as Daytona's
-`autoStopInterval`. Unlike vercel/e2b — where the timeout is an absolute session
+`box.daytonaTimeoutMs` is passed as Daytona's `autoStopInterval`. Unset (the
+default), the backend picks it from the class it actually boots
+(`daytonaIdleStopMs`): **25 min for `linux-vm`**, whose pause freezes memory, and
+**0 (never) for `container`**, whose pause is a stop plus archive that ends every
+process (dev server, test run, the agent's tmux session). An explicit value
+applies to both classes. Unlike vercel/e2b — where the timeout is an absolute session
 TTL — Daytona's is an **inactivity window**, reset by *any* request to the
 sandbox.
 
@@ -547,8 +551,9 @@ the box the whole time, so it's the **requests** that reset the clock, not
 activity inside the sandbox.
 
 So the **host enforces the timeout itself**. `packages/relay/src/cloud-keepalive.ts`
-pauses a box whose agent has been idle for its own `daytonaTimeoutMs`
-(`shouldIdlePause`) — the box's configured window, deliberately not the 5-min
+pauses a box whose agent has been idle for its own window, `cloud.idleStopMs`
+(written at create from the effective timeout; `resolveIdleStopMs`,
+`shouldIdlePause`) — the box's configured window, deliberately not the 5-min
 keepalive/autopause renewal window, or we'd pause five times sooner than the key
 advertises. `CloudBackend.timeoutModel` (`'inactivity'` for daytona,
 `'absolute'` elsewhere) is what selects this path: **vercel and e2b are
@@ -567,7 +572,32 @@ Two consequences worth knowing:
 
 Pausing (rather than stopping) is deliberate: a `linux-vm` box is frozen with
 its memory, so running processes and tmux sessions survive, and every attach
-path resumes a paused box automatically.
+path resumes a paused box automatically. A `container` box has no such pause,
+which is why it gets no idle stop unless the user sets one:
+`CloudBackend.pauseKeepsProcesses` says which boxes lose their processes, and a
+record written before `idleStopMs` existed is idle-stopped only when its pause
+keeps them, so older container boxes (recorded with the old 25-min window) are
+left running too. The window is read once, at create, on the machine that
+creates the box (the control box for a web, tray or manager create), and stored
+on the record: changing the config later reaches new boxes only.
+
+#### Idle stop per provider
+
+| Provider | Idle stop by AgentBox | After | Key | Keeps memory and processes |
+| --- | --- | --- | --- | --- |
+| docker | `docker pause`, only past `autopause.maxRunningBoxes` running | `autopause.idleMinutes` (5 min) | `autopause.*` | yes (cgroup freeze) |
+| daytona `linux-vm` | pause (host-driven) | 25 min | `box.daytonaTimeoutMs` | yes (VM freeze) |
+| daytona `container` | none unless the key is set | never by default | `box.daytonaTimeoutMs` | no (stop + archive) |
+| e2b | pause: session deadline lapses (`onTimeout: 'pause'`), and the host pauses past the box window | idle + `autopause.idleMinutes`; host at `box.e2bTimeoutMs` | `box.e2bTimeoutMs`, `autopause.idleMinutes` | yes (E2B pause snapshots memory) |
+| vercel | session lapses (a stop with an auto-snapshot) | idle + `box.vercelTimeoutMs` (45 min), plan cap still applies | `box.vercelTimeoutMs` | no (filesystem only) |
+| hetzner, digitalocean | none (no session timeout, a stopped VPS still bills) | - | - | - (pause is a poweroff) |
+| remote-docker | none (the local autopause loop drives only local containers) | - | - | - |
+| vz, vz-macos, vz-omarchy | none | - | - | - (pause freezes, stop saves memory) |
+
+The two "no" rows are the ones that need care: daytona `container` gets no idle
+stop by default, and vercel holds an idle box for its own session window rather
+than the 5-min renewal step, so a dev server is not killed minutes after the
+agent goes quiet.
 
 ### 2.0.1 Sizing
 
@@ -1244,8 +1274,10 @@ snapshots and `sandbox.domain(port)` public preview URLs. The shape in brief:
 - **Session keepalive.** The host relay (`cloud-keepalive` loop, sibling to
   auto-pause) renews a running box's session timeout while its in-box agent is
   active — holding the death-time a rolling `autopause.idleMinutes` window ahead
-  of now so a long agent run isn't killed mid-work; once idle the box stops being
-  renewed and lapses ~one window later. The active case anchors on `now` (not the
+  of now so a long agent run isn't killed mid-work. Once idle the box is held for
+  its own `box.vercelTimeoutMs` (`idleHoldMs`), not one renewal window, because a
+  Vercel lapse is a stop: the auto-snapshot keeps the filesystem, not running
+  processes (`pauseKeepsProcesses` returns false). The active case anchors on `now` (not the
   agent's `updatedAt`, which freezes during a long single `working` op). Bounded
   by the plan's max session (mainly benefits Pro+). Same mechanism on E2B. Uses
   `CloudBackend.renewTimeout` (vercel `extendTimeout`, e2b `setTimeout`).
