@@ -98,7 +98,8 @@ export async function resolveHubTarget(
   // A `--hub` choice (root hook): `local` prefers this machine's hub; a remote hub
   // is named on purpose, so it skips the loopback shortcuts below like `--url`.
   const { explicitHubUrl, localHubSelected } = await import('../control-plane/hub-selection.js');
-  if (localHubSelected()) opts = { ...opts, preferLocal: true };
+  // A URL named here (`--url`, or a hub of the registry) still wins over it.
+  if (localHubSelected() && !urlFlag) opts = { ...opts, preferLocal: true };
   urlFlag = explicitHubUrl(urlFlag);
   const url = (urlFlag ?? cfg.effective.relay.controlPlaneUrl ?? '').replace(/\/$/, '');
   // A control box that IS this machine (`hub expose`) is reached over loopback,

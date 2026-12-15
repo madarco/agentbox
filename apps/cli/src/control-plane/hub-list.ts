@@ -229,7 +229,11 @@ export async function fetchBoxListing(
   if (local) fetches.push(fetchLocalSource(local, resolveHubApiTarget, opts));
   const sources = (await Promise.all(fetches)).filter((s): s is HubListing => s !== null);
   const ownedHere = local ? await stateOwnership() : undefined;
-  const listing = mergeListingSources(sources, ownedHere);
+  // `--hub local` over a control box: this Mac's state.json also holds the
+  // records of boxes the control box runs, which are not this hub's to list.
+  const { localHubSelected } = await import('./hub-selection.js');
+  const lone = !local && localHubSelected() ? await withoutMirrors(sources) : sources;
+  const listing = mergeListingSources(lone, ownedHere);
   if (!(opts.live || opts.quiet)) apiMemo = { at: Date.now(), listing };
   return listing;
 }
@@ -371,6 +375,21 @@ async function stateOwnership(): Promise<(box: HubApiBox) => boolean> {
   const state = await readState().catch(() => ({ boxes: [] as BoxRecord[] }));
   const byId = new Map(state.boxes.map((r) => [r.id, r] as const));
   return (b) => boxOwningHubIsLocal(byId.get(b.id) ?? { provider: b.provider });
+}
+
+/**
+ * Drop the rows whose state.json record belongs to a control box (a box this
+ * machine created through one keeps a local record for the relay and git).
+ */
+async function withoutMirrors(sources: HubListing[]): Promise<HubListing[]> {
+  const { readState } = await import('@agentbox/sandbox-core');
+  const state = await readState().catch(() => ({ boxes: [] as BoxRecord[] }));
+  const mirrored = new Set(
+    state.boxes
+      .filter((r) => r.cloud?.topology === 'control-plane' && r.cloud.hostSeeded !== true)
+      .map((r) => r.id),
+  );
+  return sources.map((s) => ({ ...s, boxes: s.boxes.filter((b) => !mirrored.has(b.id)) }));
 }
 
 /**
