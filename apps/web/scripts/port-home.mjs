@@ -63,7 +63,12 @@ try {
 /** Third-party icons the page hotlinks, stored locally: url → public path. */
 async function downloadIcons() {
   mkdirSync(pub('assets/brands'), { recursive: true });
-  const urls = new Set([...read(PAGE).matchAll(/src="(https:\/\/[^"]+)"/g)].map((m) => m[1]));
+  // Only brand icons: the footer's directory badges stay hotlinked, as the directories ask.
+  const urls = new Set(
+    [...read(PAGE).matchAll(/src="(https:\/\/[^"]+)"/g)]
+      .map((m) => m[1])
+      .filter((url) => /simpleicons\.org\/|-original\.svg$/.test(url)),
+  );
   const map = new Map();
   for (const url of urls) {
     const res = await fetch(url);
