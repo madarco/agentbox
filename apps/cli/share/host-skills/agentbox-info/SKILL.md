@@ -13,7 +13,7 @@ If you find yourself *inside* a box (`/workspace` exists and `AGENTBOX_RELAY_URL
 
 ## What AgentBox is, in one paragraph
 
-AgentBox spins up one isolated sandbox per agent run — a local Docker container (default), a Hetzner VPS (`--provider hetzner`), a Vercel Sandbox (`--provider vercel`), an E2B microVM (`--provider e2b`), or a Daytona cloud sandbox (`--provider daytona`, partial support). Each box has its own `/workspace`, but the host's `.git/` is shared, so commits made inside the box land on the host immediately. The agent inside the box has **no host credentials** — `git push`, opening URLs in the host browser, capturing checkpoints, and all other host-side operations flow through a small host process called the **relay** that runs alongside the CLI.
+AgentBox spins up one isolated sandbox per agent run — a local Docker container (default), a Hetzner VPS (`--provider hetzner`), a Vercel Sandbox (`--provider vercel`), an E2B microVM (`--provider e2b`), a Daytona cloud sandbox (`--provider daytona`, partial support), or a VM on your own Mac through Apple's Virtualization framework (`--provider vz`, preview; `vz-macos` and `vz-omarchy` for a macOS or Omarchy guest). Each box has its own `/workspace`, but the host's `.git/` is shared, so commits made inside the box land on the host immediately. The agent inside the box has **no host credentials** — `git push`, opening URLs in the host browser, capturing checkpoints, and all other host-side operations flow through a small host process called the **relay** that runs alongside the CLI.
 
 ## The two starting commands
 
@@ -28,7 +28,7 @@ agentbox create --provider hetzner    # cloud VPS (requires `agentbox prepare --
 agentbox create --attach              # drop into a shell inside the box after create
 ```
 
-Useful flags: `-n <name>` (friendly box name), `--provider docker|daytona|hetzner|vercel|e2b`, `--attach`, `-w <path>` (workspace to mount; defaults to `cwd`), `--snapshot <ref>` (start from a checkpoint).
+Useful flags: `-n <name>` (friendly box name), `--provider docker|daytona|hetzner|vercel|e2b|vz`, `--attach`, `-w <path>` (workspace to mount; defaults to `cwd`), `--snapshot <ref>` (start from a checkpoint).
 
 Non-docker providers require a one-time `agentbox prepare --provider <name>` to bake the base image / snapshot.
 
@@ -296,7 +296,7 @@ command exits 127 / 4 with a clear stderr.
 | `agentbox url [n\|name]` | Open the box's web app URL (`<box-name>.localhost` via Portless) in the host browser. |
 | `agentbox screen [n\|name]` | Open the box's **own** browser via VNC — useful for OAuth flows the agent inside the box initiates. |
 | `agentbox code [n\|name]` | Open VS Code / Cursor pointed at the box. |
-| `agentbox prepare --provider <name>` | One-time base image / snapshot build for `daytona`, `hetzner`, `vercel`, or `e2b` (e2b builds the base from a Dockerfile via `Template.build()`). With no `--provider`, prints status across all providers. |
+| `agentbox prepare --provider <name>` | One-time base image / snapshot build for `daytona`, `hetzner`, `vercel`, `e2b`, or `vz` (e2b builds the base from a Dockerfile via `Template.build()`; vz downloads or bakes a base disk on this Mac). With no `--provider`, prints status across all providers. |
 | `agentbox prune --provider <name>` | Clean up orphan boxes / images / snapshots for a provider (docker + daytona supported; hetzner pending). |
 | `agentbox cp <paths...>` | Copy file(s)/dir(s) host↔box (`box:/path` prefix picks direction). List several sources before the destination, which must then be a directory — e.g. `agentbox cp src/ README.md ./logs/*.txt box:/workspace/` (wildcards expand in your shell). Heavy dirs (`.git`, `node_modules`, build output) are dropped by default; add `--exclude=<glob\|name>` or `--no-default-excludes`. Uploads over `box.cpMaxBytes` (100 MB, post-exclude, per source) are **blocked** with a size breakdown — trim with `--exclude`, copy heavy folders one at a time, or pass `--yes`. |
 
@@ -337,7 +337,7 @@ For **Claude desktop**, there's no deep link — tell the user to add an SSH con
 2. **Destroy boxes when they're done** — `agentbox destroy <box>` when the work is done (or `agentbox destroy --box a --box b -y` for a whole fan-out, one confirmation), but feel free to reuse boxes for slower providers like Hetzner, AWS, DigitalOcean.
 3. **Use workspaces, tasks and the timeline when you manage** — `agentbox tasks add "…"` to split or parallelize work across boxes, then `agentbox claude -i --tasks T-1,T-2` to start boxes with them, or `agentbox tasks assign T-3 --box <box>` to hand one to a running box.
 4. **Use `-i` whenever the user asks for parallel agent work** rather than spawning multiple foreground sessions. Then point them at `agentbox dashboard` to watch progress.
-5. **Pick the provider deliberately.** `docker` is the fast default. `--provider hetzner` gives a real VPS (heavier, isolated, requires `agentbox prepare --provider hetzner` once). `--provider vercel` is the managed cloud option.
+5. **Pick the provider deliberately.** `docker` is the fast default. `--provider hetzner` gives a real VPS (heavier, isolated, requires `agentbox prepare --provider hetzner` once). `--provider vercel` is the managed cloud option. `--provider vz` (preview, Apple silicon Macs) gives a VM's isolation without a cloud: its own kernel, in-box docker, and it needs `agentbox prepare --provider vz` once. See [docs/vz.md](docs/vz.md).
 6. **Cross-check before recommending a command.** If a flag isn't listed here, run `agentbox <command> --help` (it's safe and read-only) before suggesting it to the user.
 7. **A vz box (`--provider vz`, `vz-omarchy`, `vz-macos`) is a stock system.** Global installs need `sudo` there (`npm install -g` when `npm prefix -g` is root's, and the system package manager), as on any fresh Ubuntu, Arch or Mac. Tell an agent you drive in one so it doesn't learn it from an EACCES.
 8. **`/agentbox-setup` is a different skill.** It runs *inside* a box to generate `/workspace/agentbox.yaml`. Don't conflate it with `/agentbox` (host-side fork) or this reference skill. When authoring `agentbox.yaml`, prefer the declarative `run_once: true` / `run_once: { check }` task field over hand-rolled marker/probe guards, and `agentbox-ctl render` / carry `replaceEnvs` over `sed` for pinning env URLs to `{{AGENTBOX_BOX_HOST}}`.
