@@ -30,6 +30,18 @@ What shipped: the helper is built once and wrapped in one app bundle per guest k
 - **macOS 26+ frames the icon.** The monitor is not a full squircle, so the Dock and uBar draw it on the system's gray rounded plate. A full-bleed squircle background would avoid that; left as the owner's concept B.
 - AppKit logs one `sandbox_extension_issue_file_to_process failed for <bundle>` line at every helper start; harmless (the helper is not sandboxed and the VM boots).
 
+## Paste in the web screen (2026-12-15)
+
+What shipped: `novnc-paste.ts` writes `agentbox-paste.js` next to the guest's `vnc.html` at every boot (create, start, restore) of a `vz` or `vz-omarchy` box and loads it with a `<script>` tag. On Cmd+V (Ctrl+V off a Mac) over the screen it lets the browser paste into a hidden textarea, hands the text to noVNC's clipboard field (which sends it as RFB cut text), then sends Shift+Insert (Cmd+V) or the Ctrl+V as typed. Measured on macOS 27.2.1 in Chrome:
+
+- **Why paste failed.** noVNC never reads the browser clipboard, and on a Mac it sends Cmd as Alt, so Cmd+V reached the guest as Alt+V and typed `v`. The servers were fine: RFB cut text set wayvnc's Wayland clipboard and primary selection (and Xwayland's), and Xvnc's CLIPBOARD and PRIMARY.
+- **Verified:** Cmd+V pastes the Mac clipboard into foot on vz-omarchy (noVNC 1.6, wayvnc) and into xterm on vz (noVNC 1.3, Xvnc), repeatedly, with no modifier left held. The native window's SPICE path still works on the current Omarchy base.
+- **Not verified live:** the tray's Open Screen (a WKWebView). Background computer use cannot press Cmd+V, and a foreground test would have taken the screen from the owner. The tray has an Edit > Paste item, which WebKit needs for Cmd+V to paste into the focused textarea.
+- **A page cached before the install** keeps the old `vnc.html` (websockify sends no Cache-Control, so Chrome caches it heuristically for weeks); a reload fixes it.
+- **Guest to Mac in the browser** is not wired (noVNC's own Clipboard panel shows it). `navigator.clipboard.writeText` would need a secure context and a user gesture.
+- **vz-macos** is left out: Cmd is sent as Alt there too, and whether Screen Sharing takes RFB cut text is unmeasured.
+- **Found while testing, not fixed:** the hub's screen proxy refuses a vz box from another device (409, "reachable only on the hub's machine"): `vncUrl({loopback: true})` returns the Portless `https://vnc-<box>.localhost` URL, which `loopbackPort` does not accept. A fresh `vz` box stopped answering on its address about 3 minutes after create; after a forced stop and start, `ls`, `grep` and `python3` died with Illegal instruction in the guest (sed, awk worked). A second fresh box was fine.
+
 ## Screen window chrome (2026-12-11)
 
 The window now follows the product home's "Screen" mockup: a unified toolbar (title, LIVE badge, Control / View only, Fit / 100%, copy and save a screenshot, the system-keys toggle, full screen, Open Web) and a status bar (display size, scale, input hint). `show` takes an optional `webUrl`, which the hub resolves through `provider.resolveUrl` (bounded, best-effort). Left open:
