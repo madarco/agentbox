@@ -10,8 +10,9 @@ already cover most of the structural items and are only cross-referenced here.
 - **Shared keys have one issuer.** `control-plane.env` holds the keys of the last hub this machine
   deployed or exposed. Deploying a second hub replaces the first one's keys; reach the first again
   with `hub login` (a device token, kept per URL now).
-- **`hub login` still switches the machine's control box** (it calls `applyControlPlaneUrl`). A
-  login that only enrolls would let the tray connect a hub without moving the relay's poller.
+- **`hub login <url>` to an unknown URL still switches the machine's control box** (it calls
+  `applyControlPlaneUrl`). A hub registered first (`hub add`) is only enrolled, which is how the
+  tray's Connect a hub works (`hub add <name> <url> && hub login <name>`).
 - **Box ops on a box of a non-selected hub** (Phase 2). `withOwningHub` tries the selected hub and
   this machine's; a box on a third registered hub needs `--hub`. Phase 2 routes by the record.
 - **`--hub` inside passed-through arguments.** `agentbox shell exec box cmd --hub x` keeps
@@ -20,3 +21,17 @@ already cover most of the structural items and are only cross-referenced here.
   not reach a plugin's own config reads.
 - **`relay.controlPlaneUrl` removal and migration** (Phase 1 remainder): the reader sweep, the
   one-shot migration into `hubs.json`, `hub set-url`/`unset-url` folded into `hub add`/`rm`.
+- **`--hub local` lifecycle on a box the control box runs.** `ls --hub local` hides the local
+  mirror records of control-box boxes (`cloud.topology: control-plane`), but `stop <box> --hub
+  local` on such a box still resolves the mirror and asks this Mac's hub to act on it. Phase 2's
+  routing by record closes it.
+- **`hub use` vs a global `hub.default`.** `hub.default` in the global config outranks
+  `hub.active`, so `hub use` (and the tray) warns and has no effect until it is removed. Fold the
+  two global keys into one in Phase 1.
+- **Tray: picking another hub in New Box was not driven live.** The form closes, runs `hub use`
+  and reopens; covered by the same `switchHub` path the menu picker exercised live, but the
+  popup itself was only checked visually (System Events cannot open an `NSPopUpButton` menu in a
+  window of an accessory app while the status menu tracks).
+- **Tray: a `hub use` from a terminal shows after Refresh** (or the 5-minute re-resolve), not
+  at once. The tray has no file watch on the config.
+

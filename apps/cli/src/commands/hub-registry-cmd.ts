@@ -4,7 +4,7 @@
  */
 import { Command } from 'commander';
 import { log } from '@clack/prompts';
-import { setConfigValue, unsetConfigValue } from '@agentbox/config';
+import { loadEffectiveConfig, setConfigValue, unsetConfigValue } from '@agentbox/config';
 import {
   findHubByName,
   hubNameError,
@@ -106,13 +106,14 @@ const rmSub = new Command('rm')
   .argument('<name>', 'the hub name, from `agentbox hub ls`')
   .action(async (name: string) => {
     try {
-      if (name === LOCAL_HUB_NAME) throw new Error("`local` is this machine's hub and stays");
+      if (name === LOCAL_HUB_NAME)
+        throw new Error("can't remove `local`, it is this computer's own hub");
       const { knownHubs } = await import('../control-plane/hub-selection.js');
       const hub = (await knownHubs()).find((h) => h.name === name);
       if (!hub) throw new Error(`no hub named ${name}`);
       if (hub.controlBox) {
         throw new Error(
-          `${name} is this machine's control box; stop using it first (agentbox hub unset-url)`,
+          `${name} is this computer's control box. Run \`agentbox hub unset-url\` first.`,
         );
       }
       unregisterHub(name);
@@ -144,7 +145,6 @@ const renameSub = new Command('rename')
 
 /** Point (or clear) `hub.active` / this project's `hub.default` that named `name`. */
 async function clearSelectionsNaming(name: string, renamedTo?: string): Promise<void> {
-  const { loadEffectiveConfig } = await import('@agentbox/config');
   const cfg = await loadEffectiveConfig(process.cwd());
   const fix = async (scope: 'global' | 'project', key: string, value: string | undefined) => {
     if (value !== name) return;
@@ -158,7 +158,7 @@ async function clearSelectionsNaming(name: string, renamedTo?: string): Promise<
 
 const useSub = new Command('use')
   .description(
-    "Choose the hub commands and the menu-bar app talk to (sets hub.active, or with --project this project's hub.default)",
+    "Choose the hub that commands and the menu-bar app talk to (sets hub.active, or with --project this project's hub.default)",
   )
   .argument('[name]', '`local` or a hub name from `agentbox hub ls`')
   .option('--project', "set this project's hub.default instead of the machine's hub.active")
@@ -189,6 +189,15 @@ const useSub = new Command('use')
           ? `This project now uses ${name} (hub.default).`
           : `Commands and the menu-bar app now use ${name} (hub.active).`,
       );
+      if (!opts.project) {
+        const cfg = await loadEffectiveConfig(process.cwd());
+        const pinned = cfg.layers.global.values.hub?.default;
+        if (pinned && pinned !== name) {
+          log.warn(
+            `hub.default (${pinned}) still comes first. To use ${name}, run \`agentbox config unset --global hub.default\`.`,
+          );
+        }
+      }
     } catch (err) {
       handleLifecycleError(err);
     }

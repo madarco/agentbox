@@ -94,8 +94,10 @@ session); building it needs a Swift 6 toolchain:
   and the synthetic `creating`/`error` boxes for in-flight/failed creates) plus the lifecycle
   (`start`/`pause`/`resume`/`stop`/`destroy`), git, rename, and services routes. Approvals use
   `/api/v1/approvals` (+ `…/{id}/answer`), live events the SSE `/api/events` stream.
-  With a control box configured, `agentbox hub target --json --all` lists every hub
-  (`[{name, mode, url, token, onThisMachine, active, localBoxes?}]`), and a box carries `hostedHere: true` on
+  `agentbox hub target --json --all` lists every hub this machine knows, the one in use first
+  (`[{name, mode, url, token, onThisMachine, active, controlBox, localBoxes?}]`; multi-hub: `local`, the control box, and
+  `~/.agentbox/hubs.json`), and its hub picker shells `agentbox hub ls --json` / `hub use` / `hub rename` / `hub rm`, so a change to those
+  commands is a tray change too. A box carries `hostedHere: true` on
   the hub that runs it, so the tray reads this machine's hub (its docker and vz boxes) beside the control box, and sends a docker or vz bake or create from its panel to that hub.
   The Manager window's Timeline reads `GET /api/v1/workspaces/{id}/timeline` (`{items, live, summary,
   github}`; a row naming a branch with a known GitHub repo carries `branchUrl`, and every item and live row

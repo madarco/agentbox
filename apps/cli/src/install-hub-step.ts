@@ -25,7 +25,7 @@ async function runAgentbox(args: string[]): Promise<boolean> {
 
 function describeHub(h: { name: string; url: string; onThisMachine: boolean }): string {
   if (h.name === LOCAL_HUB_NAME) {
-    return process.platform === 'darwin' ? "This Mac's hub" : "This computer's hub";
+    return process.platform === 'darwin' ? "this Mac's hub" : "this computer's hub";
   }
   return `${h.name} (${h.url})`;
 }
@@ -35,11 +35,12 @@ export async function runHubInstallStep(opts: { yes: boolean }): Promise<void> {
   const { resolveAllHubTargets } = await import('./control-plane/hub-targets.js');
   const hubs = await resolveAllHubTargets().catch(() => []);
   const current = hubs.find((h) => h.active);
-  const options: { value: HubStepChoice; label: string; hint?: string }[] = [
+  const options: Parameters<typeof select<HubStepChoice>>[0]['options'] = [
     {
       value: { kind: 'keep' },
-      label: current ? `Keep ${describeHub(current)}` : "Use this machine's hub",
-      hint: 'boxes run where this hub runs them',
+      label: current
+        ? `Keep ${describeHub(current)}`
+        : `Use ${process.platform === 'darwin' ? "this Mac's" : "this computer's"} hub`,
     },
     ...hubs
       .filter((h) => !h.active)
@@ -81,7 +82,7 @@ export async function runHubInstallStep(opts: { yes: boolean }): Promise<void> {
       message: 'Hub URL',
       placeholder: 'https://hub.example.com',
       validate: (v) =>
-        /^https?:\/\/\S+$/i.test(v ?? '') ? undefined : 'Enter the URL, with https://',
+        /^https?:\/\/\S+$/i.test(v ?? '') ? undefined : 'Enter a URL that starts with https://',
     })
   ).trim();
   const name = (

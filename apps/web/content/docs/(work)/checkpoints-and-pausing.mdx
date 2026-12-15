@@ -120,7 +120,7 @@ A checkpoint remembers which agent its box ran. If you start a box for a differe
 
 On a box a [control box](/docs/deployed-hub) built, checkpoints are filed under the repo, not a folder. Capture one there, and any PC with the same repo can start a box from it with `--snapshot <name>`.
 
-`agentbox checkpoint ls` lists both this machine's checkpoints and the control box's, marked `[local]` or `[hub <host>]`. When a name exists in both, pass `--local` or `--hub` to `rm` or `set-default`. A `--snapshot` the control box doesn't have fails the create before anything starts.
+`agentbox checkpoint ls` lists both this machine's checkpoints and the control box's, marked `[local]` or `[hub <host>]`. When a name exists in both, pass `--local` or `--remote` to `rm` or `set-default`. A `--snapshot` the control box doesn't have fails the create before anything starts.
 
 ## Warm starts
 

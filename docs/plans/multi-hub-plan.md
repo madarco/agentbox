@@ -89,13 +89,14 @@ the machine's credentials. `AGENTBOX_CONTROL_PLANE_URL` is never changed.
   localBoxes? }]`, selected hub first, then `local`, then the other registered hubs. Old trays read
   the first active entry plus `local` and keep working.
 - `agentbox install` (the setup wizard): a hub step after the system check: keep the current hub,
-  use another registered one, connect to an existing hub (`hub add` + `hub login`), or create one
+  use another registered one, connect to an existing hub (`hub login <url> --name`, which makes it the
+  control box), or create one
   (`hub setup`, which deploys to Hetzner or DigitalOcean or exposes this machine). The flows run as
   child `agentbox hub …` commands, not reimplemented.
 - Tray (`../agentbox-tray`, branch `nightly`): a Hub submenu in the menu (checkmark on the selected
-  hub, choosing one runs `hub use`); a hub popup in New Box that routes the create to that hub; a
-  Manage Hubs button where "Deploy hub" was hidden; Settings > Hubs (list with selected / control
-  box / signed-in state, Use, Rename, Remove, Connect a hub, Create a hub). TTY flows (`hub login`,
+  hub, choosing one runs `hub use`); a hub popup in New Box that switches the selected hub and
+  reopens the form against it (its projects, providers and agents are that hub's); a Manage Hubs button where "Deploy hub" was hidden; Settings > Hubs (list with selected / control
+  box / signed-in state, Use, Rename, Remove, Sign in, Connect a hub = `hub add` + `hub login`, Create a hub). TTY flows (`hub login`,
   `hub setup`) open in Terminal as "Deploy hub" already does.
 - Docs: the public CLI reference and hub pages, the `agentbox-info` skill pages.
 
