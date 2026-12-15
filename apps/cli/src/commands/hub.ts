@@ -24,6 +24,7 @@ import {
   localExposedLoopbackUrl,
 } from './control-plane.js';
 import { hubDeviceSubcommands } from './hub-devices.js';
+import { hubRegistrySubcommands } from './hub-registry-cmd.js';
 import { hubGitAccountCommand } from './hub-git-accounts.js';
 import { restoreTunnelIfExposed, stopTunnelIfExposed } from '../control-plane/expose.js';
 import { loadControlPlaneEnv } from '../control-plane/env-file.js';
@@ -94,6 +95,11 @@ export async function resolveHubTarget(
   opts: { preferLocal?: boolean } = {},
 ): Promise<HubTarget> {
   const cfg = await loadEffectiveConfig(process.cwd());
+  // A `--hub` choice (root hook): `local` prefers this machine's hub; a remote hub
+  // is named on purpose, so it skips the loopback shortcuts below like `--url`.
+  const { explicitHubUrl, localHubSelected } = await import('../control-plane/hub-selection.js');
+  if (localHubSelected()) opts = { ...opts, preferLocal: true };
+  urlFlag = explicitHubUrl(urlFlag);
   const url = (urlFlag ?? cfg.effective.relay.controlPlaneUrl ?? '').replace(/\/$/, '');
   // A control box that IS this machine (`hub expose`) is reached over loopback,
   // not the box-facing LAN/tunnel URL — but it's still the `remote`-shaped API
@@ -135,7 +141,9 @@ export async function resolveHubTarget(
       // Per URL (`--url` can name a hub other than the configured one), with an
       // explicitly exported key winning — see hubBearerFor.
       token: hubBearerFor(url, 'api', {
-        configuredUrl: cfg.effective.relay.controlPlaneUrl ?? undefined,
+        // The machine's own hub, never a `--hub` override: the legacy shared-key
+        // fallback must not follow a per-command choice to another hub.
+        configuredUrl: cfg.layers.global.values.relay?.controlPlaneUrl ?? undefined,
       }),
       onThisMachine: false,
     };
@@ -396,7 +404,7 @@ const targetSub = new Command('target')
   )
   .option(
     '--all',
-    "with --json: every hub, as [{ name, mode, url, token, onThisMachine, active, localBoxes? }]: the configured hub, plus this machine's hub when a control box elsewhere is configured",
+    "with --json: every hub, as [{ name, mode, url, token, onThisMachine, active, controlBox, localBoxes? }]: the selected hub first, then this machine's (`local`), then every other registered hub",
   )
   .action(async (opts: { url?: string; json?: boolean; local?: boolean; all?: boolean }) => {
     try {
@@ -406,8 +414,8 @@ const targetSub = new Command('target')
           process.exitCode = 2;
           return;
         }
-        const { resolveHubTargets } = await import('../control-plane/hub-targets.js');
-        process.stdout.write(JSON.stringify(await resolveHubTargets(opts.url)) + '\n');
+        const { resolveAllHubTargets } = await import('../control-plane/hub-targets.js');
+        process.stdout.write(JSON.stringify(await resolveAllHubTargets(opts.url)) + '\n');
         return;
       }
       const t = await resolveHubTarget(opts.url, { preferLocal: Boolean(opts.local) });
@@ -679,4 +687,5 @@ export const hubCommand = new Command('hub')
 // there is no separate `control-plane` command. All surfaced (not hidden).
 for (const sub of controlPlaneSubcommands) hubCommand.addCommand(sub);
 for (const sub of hubDeviceSubcommands) hubCommand.addCommand(sub);
+for (const sub of hubRegistrySubcommands) hubCommand.addCommand(sub);
 hubCommand.addCommand(hubGitAccountCommand);

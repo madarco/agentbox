@@ -331,6 +331,10 @@ export interface UserConfig {
     proxyUrl?: string;
   };
   hub?: {
+    /** The hub the CLI and the tray talk to: `local` or a `hubs.json` name. Global only. */
+    active?: string;
+    /** This project's hub (user config only, never `agentbox.yaml`); wins over `active`. */
+    default?: string;
     gitAuth?: HubGitAuthMode;
     /** One-time sign-in links minted on the hub's host (a testing aid; default false). */
     signInLinks?: boolean;
@@ -619,6 +623,8 @@ export interface EffectiveConfig {
     proxyUrl: string;
   };
   hub: {
+    active: string;
+    default: string;
     gitAuth: HubGitAuthMode;
     signInLinks: boolean;
     signInLinksSince: string;
@@ -872,6 +878,8 @@ export const BUILT_IN_DEFAULTS: EffectiveConfig = {
     proxyUrl: '',
   },
   hub: {
+    active: '',
+    default: '',
     gitAuth: 'gh',
     signInLinks: false,
     signInLinksSince: '',
@@ -980,6 +988,13 @@ export interface KeyDescriptor {
    * command happens to run in.
    */
   globalOnly?: boolean;
+  /**
+   * Read from the global config and the user's own project config
+   * (`~/.agentbox/projects/<hash>/config.yaml`), never from a repo's
+   * `agentbox.yaml` `defaults:` block (ignored there with a warning): a cloned
+   * repo must not choose where your boxes, seed material and credentials go.
+   */
+  userConfigOnly?: boolean;
   /**
    * Every write of this key (set or unset, any value) also records the time in
    * this other key, in the same file and under the same lock, so a reader can
@@ -1618,6 +1633,20 @@ export const BUILTIN_KEY_REGISTRY: readonly KeyDescriptor[] = [
     type: 'string',
     description:
       "`host:port` a CLOUD box dials to reach the hub's CONNECT proxy (`llm.proxyPort` published on an address the internet can reach). Required for `llm.proxy: forward` on a cloud box - a laptop relay is not reachable from a cloud sandbox by itself, and a Cloudflare tunnel carries no raw TCP. Docker boxes ignore it. Read from the GLOBAL config only; setting it also turns the hub's proxy listener on.",
+  },
+  {
+    key: 'hub.active',
+    type: 'string',
+    globalOnly: true,
+    description:
+      "The hub the CLI and the menu-bar app talk to: `local` (this machine's hub) or the name of a hub in `agentbox hub ls`. Unset: the control box this machine is configured for (`relay.controlPlaneUrl`), else `local`. Set it with `agentbox hub use <name>`; `--hub <name>` on any command and a project's `hub.default` win over it. Read from the GLOBAL config only.",
+  },
+  {
+    key: 'hub.default',
+    type: 'string',
+    userConfigOnly: true,
+    description:
+      "This project's hub: `local` or the name of a hub in `agentbox hub ls`. Wins over `hub.active` for every command run in the project; `--hub <name>` wins over it. Set it with `agentbox hub use <name> --project`. Read from your own config only (global or project), never from a repo's `agentbox.yaml`, so a cloned repo cannot pick the hub your boxes and credentials go to.",
   },
   {
     key: 'hub.gitAuth',

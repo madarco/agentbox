@@ -34,7 +34,8 @@ export interface HubBoxProxyOptions {
 
 async function bearerFor(url: string): Promise<string> {
   const configured = await loadEffectiveConfig(homedir())
-    .then((c) => c.effective.relay.controlPlaneUrl)
+    // The machine's own hub, never a per-command `--hub` override.
+    .then((c) => c.layers.global.values.relay?.controlPlaneUrl)
     .catch(() => undefined);
   return hubBearerFor(url, 'api', configured ? { configuredUrl: configured } : {});
 }

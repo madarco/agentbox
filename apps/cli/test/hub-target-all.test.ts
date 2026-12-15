@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HubOwned } from '@agentbox/core';
 
@@ -8,20 +11,30 @@ const state = {
   hubPort: 8787,
   hubToken: 'LOCAL_TOKEN',
   apiKey: 'API_KEY',
+  deployPath: '/nonexistent/deploy.json',
   records: [] as (HubOwned & { id: string })[],
 };
 
 vi.mock('@agentbox/config', async (orig) => ({
   ...(await orig<typeof import('@agentbox/config')>()),
   loadEffectiveConfig: async () => ({
-    effective: { relay: { controlPlaneUrl: state.controlPlaneUrl } },
+    effective: {
+      relay: { controlPlaneUrl: state.controlPlaneUrl },
+      hub: { active: '', default: '' },
+    },
+    layers: { global: { values: { relay: { controlPlaneUrl: state.controlPlaneUrl } } } },
+    sources: {},
   }),
+  loadGlobalConfigValues: async () => ({ relay: { controlPlaneUrl: state.controlPlaneUrl } }),
 }));
 vi.mock('@agentbox/sandbox-core', async (orig) => ({
   ...(await orig<typeof import('@agentbox/sandbox-core')>()),
   getHubStatus: async () => ({ port: state.hubPort, token: state.hubToken }),
   relayPort: () => state.hubPort,
   readHubToken: async () => state.hubToken,
+  // No registry, and a deploy record only when the test exposes this machine.
+  readHubRegistry: () => [],
+  controlPlaneDeployPath: () => state.deployPath,
   readState: async () => ({ version: 1, boxes: state.records }),
 }));
 vi.mock('../src/commands/control-plane.js', async (orig) => ({
@@ -63,6 +76,7 @@ const local = {
 };
 
 beforeEach(() => {
+  state.deployPath = '/nonexistent/deploy.json';
   state.controlPlaneUrl = '';
   state.loopback = null;
   state.records = [];
@@ -72,7 +86,7 @@ beforeEach(() => {
 describe('`agentbox hub target --json --all`', () => {
   it('no control box: one active local entry', async () => {
     expect(await target(['--json', '--all'])).toBe(
-      JSON.stringify([{ name: 'local', ...local, active: true }]) + '\n',
+      JSON.stringify([{ name: 'local', ...local, active: true, controlBox: false }]) + '\n',
     );
   });
 
@@ -95,8 +109,9 @@ describe('`agentbox hub target --json --all`', () => {
           token: 'API_KEY',
           onThisMachine: false,
           active: true,
+          controlBox: true,
         },
-        { name: 'local', ...local, active: false, localBoxes: 2 },
+        { name: 'local', ...local, active: false, controlBox: false, localBoxes: 2 },
       ]) + '\n',
     );
   });
@@ -105,6 +120,13 @@ describe('`agentbox hub target --json --all`', () => {
     state.loopback = 'http://127.0.0.1:8787';
     state.controlPlaneUrl = 'https://cp.example';
     state.records = [{ id: 'vz-1', provider: 'vz' }];
+    // The exposed record names the control box's box-facing URL: it is `local`.
+    const dir = mkdtempSync(join(tmpdir(), 'hub-target-all-'));
+    state.deployPath = join(dir, 'deploy.json');
+    writeFileSync(
+      state.deployPath,
+      JSON.stringify({ provider: 'local', publicUrl: 'https://cp.example' }),
+    );
     expect(JSON.parse(await target(['--json', '--all']))).toEqual([
       {
         name: 'local',
@@ -113,6 +135,7 @@ describe('`agentbox hub target --json --all`', () => {
         token: 'API_KEY',
         onThisMachine: true,
         active: true,
+        controlBox: false,
       },
     ]);
   });
@@ -138,7 +161,7 @@ describe('hubTargetsFrom', () => {
     const remoteShaped = { ...local, mode: 'remote' as const, onThisMachine: false };
     expect(hubTargetsFrom(remoteShaped, remoteShaped, 3)).toHaveLength(1);
     expect(hubTargetsFrom(remoteShaped, null, 3)).toEqual([
-      { name: 'remote', ...remoteShaped, active: true },
+      { name: 'remote', ...remoteShaped, active: true, controlBox: false },
     ]);
   });
 });

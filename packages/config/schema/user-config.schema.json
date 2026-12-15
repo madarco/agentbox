@@ -603,6 +603,14 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "active": {
+          "type": "string",
+          "description": "The hub the CLI and the menu-bar app talk to: local or a name from `agentbox hub ls`. Global config only."
+        },
+        "default": {
+          "type": "string",
+          "description": "This project's hub: local or a name from `agentbox hub ls`. Your own config only, never agentbox.yaml."
+        },
         "gitAuth": {
           "enum": ["gh", "app"]
         },
