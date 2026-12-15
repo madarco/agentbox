@@ -6,6 +6,7 @@ import { Command } from 'commander';
 import { log } from '@clack/prompts';
 import { loadEffectiveConfig, setConfigValue, unsetConfigValue } from '@agentbox/config';
 import {
+  deviceCredentialFor,
   findHubByName,
   hubNameError,
   LOCAL_HUB_NAME,
@@ -115,6 +116,11 @@ const rmSub = new Command('rm')
         throw new Error(
           `${name} is this computer's control box. Run \`agentbox hub unset-url\` first.`,
         );
+      }
+      const cred = deviceCredentialFor(hub.url);
+      if (cred) {
+        const { revokeDeviceToken } = await import('./hub-devices.js');
+        await revokeDeviceToken(cred);
       }
       unregisterHub(name);
       removeDeviceCredential(undefined, hub.url);

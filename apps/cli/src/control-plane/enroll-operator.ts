@@ -18,7 +18,7 @@ import type { Device } from '@agentbox/hub-api';
 import { getMachineId, getMachineLabel } from '@agentbox/config';
 import {
   normalizeHubUrl,
-  readDeviceCredential,
+  deviceCredentialFor,
   writeDeviceCredential,
   type DeviceCredential,
 } from '@agentbox/sandbox-core';
@@ -131,7 +131,7 @@ export async function enrollOperatorDevice(
   const mine = listed.devices.find((d) => d.id === deviceId);
 
   // The local token counts only if the hub still takes it as this device.
-  const cred = readDeviceCredential(deps.home);
+  const cred = deviceCredentialFor(url, deps.home);
   let localTokenValid = false;
   if (mine && !mine.revokedAt && cred && cred.hubUrl === url && cred.deviceId === deviceId) {
     try {

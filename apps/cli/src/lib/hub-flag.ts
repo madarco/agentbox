@@ -108,11 +108,13 @@ export function installHubOption(root: Command): void {
     const { applyHubSelection, UnknownHubError } =
       await import('../control-plane/hub-selection.js');
     try {
-      await applyHubSelection(flag);
+      // A stale config name is skipped with a warning and the next choice is used.
+      await applyHubSelection(flag, (err) =>
+        process.stderr.write(`agentbox: ${err.message}; skipping it\n`),
+      );
     } catch (err) {
       if (!(err instanceof UnknownHubError)) throw err;
-      if (flag) root.error(`error: ${err.message}`, { exitCode: 2 });
-      process.stderr.write(`agentbox: ${err.message}; using the default hub\n`);
+      root.error(`error: ${err.message}`, { exitCode: 2 });
     }
   });
 }

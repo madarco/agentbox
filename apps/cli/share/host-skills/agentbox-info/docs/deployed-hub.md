@@ -1327,7 +1327,8 @@ control box stays.
 
 **Choosing the hub.** Every command takes a global `--hub <name>`, before or after the command name
 (`agentbox --hub local ls`, `agentbox ls --hub local`). A `--hub` after `--` is passed on to the
-box like any other argument. An unknown name fails with the list of known hubs. The first match picks the hub:
+box like any other argument. `agentbox git …` and `shell exec` pass unknown options through, so put
+`--hub` before the command name there. An unknown name fails with the list of known hubs. The first match picks the hub:
 
 1. `--hub <name>`
 2. `hub.default` in this project's config (`agentbox hub use <name> --project`)

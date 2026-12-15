@@ -109,6 +109,8 @@ export function chooseHub(input: {
   defaultFrom?: 'project' | 'global';
   active?: string;
   known: readonly KnownHub[];
+  /** Given: a config name nothing knows is reported here and the ladder goes on. */
+  onUnknown?: (err: UnknownHubError) => void;
 }): HubChoice {
   const pick = (name: string, source: HubChoiceSource, from: string): HubChoice => {
     if (name === LOCAL_HUB_NAME) return { name, url: null, source };
@@ -118,12 +120,25 @@ export function chooseHub(input: {
     }
     return { name, url: hub.url, source };
   };
+  const lenient = (name: string, source: HubChoiceSource, from: string): HubChoice | null => {
+    try {
+      return pick(name, source, from);
+    } catch (err) {
+      if (!input.onUnknown || !(err instanceof UnknownHubError)) throw err;
+      input.onUnknown(err);
+      return null;
+    }
+  };
   if (input.flag) return pick(input.flag, 'flag', '--hub');
   if (input.defaultName) {
     const from = input.defaultFrom ?? 'project';
-    return pick(input.defaultName, from, `hub.default in the ${from} config`);
+    const c = lenient(input.defaultName, from, `hub.default in the ${from} config`);
+    if (c) return c;
   }
-  if (input.active) return pick(input.active, 'active', 'hub.active');
+  if (input.active) {
+    const c = lenient(input.active, 'active', 'hub.active');
+    if (c) return c;
+  }
   const cb = input.known.find((h) => h.controlBox);
   if (cb) return { name: cb.name, url: cb.url, source: 'control-box' };
   return { name: LOCAL_HUB_NAME, url: null, source: 'default' };
@@ -133,6 +148,7 @@ export function chooseHub(input: {
 export async function resolveHubChoice(
   flag?: string,
   cwd: string = process.cwd(),
+  onUnknown?: (err: UnknownHubError) => void,
 ): Promise<HubChoice> {
   const cfg = await loadEffectiveConfig(cwd);
   const src = cfg.sources['hub.default'];
@@ -142,6 +158,7 @@ export async function resolveHubChoice(
     defaultFrom: src === 'global' ? 'global' : 'project',
     active: cfg.effective.hub.active || undefined,
     known: await knownHubs(),
+    onUnknown,
   });
 }
 
@@ -176,10 +193,13 @@ export function localHubSelected(): boolean {
  * re-scoped to that hub's own bearers (pinned first, so a daemon spawned during
  * the command still gets the machine's).
  */
-export async function applyHubSelection(flag?: string): Promise<HubChoice | null> {
+export async function applyHubSelection(
+  flag?: string,
+  onUnknown?: (err: UnknownHubError) => void,
+): Promise<HubChoice | null> {
   // A control box's own processes are the hub; they never follow a selection.
   if (deployedHubApiTarget()) return null;
-  const choice = await resolveHubChoice(flag);
+  const choice = await resolveHubChoice(flag, process.cwd(), onUnknown);
   applied = choice;
   const machine = await machineControlPlaneUrl();
   if (choice.url === null) {

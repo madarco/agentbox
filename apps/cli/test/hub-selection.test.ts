@@ -48,4 +48,15 @@ describe('chooseHub', () => {
     expect(() => chooseHub({ flag: 'nope', known })).toThrow(UnknownHubError);
     expect(() => chooseHub({ flag: 'nope', known })).toThrow(/local, team, personal/);
   });
+
+  it('skips a stale config name and goes on down the ladder', () => {
+    const skipped: string[] = [];
+    const onUnknown = (e: UnknownHubError) => skipped.push(e.hubName);
+    expect(chooseHub({ defaultName: 'gone', active: 'personal', known, onUnknown }).name).toBe(
+      'personal',
+    );
+    expect(chooseHub({ active: 'gone', known, onUnknown }).source).toBe('control-box');
+    expect(skipped).toEqual(['gone', 'gone']);
+    expect(() => chooseHub({ flag: 'gone', known, onUnknown })).toThrow(UnknownHubError);
+  });
 });

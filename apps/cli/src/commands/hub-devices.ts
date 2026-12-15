@@ -211,6 +211,32 @@ const loginSub = new Command('login')
     }
   });
 
+/** Revoke this computer's token on the hub that issued it; best effort, says what happened. */
+export async function revokeDeviceToken(cred: {
+  hubUrl: string;
+  token: string;
+  deviceId: string;
+  label: string;
+}): Promise<void> {
+  const { hubApiClient, hubCall } = await contract();
+  const res = await hubCall(
+    hubApiClient(cred.hubUrl, { token: cred.token }).devices.revoke({ id: cred.deviceId }),
+  ).catch((err: unknown) => ({
+    ok: false as const,
+    status: 0,
+    code: '',
+    message: String(err),
+  }));
+  if (res.ok) log.success(`Revoked ${cred.label} on ${cred.hubUrl}.`);
+  else if (res.status === 401) log.info('The hub had already revoked this token.');
+  else {
+    log.warn(
+      `Could not reach ${cred.hubUrl} to revoke the token (${res.message || String(res.status)}). ` +
+        "Revoke it from the hub's Devices page.",
+    );
+  }
+}
+
 const logoutSub = new Command('logout')
   .description("Revoke this computer's device token on the hub and forget it here")
   .argument(
@@ -225,23 +251,7 @@ const logoutSub = new Command('logout')
         log.info('This computer is not enrolled on a hub (no device token).');
         return;
       }
-      const { hubApiClient, hubCall } = await contract();
-      const res = await hubCall(
-        hubApiClient(cred.hubUrl, { token: cred.token }).devices.revoke({ id: cred.deviceId }),
-      ).catch((err: unknown) => ({
-        ok: false as const,
-        status: 0,
-        code: '',
-        message: String(err),
-      }));
-      if (res.ok) log.success(`Revoked ${cred.label} on ${cred.hubUrl}.`);
-      else if (res.status === 401) log.info('The hub had already revoked this token.');
-      else {
-        log.warn(
-          `Could not reach ${cred.hubUrl} to revoke the token (${res.message || String(res.status)}). ` +
-            "Revoke it from the hub's Devices page.",
-        );
-      }
+      await revokeDeviceToken(cred);
       removeDeviceCredential(undefined, cred.hubUrl);
       const { machineControlPlaneUrl } = await import('../control-plane/hub-selection.js');
       if ((await machineControlPlaneUrl()) === cred.hubUrl) {

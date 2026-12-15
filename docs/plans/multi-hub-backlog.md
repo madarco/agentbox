@@ -35,3 +35,11 @@ already cover most of the structural items and are only cross-referenced here.
 - **Tray: a `hub use` from a terminal shows after Refresh** (or the 5-minute re-resolve), not
   at once. The tray has no file watch on the config.
 
+- **`--hub` after the operands of a pass-through command.** `git push`/`pull`/… and `shell exec`
+  pass unknown options through, so after their first operand (`agentbox git push origin --hub
+  work`) a `--hub` stays with the command. Write it before the command name there.
+- **Renaming or removing a hub fixes `hub.default` only in the current project.** Other projects
+  that pinned the old name warn and skip it on every command until `hub use --project` is run
+  there.
+- **Tray: hubs this Mac is not signed in to are pickable.** The menu and New Box list them, and
+  picking one switches to a hub that answers 401. Mark them or send the pick to Settings > Hubs.
