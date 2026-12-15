@@ -1,9 +1,103 @@
 # Multi-hub: several hubs from one PC, CLI and tray
 
-Status: plan, not started. Comes **after** the local-hub exception
+Status: Phase 0 done; the **selection slice** (below, 2026-12-15) delivers most of Phase 1 and
+the pickers of Phases 3 and 5. Comes **after** the local-hub exception
 ([`local-hub-exception-plan.md`](./local-hub-exception-plan.md)), which is the foundation: that plan
 ships "the configured remote hub + this machine's hub" (N=2) with rows tagged by their hub and the
 tray's sources kept as a list. This plan turns N=2 into N, and does not redesign those shapes.
+Deferred edge cases: [`multi-hub-backlog.md`](./multi-hub-backlog.md).
+
+## The selection slice (2026-12-15)
+
+The owner asked for explicit hub selection everywhere first: a global `--hub` flag on every
+command, a project and global setting, a hub step in the setup wizard, and in the tray a hub
+picker in the menu and in New Box, a Manage Hubs button where New Box hides "Deploy hub", and a
+Settings > Hubs page. This slice takes the registry, credentials and keys of Phase 1 as designed
+below, with one difference: **`relay.controlPlaneUrl` stays** (the reader sweep and the one-shot
+migration remain Phase 1 work). It keeps meaning "this machine's control box": where this PC's hub
+stores workspaces, what its relay polls for host-reach and where usage metrics go. Box records,
+routing by record (Phase 2) and per-hub pollers (Phase 4) are not in this slice.
+
+### Selection ladder
+
+The hub the CLI and the tray talk to:
+
+1. `--hub <name>` on any command;
+2. `hub.default` (user config only: the project's `~/.agentbox/projects/<hash>/config.yaml`, then
+   the global config; refused in an `agentbox.yaml`);
+3. `hub.active` (`globalOnly`, written by `agentbox hub use` and the tray's picker);
+4. the machine's control box (`relay.controlPlaneUrl`), else `local`.
+
+Both keys name a hub (`local` or a registry name), never a URL; an unknown name is an error that
+lists the known hubs (`hub target --json --all` warns on stderr and falls back instead, so a bad
+value never blanks the tray). The configured control box is always listed: under its registry name
+when registered, else under the implicit name `remote`, which keeps today's output stable.
+
+### One `--hub` for every command
+
+Commander parses options declared on the root program for every subcommand and a root `preAction`
+hook fires before every action, so `--hub` is declared once in `apps/cli/src/index.ts`, resolved
+once in that hook, and no command file changes. One wrinkle, measured with commander 12.1: this
+CLI's root calls `enablePositionalOptions()`, and has to (without it `agentbox download env
+--dry-run` loses `--dry-run`, and `shell exec`'s `passThroughOptions()` sees parent options). With
+positional options a root option is only recognised BEFORE the subcommand: `agentbox --hub work ls`
+works, `agentbox ls --hub work` is `unknown option '--hub'`. So one argv pre-pass (`hoistHubFlag`,
+beside `rewriteProviderPrefix`) moves a `--hub <name>` / `--hub=<name>` found anywhere before `--`
+to the front. It walks the real command tree to the leaf command and leaves the flag where it is
+when it follows `--`, when the leaf passes options through (`passThroughOptions()` /
+`allowUnknownOption()`) and the flag comes after its first operand (`shell exec box grep --hub x`),
+or when the leaf declares its own `--hub`.
+
+Collisions found: `checkpoint set-default` and `checkpoint rm` had a boolean `--hub` ("the hub's
+copy, when the name exists here too"); it becomes `--remote`, the pair of the existing `--local`.
+`hub add` was taken by the GitHub App repo authorizer (not surfaced since `gh` tokens); it becomes
+`hub add-repo`, so `hub add <name> <url>` can register a hub as designed below.
+
+The hook skips the internal workers (`_run-queued-job`, `_run-queued-prepare`, the login workers,
+`_post-update-refresh`), `relay` and `herdr`: they do the machine's own hub work and must never
+follow a user's choice.
+
+**How the choice reaches every reader.** About 40 CLI paths read
+`cfg.effective.relay.controlPlaneUrl` to mean "route to the control box". Instead of touching each,
+`@agentbox/config` gets a process-level override (`setControlPlaneUrlOverride`): the hook sets it to
+the selected hub's URL (or to none for `local`) and `loadEffectiveConfig` reports it with source
+`cli`. Nothing is written to disk and nothing is exported to child processes. `resolveHubTarget`
+honours it explicitly: `local` means `preferLocal`, a remote hub that is not this machine skips the
+exposed-loopback shortcut.
+
+**Credentials.** The CLI exports the machine control box's credentials at startup
+(`AGENTBOX_HUB_API_KEY`, `AGENTBOX_RELAY_ADMIN_TOKEN`), and a few readers send those to "the
+configured hub". When the selection is another remote hub, the hook re-scopes the two keys to that
+hub's own bearers (`hubBearerFor`, never a key it did not issue) and pins the machine's originals in
+`@agentbox/sandbox-core`, so a hub or relay daemon autostarted during the command still starts with
+the machine's credentials. `AGENTBOX_CONTROL_PLANE_URL` is never changed.
+
+### What lands
+
+- `@agentbox/config`: `hub.active` (`globalOnly`), `hub.default` (new `userConfigOnly` flag), the
+  override.
+- `@agentbox/sandbox-core`: `hubs.json` reader/writer (0600), `devices.json` map (the old
+  `device.json` keeps being read as one more entry, and stays written for the machine's control box
+  so older relays keep working), machine-credential pin.
+- CLI: `--hub` + hoist + hook; `hub ls`, `hub add <name> <url>` (then offers `hub login`),
+  `hub rm <name>` (registry and that hub's device token; refuses `local` and the machine's control
+  box), `hub rename <old> <new>`, `hub use <name> [--project] [--clear]`; `hub login [name|url]
+  [--name]`, `hub set-url --name`, `hub setup`/`deploy` register the hub they point at (default
+  `remote`, else derived from the host). Pointing the machine at another control box clears a
+  `hub.active` that names a different hub, so the CLI follows the switch.
+- `hub target --json --all`: `[{ name, mode, url, token, onThisMachine, active, controlBox,
+  localBoxes? }]`, selected hub first, then `local`, then the other registered hubs. Old trays read
+  the first active entry plus `local` and keep working.
+- `agentbox install` (the setup wizard): a hub step after the system check: keep the current hub,
+  use another registered one, connect to an existing hub (`hub add` + `hub login`), or create one
+  (`hub setup`, which deploys to Hetzner or DigitalOcean or exposes this machine). The flows run as
+  child `agentbox hub …` commands, not reimplemented.
+- Tray (`../agentbox-tray`, branch `nightly`): a Hub submenu in the menu (checkmark on the selected
+  hub, choosing one runs `hub use`); a hub popup in New Box that routes the create to that hub; a
+  Manage Hubs button where "Deploy hub" was hidden; Settings > Hubs (list with selected / control
+  box / signed-in state, Use, Rename, Remove, Connect a hub, Create a hub). TTY flows (`hub login`,
+  `hub setup`) open in Terminal as "Deploy hub" already does.
+- Docs: the public CLI reference and hub pages, the `agentbox-info` skill pages.
 
 ## Goals
 
