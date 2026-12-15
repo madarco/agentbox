@@ -86,6 +86,8 @@ describe('vz CloudBackend contract', () => {
     expect(w.vms.get(dir)?.bootedFrom).toBe('restore');
     expect(w.vms.get(dir)?.cold).toBeUndefined();
     expect(w.execs.some((e) => /sudo date -u -s @\d+/.test(e.cmd))).toBe(true);
+    // Every boot, restore included, puts paste into the box's web screen.
+    expect(w.execs.filter((e) => e.cmd.includes('agentbox-paste.js')).length).toBe(2);
     expect(await lifecycleLog(w, h.sandboxId)).toMatch(/saved .* restored from the save file/s);
 
     await backend.destroy(h);

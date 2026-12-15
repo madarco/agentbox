@@ -52,6 +52,7 @@ import {
   vzCheckpointsDir,
 } from './paths.js';
 import { vzPullRegistry } from './base-pull.js';
+import { novncPasteInstallCommand } from './novnc-paste.js';
 import { BASE_DISK, type PreparedVzBase } from './prepared-state.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { readVmConfig, writeVmConfig } from './vm-config.js';
@@ -431,6 +432,19 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         })
         .catch((err: unknown) => ({ exitCode: -1, stdout: '', stderr: String(err) }));
       if (r.exitCode !== 0) log(`${flavor.name}: the boot step failed (${r.stderr.trim()})`);
+    }
+    // Best-effort: without it the web screen pastes the guest's own clipboard, nothing else breaks.
+    const paste = await deps.ssh
+      .exec(
+        targetFor(id, ip, deps.tunnels.controlPath(id)),
+        bashScript(novncPasteInstallCommand()),
+        {
+          timeoutMs: 15_000,
+        },
+      )
+      .catch((err: unknown) => ({ exitCode: -1, stdout: '', stderr: String(err) }));
+    if (paste.exitCode !== 0) {
+      log(`${flavor.name}: could not set up paste in the web screen (${paste.stderr.trim()})`);
     }
     if (!restored) await note(id, `cold boot to ssh in ${secs(started)}`);
     return ip;

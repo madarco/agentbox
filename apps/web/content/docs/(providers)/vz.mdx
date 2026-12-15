@@ -223,4 +223,4 @@ agentbox screen <box> --screenshot shot.png
 
 **The native window.** `--native` opens the VM's own window on the Mac, called **AgentBox Screen**. Closing it never stops the box. The toolbar switches between control and view only, scales the screen, takes screenshots and opens the box's web URL. Press Control-Command to take your keyboard back from the box.
 
-**Clipboard.** On a `vz-omarchy` box, text copies both ways while the box's window has focus. A `vz-macos` box shares no clipboard. A `vz` box has no screen device, so `--native` and `--screenshot` refuse it.
+**Clipboard.** In the browser, Command-V pastes your Mac's clipboard into a `vz` or `vz-omarchy` box (Control-V on another computer). Text only, and only toward the box. In the native window of a `vz-omarchy` box, text copies both ways while the window has focus. A `vz-macos` box shares no clipboard. A `vz` box has no screen device, so `--native` and `--screenshot` refuse it.
