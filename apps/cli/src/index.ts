@@ -129,6 +129,7 @@ import { waitCommand } from './commands/wait.js';
 import { rewriteProviderPrefix } from './provider/argv-prefix.js';
 import { installConfigWarningSink } from './lib/config-warnings.js';
 import { guardDefaultSubcommands } from './lib/unknown-subcommand.js';
+import { installHubOption, splitHubFlag, withHubArgs } from './lib/hub-flag.js';
 import {
   setCredentialPublisher,
   setDockerCredentialRefresh,
@@ -214,6 +215,8 @@ program
 // subcommand rather than the parent `download` (both define it). Positional
 // options must be enabled on every ancestor in the chain.
 program.enablePositionalOptions();
+// `--hub <name>` for every command, declared once here (see lib/hub-flag.ts).
+installHubOption(program);
 
 program.addCommand(createCommand);
 // Every agent's command, from the one table. Registration order does not affect
@@ -346,7 +349,11 @@ if (relayPortWarning !== null) process.stderr.write(`agentbox: ${relayPortWarnin
 // serve this machine's side of a control box's `cp` if it inherits both values.
 await applyHostReachEnvAtStartup();
 
-const argv = rewriteProviderPrefix(process.argv);
+// `--hub` comes out first so the provider prefix still sees `<provider> <subcmd>`
+// at the front (`agentbox --hub work daytona create`) and the first-run and
+// update gates still see the command name; it goes back on the root to parse.
+const hubSplit = splitHubFlag(process.argv, program);
+const argv = rewriteProviderPrefix(hubSplit.argv);
 
 // First-run auto-trigger: if the user has never completed `agentbox install`,
 // drop them through the wizard before running their actual command, then
@@ -479,7 +486,7 @@ if (isFirstRunHookEligible(argv)) {
   maybeStartRemoteCheck();
 }
 
-program.parseAsync(argv).then(
+program.parseAsync(withHubArgs(argv, hubSplit.hubArgs)).then(
   async () => {
     // "Newer version available" nudges — printed from the cache only, after the
     // command finished, on interactive runs of an installed build. Both the CLI

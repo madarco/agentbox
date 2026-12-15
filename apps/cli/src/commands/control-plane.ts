@@ -17,6 +17,7 @@ import {
   loadEffectiveConfig,
   setConfigValue,
   unsetConfigValue,
+  loadGlobalConfigValues,
   type HubGitAuthMode,
 } from '@agentbox/config';
 import {
@@ -168,10 +169,26 @@ function repoSlugToUrl(spec: string): string {
 /** Tracks the running CLI — see `deployRefForVersion` for why it can't be a constant. */
 const DEFAULT_DEPLOY_REF = defaultDeployRef();
 
-/** Persist `relay.controlPlaneUrl` and report it. Shared by set-url + setup. */
-export async function applyControlPlaneUrl(url: string): Promise<string> {
+/**
+ * Persist `relay.controlPlaneUrl` and report it. Shared by set-url, setup, deploy
+ * and login. The hub is registered in `hubs.json` (under `name`, or `remote`, or
+ * a name from its host), and a `hub.active` naming another hub is cleared, so the
+ * CLI and the tray follow the machine to its new control box.
+ */
+export async function applyControlPlaneUrl(url: string, name?: string): Promise<string> {
   const trimmed = url.replace(/\/$/, '');
   await setConfigValue('global', 'relay.controlPlaneUrl', trimmed, process.cwd());
+  const { registerHub } = await import('@agentbox/sandbox-core');
+  try {
+    const hub = registerHub(trimmed, name);
+    const active = (await loadGlobalConfigValues()).hub?.active;
+    if (active && active !== hub.name) {
+      await unsetConfigValue('global', 'hub.active', process.cwd());
+      log.info(`hub.active was ${active}; cleared so this machine uses ${hub.name}.`);
+    }
+  } catch (err) {
+    log.warn(`Could not register the hub: ${err instanceof Error ? err.message : String(err)}`);
+  }
   await reloadLocalHubForStore();
   return trimmed;
 }
@@ -953,9 +970,10 @@ async function applyLocalShortcut(url: string, urlFlag: string | undefined): Pro
 const setUrlSub = new Command('set-url')
   .description('Point boxes + the CLI at a deployed control plane (sets relay.controlPlaneUrl)')
   .argument('<url>', 'base URL of the deployed control plane, e.g. https://plane.example.com')
-  .action(async (url: string) => {
+  .option('--name <name>', 'the name to register it under (default: remote, or its host)')
+  .action(async (url: string, opts: { name?: string }) => {
     try {
-      const trimmed = await applyControlPlaneUrl(url);
+      const trimmed = await applyControlPlaneUrl(url, opts.name);
       log.success(`Set relay.controlPlaneUrl = ${trimmed}`);
       const issuer = sharedKeyIssuer();
       if (issuer && !sharedKeyMayGoTo(trimmed)) {
@@ -1071,7 +1089,7 @@ export async function probeControlPlaneStatus(url: string): Promise<ControlPlane
   return { url, healthy, boxes, events, detail, ...(version ? { version } : {}) };
 }
 
-const addSub = new Command('add')
+const addSub = new Command('add-repo')
   .description("Authorize the current project's git repo on the control plane's GitHub App")
   .action(async () => {
     try {
@@ -1258,6 +1276,8 @@ export async function resolveCustodyTarget(
   opts: { quiet?: boolean } = {},
 ): Promise<{ url: string; adminToken: string } | null> {
   const cfg = await loadEffectiveConfig(process.cwd());
+  const { explicitHubUrl } = await import('../control-plane/hub-selection.js');
+  urlFlag = explicitHubUrl(urlFlag);
   const configured = (urlFlag ?? cfg.effective.relay.controlPlaneUrl ?? '').replace(/\/$/, '');
   // A hub exposed on THIS machine is reached over loopback, not its box-facing URL.
   const url = (await applyLocalShortcut(configured, urlFlag)).replace(/\/$/, '');
@@ -1270,7 +1290,7 @@ export async function resolveCustodyTarget(
   // Resolved for the hub's own URL (an exposed hub is reached over loopback), so
   // the shared admin key only goes to the hub that issued it.
   const adminToken = hubBearerFor(configured, 'admin', {
-    configuredUrl: cfg.effective.relay.controlPlaneUrl ?? undefined,
+    configuredUrl: cfg.layers.global.values.relay?.controlPlaneUrl ?? undefined,
   });
   if (!adminToken) {
     if (!opts.quiet)

@@ -37,6 +37,7 @@ import {
   resolveCliEntry,
   shouldReclaimForVersion,
   registrationOrigin,
+  withMachineHubEnv,
   type HealthzBody,
   type RegistrationOrigin,
   type RelayReuseHealth,
@@ -277,7 +278,9 @@ async function spawnRelay(
       detached: true,
       stdio: ['ignore', logFd, logFd],
       env: {
-        ...process.env,
+        // The machine's own hub credentials, even when this command was pointed
+        // at another hub with `--hub` (the relay is the machine's daemon).
+        ...withMachineHubEnv(process.env),
         AGENTBOX_CLI_ENTRY: cliEntry,
         ...(existsSync(cloudBackends) ? { AGENTBOX_CLOUD_BACKENDS: cloudBackends } : {}),
       },

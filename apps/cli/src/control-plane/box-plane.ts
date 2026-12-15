@@ -73,16 +73,17 @@ export async function resolveBoxPlane(box: PlaneAddressable): Promise<BoxPlane> 
   if (boxAnswersOnLocalHub(box)) return 'none';
   const { loadEffectiveConfig } = await import('@agentbox/config');
   const { loadControlPlaneEnv } = await import('./env-file.js');
-  const configured = await loadEffectiveConfig(process.cwd())
-    .then((c) => c.effective.relay.controlPlaneUrl)
-    .catch(() => undefined);
+  const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
+  const configured = cfg?.effective.relay.controlPlaneUrl;
+  // The legacy shared-key fallback is for the machine's own hub, never a `--hub` override.
+  const machineHub = cfg?.layers.global.values.relay?.controlPlaneUrl;
   const url = (box.cloud?.controlPlaneUrl ?? configured ?? '').replace(/\/+$/, '');
   if (!url) return 'none';
   loadControlPlaneEnv();
   // Per URL: the box may belong to an older hub than the configured one, and a
   // credential must never reach a hub that did not issue it.
   const { hubBearerFor } = await import('@agentbox/sandbox-core');
-  const adminToken = hubBearerFor(url, 'admin', { configuredUrl: configured });
+  const adminToken = hubBearerFor(url, 'admin', { configuredUrl: machineHub });
   return adminToken ? { url, adminToken } : 'no-token';
 }
 
@@ -101,14 +102,15 @@ async function resolveBoxHubTarget(box: PlaneAddressable): Promise<BoxHubTarget>
   if (boxAnswersOnLocalHub(box)) return 'none';
   const { loadEffectiveConfig } = await import('@agentbox/config');
   const { loadControlPlaneEnv } = await import('./env-file.js');
-  const configured = await loadEffectiveConfig(process.cwd())
-    .then((c) => c.effective.relay.controlPlaneUrl)
-    .catch(() => undefined);
+  const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
+  const configured = cfg?.effective.relay.controlPlaneUrl;
+  // The legacy shared-key fallback is for the machine's own hub, never a `--hub` override.
+  const machineHub = cfg?.layers.global.values.relay?.controlPlaneUrl;
   const url = (box.cloud?.controlPlaneUrl ?? configured ?? '').replace(/\/+$/, '');
   if (!url) return 'none';
   loadControlPlaneEnv();
   const { hubBearerFor } = await import('@agentbox/sandbox-core');
-  const apiKey = hubBearerFor(url, 'api', { configuredUrl: configured });
+  const apiKey = hubBearerFor(url, 'api', { configuredUrl: machineHub });
   return apiKey ? { url, apiKey } : 'no-token';
 }
 

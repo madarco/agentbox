@@ -718,17 +718,17 @@ agentbox checkpoint set-default --provider hetzner warm
 # Delete a checkpoint
 agentbox checkpoint rm warm
 # A name that exists both here and on the control box: say which one
-agentbox checkpoint rm warm --hub
+agentbox checkpoint rm warm --remote
 agentbox checkpoint set-default warm --local
 # An unmatched group from `ls -g` (by its segment)
-agentbox checkpoint rm warm --hub --segment 0123456789abcdef-widgets
+agentbox checkpoint rm warm --remote --segment 0123456789abcdef-widgets
 
 # Start a box from a checkpoint
 agentbox create --snapshot warm
 agentbox claude --snapshot warm
 ```
 
-Checkpoints are per-project and provider-aware. `set-default --provider <name>` pins for one provider; otherwise it sets the cross-provider fallback. Docker stacks `docker commit` layers; cloud providers use native snapshots. `create`, `ls`, and `rm` run through the hub, so they capture and manage checkpoints on whichever hub owns the box — a local hub or a configured [control box](deployed-hub.md) — the same command in both modes. With a control box configured, `ls` lists this machine's checkpoints and the control box's checkpoints for this repo (each row says `[local]` or `[hub <host>]`); `rm` and `set-default` act where the name is, and refuse a name found in both unless you pass `--local` or `--hub`. A checkpoint on the control box gets a default stored there, per repo and provider (`set-default --clear --hub --provider <p>` clears it). See [checkpoints on a control box](checkpoints-and-pausing.md#checkpoints-on-a-control-box).
+Checkpoints are per-project and provider-aware. `set-default --provider <name>` pins for one provider; otherwise it sets the cross-provider fallback. Docker stacks `docker commit` layers; cloud providers use native snapshots. `create`, `ls`, and `rm` run through the hub, so they capture and manage checkpoints on whichever hub owns the box — a local hub or a configured [control box](deployed-hub.md) — the same command in both modes. With a control box configured, `ls` lists this machine's checkpoints and the control box's checkpoints for this repo (each row says `[local]` or `[hub <host>]`); `rm` and `set-default` act where the name is, and refuse a name found in both unless you pass `--local` or `--remote`. A checkpoint on the control box gets a default stored there, per repo and provider (`set-default --clear --remote --provider <p>` clears it). See [checkpoints on a control box](checkpoints-and-pausing.md#checkpoints-on-a-control-box).
 
 > **HEADS UP**
 >
@@ -1108,7 +1108,7 @@ agentbox hub start --local   # start the hub on THIS machine even with a control
 agentbox hub status          # warns `stale:` when the hub predates a rebuild of its own bundle
 agentbox hub target          # which hub the CLI/tray talk to (local, or a remote control box)
 agentbox hub target --json   # {mode, url, token, onThisMachine} — the seam the macOS tray reads
-agentbox hub target --json --all  # every hub: [{name, mode, url, token, onThisMachine, active, localBoxes?}]
+agentbox hub target --json --all  # every hub you know: [{name, mode, url, token, onThisMachine, active, controlBox, localBoxes?}]
 agentbox hub target --local  # the hub on THIS machine, where a manager process is driven
 agentbox hub stop
 agentbox hub adopt <box>     # make a control-box-created box usable here (record + SSH keys)
@@ -1187,6 +1187,20 @@ agentbox hub login https://<your-hub-url>   # prints a code; approve it on the h
 agentbox hub git-identity                   # the identity your boxes commit as (login sets it when empty)
 agentbox hub git-identity --name "Ada" --email ada@example.com   # or --from-git, --clear
 agentbox hub logout                         # revoke this computer's token and forget it
+agentbox hub logout <name>                  # sign out of one named hub
+
+# Several hubs (see deployed-hub.md#several-hubs): every command also takes --hub <name>
+agentbox hub ls                             # the hubs you know; * = in use, and why
+agentbox hub ls --json                      # [{name, url, selected, controlBox, signedIn, onThisMachine}]
+agentbox hub add work https://hub.acme.dev  # add a named hub (local is reserved)
+agentbox hub login work                     # sign in to it; a new URL instead becomes the control box
+agentbox hub use work                       # global hub.active (what the menu-bar app writes)
+agentbox hub use local --project            # this project's hub.default
+agentbox hub use --clear                    # or --project --clear
+agentbox hub rename work acme
+agentbox hub rm acme                        # forget + sign out; refuses local and the control box
+agentbox ls --hub local                     # one command, one hub (before or after the command)
+agentbox hub add-repo                       # authorize this repo on the control box's GitHub App
 agentbox hub devices                        # list enrolled computers
 agentbox hub devices approve <code>         # approve from the setup machine (API key + admin token)
 agentbox hub devices revoke <id>            # a lost laptop: its next request is refused

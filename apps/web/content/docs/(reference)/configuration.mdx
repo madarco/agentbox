@@ -290,6 +290,8 @@ The rest are infrastructure keys, mostly advanced.
 | `portless.enabled`      | prompt   | give each box web app an `https://<box-name>.localhost` URL                      |
 | `relay.port`            | `8787`   | port of the relay and hub. Global config only                                    |
 | `relay.controlPlaneUrl` | empty    | your control box's URL, set with `agentbox hub set-url`. Global config only      |
+| `hub.active`            | empty    | the hub that commands and the menu-bar app use, set with `agentbox hub use`. Global config only. See [several hubs](/docs/deployed-hub#several-hubs) |
+| `hub.default`           | empty    | the hub for this project (`hub use --project`) or this computer; comes before `hub.active`. Never read from `agentbox.yaml` |
 | `git.pushMode`          | `auto`   | how a cloud box pushes: `relay` (your host pushes), `lease`, or `direct`         |
 | `accounts.onLimit`      | `ask`    | when a box's account hits its limit, `ask` or `switch` to another account. See [switching accounts](/docs/run-an-agent#switching-a-box-to-another-account) |
 | `llm.proxy`             | `off`    | `forward` sends agents' model traffic out through the hub's IP. See [route LLM traffic through the hub](/docs/run-an-agent#route-llm-traffic-through-the-hub) |

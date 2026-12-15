@@ -15,11 +15,12 @@ import { log, note, spinner } from '@clack/prompts';
 import { getMachineId, getMachineLabel, loadEffectiveConfig } from '@agentbox/config';
 import {
   applyDeviceCredentialEnv,
-  deviceCredentialPath,
+  deviceCredentialFor,
   deviceTokenFor,
   normalizeHubUrl,
   readDeviceCredential,
   removeDeviceCredential,
+  sharedKeyMayGoTo,
   writeDeviceCredential,
 } from '@agentbox/sandbox-core';
 import { openInBrowser } from '../control-plane/ensure-repo-installed.js';
@@ -44,8 +45,44 @@ async function adoptHub(url: string): Promise<void> {
   delete process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
   applyDeviceCredentialEnv(process.env, url);
   const { applyControlPlaneUrl, reloadLocalHubForStore } = await import('./control-plane.js');
-  if ((await configuredHubUrl()) === url) await reloadLocalHubForStore();
+  const { machineControlPlaneUrl } = await import('../control-plane/hub-selection.js');
+  if ((await machineControlPlaneUrl()) === url) await reloadLocalHubForStore();
   else await applyControlPlaneUrl(url);
+}
+
+/**
+ * `hub login`'s argument: a registered hub's name, a URL, or (absent) the hub
+ * the command is pointed at. Null when none can be told.
+ */
+async function loginHubUrl(arg: string | undefined): Promise<string | null> {
+  if (arg && !/^https?:\/\//i.test(arg)) {
+    const { knownHubs } = await import('../control-plane/hub-selection.js');
+    const hub = (await knownHubs()).find((h) => h.name === arg);
+    if (!hub) throw new Error(`no hub named ${arg}; see \`agentbox hub ls\``);
+    return hub.url;
+  }
+  const url = normalizeHubUrl(arg ?? (await configuredHubUrl()));
+  return url || null;
+}
+
+/**
+ * After a login: a hub already registered (other than the machine's control
+ * box) is only enrolled, so `hub add` + `hub login` never moves the machine.
+ * A new hub is registered and becomes the machine's control box, as before.
+ */
+async function recordLoggedInHub(url: string, name: string | undefined): Promise<void> {
+  const { findHubByUrl, registerHub } = await import('@agentbox/sandbox-core');
+  const { machineControlPlaneUrl } = await import('../control-plane/hub-selection.js');
+  const known = findHubByUrl(url);
+  const machine = await machineControlPlaneUrl();
+  try {
+    const hub = registerHub(url, name ?? known?.name);
+    if (!known) log.info(`Registered the hub as ${hub.name} (rename: agentbox hub rename).`);
+  } catch (err) {
+    log.warn(`Could not register the hub: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (known && machine && machine !== url) return;
+  await adoptHub(url);
 }
 
 /** Best-effort: an enrolled PC never fails over the hub's default identity. */
@@ -62,6 +99,7 @@ async function offerGitIdentity(url: string, token: string): Promise<void> {
 
 interface LoginOpts {
   browser?: boolean;
+  name?: string;
 }
 
 /**
@@ -79,11 +117,15 @@ export function approvalNote(link: string, userCode: string, label: string): str
 
 const loginSub = new Command('login')
   .description('Enroll this computer on a remote hub with its own revocable token')
-  .argument('[url]', 'the hub URL (default: relay.controlPlaneUrl)')
+  .argument(
+    '[hub]',
+    "a hub's name from `agentbox hub ls`, or its URL (default: the hub this command is pointed at)",
+  )
+  .option('--name <name>', 'the name to register a new hub under (default: remote, or its host)')
   .option('--no-browser', 'only print the approval link (open it on any machine)')
   .action(async (urlArg: string | undefined, opts: LoginOpts) => {
     try {
-      const url = normalizeHubUrl(urlArg ?? (await configuredHubUrl()));
+      const url = await loginHubUrl(urlArg);
       if (!url) {
         log.error('Pass the hub URL: agentbox hub login https://hub.example.com');
         process.exitCode = 64;
@@ -140,7 +182,7 @@ const loginSub = new Command('login')
             token,
             enrolledAt: new Date().toISOString(),
           });
-          await adoptHub(url);
+          await recordLoggedInHub(url, opts.name);
           log.success(
             `This computer is enrolled on ${url} as ${device.label}. Token saved to ${path}.`,
           );
@@ -169,38 +211,56 @@ const loginSub = new Command('login')
     }
   });
 
+/** Revoke this computer's token on the hub that issued it; best effort, says what happened. */
+export async function revokeDeviceToken(cred: {
+  hubUrl: string;
+  token: string;
+  deviceId: string;
+  label: string;
+}): Promise<void> {
+  const { hubApiClient, hubCall } = await contract();
+  const res = await hubCall(
+    hubApiClient(cred.hubUrl, { token: cred.token }).devices.revoke({ id: cred.deviceId }),
+  ).catch((err: unknown) => ({
+    ok: false as const,
+    status: 0,
+    code: '',
+    message: String(err),
+  }));
+  if (res.ok) log.success(`Revoked ${cred.label} on ${cred.hubUrl}.`);
+  else if (res.status === 401) log.info('The hub had already revoked this token.');
+  else {
+    log.warn(
+      `Could not reach ${cred.hubUrl} to revoke the token (${res.message || String(res.status)}). ` +
+        "Revoke it from the hub's Devices page.",
+    );
+  }
+}
+
 const logoutSub = new Command('logout')
   .description("Revoke this computer's device token on the hub and forget it here")
-  .action(async () => {
+  .argument(
+    '[hub]',
+    "a hub's name from `agentbox hub ls`, or its URL (default: the hub this command is pointed at)",
+  )
+  .action(async (hubArg: string | undefined) => {
     try {
-      const cred = readDeviceCredential();
+      const url = await loginHubUrl(hubArg);
+      const cred = url ? deviceCredentialFor(url) : readDeviceCredential();
       if (!cred) {
         log.info('This computer is not enrolled on a hub (no device token).');
         return;
       }
-      const { hubApiClient, hubCall } = await contract();
-      const res = await hubCall(
-        hubApiClient(cred.hubUrl, { token: cred.token }).devices.revoke({ id: cred.deviceId }),
-      ).catch((err: unknown) => ({
-        ok: false as const,
-        status: 0,
-        code: '',
-        message: String(err),
-      }));
-      if (res.ok) log.success(`Revoked ${cred.label} on ${cred.hubUrl}.`);
-      else if (res.status === 401) log.info('The hub had already revoked this token.');
-      else {
-        log.warn(
-          `Could not reach ${cred.hubUrl} to revoke the token (${res.message || String(res.status)}). ` +
-            "Revoke it from the hub's Devices page.",
-        );
+      await revokeDeviceToken(cred);
+      removeDeviceCredential(undefined, cred.hubUrl);
+      const { machineControlPlaneUrl } = await import('../control-plane/hub-selection.js');
+      if ((await machineControlPlaneUrl()) === cred.hubUrl) {
+        delete process.env.AGENTBOX_HUB_API_KEY;
+        delete process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
+        const { reloadLocalHubForStore } = await import('./control-plane.js');
+        await reloadLocalHubForStore();
       }
-      removeDeviceCredential();
-      delete process.env.AGENTBOX_HUB_API_KEY;
-      delete process.env.AGENTBOX_RELAY_ADMIN_TOKEN;
-      const { reloadLocalHubForStore } = await import('./control-plane.js');
-      await reloadLocalHubForStore();
-      log.info(`Removed ${deviceCredentialPath()}. relay.controlPlaneUrl is unchanged.`);
+      log.info(`Forgot the device token for ${cred.hubUrl}. The hub stays registered.`);
     } catch (err) {
       handleLifecycleError(err);
     }
@@ -232,7 +292,12 @@ async function ownerTarget(): Promise<{ url: string; token: string; adminToken?:
   const t = await target();
   if (t.mode !== 'remote') return { url: t.url, token: t.token };
   const { ownerCredentialsFor } = await import('../control-plane/owner-credentials.js');
-  const owner = ownerCredentialsFor(t.url, { onThisMachine: t.onThisMachine });
+  const { machineControlPlaneUrl } = await import('../control-plane/hub-selection.js');
+  // The owner keys go only to the hub they were issued for: with `--hub` naming
+  // another hub, an issuer-less file falls back to the machine's own hub.
+  const mayGo =
+    t.onThisMachine || sharedKeyMayGoTo(t.url, { legacyUrl: await machineControlPlaneUrl() });
+  const owner = mayGo ? ownerCredentialsFor(t.url, { onThisMachine: t.onThisMachine }) : null;
   return owner
     ? { url: t.url, token: owner.apiKey, adminToken: owner.adminToken }
     : { url: t.url, token: t.token };

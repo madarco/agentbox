@@ -96,6 +96,8 @@ export {
   loadGlobalConfigValues,
   loadProjectAgentboxDefaults,
   setConfigWarningSink,
+  setControlPlaneUrlOverride,
+  getControlPlaneUrlOverride,
   type LoadEffectiveConfigOptions,
 } from './load.js';
 

@@ -1272,7 +1272,7 @@ The keys `hub setup` writes to `~/.agentbox/control-plane/control-plane.env` are
 agentbox hub login https://<your-hub-url>
 ```
 
-It prints a link and a short code (`XXXX-XXXX`), opens the link in your browser when the computer has one (a server without `xdg-open` just prints it; `--no-browser` never opens it) and waits. Open the link — on that computer or any other — and sign in as yourself: every member enrolls their own computers. The link opens the hub's **Settings → Devices** page (`/settings/devices`) with the **Approve a computer** dialog filled in with the code; check it matches the one on your screen and click **Approve**. Codes are never listed for one-click approval: anyone who can reach the hub can open a code labelled like your laptop, so the code you read on your own screen is the proof. Typing it in works too. The **Waiting** list shows each code's computer name, address and age so you can deny strangers (or **Deny all**); one address can hold at most three waiting codes. The CLI receives a token for this computer only, saves it to `~/.agentbox/control-plane/device.json` (`0600`), points `relay.controlPlaneUrl` at the hub and restarts the local hub so its relay drains your `cp` and host-tool requests with it. From then on every command uses that token. It is never sent to a different hub.
+It prints a link and a short code (`XXXX-XXXX`), opens the link in your browser when the computer has one (a server without `xdg-open` just prints it; `--no-browser` never opens it) and waits. Open the link — on that computer or any other — and sign in as yourself: every member enrolls their own computers. The link opens the hub's **Settings → Devices** page (`/settings/devices`) with the **Approve a computer** dialog filled in with the code; check it matches the one on your screen and click **Approve**. Codes are never listed for one-click approval: anyone who can reach the hub can open a code labelled like your laptop, so the code you read on your own screen is the proof. Typing it in works too. The **Waiting** list shows each code's computer name, address and age so you can deny strangers (or **Deny all**); one address can hold at most three waiting codes. The CLI receives a token for this computer only, saves it per hub in `~/.agentbox/control-plane/devices.json` (`0600`; `device.json` keeps the latest login for older tools), points `relay.controlPlaneUrl` at the hub (unless the hub was added first with `hub add`, see [Several hubs](#several-hubs)) and restarts the local hub so its relay drains your `cp` and host-tool requests with it. From then on every command uses that token. It is never sent to a different hub.
 
 **Your commit identity.** On a hub with users a box commits as its owner, so `hub login` sets your
 own commit identity on the hub from this computer's global git `user.name` / `user.email` when you
@@ -1289,7 +1289,7 @@ and ask the hub to start it when it is down, then connect with the box's own SSH
 
 A device is identified by the computer's machine id, so renaming the computer changes nothing. From the machine that ran `agentbox hub setup` (or `hub expose`), `agentbox hub devices approve <code>` approves without a browser: approving needs a signed-in session, or the hub API key **together with** the admin token that machine holds (that computer then belongs to the hub's first owner). That machine keeps this power after it is enrolled itself: `hub devices approve|revoke|rename` send its API key and admin token, not its device token. The API key alone, which the menu-bar app and other thin clients carry, cannot approve a device, since a device token reads custody. Elsewhere, approve the code on the Devices page.
 
-**Revoking stops a computer's hub access.** Click **Revoke** on the Devices page (or run `agentbox hub devices revoke <id>`): that computer's next request is refused, and every request it holds open — live updates, an attach footer, a log follow, host-reach — is closed at once. `agentbox hub logout` does the same for the computer you are on, and gets its answer before the connection closes. The hub-wide keys need no rotation.
+**Revoking stops a computer's hub access.** Click **Revoke** on the Devices page (or run `agentbox hub devices revoke <id>`): that computer's next request is refused, and every request it holds open — live updates, an attach footer, a log follow, host-reach — is closed at once. `agentbox hub logout` does the same for the computer you are on, and gets its answer before the connection closes; `agentbox hub logout <name>` signs out of one named hub. The hub-wide keys need no rotation.
 
 Computers enrolled before a hub knew owners belong to its first owner after the upgrade (the env admin, else the oldest owner). On a hub with several owners those rows show **check owner** on the Devices page until an owner clicks **Confirm**; if the owner is wrong, revoke the computer and let its person enroll it again.
 
@@ -1303,18 +1303,66 @@ A device token can do what a computer needs — the API, the live-update stream,
 > it could reach (or rotate their keys) and sign the agents in again. Automatic key rotation on
 > revoke is not built yet.
 
+## Several hubs
+
+A computer can know several hubs: its own, its control box, and hubs other people run. Each has a
+name. This computer's own hub is always `local` (reserved). The control box set with `hub set-url`
+or `hub login` shows as `remote` until you name it. Named hubs live in `~/.agentbox/hubs.json`
+(`0600`), their device tokens in `~/.agentbox/control-plane/devices.json`, one per URL.
+
+```bash
+agentbox hub ls                             # * marks the hub in use, and the line under says why
+agentbox hub ls --json                      # [{name, url, selected, controlBox, signedIn, onThisMachine}]
+agentbox hub add work https://hub.acme.dev  # names: a-z, 0-9 and -, at most 32
+agentbox hub login work                     # sign in to a named hub (by name or URL)
+agentbox hub login https://x.example --name x   # a new URL becomes the control box, named x
+agentbox hub rename work acme               # fixes hub.active / hub.default that named it
+agentbox hub rm acme                        # forget it, sign out; refuses local and the control box
+agentbox hub logout acme                    # sign out, keep the name
+```
+
+`hub login <url>` with a URL you haven't added still makes that hub this computer's control box
+(`relay.controlPlaneUrl`), as before. A hub added first with `hub add` is only signed in to, so the
+control box stays.
+
+**Choosing the hub.** Every command takes a global `--hub <name>`, before or after the command name
+(`agentbox --hub local ls`, `agentbox ls --hub local`). A `--hub` after `--` is passed on to the
+box like any other argument. `agentbox git …` and `shell exec` pass unknown options through, so put
+`--hub` before the command name there. An unknown name fails with the list of known hubs. The first match picks the hub:
+
+1. `--hub <name>`
+2. `hub.default` in this project's config (`agentbox hub use <name> --project`)
+3. `hub.default` in the global config
+4. `hub.active` in the global config (`agentbox hub use <name>`, what the menu-bar app writes)
+5. the control box (`relay.controlPlaneUrl`)
+6. `local`
+
+`hub use --clear` (or `--project --clear`) removes the setting. `hub.default` and `hub.active` are
+never read from a repo's `agentbox.yaml`. A `hub.default` naming a hub this computer doesn't know is
+skipped with a warning; a `--hub` naming one is an error.
+
+Choosing a hub only changes where each command goes. `relay.controlPlaneUrl` still names the
+control box, and the local hub and relay keep running on its credentials.
+
+**Limits.** A box asks for host actions (a push with your SSH key, `cp`, host tools, approvals that
+need this computer) through your control box. A box on a hub that is not your control box gets no
+answer to them yet.
+
 ## The menu-bar app follows your config
 
-The macOS menu-bar app talks to the **same hub your CLI is configured for** — automatically. It
-resolves the hub by shelling `agentbox hub target`, so with a control box configured it lists and
-drives the control box's boxes (over the hub API key) and streams its live updates; with none, it
-uses your local hub. Change the control box (or unset it) and restart the tray to re-point. You can
-see (or script) the resolved target yourself:
+The macOS menu-bar app talks to the **same hub your CLI uses**. It resolves the hub by shelling
+`agentbox hub target --json --all`, so with a control box in use it lists and drives the control
+box's boxes (over the hub API key) and streams its live updates; with `local`, it uses this Mac's
+hub. Choose another hub in the menu's **Hub** row, in the New Box form's **Hub** row, or in
+**Settings > Hubs**, which also renames, removes, signs in to, connects (`hub add` + `hub login` in
+Terminal) and creates (`hub setup` in Terminal) hubs. A choice there runs `agentbox hub use`, so the
+CLI follows it. After `hub use` in a terminal, click **Refresh** in the menu. You can see (or script)
+the resolved target yourself:
 
 ```bash
 agentbox hub target            # e.g. "hub: remote — https://<ip>.sslip.io"
 agentbox hub target --json     # {mode, url, token, onThisMachine} — the seam the tray reads
-agentbox hub target --json --all  # every hub, this machine's own included when it runs boxes here
+agentbox hub target --json --all  # every hub you know, the one in use first (+ controlBox)
 agentbox hub target --local    # the hub on THIS machine, for the ops that need this filesystem
 ```
 

@@ -159,7 +159,7 @@ A box of a multi-repo project holds several repos, so its checkpoints are filed 
 **project** (`project:<id>`) instead of one repo: every box the control box builds for that project
 sees them, and a box of one of its repos alone does not. A box built from some of the project's repos
 keeps its own checkpoints under the project. They show in `agentbox checkpoint ls -g`, labelled
-with the project's name; remove one with `agentbox checkpoint rm <name> --hub --segment <segment>`,
+with the project's name; remove one with `agentbox checkpoint rm <name> --remote --segment <segment>`,
 which also clears the default that names it.
 
 - `agentbox checkpoint ls` lists both stores: this machine's, and the control box's for this repo.
@@ -171,7 +171,7 @@ which also clears the default that names it.
   checkpoint lives there. A new box from the repo starts from, in order: `--snapshot`, your
   project's configured default, the control box's default for the repo, the base image.
 - `checkpoint rm` and `set-default` refuse a name that exists both here and on the control box;
-  pass `--local` or `--hub`. Removing a checkpoint clears any default that named it.
+  pass `--local` or `--remote`. Removing a checkpoint clears any default that named it.
 - `--snapshot <name>` that the control box does not have **fails the create** before anything is
   provisioned, naming the repo and the checkpoints it does have. A configured default it does not
   have starts the box from the base image and says so in the create output (and in the box's
@@ -180,7 +180,7 @@ which also clears the default that names it.
 Checkpoints a control box captured before this change are re-filed under their repo on first use,
 as long as the box they came from is still registered there. Any other old one shows up in
 `checkpoint ls -g` as an unmatched group with its segment; remove it with
-`agentbox checkpoint rm <name> --hub --segment <segment>`.
+`agentbox checkpoint rm <name> --remote --segment <segment>`.
 
 ## Warm starts
 

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { scrubAgentSessionEnv } from './agent-session-env.js';
+import { withMachineHubEnv } from './hub-registry.js';
 import { ensurePrivateDir, openPrivateAppend } from './private-files.js';
 import {
   buildExposedHubEnv,
@@ -422,7 +423,7 @@ async function spawnHub(
       // A hub started from inside an agent session must not pass that session's
       // identity to the managers it runs, and a hub on a machine with a control
       // box configured must not inherit THAT box's profile and credentials.
-      ...scrubControlPlaneHubEnv(scrubAgentSessionEnv(process.env)),
+      ...scrubControlPlaneHubEnv(scrubAgentSessionEnv(withMachineHubEnv(process.env))),
       // The staged hub is a production Next build; force production so server.ts
       // takes the standalone path (dev mode would load webpack, which the
       // standalone build prunes).
