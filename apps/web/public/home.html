@@ -449,6 +449,8 @@ footer { border-top: 1px solid var(--line); padding-top: 26px; padding-bottom: 2
 footer .links { display: flex; gap: 20px; }
 footer .links a:hover { color: var(--accent); }
 footer b { color: var(--ink); font-weight: 500; }
+footer .listed { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+footer .listed img { display: block; height: 36px; width: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -1794,6 +1796,12 @@ footer { border-top: none; }
       <a href="https://github.com/madarco/agentbox" target="_blank" rel="noopener">github</a>
       <a href="https://www.npmjs.com/package/@madarco/agentbox" target="_blank" rel="noopener">npm</a>
       <a href="https://www.madarco.net" target="_blank" rel="noopener">madarco.net</a>
+    </div>
+    <div class="listed" aria-label="Listed on">
+      <a href="https://startupbase.io/products/agentbox?utm_source=startupbase&amp;utm_medium=badge&amp;utm_campaign=launch-badge-light" target="_blank" rel="noopener"><img src="https://statics.startupbase.io/site/badges/launched-on-sb.svg" alt="Launched on StartupBase" height="36" loading="lazy" /></a>
+      <a href="https://peerpush.com/p/agentbox" target="_blank" rel="noopener"><img src="https://peerpush.com/p/agentbox/badge.png" alt="AgentBox on PeerPush" height="36" loading="lazy" /></a>
+      <a href="https://www.uneed.best/tool/agentbox" target="_blank" rel="noopener"><img src="https://www.uneed.best/EMBED3B.png" alt="Uneed launch badge" height="36" loading="lazy" /></a>
+      <a href="https://tinylaunch.com" target="_blank" rel="noopener"><img src="https://tinylaunch.com/tinylaunch_badge_launching_soon.svg" alt="TinyLaunch Badge" height="36" loading="lazy" /></a>
     </div>
   </footer>
 </div>
