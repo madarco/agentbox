@@ -1,5 +1,5 @@
 /**
- * Paste from the viewer's clipboard into a vz box's web screen (noVNC).
+ * Paste from the viewer's clipboard into a box's web screen (noVNC), on every provider with a screen.
  *
  * noVNC never reads the browser's clipboard: a paste key only types into the guest, which pastes
  * whatever its own clipboard holds. On a Mac it also sends Cmd as Alt, so Cmd+V reaches the guest
@@ -16,8 +16,9 @@
  * alacritty all paste on it), the key as typed for Ctrl+V. It uses only the clipboard field and
  * keyboard events, which noVNC 1.3 (Ubuntu's) to 1.7 share.
  *
- * Installed into the box's noVNC at every boot, like the macOS auth patch (macos-novnc.ts), so
- * boxes from bases baked before it get it and the base stays as it is.
+ * Installed into the box's noVNC from the host at every boot (vz), every cloud bootstrap (create,
+ * start, resume) and every docker VNC start, so a box from an image or base baked before it gets
+ * it without a re-bake.
  */
 export const NOVNC_PASTE_FILE = 'agentbox-paste.js';
 
@@ -136,12 +137,18 @@ export const NOVNC_DIRS = [
 ];
 
 /**
- * The guest command (bash, as the box user, sudo for the root-owned files): write the script next
- * to every noVNC's `vnc.html` and load it from there. Rewrites the script each time (a newer CLI
+ * The guest command (bash, as the box user with `sudo` for the root-owned files, or as root with
+ * `sudo: ''`; a shell variable such as `'$SUDO'` works too): write the script next to every
+ * noVNC's `vnc.html` and load it from there. Rewrites the script each time (a newer CLI
  * may change it) and adds the tag once. Exit 1 with the reason on stderr when no noVNC was found
  * or a page has no `</head>` to put the tag before.
  */
-export function novncPasteInstallCommand(dirs: readonly string[] = NOVNC_DIRS): string {
+export function novncPasteInstallCommand(
+  opts: { dirs?: readonly string[]; sudo?: string } = {},
+): string {
+  const dirs = opts.dirs ?? NOVNC_DIRS;
+  const sudo = opts.sudo ?? 'sudo -n';
+  const asRoot = sudo ? `${sudo} ` : '';
   const b64 = Buffer.from(NOVNC_PASTE_JS, 'utf8').toString('base64');
   const tag = `<script src="${NOVNC_PASTE_FILE}"></script>`;
   return [
@@ -149,10 +156,10 @@ export function novncPasteInstallCommand(dirs: readonly string[] = NOVNC_DIRS): 
     `for d in ${dirs.join(' ')}; do`,
     '  [ -f "$d/vnc.html" ] || continue',
     '  found=1',
-    `  echo '${b64}' | base64 -d | sudo -n tee "$d/${NOVNC_PASTE_FILE}" >/dev/null || exit 1`,
-    `  sudo -n chmod 0644 "$d/${NOVNC_PASTE_FILE}" || exit 1`,
+    `  echo '${b64}' | base64 -d | ${asRoot}tee "$d/${NOVNC_PASTE_FILE}" >/dev/null || exit 1`,
+    `  ${asRoot}chmod 0644 "$d/${NOVNC_PASTE_FILE}" || exit 1`,
     `  grep -qF '${tag}' "$d/vnc.html" && continue`,
-    `  sudo -n sed -i 's#</head>#${tag}</head>#' "$d/vnc.html" || exit 1`,
+    `  ${asRoot}sed -i 's#</head>#${tag}</head>#' "$d/vnc.html" || exit 1`,
     `  grep -qF '${tag}' "$d/vnc.html" || { echo "no </head> in $d/vnc.html; noVNC was left as it is" >&2; exit 1; }`,
     'done',
     `[ -n "$found" ] || { echo 'no noVNC found (looked in ${dirs.join(', ')})' >&2; exit 1; }`,

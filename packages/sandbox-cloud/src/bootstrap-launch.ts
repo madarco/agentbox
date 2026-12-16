@@ -1,5 +1,6 @@
 import type { CloudBackend, CloudHandle } from '@agentbox/core';
 import type { GitPushMode, HubGitAuthMode } from '@agentbox/config';
+import { novncPasteInstallCommand } from '@agentbox/sandbox-core';
 import { staleDockerRuntimeWipeScript } from '@agentbox/sandbox-docker';
 import { bashScript, quoteShellArgv } from './shell.js';
 
@@ -207,6 +208,13 @@ export async function kickCloudBootstrap(args: KickCloudBootstrapArgs): Promise<
     // re-bake. Skipped while a dockerd is alive (E2B restores memory: its
     // dockerd and containers keep running across a resume).
     ...(args.launchDockerd ? [staleDockerRuntimeWipeScript('$SUDO')] : []),
+    // Best-effort, so in a subshell (it exits on a miss) and outside `set -e`: without it the web
+    // screen pastes only the box's own clipboard.
+    ...(args.vncPassword
+      ? [
+          `( ${novncPasteInstallCommand({ sudo: '$SUDO' })}\n) 2>&1 || echo 'could not set up paste in the web screen'`,
+        ]
+      : []),
     `/usr/local/bin/agentbox-ctl bootstrap`,
   ].join('\n');
 

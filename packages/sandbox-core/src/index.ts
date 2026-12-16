@@ -709,3 +709,9 @@ export {
   type OpenForwardOptions,
   type OpenForwardResult,
 } from './link-forward.js';
+export {
+  NOVNC_DIRS,
+  NOVNC_PASTE_FILE,
+  NOVNC_PASTE_JS,
+  novncPasteInstallCommand,
+} from './novnc-paste.js';
