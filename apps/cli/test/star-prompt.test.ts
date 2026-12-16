@@ -57,30 +57,22 @@ afterEach(() => {
 });
 
 describe('maybePromptStar — install cadence', () => {
-  it('does not prompt on installs 1 and 2, but counts them', async () => {
-    await maybePromptStar({ trigger: 'install' });
-    await maybePromptStar({ trigger: 'install' });
-    expect(confirm).not.toHaveBeenCalled();
-    expect(readState()?.installCount).toBe(2);
-  });
-
-  it('prompts on the 3rd install, then the recorded answer suppresses the 4th window', async () => {
-    seedState(2);
-    await maybePromptStar({ trigger: 'install' }); // -> 3, prompts and records the answer
+  it('prompts on the 1st install, then the recorded answer suppresses the 2nd', async () => {
+    await maybePromptStar({ trigger: 'install' }); // -> 1, prompts and records the answer
     expect(confirm).toHaveBeenCalledTimes(1);
     await maybePromptStar({ trigger: 'install' }); // -> answered, no prompt (count frozen)
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(readState()?.installCount).toBe(3);
+    expect(readState()?.installCount).toBe(1);
   });
 
-  it('re-asks on the 4th install only if the 3rd never got an answer recorded', async () => {
-    seedState(3); // 3rd window passed without an answer (e.g. process died mid-prompt)
-    await maybePromptStar({ trigger: 'install' }); // -> 4
+  it('re-asks on the 2nd install only if the 1st never got an answer recorded', async () => {
+    seedState(1); // 1st install passed without an answer (e.g. process died mid-prompt)
+    await maybePromptStar({ trigger: 'install' }); // -> 2
     expect(confirm).toHaveBeenCalledTimes(1);
-    seedState(4);
-    await maybePromptStar({ trigger: 'install' }); // -> 5, past the window
+    seedState(2);
+    await maybePromptStar({ trigger: 'install' }); // -> 3, past the window
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(readState()?.installCount).toBe(5);
+    expect(readState()?.installCount).toBe(3);
   });
 });
 
@@ -149,9 +141,9 @@ describe('maybePromptStar — star action', () => {
     const openCall = spawnSync.mock.calls.find((c) => c[0] === 'open');
     expect(openCall?.[1]).toEqual(['https://github.com/madarco/agentbox']);
     // gh api PUT must NOT have run.
-    expect(
-      spawnSync.mock.calls.some((c) => Array.isArray(c[1]) && c[1].includes('PUT')),
-    ).toBe(false);
+    expect(spawnSync.mock.calls.some((c) => Array.isArray(c[1]) && c[1].includes('PUT'))).toBe(
+      false,
+    );
     expect(readState()?.starred).toBeFalsy();
     // The answer is still recorded — the browser path must not re-ask forever.
     expect(readState()?.answered).toBe(true);
