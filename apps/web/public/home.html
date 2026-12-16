@@ -451,6 +451,8 @@ footer .links a:hover { color: var(--accent); }
 footer b { color: var(--ink); font-weight: 500; }
 footer .listed { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 footer .listed img { display: block; height: 36px; width: auto; }
+footer .listed .text-badge { display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
+footer .listed .text-badge:hover { color: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -1809,6 +1811,7 @@ footer { border-top: none; }
       <a href="https://fazier.com" target="_blank" rel="noopener"><img src="https://fazier.com/api/v1//public/badges/launch_badges.svg?badge_type=launched&amp;theme=light" alt="Launched on Fazier" height="36" loading="lazy" /></a>
       <a href="https://dang.ai" target="_blank" rel="noopener"><img src="https://assets.dang.ai/badges/dang-verified-light.png" alt="Verified on DANG!" height="36" loading="lazy" /></a>
       <a href="https://launchigniter.com/product/agentbox?ref=badge-agentbox" target="_blank" rel="noopener"><img src="https://launchigniter.com/api/badge/agentbox?theme=light" alt="Featured on LaunchIgniter" height="36" loading="lazy" /></a>
+      <a class="text-badge" href="https://www.toolpilot.ai" target="_blank" rel="noopener">Listed on ToolPilot</a>
     </div>
   </footer>
 </div>
