@@ -3,8 +3,8 @@
  * `agentbox self-update`.
  *
  * Cadence (deliberately gentle, no nagging):
- *   - install:     skip runs 1, 2 and 5+; the 3rd and 4th completed wizards are
- *                  the ask window (the 4th only fires if the 3rd went unanswered).
+ *   - install:     the 1st completed wizard asks; the 2nd asks only if the 1st
+ *                  went unanswered; the 3rd and later never ask.
  *   - self-update: ask until the user answers.
  *   - once the user answers — yes or no — never ask again. A yes without an
  *     authenticated `gh` opens the browser; we trust it and still stop asking.
@@ -89,7 +89,7 @@ export async function maybePromptStar(opts: StarPromptOptions): Promise<void> {
     // Advance the counter even on runs we don't prompt, then persist.
     state.installCount += 1;
     writeStarState(state);
-    shouldPrompt = state.installCount === 3 || state.installCount === 4;
+    shouldPrompt = state.installCount <= 2;
   } else {
     shouldPrompt = true;
   }
