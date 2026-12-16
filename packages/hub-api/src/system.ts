@@ -622,6 +622,32 @@ const hostField = z.string().optional().describe('Default `github.com`.');
 
 const providerParams = z.object({ id: z.string().describe(PROVIDER_ID_DESCRIPTION) });
 
+// ── one-time prompts (the GitHub star, the anonymous benchmark) ──
+
+export const hubPromptsSchema = z
+  .object({
+    star: z
+      .boolean()
+      .describe(
+        'Show "Star AgentBox on GitHub?": 30 minutes after this hub first ran, until someone answers it here, in the CLI or in the tray (`~/.agentbox/star-prompt.json` on the hub machine). Only for an owner or admin.',
+      ),
+    bench: z
+      .boolean()
+      .describe(
+        "Show the offer to share the anonymous benchmark: a day after this hub first ran, while the star prompt is not showing, until `bench.share` is set in the hub machine's global config. Only for an owner or admin.",
+      ),
+  })
+  .describe('Which one-time prompts the web UI shows the caller now.');
+export type HubPrompts = z.infer<typeof hubPromptsSchema>;
+
+export const answerPromptBodySchema = z.object(
+  {
+    prompt: z.enum(['star', 'bench'], { error: 'prompt must be "star" or "bench"' }),
+    answer: z.enum(['yes', 'no'], { error: 'answer must be "yes" or "no"' }),
+  },
+  { error: 'body must be {prompt, answer}' },
+);
+
 // ── routes ──
 
 const SYSTEM = ['System'];
@@ -680,6 +706,33 @@ export const systemContract = {
     })
     .errors(apiErrors('unauthorized'))
     .output(asReturned(openTargetsSchema)),
+
+  prompts: hubContract
+    .route({
+      method: 'GET',
+      path: '/prompts',
+      tags: SYSTEM,
+      summary: 'Which one-time prompts to show',
+      description:
+        'The GitHub star prompt and the anonymous benchmark offer, each shown once per hub. The hub machine holds the answers, so a deployed hub asks again whatever this computer answered.',
+      successDescription: 'Prompts due now',
+    })
+    .errors(apiErrors('unauthorized'))
+    .output(hubPromptsSchema),
+
+  answerPrompt: hubContract
+    .route({
+      method: 'POST',
+      path: '/prompts/answer',
+      tags: SYSTEM,
+      summary: 'Answer a one-time prompt',
+      description:
+        "Either answer settles a prompt for good. `star`: records the answer in `~/.agentbox/star-prompt.json`, which the CLI and the tray read too (the page opens GitHub itself on yes). `bench`: writes `bench.share` `on` or `off` to the hub machine's global config, as `PUT /perf/share` does. Owner or admin only. Returns the prompts due after it.",
+      successDescription: 'Prompts due now',
+    })
+    .errors(apiErrors('invalid_request', 'unauthorized', 'forbidden', 'internal'))
+    .input(answerPromptBodySchema)
+    .output(hubPromptsSchema),
 
   prune: hubContract
     .route({

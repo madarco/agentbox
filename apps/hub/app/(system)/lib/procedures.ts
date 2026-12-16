@@ -17,6 +17,7 @@ import { custodyAddressProblem, slotCustody } from '@agentbox/core';
 import { custodyListableByMember, normalizeCustodyPrefix } from './custody-path';
 import { isRoleHigherOrEqual } from '@/lib/permissions';
 import { custodySlotFor } from './custody-slots';
+import { answerBench, answerStar, promptsFor } from './prompts';
 import {
   describeBoxInstructions,
   setBoxInstructions,
@@ -127,6 +128,27 @@ export const systemRouter = hub.system.router({
   openTargets: s.openTargets.handler(async () => {
     const backend = globalThis.__AGENTBOX_HUB_BACKEND;
     return backend ? await backend.openTargets() : { supported: false, targets: null };
+  }),
+
+  prompts: s.prompts.handler(({ context }) =>
+    promptsFor(isRoleHigherOrEqual(context.role, 'admin')),
+  ),
+
+  answerPrompt: s.answerPrompt.use(jsonBody).handler(async ({ context, input }) => {
+    const canManage = isRoleHigherOrEqual(context.role, 'admin');
+    if (!canManage) {
+      throw apiError('forbidden', 'only an owner or admin answers the hub prompts');
+    }
+    try {
+      if (input.prompt === 'star') await answerStar();
+      else await answerBench(input.answer === 'yes');
+    } catch (e) {
+      throw apiError(
+        'internal',
+        `the answer could not be saved: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+    return promptsFor(canManage);
   }),
 
   prune: s.prune

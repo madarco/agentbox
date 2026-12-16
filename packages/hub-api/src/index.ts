@@ -188,6 +188,7 @@ export {
   systemContract,
   type AgentInfo,
   type BoxInstructionsView,
+  type HubPrompts,
   type ProviderInfo,
   type SystemInfo,
 } from './system.js';
