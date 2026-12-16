@@ -42,4 +42,12 @@ describe('novncPasteInstallCommand', () => {
     expect(cmd).toMatch(/no <\/head> in/);
     expect(cmd).toMatch(/no noVNC found/);
   });
+
+  it('uses sudo by default and leaves it out for a root shell', () => {
+    expect(cmd).toContain('| sudo -n tee');
+    const root = novncPasteInstallCommand({ sudo: '' });
+    expect(root).not.toContain('sudo');
+    expect(root).toContain('| tee "$d/');
+    expect(novncPasteInstallCommand({ sudo: '$SUDO' })).toContain('$SUDO sed -i');
+  });
 });

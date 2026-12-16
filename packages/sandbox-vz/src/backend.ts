@@ -40,6 +40,7 @@ import type {
 import { UserFacingError } from '@agentbox/core';
 import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import type { SshTargetArgs } from '@agentbox/sandbox-core';
+import { novncPasteInstallCommand } from '@agentbox/sandbox-core';
 import { ubuntuFlavor, type VzFlavor } from './flavor.js';
 import { HelperError, readHelperLogTail, type HelperClient } from './helper-client.js';
 import {
@@ -52,7 +53,6 @@ import {
   vzCheckpointsDir,
 } from './paths.js';
 import { vzPullRegistry } from './base-pull.js';
-import { novncPasteInstallCommand } from './novnc-paste.js';
 import { BASE_DISK, type PreparedVzBase } from './prepared-state.js';
 import { defaultVzDeps, type VzDeps } from './transport.js';
 import { readVmConfig, writeVmConfig } from './vm-config.js';
@@ -92,9 +92,14 @@ export function parseVzSize(size: string | undefined): VzSize {
   const cpus = m ? Number(m[1]) : NaN;
   const memoryGB = m ? Number(m[2]) : NaN;
   const diskGB = m?.[3] !== undefined ? Number(m[3]) : VZ_DISK_GB;
-  if (
-    !(cpus >= 1 && cpus <= 64 && memoryGB >= 1 && memoryGB <= 512 && diskGB >= 16 && diskGB <= 4096)
-  ) {
+  if (!(
+    cpus >= 1 &&
+    cpus <= 64 &&
+    memoryGB >= 1 &&
+    memoryGB <= 512 &&
+    diskGB >= 16 &&
+    diskGB <= 4096
+  )) {
     throw new UserFacingError(
       `vz: size '${s}' is not <cpus>x<memGB>[x<diskGB>] (for example 4x8 or 8x16x128; ` +
         '1-64 vCPUs, 1-512 GB of memory, a 16-4096 GB disk)',

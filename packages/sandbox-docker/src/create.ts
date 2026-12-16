@@ -1518,6 +1518,7 @@ export async function createBox(opts: CreateBoxOptions): Promise<CreatedBox> {
     const vnc = await launchVncDaemon(containerName);
     if (vnc.up) log('vnc stack up (Xvnc + websockify + noVNC)');
     else log(`vnc stack did not become reachable: ${vnc.reason}`);
+    if (vnc.pasteError) log(`could not set up paste in the web screen: ${vnc.pasteError}`);
     vncHostPort = await publishedHostPort(containerName, VNC_CONTAINER_PORT);
     if (vncHostPort) log(`vnc web on host 127.0.0.1:${String(vncHostPort)}`);
   }

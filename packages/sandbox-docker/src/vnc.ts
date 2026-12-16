@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { buildNoVncUrl, type BoxRecord, type Provider } from '@agentbox/core';
+import { novncPasteInstallCommand } from '@agentbox/sandbox-core';
 import { execInBox } from './docker.js';
 import { detectEngine } from './sync/host-export.js';
 import { ensurePortlessForUrl, routedPortlessUrl } from './portless.js';
@@ -7,6 +8,8 @@ import { ensurePortlessForUrl, routedPortlessUrl } from './portless.js';
 export interface VncLaunchResult {
   up: boolean;
   reason?: string;
+  /** Why the web screen's paste script could not be installed; the screen works without it. */
+  pasteError?: string;
 }
 
 /**
@@ -29,18 +32,38 @@ export async function launchVncDaemon(
   if (result.exitCode !== 0) {
     return { up: false, reason: `docker exec failed: ${result.stderr || result.stdout}` };
   }
+  // Every start, not only create, so a box made from an older image gets it too. Runs alongside
+  // the readiness probe rather than before it.
+  const pasteError = execInBox(container, ['bash', '-c', novncPasteInstallCommand({ sudo: '' })], {
+    user: 'root',
+    timeoutMs: 15_000,
+  }).then(
+    (r) => (r.exitCode === 0 ? undefined : (r.stderr || r.stdout).trim() || 'failed'),
+    (err: unknown) => String(err),
+  );
 
   const deadline = Date.now() + timeoutMs;
+  let up = false;
   while (Date.now() < deadline) {
     const probe = await execInBox(
       container,
       ['bash', '-lc', '(echo > /dev/tcp/127.0.0.1/6080) 2>/dev/null'],
       { user: 'vscode' },
     );
-    if (probe.exitCode === 0) return { up: true };
+    if (probe.exitCode === 0) {
+      up = true;
+      break;
+    }
     await new Promise((r) => setTimeout(r, 150));
   }
-  return { up: false, reason: `websockify did not bind 6080 within ${String(timeoutMs)}ms` };
+  const paste = await pasteError;
+  const extra = paste ? { pasteError: paste } : {};
+  if (up) return { up: true, ...extra };
+  return {
+    up: false,
+    reason: `websockify did not bind 6080 within ${String(timeoutMs)}ms`,
+    ...extra,
+  };
 }
 
 const VNC_PASSWORD_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';

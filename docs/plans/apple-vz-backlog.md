@@ -32,13 +32,14 @@ What shipped: the helper is built once and wrapped in one app bundle per guest k
 
 ## Paste in the web screen (2026-12-15)
 
-What shipped: `novnc-paste.ts` writes `agentbox-paste.js` next to the guest's `vnc.html` at every boot (create, start, restore) of a `vz` or `vz-omarchy` box and loads it with a `<script>` tag. On Cmd+V (Ctrl+V off a Mac) over the screen it lets the browser paste into a hidden textarea, hands the text to noVNC's clipboard field (which sends it as RFB cut text), then sends Shift+Insert (Cmd+V) or the Ctrl+V as typed. Measured on macOS 27.2.1 in Chrome:
+What shipped: `novnc-paste.ts` (now in `@agentbox/sandbox-core`) writes `agentbox-paste.js` next to the guest's `vnc.html` at every boot (create, start, restore) of a `vz` or `vz-omarchy` box and loads it with a `<script>` tag. On Cmd+V (Ctrl+V off a Mac) over the screen it lets the browser paste into a hidden textarea, hands the text to noVNC's clipboard field (which sends it as RFB cut text), then sends Shift+Insert (Cmd+V) or the Ctrl+V as typed. Measured on macOS 27.2.1 in Chrome:
 
 - **Why paste failed.** noVNC never reads the browser clipboard, and on a Mac it sends Cmd as Alt, so Cmd+V reached the guest as Alt+V and typed `v`. The servers were fine: RFB cut text set wayvnc's Wayland clipboard and primary selection (and Xwayland's), and Xvnc's CLIPBOARD and PRIMARY.
 - **Verified:** Cmd+V pastes the Mac clipboard into foot on vz-omarchy (noVNC 1.6, wayvnc) and into xterm on vz (noVNC 1.3, Xvnc), repeatedly, with no modifier left held. The native window's SPICE path still works on the current Omarchy base.
 - **Not verified live:** the tray's Open Screen (a WKWebView). Background computer use cannot press Cmd+V, and a foreground test would have taken the screen from the owner. The tray has an Edit > Paste item, which WebKit needs for Cmd+V to paste into the focused textarea.
 - **A page cached before the install** keeps the old `vnc.html` (websockify sends no Cache-Control, so Chrome caches it heuristically for weeks); a reload fixes it.
 - **Guest to Mac in the browser** is not wired (noVNC's own Clipboard panel shows it). `navigator.clipboard.writeText` would need a secure context and a user gesture.
+- **Every provider now (2026-12-16):** the module moved to `@agentbox/sandbox-core` and the host installs it at every cloud bootstrap (`kickCloudBootstrap`, create/start/resume, only with VNC on) and every docker VNC start (as root, alongside the readiness probe). Daytona boxes did not paste before: their noVNC comes from the image.
 - **vz-macos** is left out: Cmd is sent as Alt there too, and whether Screen Sharing takes RFB cut text is unmeasured.
 - **Found while testing, not fixed:** the hub's screen proxy refuses a vz box from another device (409, "reachable only on the hub's machine"): `vncUrl({loopback: true})` returns the Portless `https://vnc-<box>.localhost` URL, which `loopbackPort` does not accept. A fresh `vz` box stopped answering on its address about 3 minutes after create; after a forced stop and start, `ls`, `grep` and `python3` died with Illegal instruction in the guest (sed, awk worked). A second fresh box was fine.
 
