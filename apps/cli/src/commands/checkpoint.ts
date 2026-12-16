@@ -56,7 +56,7 @@ function checkpointProviders(): string[] {
     .map((d) => d.name);
 }
 
-/** Whether capturing a checkpoint stops and reboots the box (vercel, daytona). */
+/** Whether capturing a checkpoint stops and reboots the box (vercel). */
 function checkpointReboots(name: string): boolean {
   return resolveProviderDescriptor(name)?.capabilities.checkpointReboots ?? false;
 }
@@ -82,7 +82,7 @@ const createSub = new Command('create')
     '--replace',
     "if a checkpoint with the same name exists, rm it first (idempotent recapture; safe to retry when the previous run's stdout was lost)",
   )
-  .option('-y, --yes', 'skip the vercel/daytona "box will reboot" confirmation prompt')
+  .option('-y, --yes', 'skip the vercel "box will reboot" confirmation prompt')
   .action(async (idOrName: string | undefined, opts: CreateOpts) => {
     try {
       const box = await resolveBoxOrExit(idOrName);
@@ -92,7 +92,7 @@ const createSub = new Command('create')
         log.warn('--merged is Docker-only (cloud snapshots are always flattened); ignoring');
       }
 
-      // The vercel/daytona snapshot stops + reboots the box (the live agent process
+      // The vercel snapshot stops + reboots the box (the live agent process
       // doesn't survive). Confirm here on the laptop before yanking it — a TTY
       // interaction that must stay client-side; -y skips it.
       if (checkpointReboots(providerName) && !opts.yes && process.stdin.isTTY) {
