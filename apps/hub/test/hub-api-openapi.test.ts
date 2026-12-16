@@ -89,6 +89,9 @@ const ADDED_SINCE: readonly string[] = [
   'post /boxes/{id}/mcp/sync',
   // A usage share's card as a PNG, for the Share dialog's Copy image.
   'post /usage/share/image',
+  // The one-time star and benchmark prompts under the topbar.
+  'get /prompts',
+  'post /prompts/answer',
 ];
 
 /** Optional payload fields newer than the frozen document, by its schema. */

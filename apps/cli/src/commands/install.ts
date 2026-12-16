@@ -73,6 +73,7 @@ import { installCmuxCommand } from './install-cmux.js';
 import { installHerdrCommand } from './install-herdr.js';
 import { installPortlessCommand } from './install-portless.js';
 import { runPortlessInstallStep, shouldReaskAfterPick } from '../install-portless-step.js';
+import { runHubInstallStep } from '../install-hub-step.js';
 import { installCodexCommand } from './install-codex.js';
 import { installClaudeCommand } from './install-claude.js';
 import { installCodexPlugin } from '@agentbox/agent-codex/cli';
@@ -654,6 +655,11 @@ export async function runInstallWizard(opts: RunInstallWizardOptions = {}): Prom
       return false;
     }
   }
+
+  // 1a) Which hub runs the boxes: this machine's, another registered one, an
+  // existing hub to connect to, or a new one (`hub setup`). Asked before the
+  // provider, since a provider is then set up for that hub.
+  await runHubInstallStep({ yes: opts.yes ?? false });
 
   const cfg = await loadEffectiveConfig(process.cwd()).catch(() => null);
 

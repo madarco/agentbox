@@ -107,6 +107,33 @@ describe('kickCloudBootstrap stale dockerd runtime wipe', () => {
   });
 });
 
+describe('kickCloudBootstrap web screen paste', () => {
+  async function scriptFor(vncPassword?: string): Promise<string> {
+    let cmd = '';
+    const backend = {
+      exec: (_h: unknown, c: string) => {
+        cmd = c;
+        return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+      },
+    } as unknown as KickCloudBootstrapArgs['backend'];
+    await kickCloudBootstrap({ ...base, backend, ...(vncPassword ? { vncPassword } : {}) });
+    return cmd;
+  }
+
+  it('installs the paste script before the bootstrap, without failing it on a miss', async () => {
+    const cmd = await scriptFor('pw123456');
+    const paste = cmd.indexOf('agentbox-paste.js');
+    expect(paste).toBeGreaterThan(-1);
+    expect(paste).toBeLessThan(cmd.indexOf('agentbox-ctl bootstrap'));
+    expect(cmd).toContain('could not set up paste in the web screen');
+    expect(cmd).toContain('$SUDO tee');
+  });
+
+  it('leaves noVNC alone when the box has no screen', async () => {
+    expect(await scriptFor()).not.toContain('agentbox-paste.js');
+  });
+});
+
 describe('kickCloudBootstrap time limit', () => {
   it('fails a hung bootstrap with the end of the boot console', async () => {
     const backend = {

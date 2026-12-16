@@ -739,13 +739,21 @@ agentbox hub login https://<your-hub-url>   # approve it on the hub's Settings â
 agentbox hub logout
 agentbox hub devices revoke <id>            # a lost laptop
 
+# Several hubs: list, add, choose, rename, remove
+agentbox hub ls
+agentbox hub add work https://hub.acme.dev && agentbox hub login work
+agentbox hub use work                       # this computer; --project for this project only
+agentbox ls --hub local                     # any command, one hub
+agentbox hub rename work acme
+agentbox hub rm acme
+
 # The hub's box-creation queue
 agentbox hub jobs list
 ```
 
 `setup` needs `gh` and reuses your own `gh` token as the hub's git credential. `destroy` tears down the VPS and its firewall, and refuses while the hub still has boxes unless you pass `--force`.
 
-`login` enrolls another computer with its own revocable token. `hub sign-in-link` prints a one-time link that signs in any member, for testing. Anyone holding the admin token can become any member, see [Sign-in links for testing](/docs/deployed-hub#sign-in-links-for-testing).
+`login` enrolls another computer with its own revocable token. Every command takes `--hub <name>`; see [Several hubs](/docs/deployed-hub#several-hubs) for the order in which `--hub`, `hub.default` and `hub.active` apply. `hub sign-in-link` prints a one-time link that signs in any member, for testing. Anyone holding the admin token can become any member, see [Sign-in links for testing](/docs/deployed-hub#sign-in-links-for-testing).
 
 <Callout type="warn" title="HEADS UP">`agentbox queue cancel` stops a running create and destroys the box it had built. It covers only the local queue; use `agentbox hub jobs` for a control box. `prune --all` removes docker containers, volumes and snapshots, so run `--dry-run` first.</Callout>
 

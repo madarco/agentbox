@@ -40,7 +40,7 @@ import {
  * its worker built from this project's REPO (+ folder in it), keyed by the repo
  * because the worker builds from throwaway clones (docs/hub-checkpoints-plan.md).
  * Every row says where it lives; `rm` / `set-default` refuse a name found in both
- * without `--local` / `--hub`. A checkpoint on the hub gets a HUB default (per
+ * without `--local` / `--remote`. A checkpoint on the hub gets a HUB default (per
  * repo + provider), not a project-config pointer.
  */
 
@@ -56,7 +56,7 @@ function checkpointProviders(): string[] {
     .map((d) => d.name);
 }
 
-/** Whether capturing a checkpoint stops and reboots the box (vercel, daytona). */
+/** Whether capturing a checkpoint stops and reboots the box (vercel). */
 function checkpointReboots(name: string): boolean {
   return resolveProviderDescriptor(name)?.capabilities.checkpointReboots ?? false;
 }
@@ -82,7 +82,7 @@ const createSub = new Command('create')
     '--replace',
     "if a checkpoint with the same name exists, rm it first (idempotent recapture; safe to retry when the previous run's stdout was lost)",
   )
-  .option('-y, --yes', 'skip the vercel/daytona "box will reboot" confirmation prompt')
+  .option('-y, --yes', 'skip the vercel "box will reboot" confirmation prompt')
   .action(async (idOrName: string | undefined, opts: CreateOpts) => {
     try {
       const box = await resolveBoxOrExit(idOrName);
@@ -92,7 +92,7 @@ const createSub = new Command('create')
         log.warn('--merged is Docker-only (cloud snapshots are always flattened); ignoring');
       }
 
-      // The vercel/daytona snapshot stops + reboots the box (the live agent process
+      // The vercel snapshot stops + reboots the box (the live agent process
       // doesn't survive). Confirm here on the laptop before yanking it — a TTY
       // interaction that must stay client-side; -y skips it.
       if (checkpointReboots(providerName) && !opts.yes && process.stdin.isTTY) {
@@ -350,24 +350,24 @@ function matching(
 /**
  * Where `ref` lives: this machine's store (by path) and/or the repo hub's (by
  * repo). Refuses (returns an error string) a name found in both without
- * `--local` / `--hub`, so `rm` and `set-default` never act on the wrong one.
+ * `--local` / `--remote`, so `rm` and `set-default` never act on the wrong one.
  */
 async function locateCheckpoint(
   client: HubApiClient,
   projectRoot: string,
   repoHub: RepoHub | null,
   ref: string,
-  opts: { provider?: string; local?: boolean; hub?: boolean },
+  opts: { provider?: string; local?: boolean; remote?: boolean },
 ): Promise<
   | { at: 'local'; rows: HubApiCheckpointItem[] }
   | { at: 'hub'; rows: HubApiCheckpointItem[]; hub: RepoHub }
   | { error: string }
 > {
-  if (opts.local && opts.hub) return { error: 'pass either --local or --hub, not both' };
-  if (opts.hub && !repoHub) {
-    return { error: 'no remote hub owns this project (or it has no origin); drop --hub' };
+  if (opts.local && opts.remote) return { error: 'pass either --local or --remote, not both' };
+  if (opts.remote && !repoHub) {
+    return { error: 'no remote hub owns this project (or it has no origin); drop --remote' };
   }
-  const local = opts.hub
+  const local = opts.remote
     ? []
     : matching(await client.listCheckpoints({ project: projectRoot }), ref, opts.provider);
   const remote =
@@ -385,7 +385,7 @@ async function locateCheckpoint(
       : [];
   if (local.length > 0 && remote.length > 0) {
     return {
-      error: `checkpoint ${ref} exists both on this machine and on the hub at ${repoHub?.host ?? ''}; pass --local or --hub`,
+      error: `checkpoint ${ref} exists both on this machine and on the hub at ${repoHub?.host ?? ''}; pass --local or --remote`,
     };
   }
   if (remote.length > 0 && repoHub) return { at: 'hub', rows: remote, hub: repoHub };
@@ -404,11 +404,11 @@ const setDefaultSub = new Command('set-default')
     'set the default for only this provider; without it, sets the cross-provider fallback',
   )
   .option('--local', "use this machine's checkpoint (when the name also exists on the hub)")
-  .option('--hub', "use the hub's checkpoint for this repo (when the name also exists here)")
+  .option('--remote', "use the hub's checkpoint for this repo (when the name also exists here)")
   .action(
     async (
       ref: string | undefined,
-      opts: { clear?: boolean; provider?: string; local?: boolean; hub?: boolean },
+      opts: { clear?: boolean; provider?: string; local?: boolean; remote?: boolean },
     ) => {
       try {
         const projectRoot = (await findProjectRoot(process.cwd())).root;
@@ -432,9 +432,9 @@ const setDefaultSub = new Command('set-default')
             : 'project default checkpoint';
         if (opts.clear) {
           if (ref !== undefined) throw new Error('pass either a <ref> or --clear, not both');
-          if (opts.hub) {
+          if (opts.remote) {
             // The hub's default for this repo + provider.
-            if (!providerArg) throw new Error('--clear --hub needs --provider');
+            if (!providerArg) throw new Error('--clear --remote needs --provider');
             const repoHub = await resolveRepoHub(projectRoot);
             if (!repoHub) throw new Error('no remote hub owns this project (or it has no origin)');
             const res = await onRepoHub(repoHub, (c) =>
@@ -475,7 +475,7 @@ const setDefaultSub = new Command('set-default')
           const found = await locateCheckpoint(client, projectRoot, repoHub, ref, {
             ...(providerArg ? { provider: providerArg } : {}),
             ...(opts.local ? { local: true } : {}),
-            ...(opts.hub ? { hub: true } : {}),
+            ...(opts.remote ? { hub: true } : {}),
           });
           if ('error' in found) {
             // Don't throw a plain Error here — withHubClient's mapper would render it
@@ -535,15 +535,21 @@ const rmSub = new Command('rm')
   .option('-y, --yes', 'skip the confirmation prompt')
   .option('--provider <name>', "delete only from this provider's store (default: all)")
   .option('--local', "delete this machine's checkpoint (when the name also exists on the hub)")
-  .option('--hub', "delete the hub's checkpoint for this repo (when the name also exists here)")
+  .option('--remote', "delete the hub's checkpoint for this repo (when the name also exists here)")
   .option(
     '--segment <segment>',
-    'delete from an unmatched store group listed by `ls -g` (with --hub for one on the hub)',
+    'delete from an unmatched store group listed by `ls -g` (with --remote for one on the hub)',
   )
   .action(
     async (
       ref: string,
-      opts: { yes?: boolean; provider?: string; local?: boolean; hub?: boolean; segment?: string },
+      opts: {
+        yes?: boolean;
+        provider?: string;
+        local?: boolean;
+        remote?: boolean;
+        segment?: string;
+      },
     ) => {
       try {
         const projectRoot = (await findProjectRoot(process.cwd())).root;
@@ -570,8 +576,9 @@ const rmSub = new Command('rm')
         };
         const provider = opts.provider !== undefined ? { provider: opts.provider } : {};
         if (opts.segment) {
-          const repoHub = opts.hub ? await resolveRepoHub(undefined) : null;
-          if (opts.hub && !repoHub) throw new Error('no remote hub is configured; drop --hub');
+          const repoHub = opts.remote ? await resolveRepoHub(undefined) : null;
+          if (opts.remote && !repoHub)
+            throw new Error('no remote hub is configured; drop --remote');
           if (repoHub) {
             const res = await onRepoHub(repoHub, (c) =>
               c.deleteCheckpoint({ segment: opts.segment ?? '', ref, ...provider }),
@@ -593,7 +600,7 @@ const rmSub = new Command('rm')
           const found = await locateCheckpoint(client, projectRoot, repoHub, ref, {
             ...provider,
             ...(opts.local ? { local: true } : {}),
-            ...(opts.hub ? { hub: true } : {}),
+            ...(opts.remote ? { hub: true } : {}),
           });
           if ('error' in found) {
             log.error(found.error);

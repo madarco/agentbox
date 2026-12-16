@@ -97,6 +97,8 @@ agentbox create --no-vnc
 
 The same desktop works on the cloud providers ([daytona](/docs/daytona), [vercel](/docs/vercel), [hetzner](/docs/hetzner)). You also reach it from the `(VNC)` link in `agentbox ls`, the tray's **Open VNC**, and the hub.
 
+**Paste.** Command-V on the screen pastes your Mac's clipboard into the box (Control-V on another computer). It works with text only, and only toward the box. A box created with an older version gets paste at its next start.
+
 ## Screen sharing
 
 When the box has a web service with `expose:`, `agentbox screen` also opens a browser in the box pointed at your app. If the agent already has a browser session open, it leaves it alone.

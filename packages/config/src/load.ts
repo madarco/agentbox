@@ -109,6 +109,23 @@ export interface LoadEffectiveConfigOptions {
 }
 
 /**
+ * The hub the running CLI command was pointed at (`--hub`, `hub.default`,
+ * `hub.active`), applied over `relay.controlPlaneUrl` for this process only:
+ * every in-process reader of the key then routes to the selected hub, while the
+ * files and child processes keep the machine's own value. `undefined`: no
+ * override; `null`: this machine's hub (no control box).
+ */
+let controlPlaneUrlOverride: string | null | undefined;
+
+export function setControlPlaneUrlOverride(url: string | null | undefined): void {
+  controlPlaneUrlOverride = url;
+}
+
+export function getControlPlaneUrlOverride(): string | null | undefined {
+  return controlPlaneUrlOverride;
+}
+
+/**
  * Load and merge all four config sources for the cwd. Per-leaf precedence
  * (highest wins): cli > workspace > project > global > built-in defaults.
  *
@@ -136,13 +153,17 @@ export async function loadEffectiveConfig(
     [workspacePath ?? 'agentbox.yaml', workspaceValues],
     [projectPath, projectValues],
   ] as const) {
+    const isWorkspace = values === workspaceValues;
     for (const desc of KEY_REGISTRY) {
-      if (!desc.globalOnly) continue;
+      const ignored = desc.globalOnly || (isWorkspace && desc.userConfigOnly);
+      if (!ignored) continue;
       const idx = desc.key.indexOf('.');
       if (readLeaf(values, desc.key.slice(0, idx), desc.key.slice(idx + 1)) !== undefined) {
         collectWarning(
           warnings,
-          `${label}: ${desc.key} is read from the global config only; ignored here`,
+          desc.globalOnly
+            ? `${label}: ${desc.key} is read from the global config only; ignored here`
+            : `${label}: ${desc.key} is read from your own config only, never agentbox.yaml; ignored here`,
         );
       }
     }
@@ -154,6 +175,10 @@ export async function loadEffectiveConfig(
     project: projectValues,
     global: globalValues,
   });
+  if (controlPlaneUrlOverride !== undefined) {
+    effective.relay.controlPlaneUrl = controlPlaneUrlOverride ?? undefined;
+    sources['relay.controlPlaneUrl'] = 'cli';
+  }
 
   return {
     effective,
@@ -209,6 +234,7 @@ function mergeLayers(input: MergeInput): {
     let chosen: { source: ConfigSource; value: unknown } | null = null;
     for (const layer of layerOrder) {
       if (desc.globalOnly && layer.source !== 'global') continue;
+      if (desc.userConfigOnly && layer.source === 'workspace') continue;
       const v = readLeaf(layer.values, branch, leaf);
       if (v !== undefined) {
         chosen = { source: layer.source, value: v };

@@ -31,50 +31,123 @@ export function normalizeHubUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
 }
 
-export function readDeviceCredential(home: string = homedir()): DeviceCredential | null {
-  const path = deviceCredentialPath(home);
+function parseCredential(
+  raw: Partial<DeviceCredential> | null | undefined,
+): DeviceCredential | null {
+  if (
+    !raw ||
+    typeof raw.hubUrl !== 'string' ||
+    typeof raw.token !== 'string' ||
+    typeof raw.deviceId !== 'string' ||
+    raw.token.length === 0
+  ) {
+    return null;
+  }
+  return {
+    hubUrl: normalizeHubUrl(raw.hubUrl),
+    deviceId: raw.deviceId,
+    label: typeof raw.label === 'string' ? raw.label : '',
+    token: raw.token,
+    enrolledAt: typeof raw.enrolledAt === 'string' ? raw.enrolledAt : '',
+  };
+}
+
+function readJson(path: string): unknown {
   if (!existsSync(path)) return null;
   try {
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<DeviceCredential>;
-    if (
-      typeof raw.hubUrl !== 'string' ||
-      typeof raw.token !== 'string' ||
-      typeof raw.deviceId !== 'string' ||
-      raw.token.length === 0
-    ) {
-      return null;
-    }
-    return {
-      hubUrl: normalizeHubUrl(raw.hubUrl),
-      deviceId: raw.deviceId,
-      label: typeof raw.label === 'string' ? raw.label : '',
-      token: raw.token,
-      enrolledAt: typeof raw.enrolledAt === 'string' ? raw.enrolledAt : '',
-    };
+    return JSON.parse(readFileSync(path, 'utf8')) as unknown;
   } catch {
     return null;
   }
 }
 
-export function writeDeviceCredential(cred: DeviceCredential, home: string = homedir()): string {
-  const path = deviceCredentialPath(home);
+/**
+ * The enrollment in `device.json`: the hub this machine logged in to last (its
+ * control box). Kept as written by older CLIs, which read only this file.
+ */
+export function readDeviceCredential(home: string = homedir()): DeviceCredential | null {
+  return parseCredential(readJson(deviceCredentialPath(home)) as Partial<DeviceCredential>);
+}
+
+/**
+ * Every hub this machine is enrolled on, one token per hub URL
+ * (`~/.agentbox/control-plane/devices.json`), so logging in to a second hub does
+ * not log the first one out. Multi-hub (docs/plans/multi-hub-plan.md).
+ */
+export function devicesCredentialPath(home: string = homedir()): string {
+  return join(home, '.agentbox', 'control-plane', 'devices.json');
+}
+
+/** Every enrollment, `device.json`'s included; one per hub URL, the map's winning. */
+export function readDeviceCredentials(home: string = homedir()): DeviceCredential[] {
+  const byUrl = new Map<string, DeviceCredential>();
+  const legacy = readDeviceCredential(home);
+  if (legacy) byUrl.set(legacy.hubUrl, legacy);
+  const doc = readJson(devicesCredentialPath(home)) as {
+    devices?: Record<string, Partial<DeviceCredential>>;
+  } | null;
+  for (const raw of Object.values(doc?.devices ?? {})) {
+    const cred = parseCredential(raw);
+    if (cred) byUrl.set(cred.hubUrl, cred);
+  }
+  return [...byUrl.values()];
+}
+
+/** The enrollment for `hubUrl`, or null. */
+export function deviceCredentialFor(
+  hubUrl: string,
+  home: string = homedir(),
+): DeviceCredential | null {
+  if (!hubUrl) return null;
+  const want = normalizeHubUrl(hubUrl);
+  return readDeviceCredentials(home).find((c) => c.hubUrl === want) ?? null;
+}
+
+function writeDevicesMap(creds: readonly DeviceCredential[], home: string): void {
+  const path = devicesCredentialPath(home);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(
-    path,
-    `${JSON.stringify({ ...cred, hubUrl: normalizeHubUrl(cred.hubUrl) }, null, 2)}\n`,
-    {
-      mode: 0o600,
-    },
-  );
+  const devices = Object.fromEntries(creds.map((c) => [c.hubUrl, c]));
+  writeFileSync(path, `${JSON.stringify({ version: 1, devices }, null, 2)}\n`, { mode: 0o600 });
+}
+
+/**
+ * Record an enrollment: in the per-hub map, and in `device.json` as the latest
+ * login (what older CLIs and relays read). Returns the `device.json` path.
+ */
+export function writeDeviceCredential(cred: DeviceCredential, home: string = homedir()): string {
+  const normalized = { ...cred, hubUrl: normalizeHubUrl(cred.hubUrl) };
+  const others = readDeviceCredentials(home).filter((c) => c.hubUrl !== normalized.hubUrl);
+  writeDevicesMap([...others, normalized], home);
+  const path = deviceCredentialPath(home);
+  writeFileSync(path, `${JSON.stringify(normalized, null, 2)}\n`, { mode: 0o600 });
   return path;
 }
 
-/** Returns whether there was a file to remove. */
-export function removeDeviceCredential(home: string = homedir()): boolean {
+/**
+ * Forget an enrollment: the one for `hubUrl`, or `device.json`'s when no URL is
+ * given. Returns whether there was one.
+ */
+export function removeDeviceCredential(home: string = homedir(), hubUrl?: string): boolean {
+  const legacy = readDeviceCredential(home);
+  const target = hubUrl ? normalizeHubUrl(hubUrl) : legacy?.hubUrl;
   const path = deviceCredentialPath(home);
-  if (!existsSync(path)) return false;
-  rmSync(path, { force: true });
-  return true;
+  let removed = false;
+  if (legacy && (!hubUrl || legacy.hubUrl === target)) {
+    rmSync(path, { force: true });
+    removed = true;
+  } else if (!legacy && !hubUrl && existsSync(path)) {
+    rmSync(path, { force: true });
+    removed = true;
+  }
+  if (target && existsSync(devicesCredentialPath(home))) {
+    const all = readDeviceCredentials(home);
+    const kept = all.filter((c) => c.hubUrl !== target);
+    if (kept.length !== all.length) {
+      writeDevicesMap(kept, home);
+      removed = true;
+    }
+  }
+  return removed;
 }
 
 /**
@@ -82,9 +155,7 @@ export function removeDeviceCredential(home: string = homedir()): boolean {
  * token is never presented to a hub other than the one that issued it.
  */
 export function deviceTokenFor(hubUrl: string, home: string = homedir()): string {
-  const cred = readDeviceCredential(home);
-  if (!cred || !hubUrl) return '';
-  return cred.hubUrl === normalizeHubUrl(hubUrl) ? cred.token : '';
+  return deviceCredentialFor(hubUrl, home)?.token ?? '';
 }
 
 /**
@@ -110,8 +181,8 @@ export function applyDeviceCredentialEnv(
     'AGENTBOX_RELAY_ADMIN_TOKEN',
   ],
 ): DeviceCredential | null {
-  const cred = readDeviceCredential(home);
-  if (!cred || !hubUrl || cred.hubUrl !== normalizeHubUrl(hubUrl)) return null;
+  const cred = deviceCredentialFor(hubUrl, home);
+  if (!cred) return null;
   for (const k of keys) if (!env[k]) env[k] = cred.token;
   return cred;
 }

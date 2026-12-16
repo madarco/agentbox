@@ -70,6 +70,8 @@ Node, then installs the CLI, the menu-bar app on a Mac and the box image. It
 skips the `agentbox install` wizard, which needs a terminal: the first box you
 start from your terminal asks its few remaining questions.
 
+`agentbox install` first asks which hub to use: keep the current one, use another hub you know, connect to a hub someone runs (`agentbox hub login`), or create one on a server (`agentbox hub setup`). See [deployed hub](deployed-hub.md#several-hubs).
+
 During `agentbox install` you'll be prompted to log in to any cloud providers you
 want to use (Vercel, Hetzner, DigitalOcean, Daytona, E2B) — this is **not** needed for the
 default local Docker provider. You'll then be asked to build the base image for

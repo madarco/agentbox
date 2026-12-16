@@ -40,6 +40,7 @@ import type {
 import { UserFacingError } from '@agentbox/core';
 import { looksLikeOwnBaseName, staleBasePinWarning } from '@agentbox/sandbox-cloud';
 import type { SshTargetArgs } from '@agentbox/sandbox-core';
+import { novncPasteInstallCommand } from '@agentbox/sandbox-core';
 import { ubuntuFlavor, type VzFlavor } from './flavor.js';
 import { HelperError, readHelperLogTail, type HelperClient } from './helper-client.js';
 import {
@@ -91,9 +92,14 @@ export function parseVzSize(size: string | undefined): VzSize {
   const cpus = m ? Number(m[1]) : NaN;
   const memoryGB = m ? Number(m[2]) : NaN;
   const diskGB = m?.[3] !== undefined ? Number(m[3]) : VZ_DISK_GB;
-  if (
-    !(cpus >= 1 && cpus <= 64 && memoryGB >= 1 && memoryGB <= 512 && diskGB >= 16 && diskGB <= 4096)
-  ) {
+  if (!(
+    cpus >= 1 &&
+    cpus <= 64 &&
+    memoryGB >= 1 &&
+    memoryGB <= 512 &&
+    diskGB >= 16 &&
+    diskGB <= 4096
+  )) {
     throw new UserFacingError(
       `vz: size '${s}' is not <cpus>x<memGB>[x<diskGB>] (for example 4x8 or 8x16x128; ` +
         '1-64 vCPUs, 1-512 GB of memory, a 16-4096 GB disk)',
@@ -431,6 +437,19 @@ export function makeVzBackend(options: VzBackendOptions = {}): CloudBackend {
         })
         .catch((err: unknown) => ({ exitCode: -1, stdout: '', stderr: String(err) }));
       if (r.exitCode !== 0) log(`${flavor.name}: the boot step failed (${r.stderr.trim()})`);
+    }
+    // Best-effort: without it the web screen pastes the guest's own clipboard, nothing else breaks.
+    const paste = await deps.ssh
+      .exec(
+        targetFor(id, ip, deps.tunnels.controlPath(id)),
+        bashScript(novncPasteInstallCommand()),
+        {
+          timeoutMs: 15_000,
+        },
+      )
+      .catch((err: unknown) => ({ exitCode: -1, stdout: '', stderr: String(err) }));
+    if (paste.exitCode !== 0) {
+      log(`${flavor.name}: could not set up paste in the web screen (${paste.stderr.trim()})`);
     }
     if (!restored) await note(id, `cold boot to ssh in ${secs(started)}`);
     return ip;

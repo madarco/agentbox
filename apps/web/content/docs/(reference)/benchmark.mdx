@@ -30,7 +30,9 @@ In the hub, open **Benchmarks** and click **Share anonymous data**. The dialog s
 $ agentbox config set --global bench.share on
 ```
 
-The hub reads [`bench.share`](/docs/configuration#bench--anonymous-sandbox-benchmark) from its own machine's global config every hour, so you don't need a restart. On a [deployed hub](/docs/deployed-hub), set it on the control box. Once a day the hub posts each complete UTC day that changed since its last send, up to the last seven (within [`perf.retentionDays`](/docs/configuration#perf--box-resource-history)).
+The hub reads [`bench.share`](/docs/configuration#bench--anonymous-sandbox-benchmark) from its own machine's global config every hour, so you don't need a restart. On a [deployed hub](/docs/deployed-hub), set it on the control box: a deploy doesn't copy your computer's setting.
+
+A day after a hub first runs, its web UI asks an owner or admin once whether to share, unless `bench.share` is already set. Either answer writes the setting, and the hub doesn't ask again. Once a day the hub posts each complete UTC day that changed since its last send, up to the last seven (within [`perf.retentionDays`](/docs/configuration#perf--box-resource-history)).
 
 To see what it would send before you turn it on:
 

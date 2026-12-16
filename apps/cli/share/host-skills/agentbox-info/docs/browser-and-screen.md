@@ -96,6 +96,8 @@ agentbox create --no-vnc
 
 This works end-to-end on the cloud providers too ([daytona](daytona.md), [vercel](vercel.md), [hetzner](hetzner.md)): the same noVNC desktop, reached via the provider's preview URL. The desktop is reachable from every surface — the `(VNC)` link in `agentbox ls`, the tray's **Open VNC**, and the hub UI — not just `agentbox screen`.
 
+**Paste into the screen.** Command-V on the noVNC screen (Control-V off a Mac) pastes the viewer's clipboard into the box, on every provider with a screen: text only, viewer to box only. The host writes a small script (`agentbox-paste.js`) next to the box's `vnc.html` at every start (the cloud bootstrap, docker's VNC start, vz's boot), so a box made from an older image or base gets it at its next start, with no re-bake. It lets the browser paste into a hidden field (a real paste event, so no permission prompt, and it works in the hub's sandboxed screen proxy and the tray's window), sends the text to the VNC server as cut text, then sends Shift+Insert to the box. noVNC's own Clipboard panel still shows the box's clipboard for copying the other way. A page the browser cached before the install needs one reload.
+
 > On daytona, vercel and e2b the viewer URL is **minted per click** rather than stored: those
 > providers' signed preview URLs expire (an hour by default), so a URL printed into a box listing
 > would be dead by the time you clicked it. The hub mints a fresh one on demand (`GET /api/v1/boxes/

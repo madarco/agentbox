@@ -89,10 +89,25 @@ $ agentbox config set --global bench.share on
 
 The hub reads [`bench.share`](configuration.md#bench--anonymous-sandbox-benchmark)
 from its own machine's global config on every hourly tick, so no restart is
-needed. On a [deployed hub](deployed-hub.md), set it on the control box. Once
-a day the hub posts every complete UTC day it still holds in full (up to the last
-seven, within [`perf.retentionDays`](configuration.md#perf--box-resource-history))
-that changed since it last sent it.
+needed. On a [deployed hub](deployed-hub.md), set it on the control box: a
+deploy does not copy the PC's `bench.share`. Once a day the hub posts every
+complete UTC day it still holds in full (up to the last seven, within
+[`perf.retentionDays`](configuration.md#perf--box-resource-history)) that changed
+since it last sent it.
+
+The hub's web UI asks once, under the topbar, for an owner or admin only:
+
+- **Star on GitHub**, 30 minutes after the hub first ran (`~/.agentbox/hub/prompts.json`
+  holds `firstSeenAt`). It shares `~/.agentbox/star-prompt.json` with the CLI
+  (`install`, `self-update`) and the tray, so an answer in any of them settles all
+  three on that machine. Yes opens the GitHub page.
+- **Share the anonymous benchmark**, a day after the hub first ran, while the
+  star prompt is not showing and `bench.share` is not set in the global config.
+  Yes writes `on`, no writes `off`.
+
+Both answers live on the hub machine, so a deployed or team hub asks its own
+admins again. `GET /api/v1/prompts` says which is due; `POST /api/v1/prompts/answer`
+`{prompt: "star"|"bench", answer: "yes"|"no"}` answers one.
 
 Before turning it on, look at what it would send:
 

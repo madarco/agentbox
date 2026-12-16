@@ -118,6 +118,7 @@ GET    /api/v1/projects/:id/bots                                  member
 GET    /api/v1/projects/:id/branches                              member
 GET    /api/v1/projects/:id/config                                admin
 GET    /api/v1/projects/:id/seed                                  member
+GET    /api/v1/prompts                                            member
 GET    /api/v1/providers                                          member
 GET    /api/v1/settings/box-instructions                          member
 GET    /api/v1/settings/git-access                                member
@@ -246,6 +247,7 @@ POST   /api/v1/projects/:id/create-preflight                      member
 POST   /api/v1/projects/:id/restore                               member
 POST   /api/v1/projects/multi-repo                                admin
 POST   /api/v1/projects/repo                                      admin
+POST   /api/v1/prompts/answer                                     admin
 POST   /api/v1/providers/:id/credentials                          admin
 POST   /api/v1/providers/:id/prepare                              admin
 POST   /api/v1/providers/:id/size-check                           member

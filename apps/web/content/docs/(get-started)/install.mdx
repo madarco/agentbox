@@ -88,7 +88,7 @@ Read https://agent-box.sh/SKILL.md and install AgentBox
 
 The agent installs the CLI, the menu-bar app on a Mac, and the box image. The `agentbox install` questions need a terminal, so the first box you start from a terminal asks them.
 
-`agentbox install` asks which cloud providers to sign in to. Local Docker needs no sign-in. It then builds the base image for each provider you picked, so the first box starts fast. Last, it asks whether to make that provider the default for new boxes. Say yes and a plain `agentbox claude` runs there.
+`agentbox install` first asks which hub to use: this computer's own, a hub you already know, one someone else runs (you sign in from the browser), or a new one on a server, which keeps boxes running while this computer is off. See [deployed hub](/docs/deployed-hub). Next it asks which cloud providers to sign in to. Local Docker needs no sign-in. It then builds the base image for each provider you picked, so the first box starts fast. Last, it asks whether to make that provider the default for new boxes. Say yes and a plain `agentbox claude` runs there.
 
 <Figure
   src="/screenshots/firstrun/cli-first-run.webp"

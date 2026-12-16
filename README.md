@@ -221,9 +221,9 @@ Uses `portless` to give box web apps the same URL from inside the box and on the
 
 |  | local docker | remote docker | hetzner | digitalocean | daytona | vercel | e2b |
 | ------------------- | ------------------------- | ---------------------- | ---------------------- | --- | ------------------ | ------------------ | ------------------ |
-| Support | ✅ | ✅ | ✅ | ✅ | ⚠️ Partial | ✅ | ✅ |
+| Support | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Base image | Dockerfile | Dockerfile (on the remote) | Setup script (Ubuntu) | Setup script (Ubuntu) | Dockerfile | Setup script | Dockerfile (`Template.build`) |
-| Live snapshots | ✅ | ✅ (`docker commit`) | ✅ | ✅ | 🧪 Experimental | ✅ | ✅ |
+| Live snapshots | ✅ | ✅ (`docker commit`) | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Private preview URLs | ✅ (portless or OrbStack) | ✅ (portless over SSH) | ✅ (portless) | ✅ (portless) | ✅ (native) | ✅ (native) | ✅ (native) |
 
 **Cloud setup** (optional — skip for local Docker)

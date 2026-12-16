@@ -7,6 +7,7 @@ const state = {
   hubPort: 8787,
   hubToken: 'LOCAL_TOKEN',
   apiKey: 'API_KEY',
+  deployPath: '/nonexistent/deploy.json',
 };
 
 // Override ONLY the IO resolveHubTarget touches; spread the real modules so every
@@ -14,14 +15,23 @@ const state = {
 vi.mock('@agentbox/config', async (orig) => ({
   ...(await orig<typeof import('@agentbox/config')>()),
   loadEffectiveConfig: async () => ({
-    effective: { relay: { controlPlaneUrl: state.controlPlaneUrl } },
+    effective: {
+      relay: { controlPlaneUrl: state.controlPlaneUrl },
+      hub: { active: '', default: '' },
+    },
+    layers: { global: { values: { relay: { controlPlaneUrl: state.controlPlaneUrl } } } },
+    sources: {},
   }),
+  loadGlobalConfigValues: async () => ({ relay: { controlPlaneUrl: state.controlPlaneUrl } }),
 }));
 vi.mock('@agentbox/sandbox-core', async (orig) => ({
   ...(await orig<typeof import('@agentbox/sandbox-core')>()),
   getHubStatus: async () => ({ port: state.hubPort, token: state.hubToken }),
   relayPort: () => state.hubPort,
   readHubToken: async () => state.hubToken,
+  // No registry, and a deploy record only when the test exposes this machine.
+  readHubRegistry: () => [],
+  controlPlaneDeployPath: () => state.deployPath,
 }));
 vi.mock('../src/commands/control-plane.js', async (orig) => ({
   ...(await orig<typeof import('../src/commands/control-plane.js')>()),

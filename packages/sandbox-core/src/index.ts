@@ -60,10 +60,29 @@ export {
   refuseOnDeployedHub,
 } from './deployed-hub.js';
 export {
+  findHubByName,
+  findHubByUrl,
+  hubNameError,
+  hubRegistryPath,
+  LOCAL_HUB_NAME,
+  pinMachineHubEnv,
+  readHubRegistry,
+  registerHub,
+  renameHub,
+  resetMachineHubEnvPin,
+  suggestHubName,
+  unregisterHub,
+  withMachineHubEnv,
+  type RegisteredHub,
+} from './hub-registry.js';
+export {
   applyDeviceCredentialEnv,
   controlPlaneEnvFilePath,
+  deviceCredentialFor,
   deviceCredentialPath,
+  devicesCredentialPath,
   deviceTokenFor,
+  readDeviceCredentials,
   HUB_KEY_ISSUER_KEY,
   hubBearerFor,
   isDeviceToken,
@@ -690,3 +709,9 @@ export {
   type OpenForwardOptions,
   type OpenForwardResult,
 } from './link-forward.js';
+export {
+  NOVNC_DIRS,
+  NOVNC_PASTE_FILE,
+  NOVNC_PASTE_JS,
+  novncPasteInstallCommand,
+} from './novnc-paste.js';

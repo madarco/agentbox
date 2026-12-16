@@ -631,11 +631,11 @@ The keys `hub setup` writes to `~/.agentbox/control-plane/control-plane.env` are
 agentbox hub login https://<your-hub-url>
 ```
 
-It prints a link and a short code. Open the link, sign in, and check that the code on **Settings > Devices** matches the one on your screen before you click **Approve**. The computer saves its token to `~/.agentbox/control-plane/device.json` and uses it for every command. If you have no commit identity on the hub yet, `hub login` sets it from this computer's git config; `agentbox hub git-identity` changes it.
+It prints a link and a short code. Open the link, sign in, and check that the code on **Settings > Devices** matches the one on your screen before you click **Approve**. The computer saves its token for that hub in `~/.agentbox/control-plane/devices.json` and uses it for every command. If you have no commit identity on the hub yet, `hub login` sets it from this computer's git config; `agentbox hub git-identity` changes it.
 
 A computer belongs to whoever approves it and acts with that person's role. It needs no cloud token of its own, since creates run on the hub's credentials.
 
-**Revoking stops a computer's hub access.** Click **Revoke** on the Devices page, or run `agentbox hub devices revoke <id>`. Its next request is refused and its open connections close. `agentbox hub logout` does the same for the computer you're on.
+**Revoking stops a computer's hub access.** Click **Revoke** on the Devices page, or run `agentbox hub devices revoke <id>`. Its next request is refused and its open connections close. `agentbox hub logout` does the same for the computer you're on; `agentbox hub logout <name>` signs out of one hub of [several](#several-hubs).
 
 <Callout type="warn" title="Revoking does not take back what the computer already read">
   A device token can read box SSH keys and agent logins, which is how a computer attaches. Revoking
@@ -643,13 +643,50 @@ A computer belongs to whoever approves it and acts with that person's role. It n
   the boxes it could reach (or rotate their keys) and sign the agents in again.
 </Callout>
 
+## Several hubs
+
+A computer can use more than one hub: its own, a control box, and hubs other people run. Each has a name. This computer's own hub is `local`. The control box is `remote` unless you name it.
+
+```bash
+agentbox hub ls                                  # the hubs you know; * marks the one in use
+agentbox hub add work https://hub.acme.dev       # add a hub, then sign in to it
+agentbox hub login work
+agentbox hub rename work acme
+agentbox hub rm acme                             # forget the hub and sign out
+```
+
+`hub login <url>` with a URL you haven't added makes that hub your control box. To sign in without changing your control box, add the hub with `hub add` first.
+
+Every command takes `--hub <name>`, before or after the command name:
+
+```bash
+agentbox ls --hub local
+agentbox stop my-box --hub acme
+```
+
+For `agentbox git` and `agentbox shell exec`, put `--hub` before the command name: after it, the flag goes to the command.
+
+To stop typing it, choose a hub for this computer or for one project:
+
+```bash
+agentbox hub use acme              # this computer, and the menu-bar app
+agentbox hub use local --project   # this project only
+agentbox hub use --clear           # back to the control box, or local if there is none
+```
+
+When more than one is set, the first in this list wins: `--hub`, the project's choice, this computer's choice, the control box, `local`. The choices are the config keys `hub.default` and `hub.active` ([configuration](/docs/configuration)). They live in your own config only, so a repo's `agentbox.yaml` can't send your commands to another hub.
+
+<Callout type="warn" title="Boxes on another hub can't reach this computer yet">
+  A box asks for host actions, such as a push with your SSH key or a host tool, through your control box. A box on a hub that is not your control box gets no answer to them.
+</Callout>
+
 ## The menu-bar app follows your config
 
-The macOS menu-bar app uses the same hub your CLI is configured for. With a control box configured, it lists and drives the control box's boxes; with none, it uses your local hub. Restart it after you change the control box. To see which hub it resolves:
+The macOS menu-bar app uses the hub your CLI uses. Choose another in the menu's **Hub** row, in the New Box form, or in **Settings > Hubs**, where you can also rename and remove hubs, connect to one, or create one. A choice there runs `agentbox hub use`, so the CLI follows it. After you change the hub from a terminal, click **Refresh** in the menu. To see which hub it resolves:
 
 ```bash
 agentbox hub target               # the hub this CLI uses
-agentbox hub target --json --all  # every hub, this machine's own included when it runs boxes here
+agentbox hub target --json --all  # every hub you know, the one in use first
 ```
 
 ## Credentials and secrets
