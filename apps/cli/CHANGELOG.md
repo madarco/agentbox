@@ -11,6 +11,24 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-16
+
+### Breaking
+
+- `agentbox checkpoint rm|set-default --hub` is now `--remote`, and `agentbox hub add` (authorize a repo on the GitHub App) is now `agentbox hub add-repo`.
+
+### Added
+
+- **Several hubs.** Pick the hub a command talks to with `--hub <name>`, per project with `hub.default`, or for this machine with `hub.active`. `agentbox hub ls|add|rename|rm|use` manage the list, each hub keeps its own device login, and `agentbox install` opens with a hub step.
+- **Paste into a box's web screen.** Cmd+V pastes your computer's clipboard on every provider; existing boxes get it at their next start.
+- **The hub web UI asks once** to star the repo and, a day later, whether to share the anonymous benchmark.
+- **Menu-bar app 0.6.0:** pick the hub from the menu, New Box and Settings > Hubs, and a compact Subscriptions row with the two accounts used last.
+
+### Changed
+
+- **Provider SDK 4.14.0:** the config types gain `hub.active` and `hub.default`.
+- The install wizard asks to star the repo on the first install instead of the third.
+
 ## [0.37.0] - 2026-12-14
 
 ### Breaking
