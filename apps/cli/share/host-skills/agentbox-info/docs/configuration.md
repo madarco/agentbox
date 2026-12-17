@@ -207,7 +207,7 @@ See [teleport a project](teleport-a-project.md), [environment](environment.md), 
 
 | Key                                                                                                        | Type | Default | Meaning                                                            |
 | ---------------------------------------------------------------------------------------------------------- | ---- | ------- | ------------------------------------------------------------------ |
-| `box.isolateClaudeConfig` / `box.isolateCodexConfig` / `box.isolateOpencodeConfig` / `box.isolatePiConfig` | bool | `false` | give the box its own agent config volume instead of the shared one |
+| `box.isolateClaudeConfig` / `box.isolateCodexConfig` / `box.isolateOpencodeConfig` / `box.isolatePiConfig` / `box.isolateAntigravityConfig` | bool | `false` | give the box its own agent config volume instead of the shared one |
 
 ### Vercel only
 
@@ -237,6 +237,7 @@ See [checkpoints and pausing](checkpoints-and-pausing.md).
 | `pi.sessionName`                    | string | `pi`       | tmux session name for the pi agent                                         |
 | `claude.dangerouslySkipPermissions` | bool   | `true`     | launch claude with `--dangerously-skip-permissions` (auto-accept tool use) |
 | `codex.dangerouslySkipPermissions`  | bool   | `true`     | launch codex with `--dangerously-bypass-approvals-and-sandbox`             |
+| `antigravity.dangerouslySkipPermissions` | bool | `true` | launch agy with `--dangerously-skip-permissions`                     |
 
 These keys are generated per agent, so every agent AgentBox ships gets the same
 set — `<agent>.sessionName` always, and `<agent>.dangerouslySkipPermissions` only

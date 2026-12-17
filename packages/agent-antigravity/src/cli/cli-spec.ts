@@ -6,8 +6,7 @@ import { resolveAgentSpec } from '@agentbox/sandbox-core';
 import type { AgentCliSpec } from '@agentbox/cli-kit';
 import { antigravityRuntime } from './runtime.js';
 
-const STUB_HELP =
-  'session teleport (not yet supported for Antigravity; emits a friendly error)';
+const STUB_HELP = 'session teleport (not yet supported for Antigravity; emits a friendly error)';
 
 export const antigravityCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
   id: 'antigravity',

@@ -148,7 +148,8 @@ export const antigravityRuntime: AgentRuntime = {
       log.info(SKIPPED);
       return;
     }
-    if (await runLoginOffer(image)) log.success('Signed in to Antigravity — saved for future boxes.');
+    if (await runLoginOffer(image))
+      log.success('Signed in to Antigravity — saved for future boxes.');
   },
 
   /**

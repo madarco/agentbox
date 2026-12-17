@@ -130,7 +130,7 @@ describe('POST /providers/{id}/prepare body — agents', () => {
 
   it('rejects an unknown agent rather than baking a base that lacks it', () => {
     expect(firstIssue(prepareBodySchema, { agents: ['claude', 'gpt5'] })).toBe(
-      'agents must each be one of claude, codex, opencode, pi',
+      'agents must each be one of claude, codex, opencode, pi, antigravity',
     );
   });
 

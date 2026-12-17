@@ -89,7 +89,6 @@ export const antigravitySpec: AgentSyncSpec = {
         `${TOKEN_FILE}-session`,
         'brain',
         'conversations',
-        'conversation_summaries.db',
         'log',
         'cli.log',
         'updater',

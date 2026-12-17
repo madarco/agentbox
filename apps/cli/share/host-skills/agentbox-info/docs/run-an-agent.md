@@ -1,10 +1,10 @@
 # Run an agent
 
-Launch Claude Code, Codex, OpenCode, or Pi in a box and attach or detach sessions
+Launch Claude Code, Codex, OpenCode, Pi or Antigravity in a box and attach or detach sessions
 
-AgentBox runs **Claude Code**, **OpenAI Codex**, **OpenCode**, and **Pi** inside a box, in a detachable tmux session — so you can leave the agent working, detach, and reattach later.
+AgentBox runs **Claude Code**, **OpenAI Codex**, **OpenCode**, **Pi** and Google's **Antigravity CLI** (`agy`) inside a box, in a detachable tmux session — so you can leave the agent working, detach, and reattach later.
 
-The agent verbs (`claude`, `codex`, `opencode`, `pi`) each create the box if it doesn't already exist, start the agent, and attach you. They share all `agentbox create` flags — see [CLI commands](cli.md) — plus session-resume and attach controls. This page assumes you've read [core concepts](core-concepts.md); the project-teleport mechanics live in [teleport a project](teleport-a-project.md).
+The agent verbs (`claude`, `codex`, `opencode`, `pi`, `antigravity` — alias `agy`) each create the box if it doesn't already exist, start the agent, and attach you. They share all `agentbox create` flags — see [CLI commands](cli.md) — plus session-resume and attach controls. This page assumes you've read [core concepts](core-concepts.md); the project-teleport mechanics live in [teleport a project](teleport-a-project.md).
 
 > **NOTE**
 >
@@ -12,7 +12,7 @@ The agent verbs (`claude`, `codex`, `opencode`, `pi`) each create the box if it 
 
 ## Launch an agent
 
-`agentbox claude` is the one-liner: it creates a box (snapshotting the current directory), starts Claude Code in a detached tmux session, and attaches you. `agentbox codex`, `agentbox opencode` and `agentbox pi` have the identical shape.
+`agentbox claude` is the one-liner: it creates a box (snapshotting the current directory), starts Claude Code in a detached tmux session, and attaches you. `agentbox codex`, `agentbox opencode`, `agentbox pi` and `agentbox antigravity` have the identical shape.
 
 **In the menu-bar app:**
 
@@ -80,12 +80,13 @@ Codex, OpenCode and Pi follow the identical flow — `agentbox codex` / `agentbo
 agentbox codex                        # OpenAI Codex in a box
 agentbox opencode                     # OpenCode in a box
 agentbox pi                           # Pi in a box
+agentbox antigravity                  # Antigravity (agy) in a box
 agentbox dashboard                    # switch between running boxes/agents
 ```
 
 Auto-approve is on by default because the box is isolated from your host; pass `--no-dangerously-skip-permissions` to keep the agent's own approval prompts. Pi has no such flag — it ships with no permission prompts at all, which is why its own docs recommend running it in a container. Each agent shares an identity volume across boxes by default — opt out per box with `--isolate-claude-config` (and the codex/opencode/pi equivalents). See [configuration](configuration.md) and [CLI commands](cli.md).
 
-You can run different agents in different boxes for the same project and switch between them with `agentbox dashboard`. Claude, Codex and Pi resume sessions; OpenCode does not yet (resume starts a fresh box).
+You can run different agents in different boxes for the same project and switch between them with `agentbox dashboard`. Claude, Codex, Pi and Antigravity resume sessions (Antigravity: `-c`, its most recent conversation); OpenCode does not yet (resume starts a fresh box).
 
 A box carries **only the agent you launched it for** — its binary, its config volume and its credentials. `agentbox claude` gives you a box with no Codex, OpenCode or Pi credentials in it at all. If you later point another agent at that same box (from `agentbox dashboard`, or by running `agentbox codex <box>`), AgentBox installs it on first use, which adds a few seconds to that one launch. The same goes for a box made with `agentbox create`, which has no agent: `agentbox claude start <box>` installs Claude with your login, then starts it. `agentbox <agent> start <box>` also syncs that agent's host config into the box (its model, provider and MCP settings), the same as a box created for it; `--no-sync-config` and `attach` skip the sync.
 
@@ -110,6 +111,7 @@ agentbox codex login                  # device-auth flow for Codex
 agentbox codex login --browser        # Codex's own browser sign-in (device code turned off)
 agentbox opencode login -- --provider anthropic
 agentbox pi login                     # opens Pi's TUI; run /login, then /exit
+agentbox antigravity login            # Google URL + pasted code, then agy's first-run screens once
 ```
 
 Sign-in runs in a throwaway container, but the agent's own login TUI never takes over your terminal: AgentBox drives it behind the scenes, prints the approval URL, and prompts you for the code (or API key) itself. That keeps the flow identical in every terminal emulator.
@@ -117,6 +119,14 @@ Sign-in runs in a throwaway container, but the agent's own login TUI never takes
 OpenCode providers with several login methods (OpenAI: ChatGPT or an API key) ask which one on the host. The browser method is left out when a headless one exists, since its redirect can't reach the container; the headless one prints a URL and a one-time code. Pass `-- --provider openai --method "<label>"` to skip the question. The login runs with `--pure`, so a plugin in your OpenCode config can't stall it.
 
 **Pi is the exception**, and not by omission: its only sign-in is the in-TUI `/login` slash command, so there is no prompt sequence a host can drive. `agentbox pi login` hands your terminal to Pi itself — run `/login`, pick a provider, then `/exit`, and the captured `auth.json` is reused by every later box. Pi also reads `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and the other provider keys straight from your environment, which is the headless path.
+
+**Antigravity** signs in with `agy login --no-browser` in a throwaway container on its config volume: open the printed Google URL on any device and paste the code back (agy gives up after 5 minutes). The first time only, AgentBox then opens agy's own TUI so you go through Google's first-run screens yourself: a color theme and Google's Terms of Service, with a data-collection checkbox that is pre-checked. AgentBox never accepts those terms for you and never writes `onboarding.json`; finishing them stores it in the shared volume, so later boxes skip it. Quit with `/exit`.
+
+- **macOS keeps agy's login in the Keychain**, which a box can't read, so the host's own `agy` sign-in is never reused there: `agentbox antigravity login` is the way in, and its token is copied to `~/.agentbox/antigravity-credentials.json` for cloud boxes. On Linux, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` is reused directly.
+- **The token is a plain file in the box** (`~/.gemini/antigravity-cli/antigravity-oauth-token-unified`, plus an empty `-session` marker agy requires): agy refreshes it by replacing the file, which a symlink or bind mount would break. Its refresh token does not rotate, so copies in several boxes keep working.
+- **API key:** `GEMINI_API_KEY` (and `GOOGLE_GEMINI_BASE_URL`) are forwarded; agy also needs `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` to use it.
+- **Config:** a box gets `~/.gemini/antigravity-cli/settings.json` and `~/.gemini/config` (hooks, MCP servers, `AGENTS.md`, shared with the Antigravity app), never the login, the conversation store or a Gemini CLI login (`~/.gemini/oauth_creds.json`). Box-only settings (`/workspace` trusted) ride `--settings` and are never saved.
+- **Not yet:** named accounts, live working/idle status, session history in the hub, `--model-auth` (the login is never lent to another agent), teleport. Auto-approve is `--dangerously-skip-permissions` (`antigravity.dangerouslySkipPermissions`, default `true`); pass your own `--mode` or `--sandbox` to keep agy's prompts.
 
 ### Pi's config in a box
 
@@ -545,6 +555,7 @@ claude               built-in
 codex                built-in
 opencode             built-in
 pi                   built-in
+antigravity          built-in
 demo                 agentbox-agent-demo@0.1.0 (agent API v1)
 ```
 

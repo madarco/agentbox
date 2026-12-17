@@ -1,11 +1,11 @@
 ---
 title: Run an agent
-description: Launch Claude Code, Codex, OpenCode, or Pi in a box and attach or detach sessions
+description: Launch Claude Code, Codex, OpenCode, Pi or Antigravity in a box and attach or detach sessions
 ---
 
-AgentBox runs Claude Code, OpenAI Codex, OpenCode and Pi inside a box, in a tmux session you can detach from and come back to. The agent keeps working while you're away.
+AgentBox runs Claude Code, OpenAI Codex, OpenCode, Pi and Google's Antigravity CLI inside a box, in a tmux session you can detach from and come back to. The agent keeps working while you're away.
 
-Each agent command (`claude`, `codex`, `opencode`, `pi`) creates the box if needed, starts the agent and attaches you. They take every `agentbox create` flag. See [teleport a project](/docs/teleport-a-project) for how your project gets into the box.
+Each agent command (`claude`, `codex`, `opencode`, `pi`, `antigravity`) creates the box if needed, starts the agent and attaches you. They take every `agentbox create` flag. See [teleport a project](/docs/teleport-a-project) for how your project gets into the box.
 
 <Callout title="NOTE">
 `<box>` is optional almost everywhere. It defaults to the project's only box. Otherwise pass its index (`1`, `2`), name or id prefix.
@@ -13,7 +13,7 @@ Each agent command (`claude`, `codex`, `opencode`, `pi`) creates the box if need
 
 ## Launch an agent
 
-`agentbox claude` creates a box from the current directory, starts Claude Code and attaches you. `agentbox codex`, `agentbox opencode` and `agentbox pi` work the same way.
+`agentbox claude` creates a box from the current directory, starts Claude Code and attaches you. `agentbox codex`, `agentbox opencode`, `agentbox pi` and `agentbox antigravity` (or `agentbox agy`) work the same way.
 
 <ViaSwitch web />
 
@@ -101,12 +101,13 @@ Click the box to open its page. On a Mac, the **Apps** row of the **Access** car
 agentbox codex
 agentbox opencode
 agentbox pi
+agentbox antigravity
 agentbox dashboard   # switch between running boxes
 ```
 
 Agents run with auto-approve on, because the box is isolated from your host. Pass `--no-dangerously-skip-permissions` to keep the agent's own prompts. Pi has no prompts at all.
 
-A box carries only the agent you launched it for, with its config and login. If you later run another agent in the same box, AgentBox installs it on first use. Claude, Codex and Pi can resume sessions. OpenCode can't yet.
+A box carries only the agent you launched it for, with its config and login. If you later run another agent in the same box, AgentBox installs it on first use. Claude, Codex, Pi and Antigravity can resume sessions. OpenCode can't yet.
 
 ## First-run auth
 
@@ -117,6 +118,7 @@ agentbox claude login
 agentbox codex login
 agentbox opencode login -- --provider anthropic
 agentbox pi login      # opens Pi; run /login, then /exit
+agentbox antigravity login
 ```
 
 For an OpenCode provider with several login methods, such as OpenAI, the login asks which method to use. ChatGPT sign-in gives you a URL and a one-time code to enter.
@@ -138,6 +140,14 @@ You can also set `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (Claude) or `O
 Every Pi box gets your host `~/.pi/agent`, including settings, extensions and skills. Pin the Pi version with `agentbox config set pi.version 0.70.2`.
 
 MCP servers defined outside `~/.pi/agent` aren't copied, because those files can hold API keys. Put the servers you need in `~/.pi/agent/mcp.json`, or copy a file with [`carry:`](/docs/agentbox-yaml#carry).
+
+### Antigravity's sign-in
+
+`agentbox antigravity login` prints a Google sign-in URL. Open it on any device, sign in, and paste the code back within 5 minutes. The first time, Antigravity then shows Google's own first-run screens, including its terms: read them, finish, and quit with `/exit`. AgentBox never accepts the terms for you.
+
+On macOS, Antigravity keeps its login in the Keychain, so a box can't reuse the one on your Mac: sign in once with `agentbox antigravity login`. On Linux, a host login is reused. An API key works too: set `GEMINI_API_KEY` on the host and `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`.
+
+Every Antigravity box gets your `~/.gemini/antigravity-cli/settings.json` and the `~/.gemini/config` it shares with the Antigravity app (hooks, MCP servers, `AGENTS.md`), never the login. One login can't be split into named accounts yet.
 
 ### Codex's browser sign-in
 

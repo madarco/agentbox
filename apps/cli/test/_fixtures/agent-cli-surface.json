@@ -1,4 +1,535 @@
 {
+  "antigravity": {
+    "name": "antigravity",
+    "aliases": [],
+    "description": "Create a sandboxed box and launch Antigravity in a detachable tmux session",
+    "arguments": [
+      {
+        "name": "antigravity-args",
+        "description": "extra args passed to antigravity inside the box; place after `--`, e.g. `agentbox antigravity -- --model gemini-3-pro`",
+        "required": false,
+        "variadic": true,
+        "defaultValue": null
+      }
+    ],
+    "options": [
+      {
+        "flags": "-w, --workspace <path>",
+        "description": "host workspace to mount",
+        "defaultValue": "<cwd>",
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "-n, --name <name>",
+        "description": "friendly box name (default: <workspace-basename>-<id>)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--tasks <ids>",
+        "description": "comma-separated workspace task ids to assign to this box (e.g. T-11,T-12)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--owner <user>",
+        "description": "create the box for another member of a hub with users (email or user id): it runs in that person's context (default: you)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--host-snapshot",
+        "description": "APFS-clone the host workspace into a per-box scratch dir before seeding /workspace (stabilizes the tar-pipe source)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-host-snapshot",
+        "description": "tar-pipe directly from the live host workspace at create time",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--snapshot <ref>",
+        "description": "start from a project checkpoint (see `agentbox checkpoint`); overrides box.defaultCheckpoint",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--image <ref>",
+        "description": "override the box image",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "-y, --yes",
+        "description": "skip prompts, accept defaults",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--carry-yes",
+        "description": "auto-approve agentbox.yaml's `carry:` block (also AGENTBOX_CARRY_YES=1). Required for non-TTY use of `-y` when carry: is non-empty.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--carry <mode>",
+        "description": "control the carry: block; 'skip' disables it for this box (also AGENTBOX_CARRY=skip), 'ask' re-opens an approval this project already gave. Default: ask when the list is new or changed, silent when it is already approved.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--dangerously-with-credentials",
+        "description": "copy a git credential INTO the box so it can push with your PC off. You'll be asked at an interactive prompt to choose 'token' (HTTPS, unsigned commits, smallest exposure) or your 'ssh' private key (signs commits, riskiest). DANGEROUS: the credential lives in the box and its snapshots. Requires a real terminal (no non-interactive / CI path). Cloud only. Sets git.pushMode=direct.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--isolate-antigravity-config",
+        "description": "use a per-box Antigravity volume instead of the shared agentbox-antigravity-config",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--with-playwright",
+        "description": "also install @playwright/cli@latest globally inside the box",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--dangerously-skip-permissions",
+        "description": "launch antigravity with --dangerously-skip-permissions (never prompt for approval); on by default since boxes are isolated",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-dangerously-skip-permissions",
+        "description": "do not pass --dangerously-skip-permissions to antigravity in this box",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--with-env",
+        "description": "copy host env/config files (.env*, secrets.toml, agentbox.yaml, ...) into /workspace at create time (gitignore-bypassing)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-vnc",
+        "description": "disable the per-box Xvnc + noVNC web client (on by default)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--persistent",
+        "description": "always-on box: never auto-paused, never idle-lapsed, skipped by `agentbox prune`, confirmed before destroy, and started again by the relay after a host reboot. Not available on e2b/vercel (platform session cap). Sets box.persistent for this box.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-persistent",
+        "description": "create an expendable box even when box.persistent is set",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--llm-proxy <mode>",
+        "description": "route the box's LLM traffic through the hub's egress proxy: `forward` (the agent's model hosts leave from the hub's IP; cloud boxes need llm.proxyUrl) or `off`. Default: llm.proxy. Fixed at create.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--skills <names>",
+        "description": "give the box only these skills from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-skills",
+        "description": "give the box none of the hub's library skills",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-skills <names>",
+        "description": "give the box every library skill except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--mcp <names>",
+        "description": "give the box only these MCP servers from the hub's library (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-mcp",
+        "description": "give the box none of the hub's library MCP servers",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--skip-mcp <names>",
+        "description": "give the box every bound library MCP server except these (comma-separated, repeatable)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-resync",
+        "description": "do not sync the box with the host on start (default: merge the host's current branch + overlay its uncommitted/untracked changes, keeping the box's version on conflict)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--shared-docker-cache",
+        "description": "use the shared 'agentbox-docker-cache' volume for in-box docker images (preserved on destroy; only one box can run at a time when set)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--portless",
+        "description": "map the box web app to https://<name>.localhost via the Portless proxy (Docker Desktop)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--no-portless",
+        "description": "do not register a Portless alias for this box",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "--session-name <name>",
+        "description": "tmux session name (default from config; built-in: antigravity)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--memory <size>",
+        "description": "memory ceiling (e.g. 512m, 2g); unset = unlimited",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--cpus <n>",
+        "description": "CPU count cap (fractional ok, e.g. 1.5); unset = unlimited",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--pids-limit <n>",
+        "description": "max process count (PIDs cgroup); unset = unlimited",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--disk <size>",
+        "description": "best-effort writable-layer size (e.g. 10g); no-op on overlay2/macOS",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--provider <name>",
+        "description": "sandbox backend: 'docker' (default) or 'daytona' for a cloud box",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--size <spec>",
+        "description": "VM size for cloud providers. Hetzner: server type (e.g. cx33). DigitalOcean: Droplet size slug (e.g. s-4vcpu-8gb). Daytona: cpu-mem-disk GB (e.g. 4-8-20). Vercel: vCPUs (1, 2, 4, 8). E2B: baked at prepare time. Overrides box.size / box.size<Provider>.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--location <name>",
+        "description": "Datacenter/region for the new box, on providers that have one. Hetzner: nbg1, fsn1, hel1, ash, hil, sin (overrides box.hetznerLocation; a --location given here pins the box, while a configured location fails over to another location in the same zone when Hetzner has no capacity). DigitalOcean: nyc3, sfo3, ams3, fra1, ... (overrides box.digitaloceanRegion). Daytona: us, eu, us-east-1 (overrides box.daytonaRegion). Also community providers that declare regions. Ignored, with a warning, on other providers.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--from-branch <ref>",
+        "description": "base the box's per-box branch on this ref (branch / tag / SHA) instead of HEAD. Branch/tag names are fetched from origin first.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "-b, --use-branch <name>",
+        "description": "reuse an existing branch directly instead of forking agentbox/<box-name>. Commits/pushes flow straight to it. Docker fails if the host already has it checked out. Mutually exclusive with --from-branch.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--repo <source>",
+        "description": "a repo for the box: a URL or a folder on this machine, optionally :<path> (its folder under /workspace) and @<base> (the branch the box branch starts from), e.g. --repo git@github.com:acme/web.git:web@develop. Repeatable; replaces agentbox.yaml's repos: for this box. A folder starts with ./, ../, ~/ or /. In a repo, the listed repos are the extras; in a folder of clones, every repo.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--via-hub",
+        "description": "force building this cloud box on the control box (then adopt + attach here). When a control box is configured this is already the default for foreground cloud runs (cloud.viaHub). Ignored for docker.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--local",
+        "description": "force building the box on this machine even when a control box is configured (the opposite of --via-hub).",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--url <url>",
+        "description": "control-box URL for the hub route (default: relay.controlPlaneUrl)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "-v, --verbose",
+        "description": "bypass the spinner and stream raw provider output to stderr. The same content always lands in ~/.agentbox/logs/antigravity.log.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--attach-in <mode>",
+        "description": "where to open the attached session: split | window | tab | same (default from attach.openIn, built-in: split). Only effective when running inside tmux or iTerm2; falls back to inline attach otherwise.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--inline",
+        "description": "attach inline in the current terminal (shortcut for --attach-in same; useful when attach.openIn defaults to split/window/tab). The short `-i` form was reassigned to `--initial-prompt` on the create-style commands (claude/codex/opencode).",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "-d, --no-attach",
+        "description": "create the box and start the agent session, but do not attach (background mode); prints the box ref and exits 0. Re-attach later with `agentbox <agent> attach <box>`.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
+      },
+      {
+        "flags": "-i, --initial-prompt <text>",
+        "description": "seed the antigravity session with this initial user turn and run in background (no attach). Jobs go through the host-wide queue (queue.maxConcurrent).",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--max-running <n>",
+        "description": "per-invocation override of queue.maxConcurrent; only honored when `-i` is set",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--max-working <n>",
+        "description": "per-invocation override of queue.maxWorking; only honored when `-i` is set",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "-c, --continue",
+        "description": "session teleport (not yet supported for Antigravity; emits a friendly error)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
+        "flags": "--resume <id>",
+        "description": "session teleport (not yet supported for Antigravity; emits a friendly error)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      }
+    ],
+    "subcommands": [
+      {
+        "name": "attach",
+        "aliases": [],
+        "description": "Attach to an Antigravity tmux session in a box, starting one if none is running (auto-unpause/start; never re-syncs config — use `antigravity start` for that)",
+        "arguments": [
+          {
+            "name": "box",
+            "description": "box ref: project index, id, id prefix, name, or container (default: the only box in this project)",
+            "required": false,
+            "variadic": false,
+            "defaultValue": null
+          }
+        ],
+        "options": [
+          {
+            "flags": "--session-name <name>",
+            "description": "tmux session name (default from config; built-in: antigravity)",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "--attach-in <mode>",
+            "description": "where to open the attached session: split | window | tab | same (default from attach.openIn, built-in: split). Only effective when running inside tmux or iTerm2; falls back to inline attach otherwise.",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "-i, --inline",
+            "description": "attach inline in the current terminal (shortcut for --attach-in same; useful when attach.openIn defaults to split/window/tab). The short `-i` form was reassigned to `--initial-prompt` on the create-style commands (claude/codex/opencode).",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "start",
+        "aliases": [],
+        "description": "Start an Antigravity tmux session in an already-existing box (auto-unpause/start). A box that does not have the agent yet, such as one made with `agentbox create`, gets it installed with your login first. If a session is already running, just attach.",
+        "arguments": [
+          {
+            "name": "box",
+            "description": "box ref: project index, id, id prefix, name, or container (default: the only box in this project)",
+            "required": false,
+            "variadic": false,
+            "defaultValue": null
+          },
+          {
+            "name": "antigravity-args",
+            "description": "extra args passed to antigravity when starting a new session; ignored if a session is already running. Place after `--`, e.g. `agentbox antigravity start 1 -- --model gemini-3-pro`",
+            "required": false,
+            "variadic": true,
+            "defaultValue": null
+          }
+        ],
+        "options": [
+          {
+            "flags": "--session-name <name>",
+            "description": "tmux session name (default from config; built-in: antigravity)",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "--no-sync-config",
+            "description": "skip rsyncing the host's Antigravity config into the box's volume before starting (faster; use existing in-box state)",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": true
+          },
+          {
+            "flags": "--attach-in <mode>",
+            "description": "where to open the attached session: split | window | tab | same (default from attach.openIn, built-in: split). Only effective when running inside tmux or iTerm2; falls back to inline attach otherwise.",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "-i, --inline",
+            "description": "attach inline in the current terminal (shortcut for --attach-in same; useful when attach.openIn defaults to split/window/tab). The short `-i` form was reassigned to `--initial-prompt` on the create-style commands (claude/codex/opencode).",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "-d, --no-attach",
+            "description": "create the box and start the agent session, but do not attach (background mode); prints the box ref and exits 0. Re-attach later with `agentbox <agent> attach <box>`.",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": true
+          },
+          {
+            "flags": "-c, --continue",
+            "description": "session teleport (not yet supported for Antigravity; emits a friendly error)",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "--resume <id>",
+            "description": "session teleport (not yet supported for Antigravity; emits a friendly error)",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "login",
+        "aliases": [],
+        "description": "Sign in to Antigravity for use in sandboxes. Runs `agy login --no-browser` in a throwaway container against the shared config volume: open the printed Google URL, paste the code back (agy waits 5 minutes). The first time, agy then shows Google's first-run screens, terms included; finish them and quit with /exit. The login is reused by every later box.",
+        "arguments": [
+          {
+            "name": "args",
+            "description": "extra args forwarded to `agy login`; place after `--`",
+            "required": false,
+            "variadic": true,
+            "defaultValue": null
+          }
+        ],
+        "options": [
+          {
+            "flags": "--interactive",
+            "description": "attach your terminal to the sign-in (the only way agy signs in)",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          }
+        ],
+        "subcommands": []
+      }
+    ]
+  },
   "claude": {
     "name": "claude",
     "aliases": [],

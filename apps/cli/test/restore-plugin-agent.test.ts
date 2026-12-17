@@ -32,6 +32,7 @@ vi.mock('@agentbox/config', async (importOriginal) => ({
       claude: { sessionName: 'claude' },
       codex: { sessionName: 'codex' },
       pi: { sessionName: 'pi' },
+      antigravity: { sessionName: 'antigravity' },
     },
   })),
 }));

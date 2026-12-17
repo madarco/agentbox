@@ -801,10 +801,10 @@ export class Compositor {
           : which === 'antigravity'
             ? 'Antigravity'
             : which === 'opencode'
-            ? 'OpenCode'
-            : which === 'codex'
-              ? 'Codex'
-              : 'Claude';
+              ? 'OpenCode'
+              : which === 'codex'
+                ? 'Codex'
+                : 'Claude';
     this.placeholder = ['', which === 'shell' ? '  Opening shell…' : `  Starting ${label}…`];
     this.prevRows = null;
     this.drawChrome();
@@ -820,8 +820,8 @@ export class Compositor {
               : which === 'antigravity'
                 ? await this.deps.startAntigravity(id)
                 : which === 'opencode'
-                ? await this.deps.startOpencode(id)
-                : await this.deps.startClaude(id);
+                  ? await this.deps.startOpencode(id)
+                  : await this.deps.startClaude(id);
       if (this.selectedId !== id || this.tornDown) return; // switched away
       this.applyTarget(target);
     } catch (err) {

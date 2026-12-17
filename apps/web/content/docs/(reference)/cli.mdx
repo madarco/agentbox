@@ -17,7 +17,7 @@ This page lists what each command does and the flags you reach for most. The lin
 
 ## Create & run
 
-`create` makes a box with no agent. `claude`, `codex`, `opencode` and `pi` create (or reuse) a box and launch that agent in a detachable tmux session. They take every `create` flag. `fork` moves the agent session you're running on the host into a new box.
+`create` makes a box with no agent. `claude`, `codex`, `opencode`, `pi` and `antigravity` (alias `agy`) create (or reuse) a box and launch that agent in a detachable tmux session. They take every `create` flag. `fork` moves the agent session you're running on the host into a new box.
 
 ```bash
 # Create a box, no agent
@@ -28,6 +28,7 @@ agentbox claude
 agentbox codex
 agentbox opencode
 agentbox pi
+agentbox antigravity
 
 # Create a box that hosts a daemon and print its URL
 agentbox openclaw

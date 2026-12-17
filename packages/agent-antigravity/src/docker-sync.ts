@@ -27,7 +27,10 @@ import {
   type DockerRun,
 } from '@agentbox/sandbox-docker';
 import { AgentInstallError, ensureAgentInstalled, resolveAgentSpec } from '@agentbox/sandbox-core';
-import { stageAntigravityStaticForUpload } from './host-stage.js';
+import {
+  stageAntigravityCredentialsForUpload,
+  stageAntigravityStaticForUpload,
+} from './host-stage.js';
 
 const AGY_SPEC = resolveAgentSpec('antigravity');
 
@@ -119,6 +122,8 @@ export async function ensureAntigravityVolume(
   const created = !existed;
   const chown = `chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`;
 
+  if (opts.syncFromHost) await seedVolumeLoginIfMissing(spec.volume, opts);
+
   if (opts.syncFromHost && (await hostHasAntigravityConfig(opts.hostHome))) {
     const staged = await stageAntigravityStaticForUpload({
       target: 'volume',
@@ -158,6 +163,43 @@ export async function ensureAntigravityVolume(
   return { created, synced: false, notes: [] };
 }
 
+/**
+ * Give a volume with no login the host's: the `~/.agentbox` backup, else a
+ * Linux host's own token (the static sync never carries it). A login already in
+ * the volume always wins: tar's `--skip-old-files` keeps it, and the fan-out
+ * keeps the copies current after that.
+ */
+async function seedVolumeLoginIfMissing(
+  volume: string,
+  opts: EnsureAntigravityVolumeOptions,
+): Promise<void> {
+  const staged = await stageAntigravityCredentialsForUpload(
+    opts.hostHome ? { hostHome: opts.hostHome } : {},
+  );
+  try {
+    if (!staged.tarballPath) return;
+    await execa(
+      'docker',
+      [
+        'run',
+        '--rm',
+        '-i',
+        '--user',
+        '0',
+        '-v',
+        `${volume}:/dst`,
+        opts.image,
+        'sh',
+        '-c',
+        `tar -xzf - -C /dst --skip-old-files --no-same-owner && chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst/antigravity-cli`,
+      ],
+      { inputFile: staged.tarballPath, reject: false },
+    );
+  } finally {
+    await staged.cleanup();
+  }
+}
+
 export interface AntigravityMountResult {
   extraVolumes: string[];
   env: Record<string, string>;
@@ -193,7 +235,11 @@ export async function ensureAntigravityInstalled(
   opts: { onProgress?: (line: string) => void } = {},
 ): Promise<{ installed: boolean }> {
   try {
-    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'antigravity', opts);
+    return await ensureAgentInstalled(
+      createDockerSyncTransport({ container }),
+      'antigravity',
+      opts,
+    );
   } catch (err) {
     if (err instanceof AgentInstallError) throw new AntigravitySessionError(err.message);
     throw err;
