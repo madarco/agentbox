@@ -1,4 +1,6 @@
 import { agentConfigVolume, LEGACY_AGENT_STATUS_KEYS } from '@agentbox/core';
+import { applyRelaunchSkipPermissions } from '@agentbox/cli-kit';
+import { recordCreateSkipPermissions } from '../lib/box-skip-permissions.js';
 import { spawn } from 'node:child_process';
 import { log } from '@clack/prompts';
 import { Command } from 'commander';
@@ -460,7 +462,13 @@ export const dashboardCommand = new Command('dashboard')
         await ingestModelAuth(box, 'claude');
         await startClaudeSession({
           container: box.container,
-          claudeArgs: claudeRuntime.skipPermissions!.apply([], claudeCfg.effective),
+          claudeArgs: applyRelaunchSkipPermissions(
+            claudeRuntime,
+            [],
+            claudeCfg.effective,
+            box,
+            'claude',
+          ),
           boxName: box.name,
           agentSettings: agentSettings(claudeCfg.effective, 'claude'),
         });
@@ -489,7 +497,13 @@ export const dashboardCommand = new Command('dashboard')
         await ingestModelAuth(box, 'codex');
         await startCodexSession({
           container: box.container,
-          codexArgs: codexRuntime.skipPermissions!.apply([], codexCfg.effective),
+          codexArgs: applyRelaunchSkipPermissions(
+            codexRuntime,
+            [],
+            codexCfg.effective,
+            box,
+            'codex',
+          ),
         });
         await waitForTmuxPaneContent(box.container, DEFAULT_CODEX_SESSION);
         return {
@@ -548,7 +562,13 @@ export const dashboardCommand = new Command('dashboard')
         const agyCfg = await loadEffectiveConfig(box.workspacePath);
         await startAntigravitySession({
           container: box.container,
-          agyArgs: antigravityRuntime.skipPermissions!.apply([], agyCfg.effective),
+          agyArgs: applyRelaunchSkipPermissions(
+            antigravityRuntime,
+            [],
+            agyCfg.effective,
+            box,
+            'antigravity',
+          ),
         });
         await waitForTmuxPaneContent(box.container, DEFAULT_ANTIGRAVITY_SESSION);
         return {
@@ -641,6 +661,11 @@ export const dashboardCommand = new Command('dashboard')
             container: ctr,
             codexArgs: codexRuntime.skipPermissions!.apply([], cfg.effective),
           });
+          await recordCreateSkipPermissions(
+            result.record.id,
+            'codex',
+            codexRuntime.skipPermissions!.apply([], cfg.effective),
+          );
           // Attach only once the agent TUI has drawn — see waitForTmuxPaneContent.
           await waitForTmuxPaneContent(ctr, DEFAULT_CODEX_SESSION);
           return {
@@ -689,6 +714,11 @@ export const dashboardCommand = new Command('dashboard')
             container: ctr,
             agyArgs: antigravityRuntime.skipPermissions!.apply([], cfg.effective),
           });
+          await recordCreateSkipPermissions(
+            result.record.id,
+            'antigravity',
+            antigravityRuntime.skipPermissions!.apply([], cfg.effective),
+          );
           await waitForTmuxPaneContent(ctr, DEFAULT_ANTIGRAVITY_SESSION);
           return {
             boxId: result.record.id,
@@ -709,6 +739,11 @@ export const dashboardCommand = new Command('dashboard')
           boxName: result.record.name,
           agentSettings: agentSettings(cfg.effective, 'claude'),
         });
+        await recordCreateSkipPermissions(
+          result.record.id,
+          'claude',
+          claudeRuntime.skipPermissions!.apply([], cfg.effective),
+        );
         const info = await claudeSessionInfo(ctr);
         await waitForTmuxPaneContent(ctr, info.sessionName);
         return {

@@ -163,6 +163,12 @@ export interface BoxRegistration {
    */
   llmProxy?: LlmProxyRecord;
   /**
+   * Per agent, whether it was launched at create with its skip-permissions flag
+   * (`BoxRecord.skipPermissions`). Carried so a relaunch from another PC or the
+   * hub follows the create-time choice instead of its own config default.
+   */
+  skipPermissions?: Record<string, boolean>;
+  /**
    * Custody `projects/<slug>` key of the box's project (owner__repo). Links a
    * registration to its seed material and secrets without re-deriving the slug
    * from `originUrl` on every consumer.
@@ -329,6 +335,8 @@ export interface RegisterBoxBody {
   accounts?: Record<string, string>;
   /** The hub egress proxy (see `BoxRegistration.llmProxy`). */
   llmProxy?: LlmProxyRecord;
+  /** The create-time skip-permissions choice per agent (see `BoxRegistration.skipPermissions`). */
+  skipPermissions?: Record<string, boolean>;
   /** Custody `projects/<slug>` key of the box's project. */
   projectSlug?: string;
   /** Alias-expanded repo key, computed by the registering machine. */

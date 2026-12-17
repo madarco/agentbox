@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { applySkipPermissions, type SkipPermissionsRule } from '@agentbox/cli-kit';
+import {
+  applyRelaunchSkipPermissions,
+  applySkipPermissions,
+  launchedWithSkipPermissions,
+  type SkipPermissionsRule,
+} from '@agentbox/cli-kit';
 import { claudeRuntime } from '@agentbox/agent-claude/cli';
 import { codexRuntime } from '@agentbox/agent-codex/cli';
 import { opencodeRuntime } from '@agentbox/agent-opencode/cli';
@@ -91,5 +96,52 @@ describe('an agent with no such flag', () => {
     // loud; omitting the agent would make an unimplemented arm and a
     // deliberate "none" indistinguishable.
     expect(opencodeRuntime.skipPermissions).toBeNull();
+  });
+});
+
+// A relaunch follows the box's create-time choice, not the config default.
+describe('applyRelaunchSkipPermissions', () => {
+  const on = cfg(true, true);
+  const flag = claudeRuntime.skipPermissions!.flag;
+
+  it('keeps a box created without the flag prompting under a config that says skip', () => {
+    const box = { skipPermissions: { claude: false } };
+    expect(applyRelaunchSkipPermissions(claudeRuntime, ['-r', 'x'], on, box, 'claude')).toEqual([
+      '-r',
+      'x',
+    ]);
+  });
+
+  it('falls back to the config for a box that recorded nothing', () => {
+    expect(applyRelaunchSkipPermissions(claudeRuntime, [], on, {}, 'claude')).toEqual([flag]);
+    expect(
+      applyRelaunchSkipPermissions(claudeRuntime, [], cfg(false, false), {}, 'claude'),
+    ).toEqual([]);
+  });
+
+  it("follows the box's choice to skip when the config says not to, and each agent's own", () => {
+    const box = { skipPermissions: { claude: true, codex: false } };
+    expect(
+      applyRelaunchSkipPermissions(claudeRuntime, [], cfg(false, true), box, 'claude'),
+    ).toEqual([flag]);
+    expect(applyRelaunchSkipPermissions(codexRuntime, [], cfg(false, true), box, 'codex')).toEqual(
+      [],
+    );
+  });
+
+  it("lets this command's own flag win, and ignores an agent with no flag", () => {
+    const box = { skipPermissions: { claude: false } };
+    expect(applyRelaunchSkipPermissions(claudeRuntime, [], on, box, 'claude', true)).toEqual([
+      flag,
+    ]);
+    expect(applyRelaunchSkipPermissions(opencodeRuntime, ['a'], on, box, 'opencode')).toEqual([
+      'a',
+    ]);
+  });
+
+  it('reads the choice back from the launched argv', () => {
+    expect(launchedWithSkipPermissions(claudeRuntime, [flag, '-p'])).toBe(true);
+    expect(launchedWithSkipPermissions(claudeRuntime, ['-p'])).toBe(false);
+    expect(launchedWithSkipPermissions(opencodeRuntime, [])).toBeUndefined();
   });
 });

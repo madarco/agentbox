@@ -350,6 +350,8 @@ export interface Box {
    * traffic goes direct. Fixed at create. Read-only. (llm-accounts Phase 7.)
    */
   llmProxy?: { mode: 'forward'; upstream: string };
+  /** Per agent, the create-time skip-permissions choice every relaunch follows. */
+  skipPermissions?: Record<string, boolean>;
   // Sync federation shape ('cloud' | 'control-plane'); a hub-created box is
   // 'control-plane'. Absent for docker.
   topology?: string;

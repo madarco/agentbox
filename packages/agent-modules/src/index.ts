@@ -62,6 +62,9 @@ const CLI_MODULES: Record<string, () => Promise<{ agentModule: AgentModule }>> =
   example: () => import('@agentbox/agent-example/cli'),
 };
 
+/** For the hub's agent restart, which has no `@agentbox/cli-kit` dependency of its own. */
+export { applyRelaunchSkipPermissions, launchedWithSkipPermissions } from '@agentbox/cli-kit';
+
 export async function loadAgentCliModule(id: string): Promise<AgentModule | null> {
   const importer = CLI_MODULES[id];
   return importer ? (await importer()).agentModule : null;

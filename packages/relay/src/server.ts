@@ -2618,6 +2618,10 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // Kept from the stored registration when a re-register omits it, like
         // `agent`: a relaunch from a record that predates it must not strip it.
         llmProxy: sanitizeLlmProxy(body.llmProxy) ?? existingReg?.llmProxy,
+        // Kept the same way: a relaunch from a record that predates it must not
+        // drop the create-time choice.
+        skipPermissions:
+          sanitizeSkipPermissions(body.skipPermissions) ?? existingReg?.skipPermissions,
         projectSlug:
           typeof body.projectSlug === 'string' && body.projectSlug.length > 0
             ? body.projectSlug
@@ -4145,6 +4149,16 @@ function parseReachPrompt(raw: unknown): Omit<PromptAskEvent, 'id'> | null {
 }
 
 /** A registration's `accounts`, kept only when it is `{ agent: account-id }`. */
+/** A registration's `skipPermissions`, kept only when it is `{ agent-id: boolean }`. */
+function sanitizeSkipPermissions(v: unknown): Record<string, boolean> | undefined {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const out: Record<string, boolean> = {};
+  for (const [k, b] of Object.entries(v as Record<string, unknown>)) {
+    if (/^[a-z][a-z0-9-]{0,63}$/.test(k) && typeof b === 'boolean') out[k] = b;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** A registration's `llmProxy`, kept only when it is `{ mode: 'forward', upstream: host:port }`. */
 function sanitizeLlmProxy(raw: unknown): LlmProxyRecord | undefined {
   if (raw === null || typeof raw !== 'object') return undefined;

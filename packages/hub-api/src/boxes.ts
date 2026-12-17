@@ -512,6 +512,12 @@ export const boxSchema = z.object({
       "The hub egress proxy this box's agents use (`--llm-proxy forward` / `llm.proxy`, fixed at create): each agent's model hosts leave through the hub's CONNECT proxy at `upstream` (`host:port` as the box dials it). Absent = LLM traffic goes direct.",
     )
     .optional(),
+  skipPermissions: z
+    .record(z.string(), z.boolean())
+    .describe(
+      "Per agent id: whether the agent was launched at create with its skip-permissions flag (`--dangerously-skip-permissions` / `<agent>.dangerouslySkipPermissions`). Every relaunch (start, unpause, the hub's agent restart) follows it rather than the config default. Absent for an agent = the config decides.",
+    )
+    .optional(),
   persistent: z
     .boolean()
     .describe(

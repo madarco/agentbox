@@ -6,6 +6,7 @@
  * the agent's config into its volume, launch the agent, then attach. Cloud boxes
  * short-circuit to the SDK attach path before any of that.
  */
+import { applyRelaunchSkipPermissions } from '@agentbox/cli-kit';
 import { assertDockerUnattendedStartReady } from '../../lib/unattended-start.js';
 import { loadEffectiveConfig, type EffectiveConfig, type UserConfig } from '@agentbox/config';
 import { isDefaultAccount, parseProviderWarning, type LoopbackEndpoint } from '@agentbox/core';
@@ -239,9 +240,15 @@ export async function startOrAttach(
     );
   }
 
-  let effectiveArgs = a.runtime.skipPermissions
-    ? a.runtime.skipPermissions.apply(agentArgs, cfg)
-    : agentArgs;
+  // The box's create-time choice, unless this command's own flag says otherwise.
+  let effectiveArgs = applyRelaunchSkipPermissions(
+    a.runtime,
+    agentArgs,
+    cfg,
+    box,
+    a.id,
+    opts.dangerouslySkipPermissions,
+  );
   // Attach path on a box that just came back up: resume the box's recorded
   // session rather than starting fresh. Only when the user gave no args of their
   // own, isn't teleporting a host session, and the box actually has one.
@@ -403,9 +410,14 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
               : {}),
           },
         });
-        if (a.runtime.skipPermissions) {
-          effectiveArgs = a.runtime.skipPermissions.apply(effectiveArgs, cfg.effective);
-        }
+        effectiveArgs = applyRelaunchSkipPermissions(
+          a.runtime,
+          effectiveArgs,
+          cfg.effective,
+          box,
+          a.id,
+          opts.dangerouslySkipPermissions,
+        );
         if (resumePrepared) {
           try {
             const provider = await providerForBox(box);

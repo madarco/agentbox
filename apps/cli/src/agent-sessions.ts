@@ -17,6 +17,7 @@
  * resuming the exact (claude) / most-recent-in-cwd (codex) session. An agent
  * that declares no `caps.resume` is skipped — it has nothing to resume.
  */
+import { applyRelaunchSkipPermissions } from '@agentbox/cli-kit';
 import { loadEffectiveConfig } from '@agentbox/config';
 import type { AgentId, BoxRecord, Provider } from '@agentbox/core';
 import { agentIds, resolveAgentSpec, runModelAuthIngest } from '@agentbox/sandbox-core';
@@ -153,8 +154,7 @@ async function startFreshSession(
   isDocker: boolean,
 ): Promise<void> {
   const { runtime } = await loadAgentModule(kind);
-  const args =
-    cfg && runtime.skipPermissions ? runtime.skipPermissions.apply([], cfg.effective) : [];
+  const args = cfg ? applyRelaunchSkipPermissions(runtime, [], cfg.effective, box, kind) : [];
   if (isDocker) {
     await startDockerSession(box, kind, sessionName, args);
   } else {
@@ -199,10 +199,9 @@ export async function restoreAgentSessions(
     if (!resume) return false;
     // Non-null resume args mean the module loaded above.
     const { runtime } = await loadAgentModule(kind);
-    const args =
-      cfg && runtime.skipPermissions
-        ? runtime.skipPermissions.apply(resume, cfg.effective)
-        : resume;
+    const args = cfg
+      ? applyRelaunchSkipPermissions(runtime, resume, cfg.effective, box, kind)
+      : resume;
     try {
       if (isDocker) {
         await startDockerSession(box, kind, sessionName, args);

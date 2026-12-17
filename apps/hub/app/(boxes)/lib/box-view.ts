@@ -305,6 +305,7 @@ export function mapBox(
       ? { accountSwitches: b.accountSwitches.map((x) => ({ ...x })) }
       : {}),
     ...(b.llmProxy ? { llmProxy: { ...b.llmProxy } } : {}),
+    ...(b.skipPermissions ? { skipPermissions: { ...b.skipPermissions } } : {}),
     ...ownerStampOf(b),
     topology: b.cloud?.topology,
   };
@@ -427,6 +428,7 @@ export function mapRegistrationToBox(reg: BoxRegistration): Box {
     ...(reg.agent && reg.agent !== 'none' ? { agents: [reg.agent] } : {}),
     ...(reg.accounts ? { accounts: { ...reg.accounts } } : {}),
     ...(reg.llmProxy ? { llmProxy: { ...reg.llmProxy } } : {}),
+    ...(reg.skipPermissions ? { skipPermissions: { ...reg.skipPermissions } } : {}),
     ...ownerStampOf(reg),
     // A control box only knows a registered box through the plane, so it is by
     // definition a control-plane-topology box.
