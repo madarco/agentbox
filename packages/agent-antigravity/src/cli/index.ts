@@ -4,4 +4,8 @@ export { agentModule } from './module.js';
 export { antigravityRuntime } from './runtime.js';
 export { ANTIGRAVITY_LOGIN_SPEC } from './login.js';
 export { antigravityLoginBinding } from './login-binding.js';
-export { antigravityAuthAvailable, antigravityHostCredAvailable } from './host-creds.js';
+export {
+  antigravityApiKeyUsable,
+  antigravityAuthAvailable,
+  antigravityHostCredAvailable,
+} from './host-creds.js';

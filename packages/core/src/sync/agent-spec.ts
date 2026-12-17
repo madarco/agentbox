@@ -210,6 +210,12 @@ export interface AgentCredential {
    * `agy` reads a login as signed out without its empty `-session` marker.
    */
   companions?: readonly string[];
+  /**
+   * `false`: this login is never lent to another agent as model auth (a
+   * `modelAuth` source naming this agent is refused, built-in or plugin).
+   * Antigravity's Google login is licensed for agy only. Absent means lendable.
+   */
+  borrowable?: false;
 }
 
 /**
@@ -1075,6 +1081,15 @@ export interface AgentSyncSpec {
    * flags have to precede it.
    */
   launchFlags?: readonly string[];
+  /**
+   * A file the box must hold before the agent is started with nobody attached
+   * (`-d`, a queued `-i` run, the hub worker, a restore). Without it the agent
+   * would sit on a screen only a person can answer while the start reports
+   * success, so the start fails with `message` instead (`{box}` is replaced by
+   * the box name). Antigravity: Google's first-run screens, which the user
+   * answers themselves and AgentBox never answers for them.
+   */
+  unattendedStartRequires?: { readonly path: string; readonly message: string };
   /**
    * The flag this agent takes its `-i` seed prompt behind (`--prompt` for
    * opencode). Absent means the prompt is a leading positional, which is what

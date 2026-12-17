@@ -6,6 +6,7 @@
  * the agent's config into its volume, launch the agent, then attach. Cloud boxes
  * short-circuit to the SDK attach path before any of that.
  */
+import { assertDockerUnattendedStartReady } from '../../lib/unattended-start.js';
 import { loadEffectiveConfig, type EffectiveConfig, type UserConfig } from '@agentbox/config';
 import { isDefaultAccount, parseProviderWarning, type LoopbackEndpoint } from '@agentbox/core';
 import {
@@ -285,6 +286,7 @@ export async function startOrAttach(
     effectiveArgs = buildPromptArgs(a.spec.wireId ?? a.id, resyncWarning, effectiveArgs);
   }
 
+  if (!wantAttach) await assertDockerUnattendedStartReady(a.id, box.container, box.name);
   s.message(`starting ${a.id} session`);
   await a.runtime.startSession({
     container: box.container,

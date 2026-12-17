@@ -6,13 +6,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
 import {
+  assertUnattendedStartReady,
+  resolveModelAuthSources,
+  UnattendedStartError,
+} from '@agentbox/sandbox-core';
+import { agentSpecProblem } from '@agentbox/agent-registry';
+import {
   antigravityTokenIsReal,
+  buildAntigravitySessionExec,
   buildAntigravityLoginRunArgv,
   buildAntigravityLoginScript,
   buildAntigravityMounts,
   stageAntigravityCredentialsForUpload,
 } from '../src/index.js';
-import { antigravityRuntime } from '../src/cli/index.js';
+import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
 
 const spec = resolveAgentSpec('antigravity');
 const TOKEN_REL = 'antigravity-cli/antigravity-oauth-token-unified';
@@ -47,15 +54,57 @@ describe('antigravity registry row', () => {
     expect(spec.modelAuth).toBeUndefined();
   });
 
+  it("never lends its login as another agent's model auth", () => {
+    expect(spec.credential?.borrowable).toBe(false);
+    const borrower = {
+      ...resolveAgentSpec('pi'),
+      modelAuth: { sources: [{ kind: 'agent' as const, agent: 'antigravity', label: 'agy' }] },
+    };
+    expect(() => resolveModelAuthSources(borrower, ['antigravity'])).toThrow(
+      /does not lend its login/,
+    );
+    // The same refusal at `agentbox agent add`, for an alias too.
+    const plugin = {
+      ...borrower,
+      id: 'borrower',
+      aliases: [],
+      modelAuth: { sources: [{ kind: 'agent', agent: 'agy', label: 'agy' }] },
+    };
+    expect(agentSpecProblem(plugin)).toMatch(/cannot borrow the antigravity login/);
+  });
+
+  it('pins the version through the agent setting and records it', () => {
+    const v = spec.settings?.find((x) => x.key === 'version');
+    expect(v).toMatchObject({ default: 'latest', affectsBake: true });
+    const recipe = spec.install!.recipe;
+    const script = recipe.kind === 'exec' ? recipe.script : '';
+    expect(script).toContain('AGENTBOX_AGENT_SETTING_VERSION');
+    expect(script).toContain('/usr/local/share/agentbox/agy-version');
+    // A failed download never leaves the ~470 MB temp dir behind.
+    expect(script.indexOf('trap')).toBeLessThan(script.indexOf('curl'));
+  });
+
+  it('refuses an unattended start until the user finished the first-run screens', async () => {
+    const req = spec.unattendedStartRequires!;
+    expect(req.path).toBe('/home/vscode/.gemini/antigravity-cli/cache/onboarding.json');
+    await expect(assertUnattendedStartReady(spec, 'b1', () => Promise.resolve(1))).rejects.toThrow(
+      UnattendedStartError,
+    );
+    await expect(assertUnattendedStartReady(spec, 'b1', () => Promise.resolve(1))).rejects.toThrow(
+      'agentbox antigravity attach b1',
+    );
+    await expect(
+      assertUnattendedStartReady(spec, 'b1', () => Promise.resolve(0)),
+    ).resolves.toBeUndefined();
+  });
+
   it('never syncs the token, the onboarding cache or a Gemini CLI login', () => {
     const cli = spec.staticPaths.find((p) => p.hostHomeRel.join('/') === '.gemini/antigravity-cli');
+    // One glob: the token, its marker and a refresh's leftover temp copy.
     expect(cli?.exclude).toEqual(
-      expect.arrayContaining([
-        'antigravity-oauth-token-unified',
-        'antigravity-oauth-token-unified-session',
-        'cache',
-      ]),
+      expect.arrayContaining(['antigravity-oauth-token-unified*', 'cache']),
     );
+    expect(cli?.exclude).not.toContain('antigravity-oauth-token-unified');
     // An allowlist of two dirs: `~/.gemini/oauth_creds.json` is never shipped.
     expect(spec.staticPaths.map((p) => p.hostHomeRel.join('/')).sort()).toEqual([
       '.gemini/antigravity-cli',
@@ -107,6 +156,37 @@ describe('antigravity cloud credential stager', () => {
     }
   });
 
+  it("carries the user's own finished onboarding, never a made-up one", async () => {
+    const home = await tmp();
+    await mkdir(join(home, '.agentbox'), { recursive: true });
+    await writeFile(join(home, '.agentbox', 'antigravity-credentials.json'), REAL_TOKEN);
+    const ONB = 'antigravity-cli/cache/onboarding.json';
+    const stageAndList = async (): Promise<boolean> => {
+      const staged = await stageAntigravityCredentialsForUpload({ hostHome: home });
+      try {
+        const out = await tmp();
+        execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+        return stat(join(out, ONB)).then(
+          () => true,
+          () => false,
+        );
+      } finally {
+        await staged.cleanup();
+      }
+    };
+    expect(await stageAndList()).toBe(false);
+    await writeFile(
+      join(home, '.agentbox', 'antigravity-onboarding.json'),
+      '{"onboardingComplete":false}',
+    );
+    expect(await stageAndList()).toBe(false);
+    await writeFile(
+      join(home, '.agentbox', 'antigravity-onboarding.json'),
+      '{"onboardingComplete":true}',
+    );
+    expect(await stageAndList()).toBe(true);
+  });
+
   it('stages nothing without a real login', async () => {
     const home = await tmp();
     const staged = await stageAntigravityCredentialsForUpload({ hostHome: home });
@@ -115,6 +195,34 @@ describe('antigravity cloud credential stager', () => {
 });
 
 describe('antigravity docker surface', () => {
+  it('keeps the API key off the docker exec argv', () => {
+    const secret = 'sk-secret-value';
+    const exec = buildAntigravitySessionExec({
+      container: 'c',
+      sessionName: 'antigravity',
+      agyArgs: [],
+      hostEnv: { GEMINI_API_KEY: secret, TERM: 'xterm' },
+    });
+    expect(exec.argv.join('\n')).not.toContain(secret);
+    expect(exec.env).toEqual({ GEMINI_API_KEY: secret });
+    // Passed by name to docker, then set on the tmux session from the box env.
+    expect(exec.argv).toContain('GEMINI_API_KEY');
+    expect(exec.argv).toContain('@ENV:GEMINI_API_KEY');
+  });
+
+  it('counts an API key only when settings.json selects the gemini provider', async () => {
+    const home = await tmp();
+    const env = { GEMINI_API_KEY: 'k' };
+    expect(await antigravityApiKeyUsable(env, home)).toBe(false);
+    await mkdir(join(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    const settings = join(home, '.gemini', 'antigravity-cli', 'settings.json');
+    await writeFile(settings, '{"modelProvider":"vertex"}');
+    expect(await antigravityApiKeyUsable(env, home)).toBe(false);
+    await writeFile(settings, '{"modelProvider":"gemini"}');
+    expect(await antigravityApiKeyUsable(env, home)).toBe(true);
+    expect(await antigravityApiKeyUsable({}, home)).toBe(false);
+  });
+
   it('forwards only the declared env keys and disables self-update', () => {
     const m = buildAntigravityMounts(
       { volume: 'v' },

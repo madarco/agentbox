@@ -161,13 +161,14 @@ See [Vercel](/docs/vercel).
 
 An agent can declare its own settings, which become keys in its block:
 
-| Key                  | Default   | Meaning                                                                                                                                               |
-| -------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claude.install`     | `native`  | install Claude Code with Anthropic's installer, or `npm`                                                                                              |
-| `claude.tui`         | `default` | Claude's renderer in a box: `default`, `fullscreen` or `auto`                                                                                         |
-| `claude.account`     | `default` | the [named account](/docs/run-an-agent#choosing-the-account-a-box-runs-on) new boxes run on; `codex.account`, `opencode.account` and `pi.account` too |
-| `pi.version`         | `latest`  | which Pi release to install                                                                                                                           |
-| `openclaw.modelAuth` | `none`    | seed the box with your Codex login (`codex`). See [OpenClaw](/docs/openclaw#model-provider)                                                           |
+| Key                   | Default   | Meaning                                                                                                                                               |
+| --------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `claude.install`      | `native`  | install Claude Code with Anthropic's installer, or `npm`                                                                                              |
+| `claude.tui`          | `default` | Claude's renderer in a box: `default`, `fullscreen` or `auto`                                                                                         |
+| `claude.account`      | `default` | the [named account](/docs/run-an-agent#choosing-the-account-a-box-runs-on) new boxes run on; `codex.account`, `opencode.account` and `pi.account` too |
+| `pi.version`          | `latest`  | which Pi release to install                                                                                                                           |
+| `antigravity.version` | `latest`  | which Antigravity release to install; Google serves only its newest, so a different pin fails the install                                             |
+| `openclaw.modelAuth`  | `none`    | seed the box with your Codex login (`codex`). See [OpenClaw](/docs/openclaw#model-provider)                                                           |
 
 An agent added with [`agentbox agent add`](/docs/run-an-agent) gets its keys the same way. Run `agentbox config list` to see them.
 

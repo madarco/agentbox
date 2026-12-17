@@ -479,6 +479,9 @@ importers:
         specifier: ^9.5.2
         version: 9.6.1
     devDependencies:
+      '@agentbox/agent-registry':
+        specifier: workspace:*
+        version: link:../agent-registry
       '@types/node':
         specifier: ^22.10.1
         version: 22.19.19

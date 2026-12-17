@@ -16,12 +16,11 @@ import {
   type SignInResult,
   type SkipPermissionsRule,
 } from '@agentbox/cli-kit';
-import { ensureImage, extractVolumeAuthToBackup, type BoxRecord } from '@agentbox/sandbox-docker';
-import { agentConfigVolume, requireAgentCredential } from '@agentbox/core';
-import { resolveAgentSpec } from '@agentbox/sandbox-core';
+import { ensureImage, type BoxRecord } from '@agentbox/sandbox-docker';
+import { agentConfigVolume } from '@agentbox/core';
 import {
-  AGY_TOKEN_REL,
   AntigravitySessionError,
+  captureAntigravityLoginToBackup,
   antigravitySessionInfo,
   buildAntigravityAttachArgv,
   buildAntigravityLoginRunArgv,
@@ -34,9 +33,6 @@ import {
 } from '../docker-sync.js';
 import { antigravityLoginBinding } from './login-binding.js';
 import { antigravityAuthAvailable, antigravityHostCredAvailable } from './host-creds.js';
-
-const AGY_SPEC = resolveAgentSpec('antigravity');
-const AGY_HOST_BACKUP = requireAgentCredential(AGY_SPEC).hostBackup;
 
 /** agy's "never prompt" flag; `--mode` and `--sandbox` are the user's own choice of the same surface. */
 const SKIP_PERMISSIONS_RULE: SkipPermissionsRule = {
@@ -53,7 +49,7 @@ async function signInToAntigravity(
     return {
       ok: false,
       error:
-        'Antigravity can only be signed in from a terminal (agy waits for a code pasted from your browser). Run `agentbox antigravity login`, or set GEMINI_API_KEY.',
+        'Antigravity can only be signed in from a terminal (agy waits for a code pasted from your browser). Run `agentbox antigravity login`, or set GEMINI_API_KEY with "modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json.',
     };
   }
   log.info(
@@ -96,7 +92,8 @@ async function runLoginOffer(image: string): Promise<boolean> {
 }
 
 const SIGN_IN_PROMPT = 'Sign in to Antigravity? (opens a Google sign-in URL to paste a code from)';
-const SKIPPED = 'Skipped sign-in — run `agentbox antigravity login`, or set GEMINI_API_KEY.';
+const SKIPPED =
+  'Skipped sign-in — run `agentbox antigravity login`, or set GEMINI_API_KEY with "modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json.';
 
 export const antigravityRuntime: AgentRuntime = {
   hostCredStatus: async ({ image, env }) =>
@@ -165,12 +162,7 @@ export const antigravityRuntime: AgentRuntime = {
       return;
     }
     if (!(await runLoginOffer(image))) return;
-    const { copied } = await extractVolumeAuthToBackup({
-      volume: SHARED_ANTIGRAVITY_VOLUME,
-      image,
-      backupFile: AGY_HOST_BACKUP,
-      relPath: AGY_TOKEN_REL,
-    });
+    const { copied } = await captureAntigravityLoginToBackup(SHARED_ANTIGRAVITY_VOLUME, image);
     if (copied) log.success('Signed in to Antigravity — saved for future boxes.');
     else log.warn('Antigravity login finished but no token was captured — sign in inside the box.');
   },

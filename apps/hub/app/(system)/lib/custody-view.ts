@@ -24,6 +24,7 @@ export const CUSTODY_AGENT_LABELS: Record<string, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
   pi: 'Pi',
+  antigravity: 'Antigravity',
 };
 
 export interface AgentCredSummary {

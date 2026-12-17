@@ -21,7 +21,12 @@ Each agent command (`claude`, `codex`, `opencode`, `pi`, `antigravity`) creates 
 
 On a Mac, click **New Box…** at the top of the menu-bar app. Pick the **Project**, **Provider** and **Agent**, add a **Prompt** under **Advanced** if you want, and click **Create Box**. The panel signs the agent in if it needs to.
 
-<Figure src="/screenshots/app/tray-new-box.webp" width={430} alt="The New Box panel of the menu-bar app" caption="The New Box panel in the menu-bar app" />
+<Figure
+  src="/screenshots/app/tray-new-box.webp"
+  width={430}
+  alt="The New Box panel of the menu-bar app"
+  caption="The New Box panel in the menu-bar app"
+/>
 
 </ViaApp>
 
@@ -38,7 +43,12 @@ agentbox claude -- --model sonnet   # pass args through to claude
 
 Open the [hub](/docs/hub) with `agentbox hub` and click **New box**. Pick the project, **Provider** and **Agent**, add a task if you want, and click **Create box**. The build log streams while the box starts.
 
-<Figure src="/screenshots/app/hub-create-box.webp" width={556} alt="The Create box dialog in the hub" caption="The Create box dialog in the hub" />
+<Figure
+  src="/screenshots/app/hub-create-box.webp"
+  width={556}
+  alt="The Create box dialog in the hub"
+  caption="The Create box dialog in the hub"
+/>
 
 </ViaWeb>
 
@@ -68,7 +78,12 @@ Reattach with `agentbox attach`.
 
 In the box's submenu, open **Open In…** and pick iTerm2, cmux or Herdr. The same submenu opens the box in VS Code, Cursor, the Claude or Codex app, or Finder.
 
-<Figure src="/screenshots/app/tray-box-open-in.webp" width={865} alt="A box submenu with Open In open" caption="Open In, in a box's submenu" />
+<Figure
+  src="/screenshots/app/tray-box-open-in.webp"
+  width={865}
+  alt="A box submenu with Open In open"
+  caption="Open In, in a box's submenu"
+/>
 
 </ViaApp>
 
@@ -85,14 +100,19 @@ agentbox claude start mybox    # start a new session
 
 Click the box to open its page. On a Mac, the **Apps** row of the **Access** card opens the box in iTerm2, cmux or Herdr, or in Claude, Codex, VS Code, Cursor or Finder.
 
-<Figure src="/screenshots/app/hub-box-access.webp" alt="The Access card of a box page" caption="The Access card on a box's page" />
+<Figure
+  src="/screenshots/app/hub-box-access.webp"
+  alt="The Access card of a box page"
+  caption="The Access card on a box's page"
+/>
 
 </ViaWeb>
 
 `attach` never starts an agent. When nothing is running, it warns and exits.
 
 <Callout type="warn" title="HEADS UP">
-  `attach` doesn't copy your host `~/.claude` again. After you install a skill or sign in on the host, use `agentbox claude start` so the box picks it up.
+  `attach` doesn't copy your host `~/.claude` again. After you install a skill or sign in on the
+  host, use `agentbox claude start` so the box picks it up.
 </Callout>
 
 ## Switch agents
@@ -132,7 +152,8 @@ $ agentbox claude
 You can also set `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (Claude) or `OPENAI_API_KEY` (Codex) on the host, and AgentBox forwards it into the box. Your host `~/.claude` stays the source of truth: skills, plugins, MCP and login reach each new box.
 
 <Callout title="TIP">
-  To change what a box gets, install a skill or sign in on the host. The next box picks it up. See [configuration](/docs/configuration).
+  To change what a box gets, install a skill or sign in on the host. The next box picks it up. See
+  [configuration](/docs/configuration).
 </Callout>
 
 ### Pi's config in a box
@@ -143,9 +164,9 @@ MCP servers defined outside `~/.pi/agent` aren't copied, because those files can
 
 ### Antigravity's sign-in
 
-`agentbox antigravity login` prints a Google sign-in URL. Open it on any device, sign in, and paste the code back within 5 minutes. The first time, Antigravity then shows Google's own first-run screens, including its terms: read them, finish, and quit with `/exit`. AgentBox never accepts the terms for you.
+`agentbox antigravity login` prints a Google sign-in URL. Open it on any device, sign in, and paste the code back within 5 minutes. The first time, Antigravity then shows Google's own first-run screens, including its terms: read them, finish, and quit with `/exit`. AgentBox never accepts the terms for you. Cloud boxes reuse your own acceptance, so you see them once. A box started without you attached (`-d`, a queued `-i` run) stops with a message until you have finished them.
 
-On macOS, Antigravity keeps its login in the Keychain, so a box can't reuse the one on your Mac: sign in once with `agentbox antigravity login`. On Linux, a host login is reused. An API key works too: set `GEMINI_API_KEY` on the host and `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`.
+On macOS, Antigravity keeps its login in the Keychain, so a box can't reuse the one on your Mac: sign in once with `agentbox antigravity login`. On Linux, a host login is reused. An API key works too: set `GEMINI_API_KEY` on the host and `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. Without that setting, AgentBox asks you to sign in.
 
 Every Antigravity box gets your `~/.gemini/antigravity-cli/settings.json` and the `~/.gemini/config` it shares with the Antigravity app (hooks, MCP servers, `AGENTS.md`), never the login. One login can't be split into named accounts yet.
 
@@ -221,7 +242,8 @@ agentbox hub restart
 Docker boxes need no other setup. Cloud boxes need `llm.proxyUrl`, the address where the hub's proxy port is reachable from the internet.
 
 <Callout type="warn" title="HEADS UP">
-  The link from a box to the hub's proxy is unencrypted. The credential on it only reaches the model hosts, and the model traffic inside stays TLS-encrypted.
+  The link from a box to the hub's proxy is unencrypted. The credential on it only reaches the model
+  hosts, and the model traffic inside stays TLS-encrypted.
 </Callout>
 
 ## Share a login you already have
@@ -234,7 +256,8 @@ agentbox config set pi.modelAuth codex   # every Pi box
 ```
 
 <Callout type="warn">
-  A box can't refresh a borrowed login on its own. When the token expires, run `agentbox credentials propagate --agent codex` to push your host's fresh login.
+  A box can't refresh a borrowed login on its own. When the token expires, run `agentbox credentials
+  propagate --agent codex` to push your host's fresh login.
 </Callout>
 
 Your Claude login can't be shared this way. Use `ANTHROPIC_API_KEY` instead.

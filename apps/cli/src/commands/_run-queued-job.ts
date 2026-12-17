@@ -12,6 +12,7 @@
  * `cloudAgentStartDetached` → `buildAttach({ detached: true })` (`runCloudJob`).
  */
 
+import { assertDockerUnattendedStartReady } from '../lib/unattended-start.js';
 import { Command } from 'commander';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -614,6 +615,9 @@ async function runDockerJob(
       { onLog: (line) => log.write(line) },
     );
   }
+
+  // A queued run has nobody attached: fail on a screen only a person answers.
+  await assertDockerUnattendedStartReady(plan.spec.id, result.record.container, result.record.name);
 
   let sessionName: string;
   if (job.agent === 'claude-code') {

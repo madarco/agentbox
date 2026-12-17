@@ -38,6 +38,7 @@
     "execa": "^9.5.2"
   },
   "devDependencies": {
+    "@agentbox/agent-registry": "workspace:*",
     "@types/node": "^22.10.1",
     "tsup": "^8.3.5",
     "typescript": "^5.7.2",

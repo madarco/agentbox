@@ -4,21 +4,16 @@
  * `sandbox-cloud` receive it through their module registries.
  */
 
-import { requireAgentCredential } from '@agentbox/core';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
-import {
-  extractVolumeAuthToBackup,
-  registerAgentSyncModule,
-  type AgentSyncModule,
-} from '@agentbox/sandbox-docker';
+import { registerAgentSyncModule, type AgentSyncModule } from '@agentbox/sandbox-docker';
 import { registerAgentCloudModule, type AgentCloudModule } from '@agentbox/sandbox-cloud';
 import {
   stageAntigravityCredentialsForUpload,
   stageAntigravityStaticForUpload,
 } from './host-stage.js';
 import {
-  AGY_TOKEN_REL,
   antigravitySessionInfo,
+  captureAntigravityLoginToBackup,
   buildAntigravityMounts,
   ensureAntigravityVolume,
   resolveAntigravityVolume,
@@ -33,16 +28,8 @@ export const antigravitySyncModule: AgentSyncModule = {
     return { created: r.created, synced: r.synced, notes: r.notes };
   },
   sessionInfo: (container) => antigravitySessionInfo(container),
-  // The volume's token -> `~/.agentbox/antigravity-credentials.json`, the
-  // source every cloud box is seeded from (macOS has no token file to read).
   refreshHostBackup: async (image) => {
-    const spec = resolveAgentSpec('antigravity');
-    await extractVolumeAuthToBackup({
-      volume: spec.dockerVolume,
-      image,
-      backupFile: requireAgentCredential(spec).hostBackup,
-      relPath: AGY_TOKEN_REL,
-    });
+    await captureAntigravityLoginToBackup(resolveAgentSpec('antigravity').dockerVolume, image);
   },
 };
 
@@ -61,6 +48,8 @@ export function registerAntigravityAgent(): void {
 
 export * from './docker-sync.js';
 export {
+  AGY_ONBOARDING_REL,
+  antigravityOnboardingBackup,
   stageAntigravityCredentialsForUpload,
   stageAntigravityStaticForUpload,
 } from './host-stage.js';

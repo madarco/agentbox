@@ -40,9 +40,12 @@ working a phase go here, not into the phase.
 - **No named accounts in v1** (`accountKinds` unset): one Google login per hub. The account
   layer's per-account volumes and the fan-out keyed by account would need the two-file
   credential and the non-`~/.agentbox-creds` path handled first.
-- **No version pin** (`antigravity.version`): the install takes the manifest's latest, and
-  `AGY_CLI_DISABLE_AUTO_UPDATE=true` stops the box updating itself. Add a setting when a
-  release breaks something.
+- **The version pin can only refuse** (`antigravity.version`, PR #778 review): Google's manifest
+  serves only the newest build (`?version=` is ignored, per-version manifest URLs 404, measured
+  2026-12-17 when it moved 1.5.32 -> 1.6.0), so a pin that is not the newest fails the install
+  instead of installing it. Installing an old build needs a URL source Google does not publish.
+- **The sha512 comes from the same manifest** as the URL: it catches a corrupt or truncated
+  download, not a tampered manifest. No signature is published to check against.
 - **No brand mark** in the hub (`icons.tsx` falls back to the box glyph) or the usage view.
 - **Tray:** the tray's agent lists (create panel, per-box agent menu) don't know `antigravity`;
   update them with the release that ships this (see `../agentbox-tray/CLAUDE.md`).
@@ -57,14 +60,27 @@ working a phase go here, not into the phase.
   token (`seedVolumeLoginIfMissing`, tar `--skip-old-files`); a later host re-login does not
   replace a volume login, `agentbox antigravity login` does.
 - **API key needs a settings edit:** `"modelProvider": "gemini"` in the user's `settings.json`
-  (agy ignores the env alone). Could ride the box `--settings` when only the key is present.
+  (agy ignores the env alone). Since the PR #778 review the key counts as a sign-in only with
+  that setting. Could ride the box `--settings` when only the key is present (not done: a box
+  with both would then lose OAuth unless the token's presence is checked in the box).
 - **No resume on the shared docker volume.** `agy -c` takes the newest conversation in
   `~/.gemini`, which the shared volume holds for every box, so a box on it starts fresh (the
   volume carries `.agentbox-shared-volume`). Isolated volumes and cloud boxes resume. A per-box
-  pointer (`-r <conversation id>`, once live status reports the id) would lift this.
-- **A cloud box shows Google's first-run screens again** (the backup carries only the token);
-  a `-i` queued CLOUD run would wait on them. Docker boxes share `onboarding.json` through the
-  volume once one box went through it.
+  pointer (`-r <conversation id>`, once live status reports the id) would lift this. `-c`
+  measured live (1.5.32): a new `agy -c` in the same folder answered from the previous turn.
+- **First-run screens on cloud boxes: done (owner, 2026-12-17, "Yes, carry it").** The user's
+  own `cache/onboarding.json`, written by agy when they finished the screens in
+  `agentbox antigravity login`, is copied from the volume to
+  `~/.agentbox/antigravity-onboarding.json` (only with `onboardingComplete: true`) and staged
+  with the token. AgentBox never writes one. A box without it refuses an unattended start
+  (`unattendedStartRequires`: `-d`, queued `-i`, the hub worker's cloud path) with a message to
+  attach and finish them. Not live-tested on a cloud box (Phase 0 items 8-9).
+  The relay's live credential fan-out still carries only the token, so a cloud box created
+  before the user finished the screens gets `onboarding.json` only when recreated (or by
+  attaching and finishing them there).
+- **The hub worker's docker path** starts sessions through `_run-queued-job`, which carries the
+  check; a future hub path that calls `startSession` directly must call
+  `assertDockerUnattendedStartReady` too.
 - **`binary` on the cloud launch paths is the agent id.** The launcher execs
   `resolveAgentSpec(id).binary`; antigravity is the first agent whose binary differs from its id.
 - **No hub in a box for the queue:** the live `-i` check ran `_run-queued-job <id>` by hand.

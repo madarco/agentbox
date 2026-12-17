@@ -1,4 +1,5 @@
 import { log } from '@clack/prompts';
+import { AGENT_SYNC_SPECS } from '@agentbox/sandbox-core';
 import type { BoxRecord } from '@agentbox/core';
 import { type AgentStatusEntry } from '@agentbox/ctl';
 import { normalizeAgentStatus, pickPrimaryAgent } from '@agentbox/core';
@@ -661,10 +662,9 @@ async function approveInTui(id: string, opts: ApproveOpts): Promise<void> {
   log.success(`${parsed.kind} prompt on ${box.name}: ${verb}`);
 }
 
+/** The agent whose default tmux session this is; claude for any other name. */
 function agentKindForSession(session: string): AgentKind {
-  if (session === 'codex') return 'codex';
-  if (session === 'opencode') return 'opencode';
-  return 'claude';
+  return AGENT_SYNC_SPECS.find((s) => s.sessionName === session)?.id ?? 'claude';
 }
 
 async function runAnswerSteps(

@@ -103,6 +103,7 @@ export const SHORT_DESCRIPTIONS: Record<string, string> = {
   codex: 'Create a box and launch OpenAI Codex (detachable tmux session)',
   opencode: 'Create a box and launch OpenCode (detachable tmux session)',
   pi: 'Create a box and launch Pi (detachable tmux session)',
+  antigravity: 'Create a box and launch Google Antigravity (detachable tmux session)',
   fork: 'Fork the current host agent session into a new box and resume it there',
   attach: 'Attach to the running agent tmux session in a box',
   url: "Open a box's web app URL in the browser",

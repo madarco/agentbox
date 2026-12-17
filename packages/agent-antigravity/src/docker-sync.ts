@@ -22,12 +22,15 @@ import {
   CONTAINER_USER,
   createDockerSyncTransport,
   ensureVolume,
+  extractVolumeAuthToBackup,
   volumeExists,
   localDockerRun,
   type DockerRun,
 } from '@agentbox/sandbox-docker';
 import { AgentInstallError, ensureAgentInstalled, resolveAgentSpec } from '@agentbox/sandbox-core';
 import {
+  AGY_ONBOARDING_REL,
+  antigravityOnboardingBackup,
   stageAntigravityCredentialsForUpload,
   stageAntigravityStaticForUpload,
 } from './host-stage.js';
@@ -261,6 +264,79 @@ export interface StartAntigravitySessionOptions {
   sessionName?: string;
 }
 
+/** Names the shell below swaps for `NAME=<value from its own env>`. */
+const ENV_PLACEHOLDER = '@ENV:';
+
+/**
+ * Runs as `sh -c` in the box: replaces each `@ENV:NAME` argument with
+ * `NAME=$NAME` read from this process's env, then execs tmux with the result.
+ * The secret crosses `docker exec` by name only (`-e NAME`), so it is never on
+ * a host argv that `ps` shows; tmux gets it on the session, which a tmux server
+ * another agent already started would otherwise not pass on. NAME is a fixed
+ * registry key (`[A-Z_]+`), and the value is expanded once, never re-parsed.
+ */
+const TMUX_ENV_EXEC = [
+  'n=$#',
+  'for a in "$@"; do',
+  'case "$a" in ' +
+    ENV_PLACEHOLDER +
+    '*) k=${a#' +
+    ENV_PLACEHOLDER +
+    '}; eval "a=\\"$k=\\${$k-}\\"";; esac',
+  'set -- "$@" "$a"',
+  'done',
+  'shift "$n"',
+  'exec tmux "$@"',
+].join('\n');
+
+/**
+ * `docker exec` argv + env for the agy tmux session. Pure so a test can assert
+ * no secret value reaches the argv.
+ */
+export function buildAntigravitySessionExec(opts: {
+  container: string;
+  sessionName: string;
+  agyArgs: string[];
+  hostEnv: NodeJS.ProcessEnv;
+}): { argv: string[]; env: Record<string, string> } {
+  const flags = agentLaunchFlags(AGY_SPEC);
+  const cmd = `${agentLaunchPrelude(AGY_SPEC)}exec ${[AGY_SPEC.binary, ...flags, ...opts.agyArgs].map(shQuote).join(' ')}`;
+  const term = opts.hostEnv['TERM'] ?? 'xterm-256color';
+  const envFlags: string[] = ['-e', `TERM=${term}`];
+  for (const [k, v] of Object.entries(AGY_BOX_RUN_ENV)) envFlags.push('-e', `${k}=${v}`);
+  const forwarded: string[] = [];
+  for (const k of AGY_FORWARDED_ENV_KEYS) {
+    const v = opts.hostEnv[k];
+    if (typeof v === 'string' && v.length > 0) {
+      envFlags.push('-e', `${k}=${v}`);
+      forwarded.push(k);
+    }
+  }
+  const byName = dockerEnvByName(envFlags);
+  return {
+    argv: [
+      'exec',
+      ...byName.argv,
+      '--user',
+      CONTAINER_USER,
+      opts.container,
+      'sh',
+      '-c',
+      TMUX_ENV_EXEC,
+      'agentbox-agy-tmux',
+      'new-session',
+      '-d',
+      '-s',
+      opts.sessionName,
+      ...tmuxSessionEnvArgs(AGY_BOX_RUN_ENV),
+      ...forwarded.flatMap((k) => ['-e', `${ENV_PLACEHOLDER}${k}`]),
+      cmd,
+      ...buildTmuxSessionArgs(opts.sessionName),
+    ],
+    env: byName.env,
+  };
+}
+
 /**
  * Start a detached tmux session running the agy TUI. The registry's
  * `launchFlags` (the box `--settings`) and launch prelude (the token's empty
@@ -269,41 +345,13 @@ export interface StartAntigravitySessionOptions {
  */
 export async function startAntigravitySession(opts: StartAntigravitySessionOptions): Promise<void> {
   const sessionName = opts.sessionName ?? DEFAULT_ANTIGRAVITY_SESSION;
-  const flags = agentLaunchFlags(AGY_SPEC);
-  const cmd = `${agentLaunchPrelude(AGY_SPEC)}exec ${[AGY_SPEC.binary, ...flags, ...opts.agyArgs].map(shQuote).join(' ')}`;
-  const term = process.env['TERM'] ?? 'xterm-256color';
-  const envFlags: string[] = ['-e', `TERM=${term}`];
-  for (const [k, v] of Object.entries(AGY_BOX_RUN_ENV)) envFlags.push('-e', `${k}=${v}`);
-  const forwarded: Record<string, string> = {};
-  for (const k of AGY_FORWARDED_ENV_KEYS) {
-    const v = process.env[k];
-    if (typeof v === 'string' && v.length > 0) {
-      envFlags.push('-e', `${k}=${v}`);
-      forwarded[k] = v;
-    }
-  }
-  const byName = dockerEnvByName(envFlags);
-  const result = await execa(
-    'docker',
-    [
-      'exec',
-      ...byName.argv,
-      '--user',
-      CONTAINER_USER,
-      opts.container,
-      'tmux',
-      'new-session',
-      '-d',
-      '-s',
-      sessionName,
-      // On the session, not only the exec: a tmux server another agent already
-      // started keeps its own env, so a new session would lack the API key.
-      ...tmuxSessionEnvArgs({ ...AGY_BOX_RUN_ENV, ...forwarded }),
-      cmd,
-      ...buildTmuxSessionArgs(sessionName),
-    ],
-    { reject: false, env: byName.env },
-  );
+  const exec = buildAntigravitySessionExec({
+    container: opts.container,
+    sessionName,
+    agyArgs: opts.agyArgs,
+    hostEnv: process.env,
+  });
+  const result = await execa('docker', exec.argv, { reject: false, env: exec.env });
   if (result.exitCode === 0) return;
   const stderr = (result.stderr ?? '').toString();
   if (result.exitCode === 127 || /command not found|tmux: not found/i.test(stderr)) {
@@ -452,4 +500,29 @@ export async function antigravitySessionInfo(
     if (Number.isFinite(secs) && secs > 0) startedAt = new Date(secs * 1000).toISOString();
   }
   return { running: true, sessionName: name, startedAt };
+}
+
+/**
+ * The volume's token -> `~/.agentbox/antigravity-credentials.json`, and the
+ * user's own `onboarding.json` (when they finished agy's first-run screens) ->
+ * `~/.agentbox/antigravity-onboarding.json`: what cloud boxes are seeded from
+ * (macOS has no token file to read).
+ */
+export async function captureAntigravityLoginToBackup(
+  volume: string,
+  image: string,
+): Promise<{ copied: boolean }> {
+  const token = await extractVolumeAuthToBackup({
+    volume,
+    image,
+    backupFile: requireAgentCredential(AGY_SPEC).hostBackup,
+    relPath: AGY_TOKEN_REL,
+  });
+  await extractVolumeAuthToBackup({
+    volume,
+    image,
+    backupFile: antigravityOnboardingBackup(),
+    relPath: AGY_ONBOARDING_REL,
+  });
+  return token;
 }

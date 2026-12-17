@@ -18,6 +18,7 @@ import { agentSettingsFor } from '@agentbox/config';
 import {
   agentTuiEnv,
   allAgentLlmHosts,
+  assertUnattendedStartReady,
   findAgentSpec,
   isRuntimeAgent,
   llmProxyLaunchPreamble,
@@ -513,6 +514,14 @@ export async function startDetachedCloudAgent(
       },
       {},
     );
+  }
+  // Nobody is attached to answer a screen the agent would wait on (agy's
+  // first-run terms), so fail here rather than report a started session.
+  if (isRuntimeAgent(binary)) {
+    await assertUnattendedStartReady(resolveAgentSpec(binary), box.name, async (script) => {
+      const r = await provider.exec(box, ['sh', '-c', script], { user: 'vscode' });
+      return r.exitCode ?? 1;
+    });
   }
   let extraArgs = args.extraArgs;
   if ((!extraArgs || extraArgs.length === 0) && args.resolveResumeArgs) {

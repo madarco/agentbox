@@ -32,27 +32,39 @@ export const ANTIGRAVITY_BOX_SETTINGS = JSON.stringify({
   showFeedbackSurvey: false,
 });
 
+/** Where the install records the agy version it put on the box. */
+export const AGY_VERSION_FILE = '/usr/local/share/agentbox/agy-version';
+
 /**
- * Download the latest build for this box's arch from Google's manifest, check
- * its sha512, install the tarball's single `antigravity` member as `agy`.
+ * Download agy for this box's arch from Google's manifest, check its sha512,
+ * install the tarball's single `antigravity` member as `agy`, and record the
+ * version in {@link AGY_VERSION_FILE}.
  *
- * The manifest keys are `linux_arm64` / `linux_amd64` (underscore). There is no
- * version pin: the manifest serves only the newest build and its download URL
- * carries a build id that cannot be derived from a version number.
+ * The manifest keys are `linux_arm64` / `linux_amd64` (underscore). It serves
+ * only the newest build (no per-version manifest; its download URL carries a
+ * build id), so `antigravity.version` cannot fetch an older one: a pin that
+ * differs from what the manifest serves fails the install, naming both, rather
+ * than installing something else. The sha512 comes from the same manifest, so
+ * it catches a corrupt download, not a tampered manifest.
  */
 export function buildAgyInstall(): string {
   return [
     'set -e',
+    'v="${AGENTBOX_AGENT_SETTING_VERSION:-latest}"',
+    'case "$v" in latest) ;; *[!0-9A-Za-z.+-]*|"") echo "agentbox: antigravity.version must be latest or an exact version such as 1.5.32 (got: $v)" >&2; exit 64;; esac',
     'case "$(uname -m)" in x86_64|amd64) a=amd64;; aarch64|arm64) a=arm64;; *) echo "agentbox: agy has no build for $(uname -m)" >&2; exit 64;; esac',
     't=$(mktemp -d)',
+    // A failed download or check must not leave ~470 MB behind.
+    `trap 'rm -rf "$t"' EXIT`,
     `curl -fsSL "${MANIFEST_BASE}/linux_$a.json" -o "$t/m.json"`,
-    `u=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).url' "$t/m.json")`,
-    `h=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).sha512' "$t/m.json")`,
+    `j() { node -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).$1" "$t/m.json"; }`,
+    'u=$(j url); h=$(j sha512); mv=$(j version)',
+    'if [ "$v" != latest ] && [ "$v" != "$mv" ]; then echo "agentbox: antigravity.version is $v, but Google only serves agy $mv; set antigravity.version to $mv or latest" >&2; exit 64; fi',
     'curl -fsSL "$u" -o "$t/agy.tgz"',
     'echo "$h  $t/agy.tgz" | sha512sum -c - >/dev/null',
     'tar -xzf "$t/agy.tgz" -C "$t" antigravity',
     'install -m 0755 "$t/antigravity" /usr/local/bin/agy',
-    'rm -rf "$t"',
+    `mkdir -p "$(dirname ${AGY_VERSION_FILE})" && printf "%s\\n" "$mv" > ${AGY_VERSION_FILE}`,
   ].join('; ');
 }
 
@@ -81,12 +93,12 @@ export const antigravitySpec: AgentSyncSpec = {
       hostHomeRel: ['.gemini', AGY_CLI_REL],
       boxDir: GEMINI_BOX_DIR,
       relocToSubpath: AGY_CLI_REL,
-      // The token and its marker by name: relative to this source root, the
-      // credential's `boxRelPath` would not match. On macOS they never exist
-      // (Keychain); a Linux host's login reaches cloud boxes via the backup.
+      // The token, its marker and any temp copy a failed temp+rename refresh
+      // left behind, by glob (relative to this source root the credential's
+      // `boxRelPath` would not match). On macOS they never exist (Keychain); a
+      // Linux host's login reaches boxes through the credential path.
       exclude: [
-        TOKEN_FILE,
-        `${TOKEN_FILE}-session`,
+        `${TOKEN_FILE}*`,
         'brain',
         'conversations',
         'log',
@@ -95,7 +107,8 @@ export const antigravitySpec: AgentSyncSpec = {
         'presence',
         'crashes',
         'daemon',
-        // Holds onboarding.json: the box shows Google's first-run screens itself.
+        // Runtime caches. `cache/onboarding.json` (the user's own acceptance of
+        // Google's first-run screens) travels with the credential instead.
         'cache',
         'builtin',
         'implicit',
@@ -128,17 +141,26 @@ export const antigravitySpec: AgentSyncSpec = {
     // NOT bind-mountable: the rename onto a bind-mounted file fails and agy has
     // no in-place fallback (measured), so a docker box uses the volume's file.
     bindMountable: false,
+    // Antigravity's terms allow its OAuth token only in the official runtime,
+    // so it is never a `modelAuth` source for another agent (enforced).
+    borrowable: false,
     identity: { jsonPaths: [['id_token_email']] },
     // `agy login --status` reports signed-out without this empty marker beside
     // the token (measured).
     companions: [`${TOKEN_FILE}-session`],
   },
-  // No `accountKinds` in v1 (named logins come later). No `modelAuth`, ever:
-  // Antigravity's terms forbid using its OAuth token outside the official
-  // runtime, so this login is never a source for another agent.
+  // No `accountKinds` in v1 (named logins come later).
   forwardedEnvKeys: ['GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL'],
   boxRunEnv: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' },
   launchFlags: ['--settings', ANTIGRAVITY_BOX_SETTINGS],
+  // Written by agy when the user finishes Google's first-run screens (color
+  // theme, Terms of Service). AgentBox never writes it; it reaches a box only
+  // as the user's own copy (the docker volume, or the backup cloud boxes get).
+  unattendedStartRequires: {
+    path: `${GEMINI_BOX_DIR}/${AGY_CLI_REL}/cache/onboarding.json`,
+    message:
+      "Antigravity in {box} is waiting on Google's first-run screens (terms included), which only you can answer. Attach and finish them (`agentbox antigravity attach {box}`), then re-run.",
+  },
   caps: {
     resume: true,
     teleport: 'stub',
@@ -146,6 +168,16 @@ export const antigravitySpec: AgentSyncSpec = {
       'Antigravity sessions cannot be moved from this machine into a box yet; start a new one in the box.',
     activitySource: [],
   },
+  settings: [
+    {
+      key: 'version',
+      type: 'string',
+      default: 'latest',
+      description:
+        'Which agy release a box gets: `latest`, or an exact version such as `1.6.0`. Google serves only its newest build, so a pin cannot install an older one: it fails the install, naming the version Google serves, instead of drifting. Bake-time - changing it re-derives the agent layer.',
+      affectsBake: true,
+    },
+  ],
   pull: {
     items: [
       { group: AGY_CLI_REL, names: ['settings.json'] },
