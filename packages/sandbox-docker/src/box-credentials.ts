@@ -130,5 +130,9 @@ export function hasBoxCredentialFile(agent: string): boolean {
  * that agent gets no per-box file and keeps the volume's.
  */
 export function emptyCredentialPlaceholder(agent: string): string | null {
-  return resolveAgentSpec(agent).credential?.realShape === 'claude-oauth' ? '{}\n' : null;
+  const cred = resolveAgentSpec(agent).credential;
+  if (cred?.realShape === 'claude-oauth') return '{}\n';
+  // opencode and pi read `{}` as no provider signed in (measured), and pi
+  // writes `{}` itself on a first run.
+  return cred?.bindMountable === true && cred.realShape === 'nonempty-json' ? '{}\n' : null;
 }

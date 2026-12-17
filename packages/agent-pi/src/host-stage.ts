@@ -34,9 +34,18 @@ export interface StagePiOptions {
  * keeps `auth.json` — that volume is the box's credential store).
  */
 export async function stagePiStaticForUpload(
-  opts: StagePiOptions & { target?: AgentPushTarget } = {},
+  opts: StagePiOptions & {
+    target?: AgentPushTarget;
+    /** Docker volume sync of a named LLM account's volume: everything but `auth.json`. */
+    withoutCredential?: boolean;
+  } = {},
 ): Promise<StageResult> {
-  const staged = await stageAgentStaticForUpload('pi', opts);
+  const staged = await stageAgentStaticForUpload('pi', {
+    ...(opts.hostHome ? { hostHome: opts.hostHome } : {}),
+    // `'snapshot'` is the target that keeps the credential out.
+    ...(opts.withoutCredential ? { target: 'snapshot' as const } : {}),
+    ...(!opts.withoutCredential && opts.target ? { target: opts.target } : {}),
+  });
   // The docker volume sync rewrites loopback endpoints itself (see
   // `ensurePiVolume`); only a cloud/remote box, with no route back to this
   // machine, gets the unreachable warning (#403).

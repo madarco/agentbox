@@ -135,7 +135,16 @@ export const piSpec: AgentSyncSpec = {
     // No `freshness`: Pi's auth.json holds API keys and OAuth blobs that it
     // refreshes in place without ROTATING a refresh token, so there is no
     // ordering field to compare and last-writer-wins is correct.
+    // Measured 2026-12-17: pi's AuthStorage writes auth.json in place
+    // (writeFileSync under a lockfile beside it), so a bind-mounted file keeps
+    // its inode and a docker box can switch login.
+    bindMountable: true,
   },
+  // Named LLM accounts (docs/llm-accounts-plan.md): logins only. A named login's
+  // volume starts without the host's credential file, so it holds only what was
+  // signed in to it.
+  accountKinds: ['login'],
+  accountLoginFromTerminal: true,
   // Pi resolves a key as: --api-key flag -> auth.json -> env -> models.json.
   // Forwarding these lets an env-authed host work in a box with no auth.json.
   forwardedEnvKeys: [
@@ -246,6 +255,13 @@ export const piSpec: AgentSyncSpec = {
       default: 'none',
       description:
         'Which host model-provider logins a new pi box is seeded with, comma-separated. `codex` copies your Codex (ChatGPT) OAuth login into the box and imports it as `openai-codex`. `none` leaves model auth to the box, and is only valid on its own. `--model-auth` overrides per create.',
+    },
+    {
+      key: 'account',
+      type: 'string',
+      default: 'default',
+      description:
+        "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
     },
   ],
 };

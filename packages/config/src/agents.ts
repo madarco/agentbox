@@ -138,6 +138,13 @@ export const AGENT_KINDS = [
         description:
           'Which host model-provider logins a new opencode box is seeded with, comma-separated. `codex` copies your Codex (ChatGPT) OAuth login into the box and imports it as `openai`. `none` leaves model auth to the box, and is only valid on its own. `--model-auth` overrides per create.',
       },
+      {
+        key: 'account',
+        type: 'string',
+        default: 'default',
+        description:
+          "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
+      },
     ],
   },
   {
@@ -164,6 +171,13 @@ export const AGENT_KINDS = [
         default: 'none',
         description:
           'Which host model-provider logins a new pi box is seeded with, comma-separated. `codex` copies your Codex (ChatGPT) OAuth login into the box and imports it as `openai-codex`. `none` leaves model auth to the box, and is only valid on its own. `--model-auth` overrides per create.',
+      },
+      {
+        key: 'account',
+        type: 'string',
+        default: 'default',
+        description:
+          "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
       },
     ],
   },

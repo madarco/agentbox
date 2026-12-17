@@ -54,5 +54,7 @@ describe('per-box credential file', () => {
   it('gives claude a logged-out placeholder, and no file to an agent without a safe empty value', () => {
     expect(mod.emptyCredentialPlaceholder('claude')).toBe('{}\n');
     expect(mod.emptyCredentialPlaceholder('codex')).toBeNull();
+    expect(mod.emptyCredentialPlaceholder('opencode')).toBe('{}\n');
+    expect(mod.emptyCredentialPlaceholder('pi')).toBe('{}\n');
   });
 });

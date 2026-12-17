@@ -50,9 +50,13 @@ import type { AgentRuntime, SignInResult } from '@agentbox/cli-kit';
  * This is the legacy passthrough: it hands the terminal to opencode's own TUI.
  * See {@link signInToOpencode} for why that is no longer the default.
  */
-async function runOpencodeLoginContainer(image: string, extraArgs: string[]): Promise<number> {
+async function runOpencodeLoginContainer(
+  image: string,
+  extraArgs: string[],
+  volume: string = SHARED_OPENCODE_VOLUME,
+): Promise<number> {
   const { exitCode } = runInteractiveOpencodeLogin(
-    buildOpencodeLoginRunArgv({ volume: SHARED_OPENCODE_VOLUME, image, extraArgs }),
+    buildOpencodeLoginRunArgv({ volume, image, extraArgs }),
   );
   return exitCode;
 }
@@ -83,10 +87,11 @@ function forwardedProvider(extraArgs: string[]): string | null {
 async function signInToOpencode(
   image: string,
   extraArgs: string[],
-  opts: { passthrough?: boolean } = {},
+  opts: { passthrough?: boolean; volume?: string } = {},
 ): Promise<SignInResult> {
+  const volume = opts.volume ?? SHARED_OPENCODE_VOLUME;
   const passthrough = async (args: string[]): Promise<SignInResult> => {
-    const exitCode = await runOpencodeLoginContainer(image, args);
+    const exitCode = await runOpencodeLoginContainer(image, args, volume);
     return exitCode === 0
       ? { ok: true }
       : { ok: false, error: `\`opencode auth login\` exited with code ${String(exitCode)}` };
@@ -119,7 +124,7 @@ async function signInToOpencode(
     process.once('exit', removeOnExit);
     try {
       return await runGuidedLogin('opencode', () =>
-        opencodeLoginBinding({ image, extraArgs: loginArgs, containerName }),
+        opencodeLoginBinding({ image, extraArgs: loginArgs, containerName, volume }),
       );
     } finally {
       process.removeListener('exit', removeOnExit);
@@ -232,7 +237,14 @@ export const opencodeRuntime: AgentRuntime = {
   sessionInfo: (container, sessionName) => opencodeSessionInfo(container, sessionName),
   ensureInstalled: (container, o) => ensureOpencodeInstalled(container, o),
   ensureVolume: (target, o) =>
-    ensureOpencodeVolume(target, { syncFromHost: o.syncFromHost, image: o.image }),
+    ensureOpencodeVolume(target, {
+      syncFromHost: o.syncFromHost,
+      image: o.image,
+      ...(o.account === undefined ? {} : { account: o.account }),
+    }),
+  // A named login's volume starts with no `auth.json` (see ensureOpencodeVolume),
+  // so it holds only the providers signed in to that account.
+  supportsAccountLogin: true,
   buildAttachArgv: (container, sessionName) => buildOpencodeAttachArgv(container, sessionName),
 
   resolveConfigVolume: (box: BoxRecord) => box.opencodeConfigVolume,

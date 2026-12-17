@@ -3503,6 +3503,9 @@
                 "api-key"
                ]
               }
+             },
+             "terminalLogin": {
+              "type": "boolean"
              }
             },
             "required": [

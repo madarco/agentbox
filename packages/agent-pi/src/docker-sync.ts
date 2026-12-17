@@ -22,6 +22,7 @@ import {
   tmuxSessionEnvArgs,
   CONTAINER_USER,
   createDockerSyncTransport,
+  boxAccountForContainer,
   ensureVolume,
   volumeExists,
   stageLoopbackOverlay,
@@ -58,6 +59,8 @@ export const PI_FORWARDED_ENV_KEYS = PI_SPEC.forwardedEnvKeys;
 export interface PiConfigSpec {
   /** Resolved Docker volume name mounted at Pi's config root. */
   volume: string;
+  /** Set when the volume is a named LLM account's (see EnsurePiVolumeOptions.account). */
+  account?: string;
 }
 
 export function resolvePiVolume(opts: { isolate: boolean; boxId: string }): PiConfigSpec {
@@ -91,6 +94,12 @@ export interface EnsurePiVolumeOptions {
   image: string;
   /** Defaults to `homedir()`; a test points it at a fixture home. */
   hostHome?: string;
+  /**
+   * A NAMED LLM account's volume: the host's `auth.json` (the owner's default
+   * login) is never copied into it; the account holds only what was signed in
+   * to it.
+   */
+  account?: string;
 }
 
 export interface EnsurePiVolumeResult {
@@ -164,6 +173,7 @@ export async function ensurePiVolume(
     // `bin/` are dropped by the spec's own exclude list.
     const staged = await stagePiStaticForUpload({
       target: 'volume',
+      ...(opts.account !== undefined ? { withoutCredential: true } : {}),
       ...(opts.hostHome ? { hostHome: opts.hostHome } : {}),
     });
     // A loopback `baseUrl` in the host's models.json is rewritten into an
@@ -252,7 +262,13 @@ export async function ensurePiInstalled(
   opts: { onProgress?: (line: string) => void } = {},
 ): Promise<EnsurePiInstalledResult> {
   try {
-    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'pi', opts);
+    // The box's account decides which login an install seeds (never the
+    // owner's default into a box on a named account).
+    const account = await boxAccountForContainer('pi', container);
+    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'pi', {
+      ...opts,
+      ...(account ? { account } : {}),
+    });
   } catch (err) {
     if (err instanceof AgentInstallError) throw new PiSessionError(err.message);
     throw err;

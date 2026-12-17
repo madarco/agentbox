@@ -151,14 +151,17 @@ It needs a browser on the computer where you run it, and port `1455` free. On a 
 
 ## Several accounts per agent
 
-Claude and Codex can keep more than one login, such as a personal and a work subscription, a setup token for CI, or an API key. `agentbox <agent> login` signs in the default account. Run `agentbox credentials` in a terminal for a menu of every account with its status and boxes.
+Claude, Codex, OpenCode and Pi can keep more than one login, such as a personal and a work subscription. Claude and Codex also take a setup token for CI or an API key. `agentbox <agent> login` signs in the default account. Run `agentbox credentials` in a terminal for a menu of every account with its status and boxes.
 
 ```bash
 agentbox credentials add claude work --login         # a second subscription
 agentbox credentials add claude ci --setup-token     # paste a setup token
 agentbox credentials add claude overflow --api-key   # paste an API key
+agentbox credentials add opencode work --login       # asks which provider to sign in to
 agentbox credentials list
 ```
+
+A named OpenCode or Pi login holds only what you signed in to it, not your other providers. Sign these in from a terminal: the hub can't run their sign-in, so the hub page shows the command to run instead.
 
 AgentBox reads setup tokens and API keys from a hidden prompt, never from the command line. Accounts are stored on this machine in `~/.agentbox/accounts.json`.
 
