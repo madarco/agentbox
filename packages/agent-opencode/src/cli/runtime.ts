@@ -7,10 +7,13 @@
  * per-provider prompt TREE rather than one prompt — which is what
  * {@link signInToOpencode} is working around.
  */
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { EffectiveConfig, UserConfig } from '@agentbox/config';
+import { execa } from 'execa';
 import {
   ensureImage,
   extractOpencodeCredentials,
@@ -105,8 +108,24 @@ async function signInToOpencode(
     args = [...args, '--provider', provider];
   }
 
-  const guided = (loginArgs: string[]) =>
-    runGuidedLogin('opencode', () => opencodeLoginBinding({ image, extraArgs: loginArgs }));
+  // Killing the docker client (the runner giving up on a prompt, as on the method
+  // select below, or Ctrl+C while waiting on the browser) leaves an `-it`
+  // container running: remove it by name, on the way out of the process too.
+  const guided = async (loginArgs: string[]) => {
+    const containerName = `agentbox-opencode-login-${randomBytes(4).toString('hex')}`;
+    const removeOnExit = (): void => {
+      spawnSync('docker', ['rm', '-f', containerName], { stdio: 'ignore' });
+    };
+    process.once('exit', removeOnExit);
+    try {
+      return await runGuidedLogin('opencode', () =>
+        opencodeLoginBinding({ image, extraArgs: loginArgs, containerName }),
+      );
+    } finally {
+      process.removeListener('exit', removeOnExit);
+      await execa('docker', ['rm', '-f', containerName], { reject: false });
+    }
+  };
   let res = await guided(args);
   // A provider with several login methods (openai) opens a select first: ask
   // for the method here and run the login again with `--method`.

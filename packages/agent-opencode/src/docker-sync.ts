@@ -463,12 +463,15 @@ export function buildOpencodeLoginRunArgv(opts: {
   volume: string;
   image: string;
   extraArgs: string[];
+  /** Lets the caller remove the container when it abandons the login (see signInToOpencode). */
+  containerName?: string;
 }): string[] {
   const term = process.env['TERM'] ?? 'xterm-256color';
   return [
     'run',
     '-it',
     '--rm',
+    ...(opts.containerName ? ['--name', opts.containerName] : []),
     '-e',
     `TERM=${term}`,
     '-e',
