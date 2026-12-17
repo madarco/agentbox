@@ -22,7 +22,11 @@ import {
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
 import { AGY_RESUME_PROBE } from '../src/cli/runtime.js';
-import { antigravityHistoryModule, userPromptText } from '../src/history.js';
+import {
+  antigravityHistoryModule,
+  antigravityLineRecords,
+  userPromptText,
+} from '../src/history.js';
 
 const spec = resolveAgentSpec('antigravity');
 const TOKEN_REL = 'antigravity-cli/antigravity-oauth-token-unified';
@@ -472,6 +476,45 @@ describe('antigravity history', () => {
   it('keeps a prompt without the wrapper as is', () => {
     expect(userPromptText('plain prompt ')).toBe('plain prompt');
     expect(userPromptText(42)).toBe('');
+  });
+
+  it('keeps a pasted </USER_REQUEST> inside the prompt', () => {
+    const meta = '\n<ADDITIONAL_METADATA>\nThe current local time is: x.\n</ADDITIONAL_METADATA>';
+    const settings = '\n<USER_SETTINGS_CHANGE>\nchanged\n</USER_SETTINGS_CHANGE>';
+    expect(
+      userPromptText(
+        `<USER_REQUEST>\nwhy does </USER_REQUEST> appear here?\n</USER_REQUEST>${meta}${settings}`,
+      ),
+    ).toBe('why does </USER_REQUEST> appear here?');
+    // A pasted tag followed by more of the prompt, then agy's own close.
+    expect(
+      userPromptText(
+        `<USER_REQUEST>\na </USER_REQUEST>\n<ADDITIONAL_METADATA>fake</ADDITIONAL_METADATA> b\n</USER_REQUEST>${meta}`,
+      ),
+    ).toBe('a </USER_REQUEST>\n<ADDITIONAL_METADATA>fake</ADDITIONAL_METADATA> b');
+    expect(userPromptText('<USER_REQUEST>\nonly the request\n</USER_REQUEST>')).toBe(
+      'only the request',
+    );
+  });
+
+  it("keeps the whole content when it does not follow agy's layout", () => {
+    expect(userPromptText('see <USER_REQUEST>x</USER_REQUEST> here')).toBe(
+      'see <USER_REQUEST>x</USER_REQUEST> here',
+    );
+    expect(userPromptText('<USER_REQUEST>\nno close')).toBe('<USER_REQUEST>\nno close');
+    expect(userPromptText('<USER_REQUEST>x</USER_REQUEST> trailing words')).toBe(
+      '<USER_REQUEST>x</USER_REQUEST> trailing words',
+    );
+  });
+
+  it('keys usage by step, or by byte offset without one', () => {
+    const line = { type: 'PLANNER_RESPONSE', model: 'm', input_tokens: 1, output_tokens: 1 };
+    const a = antigravityLineRecords(line, 100, {}).find((r) => r.kind === 'usage');
+    const b = antigravityLineRecords({ ...line, step_index: 7 }, 200, {}).find(
+      (r) => r.kind === 'usage',
+    );
+    expect(a).toMatchObject({ messageId: 'at-100' });
+    expect(b).toMatchObject({ messageId: 'step-7' });
   });
 
   it('declares the transcript on the registry row', () => {

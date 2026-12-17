@@ -17,7 +17,14 @@
  * watches for the running→stopped edge) so a restart only resumes an agent that
  * was actually running when the box went down, not one the user already exited.
  */
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { HISTORY_BINDINGS_FILE } from '@agentbox/core';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -87,6 +94,16 @@ export function recordAgentSessionId(agent: string, id: string): void {
   // junk we'd later hand to `--resume`.
   if (!/^[0-9a-fA-F][0-9a-fA-F-]{7,}$/.test(id)) return;
   writePointer(pointer.path, `${id}\n`);
+  // Never removed: says this box's ctl keeps the pointer, so a MISSING pointer
+  // means the agent was quit (the reporter clears it), not that the box is too
+  // old to have one. A resume probe falls back to "most recent" only without it.
+  const tracked = sessionTrackedMarker(pointer.path);
+  if (!existsSync(tracked)) writePointer(tracked, '');
+}
+
+/** FROZEN like the pointer paths: `<pointer>-tracked`, read by the host's resume probe. */
+export function sessionTrackedMarker(pointerPath: string): string {
+  return `${pointerPath}-tracked`;
 }
 
 /** Written per box at create (docker and every cloud provider). */

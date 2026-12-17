@@ -77,7 +77,10 @@ function sessionOf(payload, home) {
 
 /**
  * Pure: the report for `payload`, or null. `last` is the key of the previous
- * report; `agyPid` tells one agy process from the next.
+ * delivered report; `agyPid` tells one agy process from the next. `capture`
+ * is set only when the session or the agy process changed since then: ctl
+ * appends a history binding per capture, and it keeps the session id between
+ * reports that carry none.
  */
 function reportFor(payload, last, agyPid, home) {
   const state = stateOf(payload);
@@ -85,13 +88,27 @@ function reportFor(payload, last, agyPid, home) {
   const session = sessionOf(payload, home);
   const key = `${agyPid}\0${state}\0${session ? session.id : ''}`;
   if (key === last) return null;
-  return { state, session, key };
+  const [lastPid, , lastSession] = last.split('\0');
+  const capture = session !== null && (lastPid !== agyPid || lastSession !== session.id);
+  return { state, session, capture, key };
 }
 
-/** The terminal title agy shows: the conversation's generated title, if any. */
+/**
+ * The terminal title agy shows: the conversation's generated title, if any.
+ * The model writes that title, so control characters (an escape sequence
+ * steered by a prompt) are blanked before it reaches the terminal, the hub and
+ * the tray.
+ */
 function titleOf(payload) {
   const t = payload && payload.conversation_title;
-  return typeof t === 'string' && t.trim() ? t.trim() : 'Antigravity';
+  const clean =
+    typeof t === 'string'
+      ? t
+          .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+          .trim()
+          .slice(0, 200)
+      : '';
+  return clean || 'Antigravity';
 }
 
 /**
@@ -126,37 +143,65 @@ function readLast() {
   }
 }
 
+/** ctl's `--ack` exit code for a report the daemon did not take. */
+const NOT_DELIVERED = 75;
+
 /**
- * Send one report and wait for ctl, at most 3 s. Waiting keeps reports in
- * order: agy runs the next title command only after this one exits. `done`
- * gets whether ctl delivered it (exit 0; ctl exits 0 on its own failures too,
- * but a missing ctl or a hang does not).
+ * Run `agentbox-ctl agent-state antigravity <state>` once, at most
+ * `timeoutMs`, and answer its exit code (null: no ctl, or killed on timeout).
+ * The child is killed on timeout: left running, a slow ctl could deliver this
+ * report after a newer one and leave the box on a stale state.
  */
-function send(r, done) {
+function runCtl(r, ack, done, opts) {
+  const bin = (opts && opts.bin) || 'agentbox-ctl';
+  const timeoutMs = (opts && opts.timeoutMs) || 3000;
   let finished = false;
-  const finish = (ok) => {
+  let p = null;
+  const finish = (code) => {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
-    done(ok === true);
+    done(code);
   };
-  const timer = setTimeout(() => finish(false), 3000);
+  const timer = setTimeout(() => {
+    if (p) p.kill('SIGKILL');
+    finish(null);
+  }, timeoutMs);
   try {
     const args = ['agent-state', 'antigravity', r.state];
-    if (r.session) args.push('--capture-session');
-    const p = spawn('agentbox-ctl', args, {
-      stdio: [r.session ? 'pipe' : 'ignore', 'ignore', 'ignore'],
-    });
-    p.on('error', () => finish(false));
-    p.on('exit', (code) => finish(code === 0));
-    if (r.session) {
+    if (r.capture) args.push('--capture-session');
+    if (ack) args.push('--ack');
+    p = spawn(bin, args, { stdio: [r.capture ? 'pipe' : 'ignore', 'ignore', 'ignore'] });
+    p.on('error', () => finish(null));
+    p.on('exit', (code) => finish(code));
+    if (r.capture) {
       p.stdin.on('error', () => {});
       p.stdin.end(JSON.stringify({ session_id: r.session.id, transcript_path: r.session.file }));
     }
   } catch {
     // A missing agentbox-ctl (an old image, a test env) must never break agy.
-    finish(false);
+    finish(null);
   }
+}
+
+/**
+ * Send one report and answer whether the daemon took it. Waiting keeps
+ * reports in order: agy runs the next title command only after this one
+ * exits. `--ack` makes ctl exit 75 on a failed delivery (a daemon not yet
+ * listening at box start); a ctl baked before the flag rejects it with
+ * another code, and the report is sent again without it, as before.
+ */
+function send(r, done, opts) {
+  runCtl(
+    r,
+    true,
+    (code) => {
+      if (code === 0) return done(true);
+      if (code === null || code === NOT_DELIVERED) return done(false);
+      runCtl(r, false, (old) => done(old === 0), opts);
+    },
+    opts,
+  );
 }
 
 function main() {
@@ -192,4 +237,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { reportFor, stateOf, sessionOf, titleOf };
+module.exports = { reportFor, stateOf, sessionOf, titleOf, send };

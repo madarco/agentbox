@@ -30,12 +30,32 @@ import {
   type ParseState,
 } from '@agentbox/core';
 
-const USER_REQUEST = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/;
+const OPEN = '<USER_REQUEST>';
+const CLOSE = '</USER_REQUEST>';
+/** What agy appends after the request: its own blocks only, then the end. */
+const AGY_TAIL = /^(?:\s*<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/\1>)*\s*$/;
 
-/** What the user typed: the `<USER_REQUEST>` body, or the whole content without one. */
+/**
+ * What the user typed. agy's layout is `<USER_REQUEST>` at the very start,
+ * the prompt, `</USER_REQUEST>`, then only its own blocks. The body runs to the
+ * LAST `</USER_REQUEST>` that only agy's blocks follow, so a prompt that
+ * itself contains the tag keeps it; anything else keeps the whole content.
+ */
 export function userPromptText(content: unknown): string {
   if (typeof content !== 'string') return '';
-  return (USER_REQUEST.exec(content)?.[1] ?? content).trim();
+  const lead = content.length - content.trimStart().length;
+  if (!content.startsWith(OPEN, lead)) return content.trim();
+  const bodyStart = lead + OPEN.length;
+  for (
+    let end = content.lastIndexOf(CLOSE);
+    end >= bodyStart;
+    end = content.lastIndexOf(CLOSE, end - 1)
+  ) {
+    if (AGY_TAIL.test(content.slice(end + CLOSE.length)))
+      return content.slice(bodyStart, end).trim();
+    if (end === 0) break;
+  }
+  return content.trim();
 }
 
 const SESSION_IN_PATH = /(?:^|\/)brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/;
@@ -106,10 +126,12 @@ export function antigravityLineRecords(
     state.model = model;
     out.push({ kind: 'meta', model, ...tsPart, at });
   }
-  const step = finiteNumber(line.step_index);
+  // `step_index` keeps counting across `-r` (measured), so it is unique per
+  // session; without one, the line's byte offset is.
+  const step = typeof line.step_index === 'number' ? `step-${line.step_index}` : `at-${at}`;
   out.push({
     kind: 'usage',
-    messageId: `step-${step}`,
+    messageId: step,
     ...(model ? { model } : {}),
     inputTokens: finiteNumber(line.input_tokens),
     outputTokens: finiteNumber(line.output_tokens),
