@@ -9,7 +9,7 @@ Google's Antigravity CLI (`agy`, the successor of Gemini CLI) is not in AgentBox
 Template: the Pi commit `1532628e5` (64 files) plus its follow-ups (`123020491` history,
 `9f7c2374a` skills, `077e14436` live status).
 
-Facts (agy 1.5.32). Measured in Phase 0 inside a docker box (arm64) and an amd64 debian
+Facts (agy 1.5.32; Google moved every box to 1.6.0 on 2026-12-17, which the Hetzner run (items 8-9) and the skip-permissions recheck used). Measured in Phase 0 inside a docker box (arm64) and an amd64 debian
 container, 2026-12-17, unless marked "docs":
 
 - Single Go binary, no Node, **dynamically linked against glibc** (libc, libm, libpthread, libdl,
@@ -75,7 +75,7 @@ container, 2026-12-17, unless marked "docs":
 
 ## How to run it
 
-Status: Phase 0 done for items 1-7 (GO), 8-11 open on the host. Phase 1 done (docker live-checked: a real turn and an `-i` queued run; cloud and API-key modes not live-checked, see the backlog). Branch `feat/antigravity-agent` off `origin/nightly`; keep
+Status: Phase 0 done for items 1-9 (GO), 10-11 open. Phase 1 done, with the PR #778 review fixes (docker live-checked: a real turn and an `-i` queued run; Hetzner live-checked by items 8-9, OAuth and API key). Branch `feat/antigravity-agent` off `origin/nightly`; keep
 `docs/plans/antigravity-agent-backlog.md` live. One phase per session; Phases 1-3 run in a box.
 
 ## Phase 0: live PoC (gates the rest; results go in the plan doc)
@@ -132,7 +132,8 @@ invalidating each other. API-key mode was not needed to decide this and is not m
      in a fresh HOME skips both screens (see the backlog: the consent screen is then never shown).
    - After onboarding the TUI shows a dismissible "Auto is now the default agent mode" notice.
 6. **Flags in tmux: done.** `--dangerously-skip-permissions -i "<prompt>"` runs the prompt with
-   no approval prompt and stays interactive. `-r <uuid>` resumes (answers from the earlier
+   no approval prompt and stays interactive. Rechecked on 1.6.0: the flag still exists and
+   gives full bypass (an unattended `docker run --rm hello-world` ran with no prompt). `-r <uuid>` resumes (answers from the earlier
    turn) and keeps the same session id. Without the skip flag, the default `request-review`
    shows a 4-option "Run this command?" menu.
 7. **Hook and title payloads: done.**
@@ -157,8 +158,20 @@ invalidating each other. API-key mode was not needed to decide this and is not m
      at launch. Output must be strict protojson (`{}` is safe); failures fail open.
    - `transcript.jsonl` records: `{type, source, status, step_index, created_at, content |
      tool_calls | exit_code | error, model, input_tokens, output_tokens, cache_read_tokens}`.
-8. **Open (host).** One turn from a Hetzner box with OAuth, and with `GEMINI_API_KEY`.
-9. **Open (host).** Same token live in two cloud boxes; local evidence (item 3) says no.
+8. **Hetzner: done, pass (coordinator, 2026-12-17, agy 1.6.0, cx23/nbg1).** Base baked with
+   `prepare --provider hetzner --agents antigravity` on the Mac's hub, backups seeded from the
+   test login. A queued `agentbox antigravity --provider hetzner -i "..."` created the box, the
+   unattended-start check passed (onboarding carried) and agy wrote the file; no 403 from the
+   datacenter IP. Token, `-session` marker and `cache/onboarding.json` were in place. API key:
+   in the same box with a fresh `HOME`, `GEMINI_API_KEY` plus
+   `--settings '{"modelProvider":"gemini"}'` answered `agy -p`.
+   The run found the static sync carrying agy state (`jetbox_summaries_proto.pb`, summaries of
+   past conversations, also baked into the shared snapshot; `jetski_state.pbtxt`):
+   `antigravity-cli/` is now an allowlist of user config.
+9. **One login in two boxes: done, pass.** A second Hetzner box from the same backed-up login
+   ran its queued turn; a headless `agy -p` turn then answered in each box and both still
+   report `agy login --status` signed in. A forced refresh (past `expiry`) was not run; the
+   refresh token does not rotate (item 3), so last-writer-wins stays safe.
 10. **Open (owner).** `agy --remote-control` inside a docker box.
 11. **Open (host).** The App's Connect over SSH against a Hetzner box.
 
@@ -168,6 +181,7 @@ No-go only if OAuth login cannot persist in a container and API-key mode also fa
 
 What each remaining item needs, from the findings above:
 
+- **8, 9: done** (above). Kept for the record:
 - **8 (coordinator, Hetzner):** `prepare` is not wired yet, so in a plain Hetzner box: install
   from `manifests/linux_amd64.json` (rename `antigravity` -> `/usr/local/bin/agy`), make sure
   `ca-certificates` is there, `scp` both `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`

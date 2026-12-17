@@ -5,8 +5,17 @@ working a phase go here, not into the phase.
 
 ## Open from Phase 0
 
-- **Items 8-11** (Hetzner OAuth + API-key turn, one token in two cloud boxes, Remote Control,
-  the App over SSH): host and owner steps, listed under "Open: host steps" in the plan.
+- **Items 8-9: done (pass on Hetzner, 2026-12-17).** Items 10-11 (Remote Control, the App over
+  SSH) are still owner and host steps, listed under "Open: host steps" in the plan.
+- **Re-bake hetzner bases made before the allowlist.** A base baked from the old exclude list
+  carries the host's `jetbox_summaries_proto.pb` (summaries of past conversations) and
+  `jetski_state.pbtxt`; `prepare --provider hetzner --agents antigravity` again replaces it.
+  Same for any other cloud base or checkpoint taken with the old sync.
+- **A forced token refresh in two boxes** (item 9 ran without one). Low risk: the refresh
+  token does not rotate.
+- **Allowlist entries are guesses for files agy has not written here** (`keybindings.json`,
+  `hooks.json`, `mcp_config.json`, `AGENTS.md`, `skills/` under `antigravity-cli/`), taken from
+  names in the 1.6.0 binary. A config file agy adds later is not synced until it is listed.
 - **API-key mode not measured.** No `GEMINI_API_KEY` in the box. Item 8 covers it.
 - **`agy login --no-browser` gives up after 5 minutes** waiting for the code. Phase 1 says so
   before the URL; a retry is re-running `agentbox antigravity login` (no auto-restart yet).

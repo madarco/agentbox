@@ -68,6 +68,20 @@ export function buildAgyInstall(): string {
   ].join('; ');
 }
 
+/**
+ * What of `~/.gemini/antigravity-cli/` a box gets from the host: user config
+ * only. `skills/***` keeps a skills dir with its contents.
+ */
+export const AGY_CLI_ALLOWLIST: readonly string[] = [
+  'settings.json',
+  'keybindings.json',
+  'hooks.json',
+  'mcp_config.json',
+  'AGENTS.md',
+  'skills/',
+  'skills/***',
+];
+
 export const antigravitySpec: AgentSyncSpec = {
   id: 'antigravity',
   aliases: ['agy'],
@@ -93,30 +107,15 @@ export const antigravitySpec: AgentSyncSpec = {
       hostHomeRel: ['.gemini', AGY_CLI_REL],
       boxDir: GEMINI_BOX_DIR,
       relocToSubpath: AGY_CLI_REL,
-      // The token, its marker and any temp copy a failed temp+rename refresh
-      // left behind, by glob (relative to this source root the credential's
-      // `boxRelPath` would not match). On macOS they never exist (Keychain); a
-      // Linux host's login reaches boxes through the credential path.
-      exclude: [
-        `${TOKEN_FILE}*`,
-        'brain',
-        'conversations',
-        'log',
-        'cli.log',
-        'updater',
-        'presence',
-        'crashes',
-        'daemon',
-        // Runtime caches. `cache/onboarding.json` (the user's own acceptance of
-        // Google's first-run screens) travels with the credential instead.
-        'cache',
-        'builtin',
-        'implicit',
-        'history.jsonl',
-        'installation_id',
-        'jetski_state.pbtxt',
-        'last_check.timestamp',
-      ],
+      // An allowlist: this dir is mostly agy's own state (conversation
+      // summaries in `jetbox_*`, `jetski_state.pbtxt`, `brain/`, `history.jsonl`,
+      // caches, logs), and a new release adds more. Only the user's own config
+      // goes into a box (and into a shared cloud snapshot). rsync filter rules
+      // are first-match-wins: the includes, then everything else out.
+      include: AGY_CLI_ALLOWLIST.map((name) => `/${name}`),
+      // The token glob is covered by `*`; named so the row states the login
+      // (and a refresh's leftover temp copy) never travels this way.
+      exclude: [`${TOKEN_FILE}*`, '*'],
     },
     {
       hostHomeRel: ['.gemini', 'config'],

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
@@ -18,6 +18,7 @@ import {
   buildAntigravityLoginScript,
   buildAntigravityMounts,
   stageAntigravityCredentialsForUpload,
+  stageAntigravityStaticForUpload,
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
 
@@ -100,11 +101,9 @@ describe('antigravity registry row', () => {
 
   it('never syncs the token, the onboarding cache or a Gemini CLI login', () => {
     const cli = spec.staticPaths.find((p) => p.hostHomeRel.join('/') === '.gemini/antigravity-cli');
-    // One glob: the token, its marker and a refresh's leftover temp copy.
-    expect(cli?.exclude).toEqual(
-      expect.arrayContaining(['antigravity-oauth-token-unified*', 'cache']),
-    );
-    expect(cli?.exclude).not.toContain('antigravity-oauth-token-unified');
+    // An allowlist, everything else out; the token glob named as well.
+    expect(cli?.include).toContain('/settings.json');
+    expect(cli?.exclude).toEqual(['antigravity-oauth-token-unified*', '*']);
     // An allowlist of two dirs: `~/.gemini/oauth_creds.json` is never shipped.
     expect(spec.staticPaths.map((p) => p.hostHomeRel.join('/')).sort()).toEqual([
       '.gemini/antigravity-cli',
@@ -133,6 +132,65 @@ describe('antigravity auth shape', () => {
     expect(await antigravityTokenIsReal(join(d, 'empty'))).toBe(false);
     expect(await antigravityTokenIsReal(join(d, 'junk'))).toBe(false);
     expect(await antigravityTokenIsReal(join(d, 'missing'))).toBe(false);
+  });
+});
+
+describe('antigravity static stager', () => {
+  it("ships only the user's config from antigravity-cli, never agy's state", async () => {
+    const home = await tmp();
+    const cli = join(home, '.gemini', 'antigravity-cli');
+    const keep = [
+      'settings.json',
+      'keybindings.json',
+      'hooks.json',
+      'mcp_config.json',
+      'AGENTS.md',
+      'skills/s/SKILL.md',
+    ];
+    const drop = [
+      'antigravity-oauth-token-unified',
+      'antigravity-oauth-token-unified-session',
+      'antigravity-oauth-token-unified.tmp123',
+      'jetbox_summaries_proto.pb',
+      'jetski_state.pbtxt',
+      'history.jsonl',
+      'last_check.timestamp',
+      'installation_id',
+      'conversation_summaries.db',
+      'cache/onboarding.json',
+      'annotations/a',
+      'implicit/i',
+      'daemon/d',
+      'updater/u',
+      'media_cas/m',
+      'brain/x/transcript.jsonl',
+      'conversations/c',
+      'log/cli.log',
+    ];
+    for (const rel of [...keep, ...drop]) {
+      await mkdir(dirname(join(cli, rel)), { recursive: true });
+      await writeFile(join(cli, rel), '{}');
+    }
+    await mkdir(join(home, '.gemini', 'config'), { recursive: true });
+    await writeFile(join(home, '.gemini', 'config', 'mcp_config.json'), '{}');
+    for (const target of ['snapshot', 'volume'] as const) {
+      const staged = await stageAntigravityStaticForUpload({ hostHome: home, target });
+      try {
+        const out = await tmp();
+        execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+        const listed = execFileSync('find', ['.', '-type', 'f'], { cwd: out })
+          .toString()
+          .split('\n')
+          .filter(Boolean)
+          .map((f) => f.replace(/^\.\//, ''))
+          .sort();
+        expect(listed).toEqual(
+          [...keep.map((k) => `antigravity-cli/${k}`), 'config/mcp_config.json'].sort(),
+        );
+      } finally {
+        await staged.cleanup();
+      }
+    }
   });
 });
 
