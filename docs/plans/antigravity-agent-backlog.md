@@ -135,15 +135,13 @@ working a phase go here, not into the phase.
   from before this change reads as stale and `agentbox prepare --provider <name> -f` re-bakes
   it (docs say so). `prepare -f --agents antigravity` alone rebuilds only the layer on the old
   base, so the box keeps the old ctl.
-- **Cloud history not shipping (coordinator, Hetzner box agyh5): not reproduced.** A box from
-  the same antigravity snapshot (470483374, ctl at af501a75a) created from this branch's hub
-  shipped its session (`agentbox sessions` listed it, `history flush` found the file) and
-  showed `antigravity:idle` in `agentbox ls`. The dot-dir path is not the cause: the real ctl
-  shipper ships `brain/<id>/.system_generated/logs/transcript.jsonl` from a fixture tree
-  (`packages/ctl/test/history-antigravity.test.ts`). Since live status was also missing for
-  claude on another box there, the likelier cause is the hub those boxes report to.
-- **Cloud live status missing for every agent** on the coordinator's hub (claude on lab-120
-  too): pre-existing and outside this PR; cloud live status for agy depends on it.
+- **Cloud boxes need the hub they report to on this version.** agy's live status and history
+  on a cloud box come through the hub that box registered with (a control box, when one is
+  configured), not the hub that only lists it. A hub without antigravity in its registry
+  answers `history.config` without agy and publishes no agy status. On the coordinator's
+  Hetzner run the boxes reported to a control box with older code; a box against this
+  branch's hub shipped its session and showed `antigravity:idle`. The real ctl shipper ships
+  agy's dot-dir path (`packages/ctl/test/history-antigravity.test.ts`).
 - **A pointer cleared while agy runs is not resumed** (PR #780 review). With the `-tracked`
   marker a missing pointer reads as "the user quit agy", so `-c` is not used. Every report
   with a session rewrites the pointer, so a late probe's clear lasts only until agy's next
