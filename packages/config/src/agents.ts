@@ -197,6 +197,13 @@ export const AGENT_KINDS = [
         description:
           'Which agy release a box gets: `latest`, or an exact version such as `1.6.0`. Google serves only its newest build, so a pin cannot install an older one: it fails the install, naming the version Google serves, instead of drifting. Bake-time - changing it re-derives the agent layer.',
       },
+      {
+        key: 'remoteControl',
+        type: 'bool',
+        default: false,
+        description:
+          "Launch agy with `--remote-control`, so the box's session can be taken over from antigravity.google.com (signed in as the box's Google account). A detached docker create (`-d`) prints the takeover URL; `agentbox drive snapshot <box>` shows it on any box. `--remote-control` on `agentbox antigravity` turns it on for that run. Rides the launch, so it takes effect on the agent's next start.",
+      },
     ],
   },
   {

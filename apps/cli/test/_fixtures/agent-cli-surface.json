@@ -390,6 +390,13 @@
         "defaultValue": null,
         "mandatory": false,
         "negate": false
+      },
+      {
+        "flags": "--remote-control",
+        "description": "launch agy with --remote-control, so the session can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
       }
     ],
     "subcommands": [
@@ -424,6 +431,13 @@
           {
             "flags": "-i, --inline",
             "description": "attach inline in the current terminal (shortcut for --attach-in same; useful when attach.openIn defaults to split/window/tab). The short `-i` form was reassigned to `--initial-prompt` on the create-style commands (claude/codex/opencode).",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "--remote-control",
+            "description": "launch agy with --remote-control, so the session can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
             "defaultValue": null,
             "mandatory": false,
             "negate": false
@@ -497,6 +511,13 @@
           {
             "flags": "--resume <id>",
             "description": "session teleport (not yet supported for Antigravity; emits a friendly error)",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": false
+          },
+          {
+            "flags": "--remote-control",
+            "description": "launch agy with --remote-control, so the session can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
             "defaultValue": null,
             "mandatory": false,
             "negate": false

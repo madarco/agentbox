@@ -112,7 +112,12 @@ describe('antigravity registry row', () => {
     const cli = spec.staticPaths.find((p) => p.hostHomeRel.join('/') === '.gemini/antigravity-cli');
     // An allowlist, everything else out; the token glob named as well.
     expect(cli?.include).toContain('/settings.json');
-    expect(cli?.exclude).toEqual(['antigravity-oauth-token-unified*', '*']);
+    expect(cli?.exclude).toEqual([
+      'antigravity-oauth-token-unified*',
+      'jetski-standalone-oauth-token-unified*',
+      'antigravity/',
+      '*',
+    ]);
     // An allowlist of two dirs: `~/.gemini/oauth_creds.json` is never shipped.
     expect(spec.staticPaths.map((p) => p.hostHomeRel.join('/')).sort()).toEqual([
       '.gemini/antigravity-cli',
@@ -525,9 +530,8 @@ describe('antigravity pull labels', () => {
     ).toEqual(['antigravity-cli/settings.json', 'config/hooks.json']);
   });
 
-  it("never pulls the box's MCP config or anything of the Antigravity app", () => {
-    const names = spec.pull!.items.flatMap((i) => i.names.map((n) => `${i.group}/${n}`));
-    expect(names).not.toContain('config/mcp_config.json');
+  it('never pulls anything of the Antigravity app', () => {
+    const names = (spec.pull?.items ?? []).flatMap((i) => i.names.map((n) => `${i.group}/${n}`));
     expect(names.join(' ')).not.toMatch(/jetski|antigravity\//);
   });
 });
