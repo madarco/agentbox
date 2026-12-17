@@ -126,13 +126,25 @@ async function wizard(ctx: Ctx): Promise<void> {
       await pty.send('<Right>');
       await pty.send('<Enter>');
     }
-    // The tutorial outro is the last screen; capture it before the process exits.
+    // The tutorial outro is the last screen; capture it before the process exits. Since
+    // 0.38 a "star it on GitHub?" question follows it: answer No (a Yes stars the repo
+    // with the user's own gh login), and the wizard exits.
+    let starAnswered = false;
     await poll(
       'the wizard to exit',
       async () => {
         const s = await pty.screen().catch(() => 'EXITED');
         if (s !== 'EXITED') writeFileSync(join(ctx.dir, 'wizard-3-final.txt'), s);
-        return s === 'EXITED' || /Start a box|agentbox claude/.test(s) ? true : undefined;
+        if (s === 'EXITED') return true;
+        if (/star it on GitHub/.test(s)) {
+          if (!starAnswered) {
+            starAnswered = true;
+            await pty.send('<Right>');
+            await pty.send('<Enter>');
+          }
+          return undefined;
+        }
+        return undefined;
       },
       { timeoutMs: 5 * 60_000, intervalMs: 1000 },
     );
