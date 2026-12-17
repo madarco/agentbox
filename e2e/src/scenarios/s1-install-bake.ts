@@ -69,17 +69,24 @@ async function wizard(ctx: Ctx): Promise<void> {
     ctx.evidence(p);
   };
   try {
-    // The wizard asks about Portless before the provider (#520) when it can run there.
-    // Decline: the test must not install a system proxy on the user's machine.
+    // The wizard first asks which hub runs the boxes (0.38): keep this machine's, the
+    // default. Then Portless before the provider (#520) when it can run there. Decline:
+    // the test must not install a system proxy on the user's machine.
+    let hubAnswered = false;
     const first = await poll(
-      'the wizard to ask about Portless or the provider',
+      'the wizard to ask about the hub, Portless or the provider',
       async () => {
         const s = await pty.screen().catch(() => '');
         if (/Which provider/.test(s)) return 'provider';
         if (/Set up Portless\?/.test(s)) return 'portless';
+        if (!hubAnswered && /Which hub should run your boxes\?/.test(s)) {
+          hubAnswered = true;
+          await shot('0-hub');
+          await pty.send('<Enter>');
+        }
         return undefined;
       },
-      { timeoutMs: 30_000, intervalMs: 500 },
+      { timeoutMs: 60_000, intervalMs: 500 },
     );
     if (first === 'portless') {
       await shot('0-portless');
@@ -119,13 +126,25 @@ async function wizard(ctx: Ctx): Promise<void> {
       await pty.send('<Right>');
       await pty.send('<Enter>');
     }
-    // The tutorial outro is the last screen; capture it before the process exits.
+    // The tutorial outro is the last screen; capture it before the process exits. Since
+    // 0.38 a "star it on GitHub?" question follows it: answer No (a Yes stars the repo
+    // with the user's own gh login), and the wizard exits.
+    let starAnswered = false;
     await poll(
       'the wizard to exit',
       async () => {
         const s = await pty.screen().catch(() => 'EXITED');
         if (s !== 'EXITED') writeFileSync(join(ctx.dir, 'wizard-3-final.txt'), s);
-        return s === 'EXITED' || /Start a box|agentbox claude/.test(s) ? true : undefined;
+        if (s === 'EXITED') return true;
+        if (/star it on GitHub/.test(s)) {
+          if (!starAnswered) {
+            starAnswered = true;
+            await pty.send('<Right>');
+            await pty.send('<Enter>');
+          }
+          return undefined;
+        }
+        return undefined;
       },
       { timeoutMs: 5 * 60_000, intervalMs: 1000 },
     );

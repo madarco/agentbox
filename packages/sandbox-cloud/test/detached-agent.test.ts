@@ -332,6 +332,33 @@ describe('verifyAgentSessionStaysUp (the docker path runs it over docker exec)',
     expect(err).toMatchObject({ agent: 'claude', account: 'second' });
   });
 
+  it('names the login on a failed first turn with scanAuth off (docker)', async () => {
+    const now = Date.now();
+    const status = JSON.stringify({
+      agents: { opencode: { state: 'error', updatedAt: new Date(now).toISOString() } },
+    });
+    const exec = vi.fn<SessionProbeExec>(async () => ({
+      exitCode: 0,
+      stdout: `Token refresh failed: 401\n__AGENTBOX_CTL_STATUS__ ${String(now)}\n${status}`,
+    }));
+    const err = await verifyAgentSessionStaysUp(exec, 'b1', 'opencode', 'opencode', {
+      windowMs: 0,
+      scanAuth: false,
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AgentAuthError);
+    expect(String(err)).toMatch(/opencode account 'default' is expired/);
+  });
+
+  it("reads codex's sign-in screen as a dead login", async () => {
+    const exec = vi.fn<SessionProbeExec>(async () => ({
+      exitCode: 0,
+      stdout: '> Sign in with ChatGPT to use Codex as part of your paid plan',
+    }));
+    await expect(
+      verifyAgentSessionStaysUp(exec, 'b1', 'codex', 'codex', { windowMs: 0 }),
+    ).rejects.toBeInstanceOf(AgentAuthError);
+  });
+
   it('scanAuth: false keeps only the stay-up check', async () => {
     const exec = vi.fn<SessionProbeExec>(async () => ({
       exitCode: 0,

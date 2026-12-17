@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { rejectionMessage } from '@agentbox/cli-kit';
 import { CLAUDE_LOGIN_SPEC } from '@agentbox/agent-claude/cli';
 import { CODEX_LOGIN_SPEC, extractCodexUserCode } from '@agentbox/agent-codex/cli';
-import { OPENCODE_LOGIN_SPEC } from '@agentbox/agent-opencode/cli';
+import { OPENCODE_LOGIN_SPEC, loginMethodOptions } from '@agentbox/agent-opencode/cli';
 
 const ESC = String.fromCharCode(27);
 
@@ -50,6 +50,27 @@ const OPENCODE_PROVIDER_SELECT = [
   '│  ● OpenCode Zen (recommended)',
   '│  ○ OpenAI',
   '└',
+].join('\n');
+
+// `opencode auth login --pure --provider openai` (1.19) under a pty.
+const OPENCODE_METHOD_SELECT = [
+  '┌  Add credential',
+  '│',
+  '◆  Login method',
+  '│  ● ChatGPT Pro/Plus (browser)',
+  '│  ○ ChatGPT Pro/Plus (headless)',
+  '│  ○ Manually enter API Key',
+  '└',
+].join('\n');
+// Then `--method "ChatGPT Pro/Plus (headless)"`.
+const OPENCODE_DEVICE = [
+  '┌  Add credential',
+  '│',
+  '●  Go to: https://auth.openai.com/codex/device',
+  '│',
+  '●  Enter code: 5T7P-NYD3I',
+  '│',
+  '◒  Waiting for authorization',
 ].join('\n');
 
 describe('CLAUDE_LOGIN_SPEC.detect', () => {
@@ -147,5 +168,30 @@ describe('OPENCODE_LOGIN_SPEC.detect', () => {
   });
   it('stays null while the login is still starting up', () => {
     expect(OPENCODE_LOGIN_SPEC.detect('┌  Add credential\n│')).toBeNull();
+  });
+  it('hands the login-method select back with its options', () => {
+    const found = OPENCODE_LOGIN_SPEC.detect(OPENCODE_METHOD_SELECT);
+    expect(found?.kind).toBe('unsupported');
+    expect(loginMethodOptions(found?.kind === 'unsupported' ? found.reason : undefined)).toEqual([
+      'ChatGPT Pro/Plus (browser)',
+      'ChatGPT Pro/Plus (headless)',
+      'Manually enter API Key',
+    ]);
+  });
+  it('waits for the whole method select before reading its options', () => {
+    const partial = OPENCODE_METHOD_SELECT.slice(0, OPENCODE_METHOD_SELECT.indexOf('│  ○'));
+    expect(OPENCODE_LOGIN_SPEC.detect(partial)).toBeNull();
+  });
+  it('shows a device login with its code and asks for no paste', () => {
+    expect(OPENCODE_LOGIN_SPEC.detect(OPENCODE_DEVICE)).toEqual({
+      kind: 'browser-only',
+      url: 'https://auth.openai.com/codex/device',
+      userCode: '5T7P-NYD3I',
+    });
+    const urlOnly = OPENCODE_DEVICE.slice(0, OPENCODE_DEVICE.indexOf('●  Enter code'));
+    expect(OPENCODE_LOGIN_SPEC.detect(urlOnly)).toBeNull();
+  });
+  it('reads no options from another reason', () => {
+    expect(loginMethodOptions('it asks to Select GitHub deployment type')).toBeNull();
   });
 });

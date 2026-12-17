@@ -1,7 +1,7 @@
 import { agentPushExcludes, type LoopbackEndpoint } from '@agentbox/core';
 import { spawnSync } from 'node:child_process';
-import { readFile, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execa } from 'execa';
 import {
@@ -16,8 +16,10 @@ import {
   createDockerSyncTransport,
   stageLoopbackOverlay,
   localDockerRun,
+  OPENCODE_CREDENTIALS_BACKUP_FILE,
   type DockerRun,
 } from '@agentbox/sandbox-docker';
+import { mergeOpencodeAuth } from './auth-merge.js';
 import { opencodeEndpointFiles } from './endpoints.js';
 import { stageOpencodeMcpOverlay } from './mcp-strip.js';
 import { ensureAgentInstalled, resolveAgentSpec, AgentInstallError } from '@agentbox/sandbox-core';
@@ -159,7 +161,13 @@ export async function ensureOpencodeVolume(
   const hasData = await pathExists(hostData);
   const hasConfig = await pathExists(hostConfig);
   const hasState = await pathExists(hostState);
-  const willSync = opts.syncFromHost && (hasData || hasConfig || hasState);
+  // auth.json is merged rather than rsynced: a host copy whose OAuth token
+  // expired must not overwrite a newer `agentbox opencode login` (the backup) or
+  // a token the box renewed itself (the volume's). See mergeOpencodeAuth.
+  const auth = opts.syncFromHost
+    ? await stageMergedAuth(spec.volume, existed, opts.image, join(hostData, 'auth.json'))
+    : null;
+  const willSync = opts.syncFromHost && (hasData || hasConfig || hasState || auth !== null);
 
   if (willSync) {
     // Rewritten copies of host config files with a loopback baseURL, laid over
@@ -182,6 +190,7 @@ export async function ensureOpencodeVolume(
     if (hasState) args.push('-v', `${hostState}:/src-state:ro`);
     if (overlay.dir) args.push('-v', `${overlay.dir}:/src-endpoints:ro`);
     if (mcpOverlay.dir) args.push('-v', `${mcpOverlay.dir}:/src-mcp:ro`);
+    if (auth) args.push('-v', `${auth.dir}:/src-auth:ro`);
     const steps: string[] = [];
     if (hasData) {
       // Excludes come from the registry via `agentPushExcludes` — the same list
@@ -189,8 +198,10 @@ export async function ensureOpencodeVolume(
       // was missing `snapshot`). `'volume'`, not `'snapshot'`: the volume is
       // this box's credential store, so `auth.json` must land in it. The SQLite
       // session store is dropped by the shared live-database deny.
-      steps.push(hostRsyncStep(`${dataVolumeExcludeFlags()} /src-data/ /dst/`));
+      const authExclude = auth ? ' --exclude=/auth.json' : '';
+      steps.push(hostRsyncStep(`${dataVolumeExcludeFlags()}${authExclude} /src-data/ /dst/`));
     }
+    if (auth) steps.push('cp /src-auth/auth.json /dst/auth.json && chmod 600 /dst/auth.json');
     if (hasConfig) {
       steps.push(`mkdir -p /dst/config && ${hostRsyncStep('/src-config/ /dst/config/')}`);
       if (overlay.dir) steps.push('cp -R /src-endpoints/. /dst/');
@@ -212,6 +223,7 @@ export async function ensureOpencodeVolume(
     } finally {
       await overlay.cleanup();
       await mcpOverlay.cleanup();
+      if (auth) await rm(auth.dir, { recursive: true, force: true });
     }
     return { created, synced: true, loopbackEndpoints: overlay.endpoints };
   }
@@ -235,6 +247,36 @@ export async function ensureOpencodeVolume(
     { reject: false },
   );
   return { created, synced: false, loopbackEndpoints: [] };
+}
+
+/**
+ * The merged `auth.json` for a volume sync, staged in a temp dir, or null when
+ * the host holds no opencode login (the backup or its own file). Priority on a
+ * tie (an API key in several copies): the host file, as the rsync always had it.
+ */
+async function stageMergedAuth(
+  volume: string,
+  volumeExisted: boolean,
+  image: string,
+  hostAuthPath: string,
+): Promise<{ dir: string } | null> {
+  const host = await readFile(hostAuthPath, 'utf8').catch(() => null);
+  const backup = await readFile(OPENCODE_CREDENTIALS_BACKUP_FILE, 'utf8').catch(() => null);
+  if (host === null && backup === null) return null;
+  let current: string | null = null;
+  if (volumeExisted) {
+    const res = await execa(
+      'docker',
+      ['run', '--rm', '-v', `${volume}:/dst:ro`, image, 'sh', '-c', 'cat /dst/auth.json'],
+      { reject: false },
+    );
+    if (res.exitCode === 0) current = res.stdout;
+  }
+  const merged = mergeOpencodeAuth([host, backup, current]);
+  if (merged === null) return null;
+  const dir = await mkdtemp(join(tmpdir(), 'agentbox-opencode-auth-'));
+  await writeFile(join(dir, 'auth.json'), merged, { mode: 0o600 });
+  return { dir };
 }
 
 export interface OpencodeMountResult {
@@ -421,12 +463,15 @@ export function buildOpencodeLoginRunArgv(opts: {
   volume: string;
   image: string;
   extraArgs: string[];
+  /** Lets the caller remove the container when it abandons the login (see signInToOpencode). */
+  containerName?: string;
 }): string[] {
   const term = process.env['TERM'] ?? 'xterm-256color';
   return [
     'run',
     '-it',
     '--rm',
+    ...(opts.containerName ? ['--name', opts.containerName] : []),
     '-e',
     `TERM=${term}`,
     '-e',
@@ -440,6 +485,9 @@ export function buildOpencodeLoginRunArgv(opts: {
     'opencode',
     'auth',
     'login',
+    // A plugin in the synced config can hang `auth login` before it prints
+    // anything (seen with a session plugin on opencode 1.19); a login needs none.
+    ...(opts.extraArgs.includes('--pure') ? [] : ['--pure']),
     ...opts.extraArgs,
   ];
 }
