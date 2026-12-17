@@ -8,7 +8,12 @@
  * Every path below is read from the registry row.
  */
 
-import { agentLaunchFlags, agentLaunchPrelude, requireAgentCredential } from '@agentbox/core';
+import {
+  agentLaunchFlags,
+  agentLaunchPrelude,
+  BOX_HOME,
+  requireAgentCredential,
+} from '@agentbox/core';
 import { spawnSync } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -264,30 +269,42 @@ export interface StartAntigravitySessionOptions {
   sessionName?: string;
 }
 
-/** Names the shell below swaps for `NAME=<value from its own env>`. */
-const ENV_PLACEHOLDER = '@ENV:';
+/** Box-local, per session: where the forwarded keys wait for the session to read them. */
+function launchEnvDir(sessionName: string): string {
+  return `${BOX_HOME}/.local/state/agentbox/launch-env/${sessionName.replace(/[^A-Za-z0-9_.-]/g, '_')}`;
+}
 
 /**
- * Runs as `sh -c` in the box: replaces each `@ENV:NAME` argument with
- * `NAME=$NAME` read from this process's env, then execs tmux with the result.
- * The secret crosses `docker exec` by name only (`-e NAME`), so it is never on
- * a host argv that `ps` shows; tmux gets it on the session, which a tmux server
- * another agent already started would otherwise not pass on. NAME is a fixed
- * registry key (`[A-Z_]+`), and the value is expanded once, never re-parsed.
+ * Runs as `sh -c` in the box with argv `<dir> <KEY...> -- <tmux args>`: writes
+ * each KEY's value from this process's env to `<dir>/<KEY>` (`0600`, dir
+ * `0700`), then execs tmux with the rest. The value crosses `docker exec` by
+ * name only (`-e NAME`) and is never on an argv: not the host's, and not tmux's
+ * (a `tmux -e KEY=value` would sit in the tmux server's argv, which any process
+ * in the box reads from `ps`). The session's command reads and deletes the
+ * files ({@link launchEnvReader}), so a tmux server another agent already
+ * started still hands agy the current key. KEY is a fixed registry key
+ * (`[A-Z_]+`), and the value is expanded once, never re-parsed.
  */
 const TMUX_ENV_EXEC = [
-  'n=$#',
-  'for a in "$@"; do',
-  'case "$a" in ' +
-    ENV_PLACEHOLDER +
-    '*) k=${a#' +
-    ENV_PLACEHOLDER +
-    '}; eval "a=\\"$k=\\${$k-}\\"";; esac',
-  'set -- "$@" "$a"',
+  'd=$1; shift',
+  'umask 077; mkdir -p "$d"',
+  'while [ "$#" -gt 0 ] && [ "$1" != -- ]; do',
+  '  k=$1; shift',
+  '  eval "printf %s \\"\\${$k-}\\"" > "$d/$k"',
   'done',
-  'shift "$n"',
+  '[ "$1" = -- ] && shift',
   'exec tmux "$@"',
 ].join('\n');
+
+/** Shell run first in the session: export each key from its file, then delete it. */
+function launchEnvReader(dir: string, keys: readonly string[]): string {
+  return keys
+    .map(
+      (k) =>
+        `if [ -f ${shQuote(`${dir}/${k}`)} ]; then ${k}=$(cat ${shQuote(`${dir}/${k}`)}); export ${k}; rm -f ${shQuote(`${dir}/${k}`)}; fi; `,
+    )
+    .join('');
+}
 
 /**
  * `docker exec` argv + env for the agy tmux session. Pure so a test can assert
@@ -300,7 +317,6 @@ export function buildAntigravitySessionExec(opts: {
   hostEnv: NodeJS.ProcessEnv;
 }): { argv: string[]; env: Record<string, string> } {
   const flags = agentLaunchFlags(AGY_SPEC);
-  const cmd = `${agentLaunchPrelude(AGY_SPEC)}exec ${[AGY_SPEC.binary, ...flags, ...opts.agyArgs].map(shQuote).join(' ')}`;
   const term = opts.hostEnv['TERM'] ?? 'xterm-256color';
   const envFlags: string[] = ['-e', `TERM=${term}`];
   for (const [k, v] of Object.entries(AGY_BOX_RUN_ENV)) envFlags.push('-e', `${k}=${v}`);
@@ -312,6 +328,8 @@ export function buildAntigravitySessionExec(opts: {
       forwarded.push(k);
     }
   }
+  const dir = launchEnvDir(opts.sessionName);
+  const cmd = `${launchEnvReader(dir, forwarded)}${agentLaunchPrelude(AGY_SPEC)}exec ${[AGY_SPEC.binary, ...flags, ...opts.agyArgs].map(shQuote).join(' ')}`;
   const byName = dockerEnvByName(envFlags);
   return {
     argv: [
@@ -324,12 +342,14 @@ export function buildAntigravitySessionExec(opts: {
       '-c',
       TMUX_ENV_EXEC,
       'agentbox-agy-tmux',
+      dir,
+      ...forwarded,
+      '--',
       'new-session',
       '-d',
       '-s',
       opts.sessionName,
       ...tmuxSessionEnvArgs(AGY_BOX_RUN_ENV),
-      ...forwarded.flatMap((k) => ['-e', `${ENV_PLACEHOLDER}${k}`]),
       cmd,
       ...buildTmuxSessionArgs(opts.sessionName),
     ],

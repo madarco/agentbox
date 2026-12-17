@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -321,9 +322,47 @@ describe('antigravity docker surface', () => {
     });
     expect(exec.argv.join('\n')).not.toContain(secret);
     expect(exec.env).toEqual({ GEMINI_API_KEY: secret });
-    // Passed by name to docker, then set on the tmux session from the box env.
+    // Passed by name to docker, then to the session through a box-local file.
     expect(exec.argv).toContain('GEMINI_API_KEY');
-    expect(exec.argv).toContain('@ENV:GEMINI_API_KEY');
+  });
+
+  it('never puts a forwarded value on an argv in the box, tmux included', async () => {
+    const secret = 'sk-secret-value-2';
+    const exec = buildAntigravitySessionExec({
+      container: 'c',
+      sessionName: 'antigravity',
+      agyArgs: [],
+      hostEnv: { GEMINI_API_KEY: secret, TERM: 'xterm' },
+    });
+    // Run the in-box part (after `docker exec ... c`) with a fake tmux that
+    // records its argv, the launch dir moved into a temp dir.
+    const t = await tmp();
+    const bin = join(t, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'tmux'), `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > ${t}/tmux-argv\n`, {
+      mode: 0o755,
+    });
+    const at = exec.argv.indexOf('sh');
+    const realDir = exec.argv[at + 4]!;
+    const dir = join(t, 'launch');
+    const inBox = exec.argv.slice(at).map((a) => a.split(realDir).join(dir));
+    execFileSync(inBox[0]!, inBox.slice(1), {
+      env: { PATH: `${bin}:/usr/bin:/bin`, ...exec.env },
+    });
+    const tmuxArgv = await readFile(join(t, 'tmux-argv'), 'utf8');
+    expect(tmuxArgv).not.toContain(secret);
+    expect(tmuxArgv.split('\n')[0]).toBe('new-session');
+    const file = join(dir, 'GEMINI_API_KEY');
+    expect(await readFile(file, 'utf8')).toBe(secret);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    // The session command exports it and deletes the file.
+    const cmd = inBox.find((a) => a.includes('exec agy'))!;
+    const reader = cmd.slice(0, cmd.indexOf('exec agy'));
+    const out = execFileSync('sh', ['-c', `${reader}printf %s "$GEMINI_API_KEY"`], {
+      env: { PATH: '/usr/bin:/bin' },
+    }).toString();
+    expect(out).toBe(secret);
+    expect(existsSync(file)).toBe(false);
   });
 
   it('counts an API key only when settings.json selects the gemini provider', async () => {
