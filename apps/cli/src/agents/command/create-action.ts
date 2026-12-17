@@ -1083,7 +1083,7 @@ export async function runAgentCreate(
           // a box that was created fine.
           await cloudAgentStartDetached({
             box: adopted,
-            binary: a.spec.binary,
+            binary: a.spec.id,
             sessionName,
             extraArgs: effectiveArgs,
           });
@@ -1095,7 +1095,7 @@ export async function runAgentCreate(
         }
         await cloudAgentAttach({
           box: adopted,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName,
           mode: a.id,
           extraArgs: effectiveArgs,
@@ -1174,7 +1174,7 @@ export async function runAgentCreate(
           remoteHost,
         }),
       },
-      binary: a.spec.binary,
+      binary: a.spec.id,
       sessionName,
       mode: a.id,
       onCreated: (box) => recordCreate({ boxId: box.id }),

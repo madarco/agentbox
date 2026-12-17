@@ -327,7 +327,7 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
         });
         await cloudAgentAttach({
           box,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName: resolveSessionName(a, opts, cfg.effective),
           mode: a.id,
           openIn: hostAwareOpenIn(cfg),
@@ -423,7 +423,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
           // of deferring the agent until the next attach.
           await cloudAgentStartDetached({
             box,
-            binary: a.spec.binary,
+            binary: a.spec.id,
             sessionName,
             extraArgs: effectiveArgs,
           });
@@ -434,7 +434,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
         }
         await cloudAgentAttach({
           box,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName,
           mode: a.id,
           extraArgs: effectiveArgs,

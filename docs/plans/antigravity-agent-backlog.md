@@ -58,6 +58,18 @@ working a phase go here, not into the phase.
   replace a volume login, `agentbox antigravity login` does.
 - **API key needs a settings edit:** `"modelProvider": "gemini"` in the user's `settings.json`
   (agy ignores the env alone). Could ride the box `--settings` when only the key is present.
+- **No resume on the shared docker volume.** `agy -c` takes the newest conversation in
+  `~/.gemini`, which the shared volume holds for every box, so a box on it starts fresh (the
+  volume carries `.agentbox-shared-volume`). Isolated volumes and cloud boxes resume. A per-box
+  pointer (`-r <conversation id>`, once live status reports the id) would lift this.
+- **A cloud box shows Google's first-run screens again** (the backup carries only the token);
+  a `-i` queued CLOUD run would wait on them. Docker boxes share `onboarding.json` through the
+  volume once one box went through it.
+- **`binary` on the cloud launch paths is the agent id.** The launcher execs
+  `resolveAgentSpec(id).binary`; antigravity is the first agent whose binary differs from its id.
+- **No hub in a box for the queue:** the live `-i` check ran `_run-queued-job <id>` by hand.
+- **Pre-existing:** `sandbox-cloud` `renderAgentEnvFile` round-trip test fails in this box with
+  or without this branch.
 - **Live status, history, teleport:** Phases 2-4 of the plan.
 
 ## Later (from the plan)

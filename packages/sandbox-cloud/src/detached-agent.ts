@@ -100,12 +100,16 @@ export function buildCloudAttachInnerCommand(
   // host rewrites on every create and wake (`writeCloudAgentEnvFile`), sourced
   // before the exports above so those still win.
   const agentEnv = `if [ -r ${CLOUD_AGENT_ENV_FILE} ]; then set -a; . ${CLOUD_AGENT_ENV_FILE}; set +a; fi; `;
+  // `binary` is the agent's id (or alias) everywhere else on this path, since the
+  // lookups that key on it are by id; the executable is the registry's
+  // (`antigravity` runs `agy`).
+  const exe = isRuntimeAgent(binary) ? resolveAgentSpec(binary).binary : binary;
   const launchFlags = launchFlagsFor(binary);
   // Creates the dir a `flag` skills injection names (pi warns on a missing one).
   const prelude = isRuntimeAgent(binary) ? agentLaunchPrelude(resolveAgentSpec(binary)) : '';
   const args = [...launchFlags, ...(extraArgs ?? [])];
   if (args.length === 0) {
-    return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}exec ${binary}'`;
+    return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}exec ${exe}'`;
   }
   // Encode EACH arg to its own base64 token, newline-join the tokens, then
   // base64 that whole list once more into a single opaque `blob`. The launcher
@@ -128,7 +132,7 @@ export function buildCloudAttachInnerCommand(
   // the `bash -lc` body MUST be single-quoted — a double-quoted `"${A[@]}"`
   // expands eagerly under the outer `/bin/sh -c` before the loop runs, dropping
   // the seed prompt. Single quotes are inert to sh; bash runs `${A[@]}`/`$(…)`.
-  return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}A=(); while IFS= read -r t; do A+=("$(printf %s "$t" | base64 -d)"); done <<< "$(echo ${blob} | base64 -d)"; exec ${binary} "\${A[@]}"'`;
+  return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}A=(); while IFS= read -r t; do A+=("$(printf %s "$t" | base64 -d)"); done <<< "$(echo ${blob} | base64 -d)"; exec ${exe} "\${A[@]}"'`;
 }
 
 /**

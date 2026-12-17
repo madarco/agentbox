@@ -153,3 +153,11 @@ describe('antigravity pull labels', () => {
     ).toEqual(['antigravity-cli/settings.json', 'config/hooks.json']);
   });
 });
+
+describe('antigravity cloud launcher', () => {
+  it('execs the registry binary, not the agent id', async () => {
+    const { buildCloudAttachInnerCommand } = await import('@agentbox/sandbox-cloud');
+    expect(buildCloudAttachInnerCommand('antigravity', [])).toMatch(/exec agy /);
+    expect(buildCloudAttachInnerCommand('antigravity', ['-c'])).toMatch(/exec agy "/);
+  });
+});

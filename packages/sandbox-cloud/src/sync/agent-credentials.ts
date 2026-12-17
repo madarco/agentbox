@@ -251,9 +251,14 @@ export async function ensureAgentVolumesForCloud(
   }
 
   // `flatMap`, not `map`: an agent with no declared credential gets no mount at
-  // all rather than a mount at `undefined`.
+  // all rather than a mount at `undefined`. Nor does one whose credential lives
+  // in its config dir itself (antigravity): the mount would hide that dir and
+  // collect its static config into the org-wide volume. Its seed still extracts
+  // the token in place, on the box's own disk.
   const mounts: CloudVolumeMount[] = specs.flatMap((spec) =>
-    spec.credentialsMountPath !== undefined && spec.credentialsSubpath !== undefined
+    spec.credentialsMountPath !== undefined &&
+    spec.credentialsSubpath !== undefined &&
+    spec.credentialsMountPath !== spec.staticMountPath
       ? [
           {
             volumeId,

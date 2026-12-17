@@ -43,6 +43,8 @@ const CONTAINER_GEMINI_DIR = AGY_SPEC.staticPaths[0]!.boxDir;
 export const AGY_TOKEN_REL = requireAgentCredential(AGY_SPEC).boxRelPath;
 const AGY_BOX_RUN_ENV = AGY_SPEC.boxRunEnv;
 export const AGY_FORWARDED_ENV_KEYS = AGY_SPEC.forwardedEnvKeys;
+/** Present at the root of the SHARED docker volume only. */
+export const SHARED_VOLUME_MARKER = '.agentbox-shared-volume';
 
 export interface AntigravityConfigSpec {
   volume: string;
@@ -120,10 +122,16 @@ export async function ensureAntigravityVolume(
   const existed = await volumeExists(spec.volume);
   await ensureVolume(spec.volume);
   const created = !existed;
-  const chown = `chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`;
+  // The shared volume is marked so `-c` resume knows its conversations are
+  // every box's, not this one's (see `antigravityRuntime.resume`).
+  const mark =
+    spec.volume === SHARED_ANTIGRAVITY_VOLUME ? `touch /dst/${SHARED_VOLUME_MARKER}; ` : '';
+  const chown = `${mark}chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`;
 
   if (opts.syncFromHost) await seedVolumeLoginIfMissing(spec.volume, opts);
 
+  let synced = false;
+  let notes: string[] = [];
   if (opts.syncFromHost && (await hostHasAntigravityConfig(opts.hostHome))) {
     const staged = await stageAntigravityStaticForUpload({
       target: 'volume',
@@ -148,7 +156,8 @@ export async function ensureAntigravityVolume(
           ],
           { inputFile: staged.tarballPath },
         );
-        return { created, synced: true, notes: staged.warnings };
+        synced = true;
+        notes = staged.warnings;
       }
     } finally {
       await staged.cleanup();
@@ -160,7 +169,7 @@ export async function ensureAntigravityVolume(
     ['run', '--rm', '--user', '0', '-v', `${spec.volume}:/dst`, opts.image, 'sh', '-c', chown],
     { reject: false },
   );
-  return { created, synced: false, notes: [] };
+  return { created, synced, notes };
 }
 
 /**
@@ -265,9 +274,13 @@ export async function startAntigravitySession(opts: StartAntigravitySessionOptio
   const term = process.env['TERM'] ?? 'xterm-256color';
   const envFlags: string[] = ['-e', `TERM=${term}`];
   for (const [k, v] of Object.entries(AGY_BOX_RUN_ENV)) envFlags.push('-e', `${k}=${v}`);
+  const forwarded: Record<string, string> = {};
   for (const k of AGY_FORWARDED_ENV_KEYS) {
     const v = process.env[k];
-    if (typeof v === 'string' && v.length > 0) envFlags.push('-e', `${k}=${v}`);
+    if (typeof v === 'string' && v.length > 0) {
+      envFlags.push('-e', `${k}=${v}`);
+      forwarded[k] = v;
+    }
   }
   const byName = dockerEnvByName(envFlags);
   const result = await execa(
@@ -283,7 +296,9 @@ export async function startAntigravitySession(opts: StartAntigravitySessionOptio
       '-d',
       '-s',
       sessionName,
-      ...tmuxSessionEnvArgs(AGY_BOX_RUN_ENV),
+      // On the session, not only the exec: a tmux server another agent already
+      // started keeps its own env, so a new session would lack the API key.
+      ...tmuxSessionEnvArgs({ ...AGY_BOX_RUN_ENV, ...forwarded }),
       cmd,
       ...buildTmuxSessionArgs(sessionName),
     ],

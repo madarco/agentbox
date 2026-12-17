@@ -669,7 +669,7 @@ async function runDockerJob(
     container: result.record.container,
     boxName: result.record.name,
     sessionName,
-    binary: plan.spec.binary,
+    binary: plan.spec.id,
   });
 
   await maybeOpenQueuedTerminal(job, plan.spec.id, result.record.name, log);
@@ -935,7 +935,9 @@ async function runCloudJob(
     // No `skipPermissions.apply`: Pi has no bypass flag (see the docker branch).
     extraArgs = promptedArgs;
   } else if (job.agent === 'antigravity') {
-    binary = 'agy';
+    // The agent id: the launcher execs the registry's binary (`agy`), and the
+    // resume/account/status lookups downstream are keyed by id.
+    binary = 'antigravity';
     sessionName = cfg.effective.antigravity.sessionName;
     extraArgs = antigravityRuntime.skipPermissions!.apply(promptedArgs, cfg.effective);
   } else {

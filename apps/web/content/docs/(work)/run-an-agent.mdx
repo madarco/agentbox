@@ -107,7 +107,7 @@ agentbox dashboard   # switch between running boxes
 
 Agents run with auto-approve on, because the box is isolated from your host. Pass `--no-dangerously-skip-permissions` to keep the agent's own prompts. Pi has no prompts at all.
 
-A box carries only the agent you launched it for, with its config and login. If you later run another agent in the same box, AgentBox installs it on first use. Claude, Codex, Pi and Antigravity can resume sessions. OpenCode can't yet.
+A box carries only the agent you launched it for, with its config and login. If you later run another agent in the same box, AgentBox installs it on first use. Claude, Codex, Pi and Antigravity can resume sessions (Antigravity on a cloud box or with `--isolate-antigravity-config`). OpenCode can't yet.
 
 ## First-run auth
 

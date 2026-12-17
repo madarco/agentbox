@@ -29,6 +29,7 @@ import {
   ensureAntigravityVolume,
   runInteractiveAntigravityLogin,
   SHARED_ANTIGRAVITY_VOLUME,
+  SHARED_VOLUME_MARKER,
   startAntigravitySession,
 } from '../docker-sync.js';
 import { antigravityLoginBinding } from './login-binding.js';
@@ -181,10 +182,14 @@ export const antigravityRuntime: AgentRuntime = {
   ensureInstalledOnCreate: true,
 
   resume: {
-    /** `-c` continues the box's most recent conversation, when it has one. */
+    /**
+     * `-c` continues the most recent conversation in `~/.gemini`. On the shared
+     * docker volume that is any box's, so resume only where `~/.gemini` is this
+     * box's own: an isolated volume or a cloud box's disk.
+     */
     async resumeArgs(exec) {
       const ran = await exec(
-        'find "$HOME/.gemini/antigravity-cli/brain" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1',
+        `[ -e "$HOME/.gemini/${SHARED_VOLUME_MARKER}" ] || find "$HOME/.gemini/antigravity-cli/brain" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1`,
       );
       return ran.length > 0 ? ['-c'] : null;
     },
