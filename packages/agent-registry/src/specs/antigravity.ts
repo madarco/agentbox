@@ -11,7 +11,7 @@
 
 import { join } from 'node:path';
 import { STATE_DIR } from '@agentbox/config';
-import { BOX_HOME, agentDirPrelude } from '@agentbox/core';
+import { BOX_HOME, BOX_INSTRUCTIONS_ANTIGRAVITY_FILE, agentDirPrelude } from '@agentbox/core';
 import type { AgentSyncSpec } from '@agentbox/core';
 
 /** The volume root: everything agy keeps is under `~/.gemini`. */
@@ -108,6 +108,11 @@ export const antigravitySpec: AgentSyncSpec = {
       // temp file + rename, which replaces a symlink with a real file (measured),
       // so the token stays a plain file under ~/.gemini on every provider.
       ...agentDirPrelude([GEMINI_BOX_DIR, `${GEMINI_BOX_DIR}/${AGY_CLI_REL}`]),
+      // The target of the box-instructions include another box may have written
+      // into the shared `~/.gemini/AGENTS.md`: empty until this box's owner has
+      // text. A missing one leaves the raw include line in agy's prompt (measured).
+      `mkdir -p "$(dirname ${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE})"`,
+      `{ [ -e ${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE} ] || install -m 0644 /dev/null ${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE}; }`,
     ].join(' && '),
   },
   dockerVolume: 'agentbox-antigravity-config',
@@ -245,7 +250,9 @@ export const antigravitySpec: AgentSyncSpec = {
   pull: {
     items: [
       { group: AGY_CLI_REL, names: ['settings.json'] },
-      { group: 'config', names: ['hooks.json', 'mcp_config.json', 'AGENTS.md'] },
+      // Not `mcp_config.json`: a box's is AgentBox's own (the `agentbox` and
+      // `servers` entries), which on the host would replace the user's servers.
+      { group: 'config', names: ['hooks.json', 'AGENTS.md'] },
     ],
   },
 };

@@ -340,6 +340,16 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
           sessionName: resolveSessionName(a, opts, cfg.effective),
           mode: a.id,
           openIn: hostAwareOpenIn(cfg),
+          // A session this attach recreates follows the box's recorded choice.
+          launchArgs: (args) =>
+            applyRelaunchSkipPermissions(
+              a.runtime,
+              args,
+              cfg.effective,
+              box,
+              a.id,
+              opts.dangerouslySkipPermissions,
+            ),
         });
         return;
       }

@@ -637,6 +637,9 @@ export async function runAgentCreate(
           ...(typeof opts.image === 'string' ? { image: opts.image } : {}),
           ...(typeof opts.snapshot === 'string' ? { snapshot: opts.snapshot } : {}),
           ...(typeof opts.useBranch === 'string' ? { useBranch: opts.useBranch } : {}),
+          ...(opts.dangerouslySkipPermissions !== undefined
+            ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
+            : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),
@@ -1004,6 +1007,9 @@ export async function runAgentCreate(
           ...(typeof opts.image === 'string' ? { image: opts.image } : {}),
           ...(typeof opts.snapshot === 'string' ? { snapshot: opts.snapshot } : {}),
           ...(typeof opts.useBranch === 'string' ? { useBranch: opts.useBranch } : {}),
+          ...(opts.dangerouslySkipPermissions !== undefined
+            ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
+            : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),

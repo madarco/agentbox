@@ -180,8 +180,11 @@ working a phase go here, not into the phase.
   writes the same entry into. A box whose library dir does not exist yet is skipped by agy
   silently (measured), so a box with no library does not break.
 - **Box instructions with a missing include target** leave the raw `@[...]` line in agy's prompt
-  (measured). The box program always writes the file (empty when cleared), so it only happens if
-  the file is deleted by hand.
+  and log `resolveFileIncludes: failed to read included file` (measured). agy's install creates
+  the empty file in every box (PR #781 review): the include lives in the shared `~/.gemini`
+  volume, and a box whose owner has no text never runs the instructions program. A box whose
+  image predates this still meets it once another box wrote the include; re-derive its agent
+  layer.
 - **API key on argv: fixed in Phase 3** (coordinator finding). The docker launcher passed the
   forwarded `GEMINI_API_KEY` as `tmux new-session -e KEY=value`, readable from `ps` in the box.
   The in-box wrapper now writes each value to a `0600` file under

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 /**
  * Antigravity's docker behavior.
  *
@@ -272,9 +273,14 @@ export interface StartAntigravitySessionOptions {
   sessionName?: string;
 }
 
-/** Box-local, per session: where the forwarded keys wait for the session to read them. */
+/**
+ * Box-local, per launch: where the forwarded keys wait for the session to read
+ * them. The nonce keeps two starts of the same session from deleting each
+ * other's files.
+ */
 function launchEnvDir(sessionName: string): string {
-  return `${BOX_HOME}/.local/state/agentbox/launch-env/${sessionName.replace(/[^A-Za-z0-9_.-]/g, '_')}`;
+  const session = sessionName.replace(/[^A-Za-z0-9_.-]/g, '_');
+  return `${BOX_HOME}/.local/state/agentbox/launch-env/${session}-${randomBytes(8).toString('hex')}`;
 }
 
 /**
@@ -303,14 +309,16 @@ const TMUX_ENV_EXEC = [
   'exit "$rc"',
 ].join('\n');
 
-/** Shell run first in the session: export each key from its file, then delete it. */
+/** Shell run first in the session: export each key from its file, then delete the files and the dir. */
 function launchEnvReader(dir: string, keys: readonly string[]): string {
-  return keys
+  if (keys.length === 0) return '';
+  const files = keys
     .map(
       (k) =>
-        `if [ -f ${shQuote(`${dir}/${k}`)} ]; then ${k}=$(cat ${shQuote(`${dir}/${k}`)}); export ${k}; rm -f ${shQuote(`${dir}/${k}`)}; fi; `,
+        `if [ -f ${shQuote(`${dir}/${k}`)} ]; then ${k}=$(cat ${shQuote(`${dir}/${k}`)}); export ${k}; fi; `,
     )
     .join('');
+  return `${files}rm -rf ${shQuote(dir)}; `;
 }
 
 /**

@@ -375,6 +375,20 @@ describe('antigravity docker surface', () => {
     }).toString();
     expect(out).toBe(secret);
     expect(existsSync(file)).toBe(false);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('gives every launch its own key dir', () => {
+    const build = () =>
+      buildAntigravitySessionExec({
+        container: 'c',
+        sessionName: 'antigravity',
+        agyArgs: [],
+        hostEnv: { GEMINI_API_KEY: 'k', TERM: 'xterm' },
+      });
+    const dirOf = (e: { argv: string[] }) => e.argv[e.argv.indexOf('sh') + 4]!;
+    expect(dirOf(build())).not.toBe(dirOf(build()));
+    expect(dirOf(build())).toMatch(/launch-env\/antigravity-[0-9a-f]{16}$/);
   });
 
   it('removes the key file when tmux refuses the session', async () => {
@@ -440,6 +454,19 @@ describe('antigravity docker surface', () => {
     expect(apply(['-i', 'hi'], on)).toContain('--dangerously-skip-permissions');
     expect(apply(['--mode', 'plan'], on)).not.toContain('--dangerously-skip-permissions');
     expect(apply([], off)).not.toContain('--dangerously-skip-permissions');
+  });
+});
+
+describe('antigravity install and pull', () => {
+  it('creates the empty box-instructions file the shared AGENTS.md include names', () => {
+    expect(spec.install?.postInstall).toContain(
+      'install -m 0644 /dev/null /etc/agentbox/antigravity-box-instructions.md',
+    );
+  });
+
+  it("never pulls the box's MCP config onto the host", () => {
+    const names = (spec.pull?.items ?? []).flatMap((i) => i.names.map((n) => `${i.group}/${n}`));
+    expect(names).not.toContain('config/mcp_config.json');
   });
 });
 

@@ -87,6 +87,12 @@ export interface CloudAgentAttachArgs {
    */
   extraArgs?: string[];
   /**
+   * Final say on the argv a session this attach (re)creates is launched with,
+   * after the resume probe: the box's recorded skip-permissions choice. Not
+   * called when `extraArgs` was given (the caller already built the launch).
+   */
+  launchArgs?: (args: string[]) => string[];
+  /**
    * Where to open the attached session in the host's terminal (`split`/`window`/
    * `tab`/`same`). Forwarded to `runWrappedAttach`. Honoured by every provider:
    * a new pane re-invokes `agentbox <agent> attach`, which builds its own spec —
@@ -159,6 +165,9 @@ export async function cloudAgentAttach(args: CloudAgentAttachArgs): Promise<void
   if ((!extraArgs || extraArgs.length === 0) && resolveAgentSpec(args.mode).caps.resume) {
     const resume = await agentResumeArgs(provider, box, args.mode);
     if (resume) extraArgs = resume;
+  }
+  if ((!args.extraArgs || args.extraArgs.length === 0) && args.launchArgs) {
+    extraArgs = args.launchArgs(extraArgs ?? []);
   }
   // Renderer pin rides the launch command (see `buildCloudAttachInnerCommand`).
   // Which agents have one is registry data (`AgentSyncSpec.tuiEnv`).

@@ -17,7 +17,7 @@ interface DownloadAntigravityOpts {
 
 export const downloadAntigravityCommand = new Command('antigravity')
   .description(
-    'Download box-side Antigravity config (antigravity-cli/settings.json, config/hooks.json, mcp_config.json, AGENTS.md; never the login) back to host ~/.gemini (additive), optionally propagating them to other boxes',
+    'Download box-side Antigravity config (antigravity-cli/settings.json, config/hooks.json, AGENTS.md; never the login or MCP servers) back to host ~/.gemini (additive), optionally propagating them to other boxes',
   )
   .argument(
     '[box]',
