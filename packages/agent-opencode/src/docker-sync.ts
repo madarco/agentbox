@@ -1,8 +1,8 @@
 import { agentPushExcludes, type LoopbackEndpoint } from '@agentbox/core';
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { execa } from 'execa';
 import {
   buildTermSafeTmuxExec,
@@ -23,7 +23,12 @@ import {
 import { mergeOpencodeAuth } from './auth-merge.js';
 import { opencodeEndpointFiles } from './endpoints.js';
 import { stageOpencodeMcpOverlay } from './mcp-strip.js';
-import { ensureAgentInstalled, resolveAgentSpec, AgentInstallError } from '@agentbox/sandbox-core';
+import {
+  ensureAgentInstalled,
+  resolveAgentSpec,
+  AgentInstallError,
+  writeCredentialBackup,
+} from '@agentbox/sandbox-core';
 
 /**
  * OpenCode support mirrors the Codex support in `codex.ts`. The one structural
@@ -287,17 +292,10 @@ async function stageMergedAuth(
   if (merged === null) return null;
   // The backup is the stored default login a box's own credential file is
   // seeded from, so it must hold the merge too, not the older copy it may be.
-  if (merged !== backup) await writeBackupAtomically(merged);
+  if (merged !== backup) await writeCredentialBackup('opencode', merged);
   const dir = await mkdtemp(join(tmpdir(), 'agentbox-opencode-auth-'));
   await writeFile(join(dir, 'auth.json'), merged, { mode: 0o600 });
   return { dir };
-}
-
-async function writeBackupAtomically(text: string): Promise<void> {
-  await mkdir(dirname(OPENCODE_CREDENTIALS_BACKUP_FILE), { recursive: true });
-  const tmp = `${OPENCODE_CREDENTIALS_BACKUP_FILE}.${String(process.pid)}.tmp`;
-  await writeFile(tmp, text, { mode: 0o600 });
-  await rename(tmp, OPENCODE_CREDENTIALS_BACKUP_FILE);
 }
 
 export interface OpencodeMountResult {
