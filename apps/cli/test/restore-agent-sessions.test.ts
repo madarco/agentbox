@@ -101,3 +101,38 @@ describe('restoreAgentSessions restoreOnly', () => {
     expect(cloudAgentStartDetached.mock.calls[0]![0].binary).toBe('claude');
   });
 });
+
+describe('restoreAgentSessions force', () => {
+  afterEach(() => cloudAgentStartDetached.mockClear());
+
+  it('reads the session to resume before killing the running one', async () => {
+    // ctl clears the pointer once it sees the tmux session end, so the box
+    // answers the pointer only while the session is alive.
+    let alive = true;
+    const exec = vi.fn(async (_b, argv: string[]): Promise<ExecResult> => {
+      const s = argv.join(' ');
+      if (s.includes('has-session'))
+        return { exitCode: alive ? 0 : 1, stdout: alive ? 'y' : '', stderr: '' };
+      if (s.includes('kill-session')) {
+        alive = false;
+        return { exitCode: 0, stdout: '', stderr: '' };
+      }
+      if (s.includes('antigravity-session'))
+        return {
+          exitCode: 0,
+          stdout: alive ? 'r:1ef62ee7-533d-4027-9642-1b8afad1fdb4' : '',
+          stderr: '',
+        };
+      return { exitCode: 0, stdout: '', stderr: '' };
+    });
+    const provider = { name: 'daytona', exec } as unknown as Provider;
+    await restoreAgentSessions(box, provider, { restoreOnly: 'antigravity', force: true });
+    expect(cloudAgentStartDetached).toHaveBeenCalledTimes(1);
+    const arg = cloudAgentStartDetached.mock.calls[0]![0] as StartDetachedArgs & {
+      extraArgs?: string[];
+    };
+    expect(arg.extraArgs).toEqual(
+      expect.arrayContaining(['-r', '1ef62ee7-533d-4027-9642-1b8afad1fdb4']),
+    );
+  });
+});

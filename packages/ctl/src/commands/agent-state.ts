@@ -22,7 +22,15 @@ export interface AgentStateOptions {
   captureSession?: boolean;
   clearSession?: boolean;
   skipUnnamedSubagent?: boolean;
+  ack?: boolean;
 }
+
+/**
+ * Exit code of `--ack` when the daemon did not take the report (EX_TEMPFAIL).
+ * Distinct from commander's 1 for an unknown option, so a caller can tell a
+ * failed delivery from a ctl too old to know the flag.
+ */
+export const AGENT_STATE_NOT_DELIVERED = 75;
 
 /**
  * Per-box session pointers, so a box restart can resume the conversation that
@@ -99,6 +107,10 @@ export function buildAgentStateCommand(
       "drop the box's session pointer (SessionEnd); only if it still holds the stdin payload's session_id when one is piped",
     )
     .option(
+      '--ack',
+      `exit ${String(AGENT_STATE_NOT_DELIVERED)} when the daemon did not take the report (default: always exit 0)`,
+    )
+    .option(
       '--skip-unnamed-subagent',
       "report nothing when the stdin payload's agent_type is empty (claude's hidden prompt-suggestion fork)",
     )
@@ -108,21 +120,25 @@ export function buildAgentStateCommand(
       const agent = generic ? (argv[0] as string) : spec.agent;
       const state = (generic ? argv[1] : argv[0]) as string;
       const opts = (generic ? argv[2] : argv[1]) as AgentStateOptions;
-      await reportAgentState(agent, state, opts);
-      process.exit(0);
+      const delivered = await reportAgentState(agent, state, opts);
+      process.exit(opts.ack && !delivered ? AGENT_STATE_NOT_DELIVERED : 0);
     });
   return cmd;
 }
 
-/** The command body, split out so it is reachable from a unit test. */
+/**
+ * The command body, split out so it is reachable from a unit test. Answers
+ * whether the daemon took the report; a bad argument counts as taken (there is
+ * nothing to retry).
+ */
 export async function reportAgentState(
   agent: string,
   state: string,
   opts: AgentStateOptions,
-): Promise<void> {
+): Promise<boolean> {
   try {
-    if (agent.length === 0) return;
-    if (!AGENT_ACTIVITY_STATES.includes(state as AgentActivityState)) return;
+    if (agent.length === 0) return true;
+    if (!AGENT_ACTIVITY_STATES.includes(state as AgentActivityState)) return true;
     // Read stdin at most once, shared by every consumer. A backgrounded hook
     // (`cmd &`) has /dev/null for stdin, which ends at once: no wait.
     const raw =
@@ -130,8 +146,10 @@ export async function reportAgentState(
         ? await readStdinJson()
         : null;
     await applyAgentStateReport(agent, state as AgentActivityState, opts, raw);
+    return true;
   } catch {
     // Fire-and-forget: a missing/late daemon must never break an agent hook.
+    return false;
   }
 }
 

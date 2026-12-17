@@ -33,8 +33,8 @@ working a phase go here, not into the phase.
   the rule only reads ms-epoch numbers. Revisit if item 9 shows rotation.
 - **`liveReload`** not measured: does a running `agy` pick up a rewritten token file? Matters
   only for hot-switching accounts.
-- **`title` payload `transcript_path` is wrong** in 1.5.32 (points at `~/.gemini/antigravity/`,
-  the app's dir). Derive from `session_id`; recheck on upgrades.
+- **`title` payload `transcript_path` is wrong** in 1.5.32 and still in 1.6.0 (points at
+  `~/.gemini/antigravity/`, the app's dir). Phase 2 derives it from `session_id`; recheck on upgrades.
 - **Agent mode `auto` is the default** and needs the terminal sandbox; inside a box it falls
   back to default mode (the notice shows on first run). With `--dangerously-skip-permissions`
   this does not matter; check that `-i` queued runs never stop on the sandbox prompt.
@@ -72,11 +72,11 @@ working a phase go here, not into the phase.
   (agy ignores the env alone). Since the PR #778 review the key counts as a sign-in only with
   that setting. Could ride the box `--settings` when only the key is present (not done: a box
   with both would then lose OAuth unless the token's presence is checked in the box).
-- **No resume on the shared docker volume.** `agy -c` takes the newest conversation in
-  `~/.gemini`, which the shared volume holds for every box, so a box on it starts fresh (the
-  volume carries `.agentbox-shared-volume`). Isolated volumes and cloud boxes resume. A per-box
-  pointer (`-r <conversation id>`, once live status reports the id) would lift this. `-c`
-  measured live (1.5.32): a new `agy -c` in the same folder answered from the previous turn.
+- **Resume on the shared docker volume: done in Phase 2.** ctl keeps the id the `title` command
+  reports in `~/.local/state/agentbox/antigravity-session` (per box); a restart runs
+  `agy -r <id>` when that conversation's transcript exists (live: stop/start of a shared-volume
+  box ran `-r` with its own id). Without a pointer (an image from before Phase 2) it still falls
+  back to `-c` only off the shared volume.
 - **First-run screens on cloud boxes: done (owner, 2026-12-17, "Yes, carry it").** The user's
   own `cache/onboarding.json`, written by agy when they finished the screens in
   `agentbox antigravity login`, is copied from the volume to
@@ -95,7 +95,62 @@ working a phase go here, not into the phase.
 - **No hub in a box for the queue:** the live `-i` check ran `_run-queued-job <id>` by hand.
 - **Pre-existing:** `sandbox-cloud` `renderAgentEnvFile` round-trip test fails in this box with
   or without this branch.
-- **Live status, history, teleport:** Phases 2-4 of the plan.
+- **Live status, history: done in Phase 2.** Teleport: later phases.
+
+## Open from Phase 2
+
+- **The title command replaces the user's own** `title` (box only, through `--settings`). A user
+  `title`/`statusLine` command could be chained (run it and print its output), not done.
+- **No `error` state.** The title payload has no failed-turn state; a turn that ends on an API
+  error reads `idle`. The transcript's `ERROR_MESSAGE` lines reach history as `api-error`
+  records; a line saying `(attempt N)` is recorded as a retry (`fatal: false`). A final failure's
+  shape is not measured: if agy's last attempt before giving up also says `(attempt N)`, a
+  failed turn counts as retried (review finding). Measure on a transcript where agy gave up,
+  then mark the last attempt of a turn with no later `PLANNER_RESPONSE` fatal.
+- **No hooks.json.** Nothing needs a hook (the title payload carries state, waiting and the
+  session id; `SessionStart` fires only at the first prompt), so the user's `hooks.json` is
+  never touched. If a later release reports approvals through a hook, merge into it by group
+  name, never replace it.
+- **Session title is the first prompt.** agy's generated `conversation_title` is in the title
+  payload only (it is the pane title), not in the transcript, so history shows the prompt.
+  Could be reported through ctl as a `meta` title if wanted.
+- **agy wraps every prompt** in `<USER_REQUEST>` plus `<ADDITIONAL_METADATA>` /
+  `<USER_SETTINGS_CHANGE>` blocks (1.6.0); the parser keeps the `<USER_REQUEST>` body. Recheck
+  on upgrades.
+- **Cloud bases carry no baked copy** of `antigravity-agentbox-state.cjs` (the VPS install
+  scripts don't install pi's extension either): the `seeds` upload fallback puts it in the box
+  from the CLI's `runtime/_shared/` at create/start. Not live-checked on a cloud box in this phase.
+- **Usage on the first prompt includes agy's own context** (~11.5k input tokens for a short
+  prompt: system prompt and tools). Counted as reported.
+- **`transcript.jsonl` is append-only: measured (PR #780 review, 1.6.0).** agy also writes
+  `logs/chunks/transcript/NNNNNNNN.jsonl`, cut at exactly 102400 bytes, mid-line. In a
+  290-line, 117 KB session (two chunks) `transcript.jsonl` kept its inode, never shrank, and
+  was byte-equal to the chunks joined, so it is the file to ship. Recheck on upgrades.
+- **`step_index` keeps counting across `-r`** (measured: a resumed conversation went on from
+  5), so usage rows key on it; a line without one keys on its byte offset.
+- **Cloud live status needs a re-prepared base** (coordinator, Hetzner, base from
+  2026-12-06): the status script arrives through the upload fallback and the old ctl takes
+  `agent-state antigravity`, but its status reporter (`BAKED_AGENT_SESSIONS`) never publishes
+  it, so `agentStatus` stays `{}`. ctl is part of every cloud base's fingerprint, so a base
+  from before this change reads as stale and `agentbox prepare --provider <name> -f` re-bakes
+  it (docs say so). `prepare -f --agents antigravity` alone rebuilds only the layer on the old
+  base, so the box keeps the old ctl.
+- **Cloud boxes need the hub they report to on this version.** agy's live status and history
+  on a cloud box come through the hub that box registered with (a control box, when one is
+  configured), not the hub that only lists it. A hub without antigravity in its registry
+  answers `history.config` without agy and publishes no agy status. On the coordinator's
+  Hetzner run the boxes reported to a control box with older code; a box against this
+  branch's hub shipped its session and showed `antigravity:idle`. The real ctl shipper ships
+  agy's dot-dir path (`packages/ctl/test/history-antigravity.test.ts`).
+- **A pointer cleared while agy runs is not resumed** (PR #780 review). With the `-tracked`
+  marker a missing pointer reads as "the user quit agy", so `-c` is not used. Every report
+  with a session rewrites the pointer, so a late probe's clear lasts only until agy's next
+  state change; a box stopped inside that window restarts without agy.
+- **`--ack` on older ctl:** a ctl baked before the flag rejects it; the script then sends the
+  report again without it, which cannot tell a failed delivery (the old behaviour).
+- **Pre-existing, all agents:** a restart (`agentbox stop`/`start`) relaunches with the
+  skip-permissions flag from config even when the box was created with
+  `--no-dangerously-skip-permissions` (seen live on agy).
 
 ## Later (from the plan)
 

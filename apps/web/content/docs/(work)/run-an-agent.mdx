@@ -127,7 +127,7 @@ agentbox dashboard   # switch between running boxes
 
 Agents run with auto-approve on, because the box is isolated from your host. Pass `--no-dangerously-skip-permissions` to keep the agent's own prompts. Pi has no prompts at all.
 
-A box carries only the agent you launched it for, with its config and login. If you later run another agent in the same box, AgentBox installs it on first use. Claude, Codex, Pi and Antigravity can resume sessions (Antigravity on a cloud box or with `--isolate-antigravity-config`). OpenCode can't yet.
+A box carries only the agent you launched it for, with its config and login. If you later run another agent in the same box, AgentBox installs it on first use. Claude, Codex, Pi and Antigravity can resume sessions. OpenCode can't yet.
 
 ## First-run auth
 
@@ -168,7 +168,7 @@ MCP servers defined outside `~/.pi/agent` aren't copied, because those files can
 
 On macOS, Antigravity keeps its login in the Keychain, so a box can't reuse the one on your Mac: sign in once with `agentbox antigravity login`. On Linux, a host login is reused. An API key works too: set `GEMINI_API_KEY` on the host and `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. Without that setting, AgentBox asks you to sign in.
 
-Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, MCP servers, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, MCP servers, `AGENTS.md`), never the login or your conversation history. One login can't be split into named accounts yet.
+Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, MCP servers, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, MCP servers, `AGENTS.md`), never the login or your conversation history. `agentbox ls`, the hub and the tray show whether Antigravity is working, idle or waiting for your approval, and its sessions reach the hub's history like the other agents'. On a cloud provider, the status needs a base prepared with this version: re-bake the base with `agentbox prepare --provider <name> -f` (rebuilding only the agent layer keeps the old ctl). One login can't be split into named accounts yet.
 
 ### Codex's browser sign-in
 

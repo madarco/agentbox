@@ -21,6 +21,12 @@ import {
   stageAntigravityStaticForUpload,
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
+import { AGY_RESUME_PROBE } from '../src/cli/runtime.js';
+import {
+  antigravityHistoryModule,
+  antigravityLineRecords,
+  userPromptText,
+} from '../src/history.js';
 
 const spec = resolveAgentSpec('antigravity');
 const TOKEN_REL = 'antigravity-cli/antigravity-oauth-token-unified';
@@ -325,5 +331,208 @@ describe('antigravity cloud launcher', () => {
     const { buildCloudAttachInnerCommand } = await import('@agentbox/sandbox-cloud');
     expect(buildCloudAttachInnerCommand('antigravity', [])).toMatch(/exec agy /);
     expect(buildCloudAttachInnerCommand('antigravity', ['-c'])).toMatch(/exec agy "/);
+  });
+});
+
+describe('antigravity live status', () => {
+  it('reports through the seeded title command', () => {
+    const flags = agentLaunchFlags(spec);
+    const settings = JSON.parse(flags[1]!) as { title?: { command?: string } };
+    expect(settings.title?.command).toBe(
+      'node /home/vscode/.gemini/antigravity-cli/agentbox-state.cjs',
+    );
+    expect(spec.caps.activitySource).toEqual(['plugin']);
+    expect(spec.seeds).toEqual([
+      expect.objectContaining({
+        bakedPath: '/usr/local/share/agentbox/antigravity-agentbox-state.cjs',
+        destRel: 'antigravity-cli/agentbox-state.cjs',
+        sharedAsset: 'antigravity-agentbox-state.cjs',
+      }),
+    ]);
+  });
+});
+
+describe('antigravity resume', () => {
+  const resume = (out: string) => antigravityRuntime.resume!.resumeArgs(() => Promise.resolve(out));
+
+  it("resumes the box's own recorded conversation by id", async () => {
+    expect(await resume('r:1ef62ee7-533d-4027-9642-1b8afad1fdb4')).toEqual([
+      '-r',
+      '1ef62ee7-533d-4027-9642-1b8afad1fdb4',
+    ]);
+  });
+
+  it('continues the latest only off the shared volume, and refuses a junk id', async () => {
+    expect(await resume('c')).toEqual(['-c']);
+    expect(await resume('')).toBeNull();
+    expect(await resume('r:--help')).toBeNull();
+  });
+
+  it('probes the pointer, the transcript and the shared-volume marker', () => {
+    expect(AGY_RESUME_PROBE).toContain('.local/state/agentbox/antigravity-session');
+    expect(AGY_RESUME_PROBE).toContain('.system_generated/logs/transcript.jsonl');
+    expect(AGY_RESUME_PROBE).toContain('.agentbox-shared-volume');
+  });
+});
+
+describe('antigravity history', () => {
+  const PATH =
+    'antigravity-cli/brain/1ef62ee7-533d-4027-9642-1b8afad1fdb4/.system_generated/logs/transcript.jsonl';
+  const lines = [
+    {
+      step_index: 0,
+      source: 'USER_EXPLICIT',
+      type: 'USER_INPUT',
+      status: 'DONE',
+      created_at: '2026-12-17T17:50:47Z',
+      content: 'List the files',
+    },
+    {
+      step_index: 1,
+      source: 'SYSTEM',
+      type: 'ERROR_MESSAGE',
+      status: 'DONE',
+      created_at: '2026-12-17T17:50:48Z',
+      error:
+        'API error (attempt 1): transport error (Unavailable, HTTP 503): No capacity available',
+      error_code: 503,
+    },
+    {
+      step_index: 2,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-17T17:50:59Z',
+      model: 'gemini-x',
+      input_tokens: 2277,
+      cache_read_tokens: 9592,
+      output_tokens: 58,
+      tool_calls: [
+        {
+          name: 'run_command',
+          args: { CommandLine: '"ls -la ."', toolSummary: '"List directory contents"' },
+        },
+      ],
+    },
+    {
+      step_index: 3,
+      source: 'MODEL',
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: '2026-12-17T17:51:01Z',
+      exit_code: 0,
+      content: 'total 0',
+    },
+    {
+      step_index: 4,
+      source: 'MODEL',
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-17T17:51:16Z',
+      model: 'gemini-x',
+      input_tokens: 11548,
+      cache_read_tokens: 0,
+      output_tokens: 96,
+      content: 'done',
+    },
+  ];
+  const bytes = new TextEncoder().encode(lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+
+  it('takes the session id from the brain dir', () => {
+    expect(antigravityHistoryModule.identify(bytes, PATH)).toEqual({
+      sessionId: '1ef62ee7-533d-4027-9642-1b8afad1fdb4',
+    });
+    expect(antigravityHistoryModule.identify(bytes, 'antigravity-cli/history.jsonl')).toBeNull();
+  });
+
+  it('projects turns, tools, usage and a retried API error', () => {
+    const { records } = antigravityHistoryModule.parse({ path: PATH, offset: 0, bytes }, {});
+    const kinds = records.map((r) => r.kind);
+    expect(kinds).toEqual([
+      'turn',
+      'api-error',
+      'meta',
+      'usage',
+      'tool',
+      'activity',
+      'usage',
+      'turn',
+      'activity',
+    ]);
+    expect(records[0]).toMatchObject({ role: 'user', text: 'List the files' });
+    expect(records[1]).toMatchObject({ status: 503, fatal: false });
+    expect(records[3]).toMatchObject({
+      messageId: 'step-2',
+      model: 'gemini-x',
+      inputTokens: 2277,
+      cacheReadTokens: 9592,
+      outputTokens: 58,
+    });
+    expect(records[4]).toMatchObject({ name: 'run_command' });
+    expect(records[5]).toMatchObject({ text: expect.stringContaining('ls') });
+    expect(records[7]).toMatchObject({ role: 'assistant', text: 'done' });
+  });
+
+  it('keeps a prompt without the wrapper as is', () => {
+    expect(userPromptText('plain prompt ')).toBe('plain prompt');
+    expect(userPromptText(42)).toBe('');
+  });
+
+  it('keeps a pasted </USER_REQUEST> inside the prompt', () => {
+    const meta = '\n<ADDITIONAL_METADATA>\nThe current local time is: x.\n</ADDITIONAL_METADATA>';
+    const settings = '\n<USER_SETTINGS_CHANGE>\nchanged\n</USER_SETTINGS_CHANGE>';
+    expect(
+      userPromptText(
+        `<USER_REQUEST>\nwhy does </USER_REQUEST> appear here?\n</USER_REQUEST>${meta}${settings}`,
+      ),
+    ).toBe('why does </USER_REQUEST> appear here?');
+    // A pasted tag followed by more of the prompt, then agy's own close.
+    expect(
+      userPromptText(
+        `<USER_REQUEST>\na </USER_REQUEST>\n<ADDITIONAL_METADATA>fake</ADDITIONAL_METADATA> b\n</USER_REQUEST>${meta}`,
+      ),
+    ).toBe('a </USER_REQUEST>\n<ADDITIONAL_METADATA>fake</ADDITIONAL_METADATA> b');
+    expect(userPromptText('<USER_REQUEST>\nonly the request\n</USER_REQUEST>')).toBe(
+      'only the request',
+    );
+  });
+
+  it('accepts agy blocks before the request and new block names after it', () => {
+    expect(
+      userPromptText(
+        '<EPHEMERAL_MESSAGE>\nnote\n</EPHEMERAL_MESSAGE>\n<USER_REQUEST>\nhi\n</USER_REQUEST>\n<SOME_NEW_BLOCK>\nx\n</SOME_NEW_BLOCK>',
+      ),
+    ).toBe('hi');
+  });
+
+  it("keeps the whole content when it does not follow agy's layout", () => {
+    expect(userPromptText('see <USER_REQUEST>x</USER_REQUEST> here')).toBe(
+      'see <USER_REQUEST>x</USER_REQUEST> here',
+    );
+    expect(userPromptText('<USER_REQUEST>\nno close')).toBe('<USER_REQUEST>\nno close');
+    expect(userPromptText('<USER_REQUEST>x</USER_REQUEST> trailing words')).toBe(
+      '<USER_REQUEST>x</USER_REQUEST> trailing words',
+    );
+  });
+
+  it('keys usage by step, or by byte offset without one', () => {
+    const line = { type: 'PLANNER_RESPONSE', model: 'm', input_tokens: 1, output_tokens: 1 };
+    const a = antigravityLineRecords(line, 100, {}).find((r) => r.kind === 'usage');
+    const b = antigravityLineRecords({ ...line, step_index: 7 }, 200, {}).find(
+      (r) => r.kind === 'usage',
+    );
+    expect(a).toMatchObject({ messageId: 'at-100' });
+    expect(b).toMatchObject({ messageId: 'step-7' });
+  });
+
+  it('declares the transcript on the registry row', () => {
+    expect(spec.history?.transcripts).toEqual([
+      expect.objectContaining({
+        root: 'antigravity-cli/brain',
+        format: 'jsonl',
+        mode: 'append',
+        sessionFiles: ['<sessionId>/.system_generated/logs/transcript.jsonl'],
+      }),
+    ]);
   });
 });

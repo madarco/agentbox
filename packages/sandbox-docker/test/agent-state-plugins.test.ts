@@ -1,6 +1,9 @@
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 // The plugin and extension are plain .js files baked into the box image and
 // loaded by opencode / pi, so they are imported by URL rather than as modules
@@ -222,6 +225,161 @@ describe('pi extension tracker', () => {
     expect(t.handle('session_start', { reason: 'new' }, s2)).toEqual({
       state: 'idle',
       session: s2,
+    });
+  });
+});
+
+describe('antigravity title command', () => {
+  interface AgyReport {
+    state: string;
+    session: { id: string; file: string } | null;
+    capture: boolean;
+    key: string;
+  }
+  type AgyScript = {
+    reportFor: (payload: unknown, last: string, agyPid: string, home: string) => AgyReport | null;
+    titleOf: (payload: unknown) => string;
+    send: (
+      r: AgyReport,
+      done: (ok: boolean) => void,
+      opts: { bin: string; timeoutMs: number },
+    ) => void;
+  };
+  const load = (): AgyScript =>
+    createRequire(import.meta.url)(join(scripts, 'antigravity-agentbox-state.cjs')) as AgyScript;
+  const ID = '1ef62ee7-533d-4027-9642-1b8afad1fdb4';
+
+  /** Replays payloads through the dedupe the script keeps in its file. */
+  function run(payloads: Record<string, unknown>[], pid = '42'): (string | null)[] {
+    const { reportFor } = load();
+    let last = '';
+    return payloads.map((p) => {
+      const r = reportFor(p, last, pid, '/home/vscode');
+      if (r) last = r.key;
+      return r?.state ?? null;
+    });
+  }
+
+  it('maps a turn with an approval: working, waiting, working, idle', () => {
+    const s = { session_id: ID };
+    expect(
+      run([
+        { agent_state: 'authenticating' },
+        { agent_state: 'idle' },
+        { agent_state: 'idle' },
+        { agent_state: 'working', ...s },
+        { agent_state: 'working', ...s },
+        { agent_state: 'tool_use', tool_confirmation_pending: false, ...s },
+        { agent_state: 'tool_use', tool_confirmation_pending: true, ...s },
+        { agent_state: 'tool_use', tool_confirmation_pending: true, ...s },
+        { agent_state: 'working', ...s },
+        { agent_state: 'idle', ...s },
+      ]),
+    ).toEqual([null, 'idle', null, 'working', null, null, 'waiting', null, 'working', 'idle']);
+  });
+
+  it('derives the transcript from the session id, not the payload path', () => {
+    const r = load().reportFor(
+      {
+        agent_state: 'working',
+        session_id: ID,
+        transcript_path: `/home/vscode/.gemini/antigravity/brain/${ID}/.system_generated/logs/transcript.jsonl`,
+      },
+      '',
+      '42',
+      '/home/vscode',
+    );
+    expect(r?.session).toEqual({
+      id: ID,
+      file: `/home/vscode/.gemini/antigravity-cli/brain/${ID}/.system_generated/logs/transcript.jsonl`,
+    });
+  });
+
+  it('reports again after agy restarts, and on a new conversation', () => {
+    const { reportFor } = load();
+    const first = reportFor({ agent_state: 'idle', session_id: ID }, '', '42', '/h');
+    expect(reportFor({ agent_state: 'idle', session_id: ID }, first!.key, '43', '/h')?.state).toBe(
+      'idle',
+    );
+    const other = 'aaaaaaaa-0000-0000-0000-000000000000';
+    expect(
+      reportFor({ agent_state: 'idle', session_id: other }, first!.key, '42', '/h')?.state,
+    ).toBe('idle');
+  });
+
+  it('ignores a junk session id and still titles the pane', () => {
+    const { reportFor, titleOf } = load();
+    expect(
+      reportFor({ agent_state: 'idle', session_id: '../x' }, '', '1', '/h')?.session,
+    ).toBeNull();
+    expect(titleOf({ conversation_title: ' Run ls ' })).toBe('Run ls');
+    expect(titleOf(null)).toBe('Antigravity');
+  });
+
+  it('blanks control characters in the model-written title and caps it', () => {
+    const { titleOf } = load();
+    expect(titleOf({ conversation_title: 'a\u001b]0;evil\u0007b\u009bc' })).toBe('a ]0;evil b c');
+    expect(titleOf({ conversation_title: '\u001b\u0007' })).toBe('Antigravity');
+    expect(titleOf({ conversation_title: 'x'.repeat(500) })).toHaveLength(200);
+  });
+
+  it('captures the session on every report that has one', () => {
+    const { reportFor } = load();
+    const s = { session_id: ID };
+    const a = reportFor({ agent_state: 'working', ...s }, '', '42', '/h')!;
+    expect(a.capture).toBe(true);
+    expect(reportFor({ agent_state: 'idle', ...s }, a.key, '42', '/h')!.capture).toBe(true);
+    expect(reportFor({ agent_state: 'idle' }, '', '42', '/h')!.capture).toBe(false);
+  });
+
+  describe('delivery', () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), 'agy-ctl-'));
+    });
+    afterEach(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** A fake agentbox-ctl: logs its argv, then runs `body`. */
+    function fakeCtl(body: string): string {
+      const bin = join(dir, 'ctl');
+      writeFileSync(bin, `#!/bin/sh\necho "$*" >> ${join(dir, 'calls')}\n${body}\n`);
+      chmodSync(bin, 0o755);
+      return bin;
+    }
+    const calls = () => readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+    const report = { state: 'idle', session: null, capture: false, key: 'k' };
+    const sendWith = (bin: string, timeoutMs = 3000) =>
+      new Promise<boolean>((resolve) => {
+        load().send(report, resolve, { bin, timeoutMs });
+      });
+
+    it('asks for an ack and counts exit 0 as delivered', async () => {
+      expect(await sendWith(fakeCtl('exit 0'))).toBe(true);
+      expect(calls()).toEqual(['agent-state antigravity idle --ack']);
+    });
+
+    it('retries later when the daemon did not take it (exit 75)', async () => {
+      expect(await sendWith(fakeCtl('exit 75'))).toBe(false);
+      expect(calls()).toHaveLength(1);
+    });
+
+    it('falls back to no --ack on a ctl too old to know it', async () => {
+      const bin = fakeCtl('case "$*" in *--ack*) exit 1;; esac; exit 0');
+      expect(await sendWith(bin)).toBe(true);
+      expect(calls()).toEqual([
+        'agent-state antigravity idle --ack',
+        'agent-state antigravity idle',
+      ]);
+    });
+
+    it('kills a ctl that outlives the timeout, so it cannot deliver late', async () => {
+      const marker = join(dir, 'late');
+      const bin = fakeCtl(`sleep 1; touch ${marker}`);
+      expect(await sendWith(bin, 200)).toBe(false);
+      await new Promise((r) => setTimeout(r, 1300));
+      expect(existsSync(marker)).toBe(false);
     });
   });
 });

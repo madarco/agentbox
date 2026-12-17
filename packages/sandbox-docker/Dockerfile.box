@@ -431,6 +431,13 @@ RUN chmod 0644 /usr/local/share/agentbox/opencode-agentbox-plugin.js
 COPY packages/sandbox-docker/scripts/pi-agentbox-extension.js /usr/local/share/agentbox/pi-agentbox-extension.js
 RUN chmod 0644 /usr/local/share/agentbox/pi-agentbox-extension.js
 
+# Antigravity (agy) activity reporting. agy's `title` command (set in the
+# box-only `--settings`) is its only report of "waiting for approval", so this
+# script maps each title payload to `agentbox-ctl agent-state antigravity`.
+# Copied into agy's config volume from its registry row's `seeds` entry.
+COPY packages/sandbox-docker/scripts/antigravity-agentbox-state.cjs /usr/local/share/agentbox/antigravity-agentbox-state.cjs
+RUN chmod 0644 /usr/local/share/agentbox/antigravity-agentbox-state.cjs
+
 # /etc/agentbox/ holds runtime-injected box.env (written by `agentbox create`
 # via docker exec). Pre-created here so the writable layer starts with the
 # right perms; the file itself appears at create time.

@@ -71,6 +71,7 @@ export const BAKED_AGENT_SESSIONS: readonly WatchedAgentSession[] = [
   { agent: 'codex', sessionName: 'codex' },
   { agent: 'opencode', sessionName: 'opencode' },
   { agent: 'pi', sessionName: 'pi' },
+  { agent: 'antigravity', sessionName: 'antigravity' },
 ];
 
 interface AgentRuntimeState {
