@@ -31,7 +31,10 @@ export const opencodeSyncModule: AgentSyncModule = {
   resolveVolume: (opts) => resolveOpencodeVolume(opts),
   buildMounts: (spec, env) => buildOpencodeMounts(spec, env),
   ensureVolume: async (spec, opts) => {
-    const r = await ensureOpencodeVolume(spec, opts);
+    const r = await ensureOpencodeVolume(spec, {
+      ...opts,
+      ...(spec.account === undefined ? {} : { account: spec.account }),
+    });
     return {
       created: r.created,
       synced: r.synced,

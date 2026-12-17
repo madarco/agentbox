@@ -963,6 +963,13 @@ export interface AgentSyncSpec {
    */
   accountKinds?: readonly LlmAccountKind[];
   /**
+   * The agent's login needs a person at a terminal, so the hub cannot run it:
+   * pi signs in only through its TUI `/login`, opencode asks which provider
+   * first. `agentbox credentials add|renew` still signs it in on this computer;
+   * the hub refuses it and the web shows that command instead.
+   */
+  accountLoginFromTerminal?: boolean;
+  /**
    * Where this agent's transcripts live, for the hub's session history. Data
    * only; the parser is the agent module's `AgentHistoryModule`. Absent means
    * the agent's sessions are not captured.

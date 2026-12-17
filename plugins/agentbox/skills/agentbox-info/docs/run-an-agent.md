@@ -167,8 +167,9 @@ Setting `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` (Claude) or `OPENAI_API_
 
 ## Several accounts per agent
 
-Claude and Codex can keep more than one login: a personal and a work
-subscription, a long-lived token for CI, or an API key. The plain
+Claude, Codex, OpenCode and Pi can keep more than one login, such as a personal
+and a work subscription. Claude also takes a long-lived token for CI, and Claude
+and Codex an API key. The plain
 `agentbox <agent> login` signs in the **default** account. Everything else lives
 under `agentbox credentials`. Run it bare in a terminal for a table of every
 account with its status, plan meters and boxes, under two actions (**Add an
@@ -182,7 +183,18 @@ agentbox credentials add codex work --login
 agentbox credentials add codex work2 --browser              # codex's browser sign-in, not a device code
 agentbox credentials add claude ci --setup-token              # paste a `claude setup-token` token
 agentbox credentials add claude overflow --api-key            # paste an API key
+agentbox credentials add opencode work --login                # asks which provider, then signs in
+agentbox credentials add pi work --login                      # opens Pi: /login, then /exit
 ```
+
+OpenCode and Pi accounts are logins only. A named one starts from an empty
+`auth.json`, so it holds only the providers you signed in to it, not the ones in
+your default login, and a box on it gets just those. Their sign-in needs a
+terminal (OpenCode asks for the provider, Pi has only its TUI `/login`), so the
+hub refuses to run it: its Subscriptions page and `POST /accounts/{agent}/{id}/login`
+point at `agentbox credentials add|renew` instead, and the agent carries
+`terminalLogin: true` in `GET /accounts`. Switching a docker box between them
+rebuilds the box on the other login; a cloud box restarts the agent.
 
 A named login signs in against its own config volume, separate from the default
 one. Your host's login and its cached profile are never copied into it, so each

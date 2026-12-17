@@ -14,6 +14,7 @@ import {
   hostRsyncStep,
   volumeExists,
   createDockerSyncTransport,
+  boxAccountForContainer,
   stageLoopbackOverlay,
   localDockerRun,
   OPENCODE_CREDENTIALS_BACKUP_FILE,
@@ -22,7 +23,12 @@ import {
 import { mergeOpencodeAuth } from './auth-merge.js';
 import { opencodeEndpointFiles } from './endpoints.js';
 import { stageOpencodeMcpOverlay } from './mcp-strip.js';
-import { ensureAgentInstalled, resolveAgentSpec, AgentInstallError } from '@agentbox/sandbox-core';
+import {
+  ensureAgentInstalled,
+  resolveAgentSpec,
+  AgentInstallError,
+  writeCredentialBackup,
+} from '@agentbox/sandbox-core';
 
 /**
  * OpenCode support mirrors the Codex support in `codex.ts`. The one structural
@@ -78,6 +84,8 @@ const OPENCODE_BOX_RUN_ENV = resolveAgentSpec('opencode').boxRunEnv;
 export interface OpencodeConfigSpec {
   /** Resolved Docker volume name mounted at the OpenCode data dir. */
   volume: string;
+  /** Set when the volume is a named LLM account's (see EnsureOpencodeVolumeOptions.account). */
+  account?: string;
 }
 
 export function resolveOpencodeVolume(opts: {
@@ -118,6 +126,12 @@ export interface EnsureOpencodeVolumeOptions {
   syncFromHost: boolean;
   /** Image used by the throwaway sync helper container (the box image). */
   image: string;
+  /**
+   * A NAMED LLM account's volume: never copy or merge the host's `auth.json`
+   * into it. That file is the owner's default login, and the account must hold
+   * only what was signed in to it.
+   */
+  account?: string;
 }
 
 export interface EnsureOpencodeVolumeResult {
@@ -164,9 +178,11 @@ export async function ensureOpencodeVolume(
   // auth.json is merged rather than rsynced: a host copy whose OAuth token
   // expired must not overwrite a newer `agentbox opencode login` (the backup) or
   // a token the box renewed itself (the volume's). See mergeOpencodeAuth.
-  const auth = opts.syncFromHost
-    ? await stageMergedAuth(spec.volume, existed, opts.image, join(hostData, 'auth.json'))
-    : null;
+  const namedAccount = opts.account !== undefined;
+  const auth =
+    opts.syncFromHost && !namedAccount
+      ? await stageMergedAuth(spec.volume, existed, opts.image, join(hostData, 'auth.json'))
+      : null;
   const willSync = opts.syncFromHost && (hasData || hasConfig || hasState || auth !== null);
 
   if (willSync) {
@@ -198,7 +214,7 @@ export async function ensureOpencodeVolume(
       // was missing `snapshot`). `'volume'`, not `'snapshot'`: the volume is
       // this box's credential store, so `auth.json` must land in it. The SQLite
       // session store is dropped by the shared live-database deny.
-      const authExclude = auth ? ' --exclude=/auth.json' : '';
+      const authExclude = auth || namedAccount ? ' --exclude=/auth.json' : '';
       steps.push(hostRsyncStep(`${dataVolumeExcludeFlags()}${authExclude} /src-data/ /dst/`));
     }
     if (auth) steps.push('cp /src-auth/auth.json /dst/auth.json && chmod 600 /dst/auth.json');
@@ -274,6 +290,9 @@ async function stageMergedAuth(
   }
   const merged = mergeOpencodeAuth([host, backup, current]);
   if (merged === null) return null;
+  // The backup is the stored default login a box's own credential file is
+  // seeded from, so it must hold the merge too, not the older copy it may be.
+  if (merged !== backup) await writeCredentialBackup('opencode', merged);
   const dir = await mkdtemp(join(tmpdir(), 'agentbox-opencode-auth-'));
   await writeFile(join(dir, 'auth.json'), merged, { mode: 0o600 });
   return { dir };
@@ -354,7 +373,13 @@ export async function ensureOpencodeInstalled(
   opts: { onProgress?: (line: string) => void } = {},
 ): Promise<EnsureOpencodeInstalledResult> {
   try {
-    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'opencode', opts);
+    // The box's account decides which login an install seeds (never the
+    // owner's default into a box on a named account).
+    const account = await boxAccountForContainer('opencode', container);
+    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'opencode', {
+      ...opts,
+      ...(account ? { account } : {}),
+    });
   } catch (err) {
     if (err instanceof AgentInstallError) throw new OpencodeSessionError(err.message);
     throw err;

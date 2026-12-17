@@ -25,7 +25,10 @@ export const piSyncModule: AgentSyncModule = {
   resolveVolume: (opts) => resolvePiVolume(opts),
   buildMounts: (spec, env) => buildPiMounts(spec, env),
   ensureVolume: async (spec, opts) => {
-    const r = await ensurePiVolume(spec, opts);
+    const r = await ensurePiVolume(spec, {
+      ...opts,
+      ...(spec.account === undefined ? {} : { account: spec.account }),
+    });
     return {
       created: r.created,
       synced: r.synced,

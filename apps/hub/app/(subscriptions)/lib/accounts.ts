@@ -530,7 +530,11 @@ export function createAccountBackend(deps: AccountBackendDeps = {}): AccountBack
       }
       const imported = await importer.readImports().catch(() => undefined);
       const views = await Promise.all(accounts.map((a) => view(a, all, defaults, imported)));
-      const agents = accountAgents().map((s) => ({ id: s.id, kinds: agentAccountKinds(s) }));
+      const agents = accountAgents().map((s) => ({
+        id: s.id,
+        kinds: agentAccountKinds(s),
+        ...(s.accountLoginFromTerminal ? { terminalLogin: true } : {}),
+      }));
       // A machine with no id yet (unwritable HOME) lists its accounts without one.
       const machine = machineIdOf();
       return {

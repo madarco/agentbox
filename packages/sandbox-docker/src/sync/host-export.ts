@@ -794,7 +794,13 @@ export async function copyCarryPathsToBox(opts: CopyCarryOptions): Promise<CopyC
       continue;
     }
     try {
-      await copyOneEntry(opts.container, entry);
+      const outcome = await copyOneEntry(opts.container, entry);
+      if (outcome === 'mounted') {
+        log(
+          `${where}: skipped (${entry.absDest} is a file agentbox mounts into the box, such as the box's own agent login, which follows the account the box runs on)`,
+        );
+        continue;
+      }
       copied += 1;
       applied.push({
         src: entry.absSrc,
@@ -812,14 +818,17 @@ export async function copyCarryPathsToBox(opts: CopyCarryOptions): Promise<CopyC
   return { copied, errors, applied };
 }
 
-async function copyOneEntry(container: string, entry: ResolvedCarryEntry): Promise<void> {
+async function copyOneEntry(
+  container: string,
+  entry: ResolvedCarryEntry,
+): Promise<'copied' | 'mounted' | 'missing'> {
   // Shared, byte-for-byte carry decisions (~/ expansion, file-vs-dir, exclude,
   // owner/mode defaults, rename-needed, parent-chain-needed) — see
   // `@agentbox/sandbox-core`'s files concern. `~/` is expanded host-side, NOT
   // inside the box's shell, so we never depend on the executing user's $HOME
   // (which is /root when we `--user 0:0` below).
   const plan = planCarryEntry(entry);
-  if (!plan) return; // missing (optional + absent on host)
+  if (!plan) return 'missing'; // optional + absent on host
   const {
     boxDest,
     parentDir,
@@ -843,6 +852,10 @@ async function copyOneEntry(container: string, entry: ResolvedCarryEntry): Promi
   }
 
   if (!plan.isDir) {
+    // A bind-mounted file (a box's own agent login file) cannot be replaced:
+    // tar unlinks before it extracts, which fails on a mount point. Writing it
+    // in place instead would put the host's login into a box on another account.
+    if (await isMountPoint(container, boxDest)) return 'mounted';
     // `docker cp` cannot write into the bind-mounted /workspace (it fails with a
     // tar "read/write on closed pipe"). Stream the file through `docker exec
     // tar -x` instead — that extracts from *inside* the container, through the
@@ -972,4 +985,23 @@ async function copyOneEntry(container: string, entry: ResolvedCarryEntry): Promi
       throw new Error(`chown parents failed: ${String(chownParents.stderr).slice(0, 300)}`);
     }
   }
+  return 'copied';
+}
+
+/** Whether `path` is a mount point in the container (field 5 of mountinfo). */
+async function isMountPoint(container: string, path: string): Promise<boolean> {
+  const r = await execa(
+    'docker',
+    [
+      'exec',
+      container,
+      'awk',
+      '-v',
+      `p=${path}`,
+      '$5 == p { found = 1 } END { exit !found }',
+      '/proc/self/mountinfo',
+    ],
+    { reject: false },
+  );
+  return r.exitCode === 0;
 }
