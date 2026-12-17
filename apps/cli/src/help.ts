@@ -19,7 +19,17 @@ export const HELP_GROUPS: HelpGroup[] = [
     // `openclaw` sits with the agent commands even though it is a SERVICE
     // agent: what the user types is still "create-or-resume a box for this
     // tool". What differs is where it ends — a URL instead of a terminal.
-    commands: ['create', 'attach', 'fork', 'claude', 'codex', 'opencode', 'pi', 'openclaw'],
+    commands: [
+      'create',
+      'attach',
+      'fork',
+      'claude',
+      'codex',
+      'opencode',
+      'pi',
+      'antigravity',
+      'openclaw',
+    ],
   },
   {
     title: 'Access',
@@ -242,7 +252,7 @@ export const COMPACT_HELP: CompactGroup[] = [
     title: 'Run an agent',
     rows: [
       {
-        commands: ['claude', 'codex', 'opencode', 'pi'],
+        commands: ['claude', 'codex', 'opencode', 'pi', 'antigravity'],
         description: 'Start the agent in a new isolated box',
       },
     ],

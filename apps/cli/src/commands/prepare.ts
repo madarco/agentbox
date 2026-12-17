@@ -1023,7 +1023,7 @@ export async function runPrepare(
  * AGENT_SYNC_SPECS so the CLI's arg parsing doesn't pull the sync registry into
  * its startup path; the drift is guarded by a test.
  */
-const PREPARE_AGENTS = ['claude', 'codex', 'opencode', 'pi'];
+const PREPARE_AGENTS = ['claude', 'codex', 'opencode', 'pi', 'antigravity'];
 
 export const prepareCommand = new Command('prepare')
   .description(

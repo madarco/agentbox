@@ -35,6 +35,7 @@ import { exampleSpec } from './specs/example.js';
 import { openclawSpec } from './specs/openclaw.js';
 import { opencodeSpec } from './specs/opencode.js';
 import { piSpec } from './specs/pi.js';
+import { antigravitySpec } from './specs/antigravity.js';
 import { pluginAgentSpecs } from './plugin-agents.js';
 import type { AgentId, AgentSyncSpec } from '@agentbox/core';
 
@@ -48,6 +49,7 @@ export const BUILTIN_AGENT_SPECS: readonly AgentSyncSpec[] = [
   codexSpec,
   opencodeSpec,
   piSpec,
+  antigravitySpec,
   openclawSpec,
   exampleSpec,
 ];

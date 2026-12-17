@@ -38,6 +38,7 @@ const AGENT_LABEL: Record<Exclude<HerdrAgentMode, 'shell'>, string> = {
   codex: 'codex',
   opencode: 'opencode',
   pi: 'pi',
+  antigravity: 'agy',
 };
 
 /**

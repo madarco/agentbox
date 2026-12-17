@@ -1,0 +1,191 @@
+/**
+ * Antigravity's docker bindings and its sign-in.
+ *
+ * The sign-in is always the passthrough: `agy login --no-browser` prints a
+ * Google URL and waits for a pasted code, and the first run then shows Google's
+ * terms in agy's own TUI. Both need the user's terminal.
+ */
+import type { EffectiveConfig, UserConfig } from '@agentbox/config';
+import {
+  applySkipPermissions,
+  confirm,
+  imageProgress,
+  log,
+  spinner,
+  type AgentRuntime,
+  type SignInResult,
+  type SkipPermissionsRule,
+} from '@agentbox/cli-kit';
+import { ensureImage, extractVolumeAuthToBackup, type BoxRecord } from '@agentbox/sandbox-docker';
+import { agentConfigVolume, requireAgentCredential } from '@agentbox/core';
+import { resolveAgentSpec } from '@agentbox/sandbox-core';
+import {
+  AGY_TOKEN_REL,
+  AntigravitySessionError,
+  antigravitySessionInfo,
+  buildAntigravityAttachArgv,
+  buildAntigravityLoginRunArgv,
+  ensureAntigravityInstalled,
+  ensureAntigravityVolume,
+  runInteractiveAntigravityLogin,
+  SHARED_ANTIGRAVITY_VOLUME,
+  startAntigravitySession,
+} from '../docker-sync.js';
+import { antigravityLoginBinding } from './login-binding.js';
+import { antigravityAuthAvailable, antigravityHostCredAvailable } from './host-creds.js';
+
+const AGY_SPEC = resolveAgentSpec('antigravity');
+const AGY_HOST_BACKUP = requireAgentCredential(AGY_SPEC).hostBackup;
+
+/** agy's "never prompt" flag; `--mode` and `--sandbox` are the user's own choice of the same surface. */
+const SKIP_PERMISSIONS_RULE: SkipPermissionsRule = {
+  flag: '--dangerously-skip-permissions',
+  conflictingArgs: ['--dangerously-skip-permissions', '--mode', '--sandbox'],
+};
+
+async function signInToAntigravity(
+  image: string,
+  extraArgs: string[],
+  opts: { volume?: string } = {},
+): Promise<SignInResult> {
+  if (!process.stdin.isTTY) {
+    return {
+      ok: false,
+      error:
+        'Antigravity can only be signed in from a terminal (agy waits for a code pasted from your browser). Run `agentbox antigravity login`, or set GEMINI_API_KEY.',
+    };
+  }
+  log.info(
+    'agy prints a Google sign-in URL: open it, sign in, and paste the code back here within 5 minutes.',
+  );
+  const { exitCode } = runInteractiveAntigravityLogin(
+    buildAntigravityLoginRunArgv({
+      volume: opts.volume ?? SHARED_ANTIGRAVITY_VOLUME,
+      image,
+      extraArgs,
+    }),
+  );
+  return exitCode === 0
+    ? { ok: true }
+    : { ok: false, error: `\`agy login\` exited with code ${String(exitCode)}` };
+}
+
+/** Prepare the image and volume, then sign in. */
+async function runLoginOffer(image: string): Promise<boolean> {
+  const s = spinner();
+  s.start('preparing sandbox image');
+  const { ref: loginImage } = await ensureImage(image, {
+    agents: ['antigravity'],
+    onProgress: imageProgress(s),
+  });
+  s.message('preparing Antigravity config');
+  await ensureAntigravityVolume(
+    { volume: SHARED_ANTIGRAVITY_VOLUME },
+    { syncFromHost: true, image: loginImage },
+  );
+  s.stop('image ready');
+  const res = await signInToAntigravity(loginImage, []);
+  if (!res.ok) {
+    log.warn(
+      'Antigravity login did not complete; continuing — run `agentbox antigravity login` to retry.',
+    );
+    return false;
+  }
+  return true;
+}
+
+const SIGN_IN_PROMPT = 'Sign in to Antigravity? (opens a Google sign-in URL to paste a code from)';
+const SKIPPED = 'Skipped sign-in — run `agentbox antigravity login`, or set GEMINI_API_KEY.';
+
+export const antigravityRuntime: AgentRuntime = {
+  hostCredStatus: async ({ image, env }) =>
+    (await antigravityAuthAvailable(image, env)) ? { status: 'ok' } : { status: 'missing' },
+  sharedVolume: SHARED_ANTIGRAVITY_VOLUME,
+  SessionError: AntigravitySessionError,
+
+  startSession: (o) =>
+    startAntigravitySession({
+      container: o.container,
+      agyArgs: o.args,
+      sessionName: o.sessionName,
+    }),
+  sessionInfo: (container, sessionName) => antigravitySessionInfo(container, sessionName),
+  ensureInstalled: (container, o) => ensureAntigravityInstalled(container, o),
+  ensureVolume: (target, o) =>
+    ensureAntigravityVolume(target, { syncFromHost: o.syncFromHost, image: o.image }),
+  buildAttachArgv: (container, sessionName) => buildAntigravityAttachArgv(container, sessionName),
+
+  resolveConfigVolume: (box: BoxRecord) => agentConfigVolume(box, 'antigravity'),
+  createBoxConfig: (isolate) => ({ agentConfig: { antigravity: { isolate } } }),
+
+  sessionNameOf: (cfg: EffectiveConfig) => cfg.antigravity.sessionName,
+  isolateOf: (cfg: EffectiveConfig) => cfg.box.isolateAntigravityConfig,
+  cliOverrides: ({ sessionName, skipPermissions, isolate }) => {
+    const out: Partial<UserConfig> = {};
+    const agy: NonNullable<UserConfig['antigravity']> = {};
+    if (sessionName !== undefined) agy.sessionName = sessionName;
+    if (skipPermissions !== undefined) agy.dangerouslySkipPermissions = skipPermissions;
+    if (Object.keys(agy).length > 0) out.antigravity = agy;
+    if (isolate === true) out.box = { isolateAntigravityConfig: true };
+    return out;
+  },
+
+  skipPermissions: {
+    flag: SKIP_PERMISSIONS_RULE.flag,
+    effect: 'never prompt for approval',
+    apply: (args, cfg) =>
+      applySkipPermissions(
+        args,
+        SKIP_PERMISSIONS_RULE,
+        cfg.antigravity.dangerouslySkipPermissions !== false,
+      ),
+  },
+
+  async offerDockerLogin({ image, yes }) {
+    if (!process.stdin.isTTY || yes) return;
+    if (await antigravityAuthAvailable(image)) return;
+    if (!(await confirm({ message: SIGN_IN_PROMPT, initialValue: true }))) {
+      log.info(SKIPPED);
+      return;
+    }
+    if (await runLoginOffer(image)) log.success('Signed in to Antigravity — saved for future boxes.');
+  },
+
+  /**
+   * Cloud boxes are seeded from the `~/.agentbox` backup (macOS has no token
+   * file of its own), so after a docker-volume login the token is copied there.
+   */
+  async offerCloudLogin({ image, yes }) {
+    if (!process.stdin.isTTY || yes) return;
+    if (await antigravityHostCredAvailable()) return;
+    if (!(await confirm({ message: SIGN_IN_PROMPT, initialValue: true }))) {
+      log.info(SKIPPED);
+      return;
+    }
+    if (!(await runLoginOffer(image))) return;
+    const { copied } = await extractVolumeAuthToBackup({
+      volume: SHARED_ANTIGRAVITY_VOLUME,
+      image,
+      backupFile: AGY_HOST_BACKUP,
+      relPath: AGY_TOKEN_REL,
+    });
+    if (copied) log.success('Signed in to Antigravity — saved for future boxes.');
+    else log.warn('Antigravity login finished but no token was captured — sign in inside the box.');
+  },
+
+  signIn: (image, extraArgs, o) =>
+    signInToAntigravity(image, extraArgs, o.volume === undefined ? {} : { volume: o.volume }),
+  loginBinding: (o) => antigravityLoginBinding(o),
+  loginNeedsTty: 'always',
+  ensureInstalledOnCreate: true,
+
+  resume: {
+    /** `-c` continues the box's most recent conversation, when it has one. */
+    async resumeArgs(exec) {
+      const ran = await exec(
+        'find "$HOME/.gemini/antigravity-cli/brain" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1',
+      );
+      return ran.length > 0 ? ['-c'] : null;
+    },
+  },
+};

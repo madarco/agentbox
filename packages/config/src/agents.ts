@@ -182,6 +182,15 @@ export const AGENT_KINDS = [
     ],
   },
   {
+    id: 'antigravity',
+    defaultSessionName: 'antigravity',
+    hasSkipPermissions: true,
+    skipPermissionsDesc:
+      'Launch Antigravity (agy) in new boxes with --dangerously-skip-permissions (auto-approve tool use). On by default for the same reason as claude; set false to be asked.',
+    isolateVolumeDesc:
+      'Use a per-box Antigravity config volume (~/.gemini) instead of the shared one.',
+  },
+  {
     id: 'openclaw',
     // No tmux session exists for a daemon; the key is generated anyway because
     // every agent block carries one, and the registry row declares the same

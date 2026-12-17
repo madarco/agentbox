@@ -82,6 +82,7 @@
     "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0"
   },
   "devDependencies": {
+    "@agentbox/agent-antigravity": "workspace:*",
     "@agentbox/agent-claude": "workspace:*",
     "@agentbox/agent-codex": "workspace:*",
     "@agentbox/agent-example": "workspace:*",

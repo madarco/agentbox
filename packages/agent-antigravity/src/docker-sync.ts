@@ -1,0 +1,394 @@
+/**
+ * Antigravity's docker behavior.
+ *
+ * One volume mounted at `~/.gemini` is the whole layout: agy keeps its CLI state
+ * under `antigravity-cli/` and the config it shares with the Antigravity app
+ * under `config/`. The token is a plain file in that volume (agy replaces it by
+ * rename on every refresh, so it can be neither a symlink nor a bind mount).
+ * Every path below is read from the registry row.
+ */
+
+import { agentLaunchFlags, agentLaunchPrelude, requireAgentCredential } from '@agentbox/core';
+import { spawnSync } from 'node:child_process';
+import { stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { execa } from 'execa';
+import {
+  buildTermSafeTmuxExec,
+  buildTmuxSessionArgs,
+  dockerEnvByName,
+  tmuxSessionEnvArgs,
+  CONTAINER_USER,
+  createDockerSyncTransport,
+  ensureVolume,
+  volumeExists,
+  localDockerRun,
+  type DockerRun,
+} from '@agentbox/sandbox-docker';
+import { AgentInstallError, ensureAgentInstalled, resolveAgentSpec } from '@agentbox/sandbox-core';
+import { stageAntigravityStaticForUpload } from './host-stage.js';
+
+const AGY_SPEC = resolveAgentSpec('antigravity');
+
+/** The shared config volume, from the registry. */
+export const SHARED_ANTIGRAVITY_VOLUME = AGY_SPEC.dockerVolume;
+export const DEFAULT_ANTIGRAVITY_SESSION = AGY_SPEC.sessionName;
+/** Volume mount point inside the box: `~/.gemini`. */
+const CONTAINER_GEMINI_DIR = AGY_SPEC.staticPaths[0]!.boxDir;
+/** The token's path relative to the volume root. */
+export const AGY_TOKEN_REL = requireAgentCredential(AGY_SPEC).boxRelPath;
+const AGY_BOX_RUN_ENV = AGY_SPEC.boxRunEnv;
+export const AGY_FORWARDED_ENV_KEYS = AGY_SPEC.forwardedEnvKeys;
+
+export interface AntigravityConfigSpec {
+  volume: string;
+}
+
+export function resolveAntigravityVolume(opts: {
+  isolate: boolean;
+  boxId: string;
+}): AntigravityConfigSpec {
+  return {
+    volume: opts.isolate ? `${SHARED_ANTIGRAVITY_VOLUME}-${opts.boxId}` : SHARED_ANTIGRAVITY_VOLUME,
+  };
+}
+
+async function pathExists(p: string): Promise<boolean> {
+  try {
+    await stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function shQuote(arg: string): string {
+  if (arg.length === 0) return `''`;
+  if (/^[A-Za-z0-9_\-./=:@%+,]+$/.test(arg)) return arg;
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
+}
+
+export interface EnsureAntigravityVolumeOptions {
+  /** Merge the host's `~/.gemini/{antigravity-cli,config}` into the volume. */
+  syncFromHost: boolean;
+  image: string;
+  hostHome?: string;
+}
+
+export interface EnsureAntigravityVolumeResult {
+  created: boolean;
+  synced: boolean;
+  notes: string[];
+}
+
+/**
+ * Unpack the host-staged tarball from stdin into the volume, additively: a
+ * login made inside the volume is kept (the stager never carries the token).
+ */
+export function buildAntigravityVolumeSyncScript(): string {
+  return [
+    'set -e',
+    's=$(mktemp -d)',
+    'tar -xzf - -C "$s" --no-same-owner',
+    'rsync -a "$s"/ /dst/',
+    'rm -rf "$s"',
+    `chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`,
+  ].join('; ');
+}
+
+/** Hosts that have one of the two synced dirs. macOS has both only once agy or the app ran. */
+async function hostHasAntigravityConfig(hostHome: string = homedir()): Promise<boolean> {
+  for (const p of AGY_SPEC.staticPaths) {
+    if (await pathExists(join(hostHome, ...p.hostHomeRel))) return true;
+  }
+  return false;
+}
+
+/**
+ * Ensure the config volume exists and (when asked) merge the host's agy config
+ * into it. The volume root is chowned either way: a new docker volume is
+ * root-owned and the box runs as `vscode`.
+ */
+export async function ensureAntigravityVolume(
+  spec: AntigravityConfigSpec,
+  opts: EnsureAntigravityVolumeOptions,
+): Promise<EnsureAntigravityVolumeResult> {
+  const existed = await volumeExists(spec.volume);
+  await ensureVolume(spec.volume);
+  const created = !existed;
+  const chown = `chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`;
+
+  if (opts.syncFromHost && (await hostHasAntigravityConfig(opts.hostHome))) {
+    const staged = await stageAntigravityStaticForUpload({
+      target: 'volume',
+      ...(opts.hostHome ? { hostHome: opts.hostHome } : {}),
+    });
+    try {
+      if (staged.tarballPath) {
+        await execa(
+          'docker',
+          [
+            'run',
+            '--rm',
+            '-i',
+            '--user',
+            '0',
+            '-v',
+            `${spec.volume}:/dst`,
+            opts.image,
+            'sh',
+            '-c',
+            buildAntigravityVolumeSyncScript(),
+          ],
+          { inputFile: staged.tarballPath },
+        );
+        return { created, synced: true, notes: staged.warnings };
+      }
+    } finally {
+      await staged.cleanup();
+    }
+  }
+
+  await execa(
+    'docker',
+    ['run', '--rm', '--user', '0', '-v', `${spec.volume}:/dst`, opts.image, 'sh', '-c', chown],
+    { reject: false },
+  );
+  return { created, synced: false, notes: [] };
+}
+
+export interface AntigravityMountResult {
+  extraVolumes: string[];
+  env: Record<string, string>;
+  volumeName: string;
+}
+
+export function buildAntigravityMounts(
+  spec: AntigravityConfigSpec,
+  hostEnv: NodeJS.ProcessEnv,
+): AntigravityMountResult {
+  const env: Record<string, string> = { ...AGY_BOX_RUN_ENV };
+  for (const k of AGY_FORWARDED_ENV_KEYS) {
+    const v = hostEnv[k];
+    if (typeof v === 'string' && v.length > 0) env[k] = v;
+  }
+  return {
+    extraVolumes: [`${spec.volume}:${CONTAINER_GEMINI_DIR}`],
+    env,
+    volumeName: spec.volume,
+  };
+}
+
+export class AntigravitySessionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AntigravitySessionError';
+  }
+}
+
+/** Put `agy` on PATH in the box from the registry's recipe; a no-op when present. */
+export async function ensureAntigravityInstalled(
+  container: string,
+  opts: { onProgress?: (line: string) => void } = {},
+): Promise<{ installed: boolean }> {
+  try {
+    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'antigravity', opts);
+  } catch (err) {
+    if (err instanceof AgentInstallError) throw new AntigravitySessionError(err.message);
+    throw err;
+  }
+}
+
+export interface StartAntigravitySessionOptions {
+  container: string;
+  agyArgs: string[];
+  sessionName?: string;
+}
+
+/**
+ * Start a detached tmux session running the agy TUI. The registry's
+ * `launchFlags` (the box `--settings`) and launch prelude (the token's empty
+ * `-session` marker) are applied here: docker has no shared launcher that
+ * would.
+ */
+export async function startAntigravitySession(opts: StartAntigravitySessionOptions): Promise<void> {
+  const sessionName = opts.sessionName ?? DEFAULT_ANTIGRAVITY_SESSION;
+  const flags = agentLaunchFlags(AGY_SPEC);
+  const cmd = `${agentLaunchPrelude(AGY_SPEC)}exec ${[AGY_SPEC.binary, ...flags, ...opts.agyArgs].map(shQuote).join(' ')}`;
+  const term = process.env['TERM'] ?? 'xterm-256color';
+  const envFlags: string[] = ['-e', `TERM=${term}`];
+  for (const [k, v] of Object.entries(AGY_BOX_RUN_ENV)) envFlags.push('-e', `${k}=${v}`);
+  for (const k of AGY_FORWARDED_ENV_KEYS) {
+    const v = process.env[k];
+    if (typeof v === 'string' && v.length > 0) envFlags.push('-e', `${k}=${v}`);
+  }
+  const byName = dockerEnvByName(envFlags);
+  const result = await execa(
+    'docker',
+    [
+      'exec',
+      ...byName.argv,
+      '--user',
+      CONTAINER_USER,
+      opts.container,
+      'tmux',
+      'new-session',
+      '-d',
+      '-s',
+      sessionName,
+      ...tmuxSessionEnvArgs(AGY_BOX_RUN_ENV),
+      cmd,
+      ...buildTmuxSessionArgs(sessionName),
+    ],
+    { reject: false, env: byName.env },
+  );
+  if (result.exitCode === 0) return;
+  const stderr = (result.stderr ?? '').toString();
+  if (result.exitCode === 127 || /command not found|tmux: not found/i.test(stderr)) {
+    throw new AntigravitySessionError(
+      `tmux is missing from the box image. Rebuild with: docker rmi agentbox/box:dev && retry.`,
+    );
+  }
+  if (/duplicate session/i.test(stderr)) {
+    throw new AntigravitySessionError(
+      `a tmux session "${sessionName}" already exists in ${opts.container}; use \`agentbox antigravity attach\` to reattach.`,
+    );
+  }
+  throw new AntigravitySessionError(
+    `failed to start agy session in ${opts.container}: ${stderr.trim() || `exit ${String(result.exitCode)}`}`,
+  );
+}
+
+export function buildAntigravityAttachArgv(container: string, sessionName?: string): string[] {
+  return buildTermSafeTmuxExec({
+    container,
+    user: CONTAINER_USER,
+    tmuxScript: 'exec tmux attach -t "$1"',
+    positionals: [sessionName ?? DEFAULT_ANTIGRAVITY_SESSION],
+  });
+}
+
+/** The trusted dir the login container's first-run TUI opens in. */
+const LOGIN_CWD = '/home/vscode';
+
+/**
+ * The login container's script: `agy login --no-browser` (prints a Google URL,
+ * waits up to 5 minutes for the code), then, the first time only, agy's own TUI
+ * so the user goes through Google's first-run screens, terms included. Those
+ * are never pre-accepted on the user's behalf; finishing them writes
+ * `antigravity-cli/cache/onboarding.json` into the volume, which every later box
+ * shares.
+ *
+ * `"$@"` carries `agentbox antigravity login -- <args>` to `agy login`.
+ */
+export function buildAntigravityLoginScript(): string {
+  const onboarding = `${CONTAINER_GEMINI_DIR}/antigravity-cli/cache/onboarding.json`;
+  const settings = JSON.stringify({ trustedWorkspaces: [LOGIN_CWD] });
+  return [
+    'agy login --no-browser "$@" || exit $?',
+    `if grep -Eq '"onboardingComplete": *true' ${onboarding} 2>/dev/null; then exit 0; fi`,
+    `echo; echo "agy now shows Google's first-run screens (color theme, terms). Finish them, then quit with /exit."; echo`,
+    `exec agy --settings ${shQuote(settings)}`,
+  ].join('\n');
+}
+
+/**
+ * `docker run` argv for an interactive agy login in a throwaway container on
+ * the volume. `DISPLAY` is blanked so agy never tries a browser on the image's
+ * VNC display; a container has no D-Bus, so agy stores the token as files.
+ */
+export function buildAntigravityLoginRunArgv(opts: {
+  volume: string;
+  image: string;
+  extraArgs: string[];
+}): string[] {
+  const term = process.env['TERM'] ?? 'xterm-256color';
+  return [
+    'run',
+    '-it',
+    '--rm',
+    '-e',
+    `TERM=${term}`,
+    '-e',
+    'DISPLAY=',
+    ...Object.entries(AGY_BOX_RUN_ENV).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    '-v',
+    `${opts.volume}:${CONTAINER_GEMINI_DIR}`,
+    '--user',
+    CONTAINER_USER,
+    '-w',
+    LOGIN_CWD,
+    opts.image,
+    'sh',
+    '-c',
+    buildAntigravityLoginScript(),
+    'agentbox-antigravity-login',
+    ...opts.extraArgs,
+  ];
+}
+
+export function runInteractiveAntigravityLogin(dockerArgv: string[]): { exitCode: number } {
+  const child = spawnSync('docker', dockerArgv, { stdio: 'inherit' });
+  return { exitCode: child.status ?? 1 };
+}
+
+/** True when the volume holds a non-empty agy token. */
+export async function volumeHasAntigravityAuth(
+  volume: string,
+  image: string,
+  run: DockerRun = localDockerRun,
+): Promise<boolean> {
+  const res = await run([
+    'run',
+    '--rm',
+    '-v',
+    `${volume}:/dst`,
+    image,
+    'sh',
+    '-c',
+    `test -s /dst/${AGY_TOKEN_REL}`,
+  ]);
+  return res.exitCode === 0;
+}
+
+export interface AntigravitySessionInfo {
+  running: boolean;
+  sessionName: string;
+  startedAt: string | null;
+}
+
+export async function antigravitySessionInfo(
+  container: string,
+  sessionName?: string,
+): Promise<AntigravitySessionInfo> {
+  const name = sessionName ?? DEFAULT_ANTIGRAVITY_SESSION;
+  const has = await execa(
+    'docker',
+    ['exec', '--user', CONTAINER_USER, container, 'tmux', 'has-session', '-t', name],
+    { reject: false },
+  );
+  if (has.exitCode !== 0) return { running: false, sessionName: name, startedAt: null };
+  const ts = await execa(
+    'docker',
+    [
+      'exec',
+      '--user',
+      CONTAINER_USER,
+      container,
+      'tmux',
+      'display-message',
+      '-p',
+      '-t',
+      name,
+      '#{session_created}',
+    ],
+    { reject: false },
+  );
+  let startedAt: string | null = null;
+  if (ts.exitCode === 0) {
+    const secs = Number.parseInt((ts.stdout ?? '').trim(), 10);
+    if (Number.isFinite(secs) && secs > 0) startedAt = new Date(secs * 1000).toISOString();
+  }
+  return { running: true, sessionName: name, startedAt };
+}

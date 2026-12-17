@@ -143,6 +143,7 @@ export const AGENT_LABEL: Record<AgentId, string> = {
   codex: 'codex',
   opencode: 'opencode',
   pi: 'pi',
+  antigravity: 'agy',
   openclaw: 'openclaw',
   other: 'other',
 };
