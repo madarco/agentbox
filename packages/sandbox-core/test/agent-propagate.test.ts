@@ -246,8 +246,10 @@ describe('stagedItemsAreAccountBound', () => {
     expect(
       stagedItemsAreAccountBound('claude', [dir('skills/foo'), dir('plugins/cache/m/p')]),
     ).toBe(false);
+    // pi's root settings.json can pick the provider, so it follows the account.
+    expect(stagedItemsAreAccountBound('pi', [file('settings.json')])).toBe(true);
     // No named accounts: never bound.
-    expect(stagedItemsAreAccountBound('pi', [file('settings.json')])).toBe(false);
+    expect(stagedItemsAreAccountBound('openclaw', [file('openclaw.json')])).toBe(false);
   });
 });
 
