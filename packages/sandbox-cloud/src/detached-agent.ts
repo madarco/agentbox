@@ -168,8 +168,13 @@ export async function startDetachedSession(
 const AGENT_AUTH_FAILURE =
   /Please run \/login|Invalid authentication credentials|API Error: 401|Invalid API key|\bUnauthorized\b/i;
 
-/** The agent's own "log in again" lines: specific enough to outrank ctl's first-turn error. */
-const AGENT_LOGIN_EXPIRED = /Please run \/login|Login expired|Invalid authentication credentials/i;
+/**
+ * The agent's own "log in again" lines: specific enough to outrank ctl's
+ * first-turn error. Claude's, opencode's failed token renewal, and codex's
+ * sign-in screen (codex opens it, instead of erroring, on a dead login).
+ */
+const AGENT_LOGIN_EXPIRED =
+  /Please run \/login|Login expired|Invalid authentication credentials|Token refresh failed|Sign in with ChatGPT/i;
 
 /** The agent's login was refused at launch; `account` is the one the box runs it on. */
 export class AgentAuthError extends Error {
@@ -291,6 +296,9 @@ export async function verifyAgentSessionStaysUp(
   opts: VerifySessionOpts = {},
 ): Promise<void> {
   const scanAuth = opts.scanAuth !== false && !AGENT_AUTH_FAILURE.test(opts.seedText ?? '');
+  // Naming the login on a turn that already failed adds no false failure, so
+  // this runs where the broad scan is off (docker) too.
+  const nameLogin = !AGENT_LOGIN_EXPIRED.test(opts.seedText ?? '');
   const windowMs = opts.windowMs ?? 10_000;
   const pollMs = opts.pollMs ?? 2_000;
   const q = tmuxTarget(sessionName);
@@ -333,6 +341,9 @@ export async function verifyAgentSessionStaysUp(
         errorsSince !== null &&
         reportedError(status.slice(nl + 1), [binary, sessionName], errorsSince)
       ) {
+        if (nameLogin && AGENT_LOGIN_EXPIRED.test(pane)) {
+          throw authFailure(binary, boxName, opts.account);
+        }
         throw new Error(
           `agent '${binary}' reported an error on its first turn in box ${boxName} (an unsupported model, a rejected request). ` +
             `Attach to see it: agentbox ${binary} attach ${boxName}`,
