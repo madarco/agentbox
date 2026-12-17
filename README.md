@@ -8,6 +8,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-128a4f?style=flat" alt="License: MIT" /></a>
   <a href="https://x.com/madarco"><img src="https://img.shields.io/badge/X-000000?logo=x&amp;logoColor=white" alt="Follow @madarco on X" /></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Linux-4493F8?style=flat-square" alt="Supported platforms: macOS and Linux" />
+  <a href="https://github.com/NipunaRanasinghe/awesome-ai-agents"><img src="https://img.shields.io/badge/Featured_in-Awesome_AI_Agents-2ea44f" alt="Featured in Awesome AI Agents" /></a>
 </p>
 
 <h2 align="center">From local sandboxes to a software factory<br/>centered around you, the developer.</h2>
