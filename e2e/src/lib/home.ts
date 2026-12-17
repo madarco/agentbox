@@ -81,8 +81,8 @@ export function readSecretsEnv(path = join(REAL_STATE, 'secrets.env')): Map<stri
 }
 
 /**
- * Build a fresh e2e `$HOME`. Wipes the previous one (keeping prepared-state files on
- * `--reuse-bake`), then seeds only what a logged-in user would have: provider keys,
+ * Build a fresh e2e `$HOME`. Wipes the previous one (keeping prepared-state files and
+ * the remote-docker host list on `--reuse-bake`), then seeds only what a logged-in user would have: provider keys,
  * agent-login backups, the agent config dirs, a git identity and a login-shell profile
  * that puts the e2e install first on PATH (the tray shells `zsh -lc agentbox`).
  */
@@ -92,7 +92,11 @@ export function bootstrapHome(opts: HomeOptions): void {
   const kept = new Map<string, Buffer>();
   if (opts.reuseBake && existsSync(STATE)) {
     for (const f of readdirSync(STATE)) {
-      if (f.endsWith('-prepared.json')) kept.set(f, readFileSync(join(STATE, f)));
+      // `remote-docker-hosts.json` registers the host the remote-docker bake is
+      // keyed by: without it a run that skips S1 has no `docker:<host>` to create on.
+      if (f.endsWith('-prepared.json') || f === 'remote-docker-hosts.json') {
+        kept.set(f, readFileSync(join(STATE, f)));
+      }
     }
   }
   const keptConfig =
