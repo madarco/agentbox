@@ -168,7 +168,23 @@ MCP servers defined outside `~/.pi/agent` aren't copied, because those files can
 
 On macOS, Antigravity keeps its login in the Keychain, so a box can't reuse the one on your Mac: sign in once with `agentbox antigravity login`. On Linux, a host login is reused. An API key works too: set `GEMINI_API_KEY` on the host and `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. Without that setting, AgentBox asks you to sign in.
 
-Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, MCP servers, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, `AGENTS.md`), never the login, your conversation history or your MCP servers: a box gets the hub's [skills](/docs/skills) and [MCP servers](/docs/mcp-servers) and your [box instructions](/docs/configuration#your-own-box-instructions) like the other agents. `agentbox ls`, the hub and the tray show whether Antigravity is working, idle or waiting for your approval, and its sessions reach the hub's history like the other agents'. On a cloud provider, the status needs a base prepared with this version: re-bake the base with `agentbox prepare --provider <name> -f` (rebuilding only the agent layer keeps the old ctl). One login can't be split into named accounts yet.
+Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, `AGENTS.md`), never the login, your conversation history or your MCP servers: a box gets the hub's [skills](/docs/skills) and [MCP servers](/docs/mcp-servers) and your [box instructions](/docs/configuration#your-own-box-instructions) like the other agents. `agentbox ls`, the hub and the tray show whether Antigravity is working, idle or waiting for your approval, and its sessions reach the hub's history like the other agents'. On a cloud provider, the status needs a base prepared with this version: re-bake the base with `agentbox prepare --provider <name> -f` (rebuilding only the agent layer keeps the old ctl). One login can't be split into named accounts yet.
+
+### Remote Control
+
+Start Antigravity with Remote Control to take its session over from antigravity.google.com, signed in with the same Google account as the box:
+
+```bash
+agentbox antigravity -d --remote-control
+```
+
+A detached Docker create prints the takeover link (`https://antigravity.google.com/r/...`). On any box, `agentbox drive snapshot <box>` shows it on agy's screen. To turn it on for every launch, restarts included, set `agentbox config set antigravity.remoteControl true`; the flag covers one run.
+
+A conversation you start from the web's **New Conversation** runs in Antigravity's scratch folder, not in `/workspace`. To work on the repo, take over the box's own session.
+
+### Connect from the Antigravity app
+
+On a box you can `ssh` into (checked on Hetzner), the Antigravity app on your computer can open a box: its **SSH Host** list reads `~/.ssh/config`, where AgentBox adds each box as an alias. The app installs its own server in the box and asks you to sign in there, separately from `agentbox antigravity login`. That login stays in the box: AgentBox never copies it out, backs it up or syncs it to other boxes. A cloud checkpoint is a copy of the whole disk, so it does carry it; sign the app out before `agentbox checkpoint` if the checkpoint is for someone else. Vercel and E2B boxes have no SSH, so the app can't reach them. On local Docker, `~/.gemini` is shared by every Antigravity box, so the app's login would reach all of them: create the box with `--isolate-antigravity-config` first.
 
 ### Codex's browser sign-in
 

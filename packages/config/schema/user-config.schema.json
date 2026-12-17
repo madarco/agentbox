@@ -412,6 +412,9 @@
         "version": {
           "type": "string",
           "pattern": "^(latest|(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)([-+][0-9A-Za-z.-]+)?)$"
+        },
+        "remoteControl": {
+          "type": "boolean"
         }
       }
     },
