@@ -393,7 +393,7 @@
       },
       {
         "flags": "--remote-control",
-        "description": "launch agy with --remote-control, so the session can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
+        "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -437,7 +437,7 @@
           },
           {
             "flags": "--remote-control",
-            "description": "launch agy with --remote-control, so the session can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
+            "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
             "defaultValue": null,
             "mandatory": false,
             "negate": false
@@ -517,7 +517,7 @@
           },
           {
             "flags": "--remote-control",
-            "description": "launch agy with --remote-control, so the session can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
+            "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
             "defaultValue": null,
             "mandatory": false,
             "negate": false

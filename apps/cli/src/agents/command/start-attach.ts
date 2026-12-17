@@ -333,7 +333,15 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
       await assertMayAttach(box);
       if ((box.provider ?? 'docker') !== 'docker') {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
-          cliOverrides: attachIn ? { attach: { openIn: attachIn } } : {},
+          cliOverrides: {
+            ...(attachIn ? { attach: { openIn: attachIn } } : {}),
+            // An agent's own flags (`--remote-control`) for a session this
+            // attach recreates.
+            ...a.runtime.cliOverrides({
+              skipPermissions: opts.dangerouslySkipPermissions,
+              agentOptions: opts as unknown as Record<string, unknown>,
+            }),
+          },
         });
         await cloudAgentAttach({
           box,
