@@ -9,25 +9,34 @@ Google's Antigravity CLI (`agy`, the successor of Gemini CLI) is not in AgentBox
 Template: the Pi commit `1532628e5` (64 files) plus its follow-ups (`123020491` history,
 `9f7c2374a` skills, `077e14436` live status).
 
-Facts measured so far (agy 1.5.32, official docs + the binary on this Mac):
+Facts (agy 1.5.32). Measured in Phase 0 inside a docker box (arm64) and an amd64 debian
+container, 2026-12-17, unless marked "docs":
 
-- Single Go binary, no Node. Linux x64/arm64 tarballs behind a manifest
-  (`https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json`
-  -> `{version,url,sha512}`).
+- Single Go binary, no Node, **dynamically linked against glibc** (libc, libm, libpthread, libdl,
+  librt, libresolv; highest symbol version `GLIBC_2.26`, so AL2023 and Debian 12 are fine, musl is
+  not). Manifest: `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<platform>.json`
+  -> `{version,url,sha512}` where `<platform>` is **`linux_arm64` / `linux_amd64`**
+  (`darwin_arm64` for the Mac; `linux-x64` and the hyphen forms 404). The tarball holds ONE file
+  named **`antigravity`** (not `agy`); install renames it. Sizes: arm64 116 MB download / 334 MB
+  binary, amd64 126 MB / 355 MB.
 - All state under `~/.gemini/` (`antigravity-cli/` for the CLI, `config/` shared with the app).
   No documented env var relocates it.
 - Login: on macOS the token is in the Keychain, so there is **no host login file to seed**.
-  On Linux without D-Bus it falls back to a file (path unverified). `agy login --no-browser`
-  is the headless flow; `agy login --status` exits 0/1. API-key mode needs `GEMINI_API_KEY`
-  **and** `"modelProvider":"gemini"` in settings.
+  On Linux without D-Bus it uses files (log: `Using file-based token storage because no D-Bus
+  session bus detected`; `AGY_CLI_FORCE_FILE_TOKEN_STORAGE` exists in the binary to force it).
+  The credential is **two files**, see Phase 0 item 2. API-key mode needs `GEMINI_API_KEY`
+  **and** `"modelProvider":"gemini"` in settings (docs, not measured: no key available).
 - Flags: `-i "<prompt>"` (seed prompt, stay interactive), `-p` (headless), `-r <uuid>`,
   `--dangerously-skip-permissions`, `--settings <json|file>` (per-session override),
-  `--model`. `AGY_CLI_DISABLE_AUTO_UPDATE=true` stops the self-updater.
-- Hooks in `~/.gemini/config/hooks.json` (`SessionStart`, `PreInvocation`, `PostInvocation`,
-  `PreToolUse`, `PostToolUse`, `Stop`; no approval event). A `title`/`statusLine` command gets
-  `agent_state` and `tool_confirmation_pending` on every state change.
-- Transcripts: `~/.gemini/antigravity-cli/brain/<uuid>/.system_generated/logs/transcript.jsonl`.
-- Forum reports of `403 UNSUPPORTED_LOCATION` from datacenter IPs after OAuth login.
+  `--model`, `--mode`. `AGY_CLI_DISABLE_AUTO_UPDATE` is present in the binary.
+- Hooks in `~/.gemini/config/hooks.json` (or `.agents/hooks.json` in a project), named groups
+  so several sources merge (`SessionStart`, `PreInvocation`, `PostInvocation`, `PreToolUse`,
+  `PostToolUse`, `Stop`; no approval event). Payloads are camelCase. A `title`/`statusLine`
+  command gets snake_case JSON with `agent_state` and `tool_confirmation_pending` on every
+  state change.
+- Transcripts: `~/.gemini/antigravity-cli/brain/<uuid>/.system_generated/logs/transcript.jsonl`
+  (plus `transcript_full.jsonl` beside it, which is what hooks name in `transcriptPath`).
+- Forum reports of `403 UNSUPPORTED_LOCATION` from datacenter IPs after OAuth login (item 8).
 
 ## Terms (read 2026-12-16: antigravity.google/terms §6 and /docs/faq)
 
@@ -66,33 +75,149 @@ Facts measured so far (agy 1.5.32, official docs + the binary on this Mac):
 
 ## How to run it
 
-Status: plan, not started. Branch `feat/antigravity-agent` off `origin/nightly`; keep
+Status: Phase 0 done for items 1-7 (GO), 8-11 open on the host. Phase 1 not started. Branch `feat/antigravity-agent` off `origin/nightly`; keep
 `docs/plans/antigravity-agent-backlog.md` live. One phase per session; Phases 1-3 run in a box.
 
 ## Phase 0: live PoC (gates the rest; results go in the plan doc)
 
-In a plain `agentbox/box:dev` container, as `vscode`:
+Items 1-7 run 2026-12-17 in a docker box (arm64 Ubuntu 24.04, `vscode`, no D-Bus) and in
+`debian:12-slim` amd64 containers on the same machine. Items 8-11 are open (host steps below).
 
-1. Install from the manifest on arm64 and amd64; `ldd agy` (static? matters for Vercel AL2023).
-2. `agy login --no-browser` with no D-Bus: which file appears under `~/.gemini`, its shape,
-   whether a refresh rewrites it. **Needs the owner once, to paste the auth code.**
-3. Copy that file into a second container: `agy login --status` and one real turn.
-4. Symlink the credential file into `/run`-style creds dir (the Pi layout): does agy's atomic
-   rewrite replace the symlink? If yes, the credential stays a real file in the volume.
-5. `--settings` file: does it merge with `settings.json`; does a `trustedWorkspaces` entry
-   suppress the trust prompt; can first-run onboarding be skipped (`cache/onboarding.json`).
-6. `--dangerously-skip-permissions`, `-i "<prompt>"`, `-r <uuid>` in tmux.
-7. Hook and `title`-command payloads; which one reports "waiting for approval".
-8. One turn from a Hetzner box with OAuth and with `GEMINI_API_KEY` (the 403 report).
-9. The same token live in two boxes: does a refresh in one invalidate the other (decides
-   whether the fan-out must push every refresh).
-10. `agy --remote-control` inside a docker box (no systemd, no D-Bus): does the session show
-    at antigravity.google.com and take a prompt.
-11. The App's Connect over SSH against a Hetzner box (glibc, `AllowTcpForwarding`, where it
-    writes credentials under `~/.gemini`, whether it collides with the box's `agy` session).
-    Note which providers have no SSH path (vercel, e2b; check docker).
+**Call: GO.** The OAuth login persists as plain files, moves to a fresh container (other arch,
+empty HOME) and works there, and several copies refresh independently without
+invalidating each other. API-key mode was not needed to decide this and is not measured.
+
+1. **Install: done.** See Facts: manifest keys `linux_arm64` / `linux_amd64`, tarball member
+   `antigravity`, sha512 in the manifest verifies, glibc-dynamic (max `GLIBC_2.26`), not static.
+   The amd64 binary runs `--version` and a real turn under `docker run --platform linux/amd64`.
+   TLS needs the system CA roots: in a bare `debian:12-slim` it fails with
+   `x509: certificate signed by unknown authority` until `ca-certificates` is installed (the
+   box image has them).
+2. **Login: done.** `agy login --no-browser` prints a Google URL (client
+   `884354919052-…`, scope `flexible-api`, redirect `https://antigravity.google/oauth-callback`)
+   and waits for the code; it **gives up after 5 minutes**. Files it creates, all in
+   `~/.gemini/antigravity-cli/` (dir `0700`):
+   - `antigravity-oauth-token-unified`, `0600`, ~640 B JSON:
+     `{token:{access_token, token_type, refresh_token, expiry}, auth_method, unified,
+     id_token_email, tier_display_name}`. `expiry` is an RFC 3339 string (access token lives
+     1 h); `auth_method` is `"consumer"` for a personal Google account; `unified` is `true`.
+   - `antigravity-oauth-token-unified-session`, `0600`, **empty**, and **required**: with the
+     token file alone `agy login --status` says not signed in (measured both ways).
+   - `cache/onboarding.json` (not a credential, see item 5).
+   Refresh: `agy login --status` validates against `oauth2.googleapis.com/token` but never
+   rewrites the file. A turn with an expired access token refreshes and **rewrites the token
+   file** (temp file + rename, mode `0600`). The rewrite keeps the same `refresh_token` (no
+   rotation) and drops `tier_display_name`. No rewrite while the access token is valid.
+3. **Copy to a fresh container: done, works.** Token file + empty `-session` file into an
+   empty `HOME` in an amd64 `debian:12-slim` (+ `ca-certificates`): `login --status` exits 0
+   and `agy -p` answers. Three copies of one login (one refreshed, two forced-expired) each
+   refreshed on their own and all kept working afterwards, the original included: a refresh
+   does not invalidate other holders (locally; item 9 repeats it across two cloud boxes).
+4. **Symlink / bind mount: done, neither survives.** A symlinked token file is replaced by a
+   real file on the first refresh (the target keeps the stale token). A docker single-file
+   bind mount fails the save (`Failed to save refreshed token: failed to rename temp token
+   file`), with no in-place fallback; the turn still works on the in-memory token, and the next
+   start refreshes again. So the credential stays a real file inside the config volume, and
+   `bindMountable` is **false**.
+5. **`--settings`, trust, onboarding: done.**
+   - `--settings <file>` merges over `settings.json` key by key (file had
+     `toolPermission: always-proceed`, override had only `trustedWorkspaces`: both applied) and
+     is never written back. The CLI saves `settings.json` atomically, `0600`, non-defaults only.
+   - `trustedWorkspaces: ["/workspace"]` in the override suppresses the "Do you trust the
+     contents of this project?" prompt.
+   - First-run onboarding is two screens: a color-scheme picker, then "Terms of Service & Data
+     Use" with a **pre-checked** opt-in to Interactions data collection. Finishing it writes
+     `cache/onboarding.json` `{consumerOnboardingComplete, enterpriseOnboardingComplete,
+     onboardingComplete}`; seeding `{"consumerOnboardingComplete":true,"onboardingComplete":true}`
+     in a fresh HOME skips both screens (see the backlog: the consent screen is then never shown).
+   - After onboarding the TUI shows a dismissible "Auto is now the default agent mode" notice.
+6. **Flags in tmux: done.** `--dangerously-skip-permissions -i "<prompt>"` runs the prompt with
+   no approval prompt and stays interactive. `-r <uuid>` resumes (answers from the earlier
+   turn) and keeps the same session id. Without the skip flag, the default `request-review`
+   shows a 4-option "Run this command?" menu.
+7. **Hook and title payloads: done.**
+   - `title` and `statusLine` commands get the same snake_case JSON: `session_id`
+     (= `conversation_id`), `conversation_title` (a generated title, after the first turn),
+     `transcript_path`, `model.{id,display_name,effort}`, `workspace.{current_dir,project_dir}`,
+     `context_window.{total_input_tokens,total_output_tokens,context_window_size,used_percentage,…}`,
+     `quota.<bucket>.{remaining_fraction,reset_time,reset_in_seconds}`, `agent_state`,
+     `tool_confirmation_pending`, `plan_tier`, `email`, `version`, `vcs.type`, `terminal_width`.
+     `agent_state` seen: `authenticating` -> `idle` -> `working` -> `tool_use` -> `working` ->
+     `idle`. **Waiting for approval = `agent_state: "tool_use"` with
+     `tool_confirmation_pending: true`**; only these two commands report it, no hook does.
+   - Bug to work around: `transcript_path` there points at `~/.gemini/antigravity/brain/<id>/…/transcript.jsonl`,
+     a directory that does not exist; the real file is under `~/.gemini/antigravity-cli/brain/`.
+     Derive it from `session_id`.
+   - Hooks (camelCase): every event carries `conversationId`, `rootConversationId`,
+     `transcriptPath` (`…/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`),
+     `artifactDirectoryPath`, `workspacePaths`, `cwd`, `modelName`, `hookEventName`; plus
+     `toolCall{id,name,args}`/`stepIdx` (Pre/PostToolUse, Post adds `result`, `error`),
+     `invocationNum`/`initialNumSteps` (Pre/PostInvocation), `terminationReason`, `fullyIdle`,
+     `executionNum`, `continuationActive` (Stop). `SessionStart` fires at the first prompt, not
+     at launch. Output must be strict protojson (`{}` is safe); failures fail open.
+   - `transcript.jsonl` records: `{type, source, status, step_index, created_at, content |
+     tool_calls | exit_code | error, model, input_tokens, output_tokens, cache_read_tokens}`.
+8. **Open (host).** One turn from a Hetzner box with OAuth, and with `GEMINI_API_KEY`.
+9. **Open (host).** Same token live in two cloud boxes; local evidence (item 3) says no.
+10. **Open (owner).** `agy --remote-control` inside a docker box.
+11. **Open (host).** The App's Connect over SSH against a Hetzner box.
 
 No-go only if OAuth login cannot persist in a container and API-key mode also fails.
+
+### Open: host steps
+
+What each remaining item needs, from the findings above:
+
+- **8 (coordinator, Hetzner):** `prepare` is not wired yet, so in a plain Hetzner box: install
+  from `manifests/linux_amd64.json` (rename `antigravity` -> `/usr/local/bin/agy`), make sure
+  `ca-certificates` is there, `scp` both `~/.gemini/antigravity-cli/antigravity-oauth-token-unified`
+  and the empty `…-unified-session` (`0600`, dir `0700`) plus a `cache/onboarding.json`
+  with `onboardingComplete:true` into `~vscode/.gemini/antigravity-cli/`, then
+  `agy -p "Reply PONG"`. Look for `403`/`UNSUPPORTED_LOCATION` in the output and in
+  `~/.gemini/antigravity-cli/log/cli-*.log`. For the API-key leg: a fresh HOME with
+  `GEMINI_API_KEY` set and `--settings '{"modelProvider":"gemini"}'`. The token source can be
+  this box's `~/.gemini` (still logged in as the test account) via `agentbox-ctl cp toHost`.
+- **9 (coordinator):** the same two files in two boxes; force a refresh in box A (edit
+  `token.expiry` to the past, run a turn, check `token refreshed` in the log), then run a turn in
+  box B with its own copy, also after its own forced refresh. Pass = both answer. If B fails
+  with `invalid_grant`, the fan-out must push every rewrite (ctl watch on the token file).
+- **10 (owner):** in a docker box logged in as above, `agy --remote-control` in tmux; needs the
+  owner's Google session at antigravity.google.com to see the session and send a prompt. Note
+  whether it needs D-Bus/systemd (the `remote-control start` daemon subcommand might).
+- **11 (coordinator, App on the Mac):** "Connect over SSH" to a Hetzner box host alias; check
+  that sshd allows TCP forwarding, where the App writes under `~/.gemini` (does it reuse or
+  overwrite `antigravity-oauth-token-unified`?) and whether it disturbs a running `agy` in the
+  `antigravity` tmux session. Docker boxes have no sshd today; vercel and e2b have no SSH path.
+
+### What Phase 0 changes in Phase 1
+
+- **Install recipe:** manifest key `linux_${arch}` with `arch` in `{arm64, amd64}`; extract the
+  `antigravity` member and install it as `/usr/local/bin/agy`; check the sha512. Requires
+  `ca-certificates` (already in the box image). glibc only: no Alpine/musl target.
+- **Credential:** `boxRelPath: 'antigravity-cli/antigravity-oauth-token-unified'`
+  (`boxAbsPath: /home/vscode/.gemini/antigravity-cli/…`), `realShape: 'nonempty-json'`,
+  `bindMountable: false`, no `freshness` (the refresh token does not rotate, so
+  last-writer-wins is safe; `expiry` is an RFC 3339 string, not the ms-epoch number the
+  `freshness` rule reads), `identity: { jsonPaths: [['id_token_email']] }`. `liveReload` not
+  measured: leave absent (switch = restart).
+  **The empty `antigravity-oauth-token-unified-session` marker must exist too**: the spec has
+  one credential path, so `postInstall` (or the ctl seed step) touches it `0600` whenever the
+  token file is seeded. Without it a seeded box reads as logged out.
+- **Onboarding:** seed `antigravity-cli/cache/onboarding.json` with
+  `{"consumerOnboardingComplete":true,"onboardingComplete":true}` at create, but only after
+  the user has seen Google's terms once (in `agentbox antigravity login`, see backlog).
+- **Box settings file** (`--settings`, baked): `{"trustedWorkspaces":["/workspace"],
+  "title":{"command":"<baked script>"}, "showFeedbackSurvey":false}`;
+  plus `--dangerously-skip-permissions` in `launchFlags`. `settings.json` stays the user's.
+- **staticPaths excludes:** add both credential files, `cache` (holds `onboarding.json`, seeded
+  instead), `jetski_state.pbtxt`, `implicit`, `builtin` (re-extracted by the binary),
+  `conversation_summaries.db*`, `last_check.timestamp`, `cli.log`. `settings.json` syncs (it is
+  the user's; box-only keys ride `--settings`). `config/projects` and `config/config.json` are
+  shared with the app; sync them.
+- **Phase 2 status source:** the `title` command (not a hook) is the only thing that sees
+  "waiting for approval"; map `tool_confirmation_pending: true` -> waiting, `working`/`tool_use`
+  -> working, `idle` -> idle. Session id from `session_id`; transcript path derived from it
+  (the payload's `transcript_path` is wrong). Hooks only for `Stop`/`SessionStart` if needed.
 
 ## Phase 1: the agent (install, login, launch, queue, dashboard, hub)
 
