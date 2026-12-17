@@ -179,6 +179,12 @@ export interface AgentRuntime {
     sessionName?: string;
     skipPermissions?: boolean;
     isolate?: boolean;
+    /**
+     * The command's parsed options, for an agent whose `extendCommand` added
+     * flags of its own (antigravity's `--remote-control`): it maps them into its
+     * own config block. Other agents ignore it.
+     */
+    agentOptions?: Readonly<Record<string, unknown>>;
   }): Partial<UserConfig>;
 
   /**
@@ -602,6 +608,15 @@ export interface AgentCommandHooks {
   attachExtras?(box: BoxRecord, clipboard: AgentClipboardServices): Promise<AttachExtras>;
   /** Last word on the built command — extra options, extra subcommands. */
   extendCommand?(cmd: Command, subcommands: AgentSubcommands): void;
+  /**
+   * Runs once a detached (`-d`) docker create has started the session, with
+   * the argv it was launched with. Returns lines printed after the recap
+   * (antigravity's Remote Control takeover URL).
+   */
+  afterDetachedStart?(
+    box: BoxRecord,
+    o: { sessionName: string; args: readonly string[] },
+  ): Promise<string[] | void>;
 }
 
 /**
