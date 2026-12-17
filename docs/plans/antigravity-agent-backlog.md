@@ -103,7 +103,10 @@ working a phase go here, not into the phase.
   `title`/`statusLine` command could be chained (run it and print its output), not done.
 - **No `error` state.** The title payload has no failed-turn state; a turn that ends on an API
   error reads `idle`. The transcript's `ERROR_MESSAGE` lines reach history as `api-error`
-  records (retries `fatal: false`); a final failure's shape is not measured.
+  records; a line saying `(attempt N)` is recorded as a retry (`fatal: false`). A final failure's
+  shape is not measured: if agy's last attempt before giving up also says `(attempt N)`, a
+  failed turn counts as retried (review finding). Measure on a transcript where agy gave up,
+  then mark the last attempt of a turn with no later `PLANNER_RESPONSE` fatal.
 - **No hooks.json.** Nothing needs a hook (the title payload carries state, waiting and the
   session id; `SessionStart` fires only at the first prompt), so the user's `hooks.json` is
   never touched. If a later release reports approvals through a hook, merge into it by group

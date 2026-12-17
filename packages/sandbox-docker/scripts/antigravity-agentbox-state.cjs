@@ -32,9 +32,10 @@
 // derived from `session_id`.
 //
 // agy calls this several times per state (about every 300 ms while it
-// changes), each a fresh process, so the last report is kept in a file and a
-// repeat is dropped. The key includes agy's pid so a relaunched agy reports its
-// first state even when it matches the last one before the exit.
+// changes), each a fresh process, so the last delivered report is kept in a
+// file and a repeat is dropped. The key includes agy's pid and start time so a
+// relaunched agy reports its first state even when it matches the last one
+// before the exit.
 
 'use strict';
 
@@ -93,15 +94,25 @@ function titleOf(payload) {
   return typeof t === 'string' && t.trim() ? t.trim() : 'Antigravity';
 }
 
-/** The pid of the agy that ran us: our parent, or its parent when that is the shell. */
+/**
+ * The agy that ran us, as `<pid>.<start time>`: our parent, or its parent when
+ * that is the shell. The start time (clock ticks since boot, `/proc` stat field
+ * 22) keeps a relaunched agy that got the same pid (a restarted container
+ * hands pids out in the same order, and `/tmp` survives a docker stop) from
+ * matching the previous agy's key.
+ */
 function agyPid() {
   try {
-    const parent = process.ppid;
-    const comm = readFileSync(`/proc/${parent}/comm`, 'utf8').trim();
-    if (!['sh', 'bash', 'dash'].includes(comm)) return String(parent);
-    // `/proc/<pid>/stat`: "pid (comm) state ppid ..."; comm may hold spaces.
-    const stat = readFileSync(`/proc/${parent}/stat`, 'utf8');
-    return stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1] || String(parent);
+    const statOf = (pid) => {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+      // "pid (comm) state ppid ... starttime ...": comm may hold spaces.
+      const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      return { ppid: rest[1], start: rest[19] };
+    };
+    let pid = String(process.ppid);
+    const comm = readFileSync(`/proc/${pid}/comm`, 'utf8').trim();
+    if (['sh', 'bash', 'dash'].includes(comm)) pid = statOf(pid).ppid || pid;
+    return `${pid}.${statOf(pid).start || ''}`;
   } catch {
     return String(process.ppid);
   }
@@ -117,32 +128,34 @@ function readLast() {
 
 /**
  * Send one report and wait for ctl, at most 3 s. Waiting keeps reports in
- * order: agy runs the next title command only after this one exits.
+ * order: agy runs the next title command only after this one exits. `done`
+ * gets whether ctl delivered it (exit 0; ctl exits 0 on its own failures too,
+ * but a missing ctl or a hang does not).
  */
 function send(r, done) {
   let finished = false;
-  const finish = () => {
+  const finish = (ok) => {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
-    done();
+    done(ok === true);
   };
-  const timer = setTimeout(finish, 3000);
+  const timer = setTimeout(() => finish(false), 3000);
   try {
     const args = ['agent-state', 'antigravity', r.state];
     if (r.session) args.push('--capture-session');
     const p = spawn('agentbox-ctl', args, {
       stdio: [r.session ? 'pipe' : 'ignore', 'ignore', 'ignore'],
     });
-    p.on('error', finish);
-    p.on('exit', finish);
+    p.on('error', () => finish(false));
+    p.on('exit', (code) => finish(code === 0));
     if (r.session) {
       p.stdin.on('error', () => {});
       p.stdin.end(JSON.stringify({ session_id: r.session.id, transcript_path: r.session.file }));
     }
   } catch {
     // A missing agentbox-ctl (an old image, a test env) must never break agy.
-    finish();
+    finish(false);
   }
 }
 
@@ -162,12 +175,18 @@ function main() {
     process.stdout.write(`${titleOf(payload)}\n`);
     const r = reportFor(payload, readLast(), agyPid(), homedir());
     if (!r) return;
-    try {
-      writeFileSync(LAST_FILE, r.key);
-    } catch {
-      // Best-effort: without the file the next call reports again.
-    }
-    send(r, () => process.exit(0));
+    send(r, (ok) => {
+      // Marked sent only once delivered, so an undelivered report is retried
+      // by agy's next call instead of being dropped as a repeat.
+      if (ok) {
+        try {
+          writeFileSync(LAST_FILE, r.key);
+        } catch {
+          // Best-effort: without the file the next call reports again.
+        }
+      }
+      process.exit(0);
+    });
   });
 }
 
