@@ -36,6 +36,7 @@ import {
   type StageResult,
 } from '@agentbox/sandbox-core';
 import { MINIMAL_TRUSTED_CODEX_CONFIG, sanitizeCodexConfigForBox } from './box-config.js';
+import { pickCodexAuth } from './auth-pick.js';
 
 // ---------- codex ----------
 
@@ -196,26 +197,41 @@ export async function stageCodexStaticForUpload(
 // ---------- agents (shared ~/.agents skills) ----------
 
 /**
- * Tarball with **only** `auth.json`. Prefers the cloud backup
- * `~/.agentbox/codex-credentials.json` (a login captured from a previous cloud
- * box by `extractCloudAgentCredentials`); falls back to the host's real
- * `~/.codex/auth.json` so a fresh project still bootstraps from a host login.
- * Surfaces the macOS Keychain landmine as a warning when neither exists — see
- * `CODEX_KEYCHAIN_WARNING`.
+ * Tarball with **only** `auth.json`, from the cloud backup
+ * `~/.agentbox/codex-credentials.json` (a login captured from a previous box or
+ * `agentbox codex login`) or the host's real `~/.codex/auth.json`, whichever
+ * {@link pickCodexAuth} says is current. Surfaces the macOS Keychain landmine as
+ * a warning when neither exists — see `CODEX_KEYCHAIN_WARNING`.
  */
 export async function stageCodexCredentialsForUpload(
   opts: StageCodexOptions = {},
 ): Promise<StageResult> {
   const hostHome = opts.hostHome ?? homedir();
-  // Prefer the cloud backup under <hostHome>/.agentbox. Derive it from hostHome
-  // (rather than the module-load `CODEX_CREDENTIALS_BACKUP_FILE` constant) so the
-  // path tracks the active home: production uses the real home — identical to the
-  // constant — while tests/callers can redirect the whole lookup via hostHome.
+  // Derived from hostHome (rather than the module-load `CODEX_CREDENTIALS_BACKUP_FILE`
+  // constant) so tests can redirect the whole lookup; production is identical.
   const cloudBackup = join(hostHome, '.agentbox', 'codex-credentials.json');
-  if (await pathExists(cloudBackup)) {
-    return stageSingleFileTarball('codex-creds', cloudBackup, 'auth.json');
-  }
   const hostAuth = join(hostHome, '.codex', 'auth.json');
-  if (!(await pathExists(hostAuth))) return emptyResult([CODEX_KEYCHAIN_WARNING]);
-  return stageSingleFileTarball('codex-creds', hostAuth, 'auth.json');
+  const pick = pickCodexAuth(await readOrNull(cloudBackup), await readOrNull(hostAuth));
+  if (pick === null) {
+    // Present but unreadable as JSON: ship it as before and let codex say so.
+    if (await pathExists(cloudBackup)) {
+      return stageSingleFileTarball('codex-creds', cloudBackup, 'auth.json');
+    }
+    if (await pathExists(hostAuth))
+      return stageSingleFileTarball('codex-creds', hostAuth, 'auth.json');
+    return emptyResult([CODEX_KEYCHAIN_WARNING]);
+  }
+  return stageSingleFileTarball(
+    'codex-creds',
+    pick === 'backup' ? cloudBackup : hostAuth,
+    'auth.json',
+  );
+}
+
+async function readOrNull(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
 }
