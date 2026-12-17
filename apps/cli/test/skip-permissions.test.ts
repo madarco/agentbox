@@ -144,4 +144,11 @@ describe('applyRelaunchSkipPermissions', () => {
     expect(launchedWithSkipPermissions(claudeRuntime, ['-p'])).toBe(false);
     expect(launchedWithSkipPermissions(opencodeRuntime, [])).toBeUndefined();
   });
+
+  it('records nothing when the user picked a mode of their own', () => {
+    expect(
+      launchedWithSkipPermissions(claudeRuntime, ['--permission-mode', 'plan']),
+    ).toBeUndefined();
+    expect(launchedWithSkipPermissions(claudeRuntime, ['--permission-mode=plan'])).toBeUndefined();
+  });
 });

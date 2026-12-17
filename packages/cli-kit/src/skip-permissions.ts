@@ -84,8 +84,15 @@ export function applyRelaunchSkipPermissions(
 
 /** Whether a launch's final argv carries the agent's skip-permissions flag. */
 export function launchedWithSkipPermissions(
-  runtime: Pick<AgentRuntime, 'skipPermissions'>,
+  runtime: Pick<AgentRuntime, 'skipPermissions' | 'cliOverrides'>,
   args: readonly string[],
 ): boolean | undefined {
-  return runtime.skipPermissions ? args.includes(runtime.skipPermissions.flag) : undefined;
+  const rule = runtime.skipPermissions;
+  if (!rule) return undefined;
+  if (args.includes(rule.flag)) return true;
+  // The rule with the bypass forced on adds nothing only when the user chose a
+  // mode of their own (`--yolo`, `--permission-mode ...`), which may or may not
+  // bypass: record nothing then, and leave restarts to the config.
+  const forcedOn = runtime.cliOverrides({ skipPermissions: true }) as unknown as EffectiveConfig;
+  return rule.apply([...args], forcedOn).includes(rule.flag) ? false : undefined;
 }

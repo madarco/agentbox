@@ -105,6 +105,9 @@ export function buildAntigravityVolumeSyncScript(): string {
     's=$(mktemp -d)',
     'tar -xzf - -C "$s" --no-same-owner',
     'rsync -a "$s"/ /dst/',
+    // A sync before the box got its own MCP config left the host's servers
+    // (and their keys) here; the stager no longer ships this file.
+    'rm -f /dst/antigravity-cli/mcp_config.json',
     'rm -rf "$s"',
     `chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`,
   ].join('; ');
@@ -293,7 +296,11 @@ const TMUX_ENV_EXEC = [
   '  eval "printf %s \\"\\${$k-}\\"" > "$d/$k"',
   'done',
   '[ "$1" = -- ] && shift',
-  'exec tmux "$@"',
+  // Not `exec`: when tmux refuses (a duplicate session) nothing reads the
+  // files, so they must not stay on disk.
+  'tmux "$@"; rc=$?',
+  'if [ "$rc" -ne 0 ]; then rm -rf "$d"; fi',
+  'exit "$rc"',
 ].join('\n');
 
 /** Shell run first in the session: export each key from its file, then delete it. */

@@ -231,7 +231,7 @@ describe('the in-box program', () => {
       const include = `@[AgentBox box instructions](${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE})`;
 
       it('writes the text box-local and an include of it beside the user rules', () => {
-        mkdirSync(join(home(), '.gemini'), { recursive: true });
+        mkdirSync(join(home(), '.gemini/antigravity-cli'), { recursive: true });
         writeFileSync(rules(), 'my own rule\n');
         expect(run('agy rule')).toContain('antigravity=set');
         const r = readFileSync(rules(), 'utf8');
@@ -245,7 +245,7 @@ describe('the in-box program', () => {
       });
 
       it('keeps the include and an empty text when there is none', () => {
-        mkdirSync(join(home(), '.gemini'), { recursive: true });
+        mkdirSync(join(home(), '.gemini/antigravity-cli'), { recursive: true });
         run('agy rule');
         expect(run(null)).toContain('antigravity=cleared');
         // agy leaves a dangling include's raw line in the prompt.
@@ -253,9 +253,12 @@ describe('the in-box program', () => {
         expect(readFileSync(rules(), 'utf8')).toContain(include);
       });
 
-      it('leaves a box without agy alone', () => {
+      it('leaves a box without agy alone, even with the ~/.gemini/config ctl writes', () => {
         expect(run('rule')).not.toContain('antigravity');
         expect(existsSync(join(home(), '.gemini'))).toBe(false);
+        mkdirSync(join(home(), '.gemini/config'), { recursive: true });
+        expect(run('rule')).not.toContain('antigravity');
+        expect(existsSync(rules())).toBe(false);
         expect(existsSync(agyText())).toBe(false);
       });
     });

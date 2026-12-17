@@ -167,6 +167,8 @@ function boxInstructionsProgram(): string {
     `const OC_PATH = ${c(BOX_INSTRUCTIONS_FILE)};`,
     `const INTRO_ALONE = ${c(BOX_INSTRUCTIONS_INTRO_ALONE)};`,
     "const AGY_DIR = HOME + '/.gemini';",
+    // agy's own dir: ctl writes ~/.gemini/config files in every box, agy or not.
+    "const AGY_CLI_DIR = AGY_DIR + '/antigravity-cli';",
     "const AGY_RULES = AGY_DIR + '/AGENTS.md';",
     `const AGY_TEXT = root + ${c(BOX_INSTRUCTIONS_ANTIGRAVITY_FILE)};`,
     `const AGY_INCLUDE = ${c(ANTIGRAVITY_INCLUDE)};`,
@@ -266,11 +268,11 @@ function boxInstructionsProgram(): string {
     "  done.push(text ? 'pi=set' : 'pi=cleared');",
     '}',
     // antigravity: the box-local text (empty when none) and the generic include.
-    'if (exists(AGY_DIR) || exists(AGY_TEXT)) {',
+    'if (exists(AGY_CLI_DIR) || exists(AGY_TEXT)) {',
     "  const agyText = aloneNext === null ? '' : aloneNext;",
     '  if (read(AGY_TEXT) !== agyText) write(AGY_TEXT, agyText, 0o644);',
     '}',
-    'if (exists(AGY_DIR)) {',
+    'if (exists(AGY_CLI_DIR)) {',
     '  const rules = read(AGY_RULES);',
     "  const rulesBase = rules === null ? '' : strip(rules, BEGIN, END);",
     "  const rulesNext = (rulesBase.length > 0 ? rulesBase.replace(/\\n*$/, '\\n\\n') : '') + BEGIN + '\\n' + AGY_INCLUDE + '\\n' + END + '\\n';",

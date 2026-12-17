@@ -296,6 +296,7 @@ describe('the portable key list is the mapping', () => {
     imageRegistry: 'ghcr.io/acme',
     providerOptions: { timeoutMs: 2_700_000 },
     gitIdentity: { name: 'Ada Lovelace', email: 'ada@example.com' },
+    dangerouslySkipPermissions: false,
   };
 
   it('carries every portable key, and the list names them all', () => {

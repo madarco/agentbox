@@ -1091,7 +1091,17 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
           log(`${boxAgent} session is running in ${created.record.name}`);
           // Every relaunch follows this create's skip-permissions choice.
           const cli = await loadAgentCliModule(boxAgent).catch(() => null);
-          const skip = cli ? launchedWithSkipPermissions(cli.runtime, agentArgs ?? []) : undefined;
+          // The CLI sends its argv with the flag already applied; the web UI and
+          // the tray send none, so only an explicit choice is recorded.
+          const launched = cli
+            ? launchedWithSkipPermissions(cli.runtime, agentArgs ?? [])
+            : undefined;
+          const skip =
+            launched === true
+              ? true
+              : createOpts?.dangerouslySkipPermissions === false && launched === false
+                ? false
+                : undefined;
           if (skip !== undefined) {
             await recordBoxSkipPermissions(created.record.id, boxAgent, skip).catch(() => {});
           }

@@ -208,7 +208,10 @@ describe('antigravity static stager', () => {
       join(config, 'mcp_config.json'),
       JSON.stringify({
         mcpServers: {
-          linear: { serverUrl: 'https://mcp.linear.app/sse', headers: { Authorization: 'Bearer SECRET-1' } },
+          linear: {
+            serverUrl: 'https://mcp.linear.app/sse',
+            headers: { Authorization: 'Bearer SECRET-1' },
+          },
           local: { command: 'npx', args: ['x'], env: { API_KEY: 'SECRET-2' } },
         },
         other: true,
@@ -240,12 +243,17 @@ describe('antigravity static stager', () => {
     const home = await tmp();
     const config = join(home, '.gemini', 'config');
     await mkdir(config, { recursive: true });
-    await writeFile(join(config, 'mcp_config.json'), '{"mcpServers": {"x": {"env": {"K": "SECRET-3"');
+    await writeFile(
+      join(config, 'mcp_config.json'),
+      '{"mcpServers": {"x": {"env": {"K": "SECRET-3"',
+    );
     const staged = await stageAntigravityStaticForUpload({ hostHome: home });
     try {
       const out = await tmp();
       execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
-      expect(await readFile(join(out, 'config', 'mcp_config.json'), 'utf8')).not.toContain('SECRET');
+      expect(await readFile(join(out, 'config', 'mcp_config.json'), 'utf8')).not.toContain(
+        'SECRET',
+      );
       expect(staged.warnings.join('\n')).toMatch(/mcp_config\.json does not parse/);
     } finally {
       await staged.cleanup();
@@ -339,9 +347,13 @@ describe('antigravity docker surface', () => {
     const t = await tmp();
     const bin = join(t, 'bin');
     await mkdir(bin);
-    await writeFile(join(bin, 'tmux'), `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > ${t}/tmux-argv\n`, {
-      mode: 0o755,
-    });
+    await writeFile(
+      join(bin, 'tmux'),
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > ${t}/tmux-argv\n`,
+      {
+        mode: 0o755,
+      },
+    );
     const at = exec.argv.indexOf('sh');
     const realDir = exec.argv[at + 4]!;
     const dir = join(t, 'launch');
@@ -363,6 +375,29 @@ describe('antigravity docker surface', () => {
     }).toString();
     expect(out).toBe(secret);
     expect(existsSync(file)).toBe(false);
+  });
+
+  it('removes the key file when tmux refuses the session', async () => {
+    const exec = buildAntigravitySessionExec({
+      container: 'c',
+      sessionName: 'antigravity',
+      agyArgs: [],
+      hostEnv: { GEMINI_API_KEY: 'sk-x', TERM: 'xterm' },
+    });
+    const t = await tmp();
+    const bin = join(t, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'tmux'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const at = exec.argv.indexOf('sh');
+    const realDir = exec.argv[at + 4]!;
+    const dir = join(t, 'launch');
+    const inBox = exec.argv.slice(at).map((a) => a.split(realDir).join(dir));
+    expect(() =>
+      execFileSync(inBox[0]!, inBox.slice(1), {
+        env: { PATH: `${bin}:/usr/bin:/bin`, ...exec.env },
+      }),
+    ).toThrow();
+    expect(existsSync(dir)).toBe(false);
   });
 
   it('counts an API key only when settings.json selects the gemini provider', async () => {
@@ -631,12 +666,17 @@ describe('antigravity history', () => {
   });
 
   it("makes agy's generated title, from the title command's sidecar, the session's title", () => {
-    const side = 'antigravity-cli/brain/1ef62ee7-533d-4027-9642-1b8afad1fdb4/.system_generated/agentbox-title.jsonl';
+    const side =
+      'antigravity-cli/brain/1ef62ee7-533d-4027-9642-1b8afad1fdb4/.system_generated/agentbox-title.jsonl';
     expect(antigravityHistoryModule.identify(new Uint8Array(), side)).toEqual({
       sessionId: '1ef62ee7-533d-4027-9642-1b8afad1fdb4',
     });
     const text =
-      JSON.stringify({ type: 'AGENTBOX_TITLE', title: 'Fix the login bug', created_at: '2026-12-17T10:00:00Z' }) +
+      JSON.stringify({
+        type: 'AGENTBOX_TITLE',
+        title: 'Fix the login bug',
+        created_at: '2026-12-17T10:00:00Z',
+      }) +
       '\n' +
       JSON.stringify({ type: 'AGENTBOX_TITLE', title: '' }) +
       '\n';
