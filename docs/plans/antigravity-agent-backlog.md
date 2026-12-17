@@ -159,6 +159,16 @@ working a phase go here, not into the phase.
 
 ## Open from Phase 3
 
+- **`error` state: still open.** No transcript where agy gave up after its retries could be
+  produced in Phase 3 (it needs a real API failure); see "No `error` state" above.
+- **A docker volume gets agy's first-run acceptance only from an in-box login.** A Linux host
+  whose own `~/.gemini` already holds `onboarding.json` still meets the first-run screens in
+  its first docker box (the live check copied the host's file into the volume by hand). Cloud
+  boxes are seeded from the `~/.agentbox` backup. Seeding the docker volume from the same
+  sources would match.
+- **`agentbox start` does not relaunch the agent;** `agentbox antigravity start <box>` (or
+  attach, the dashboard, the hub's restart) does. The skip-permissions fix covers those paths.
+
 - **The SDK carries the new surfaces** (`AgentSkillsSpec.inject` kind `manifest`,
   `BoxRecord.skipPermissions`, the registration field): rebuild and republish
   `@madarco/agentbox-provider-sdk` with the release.
