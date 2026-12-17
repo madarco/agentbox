@@ -440,6 +440,9 @@ export function buildOpencodeLoginRunArgv(opts: {
     'opencode',
     'auth',
     'login',
+    // A plugin in the synced config can hang `auth login` before it prints
+    // anything (seen with a session plugin on opencode 1.19); a login needs none.
+    ...(opts.extraArgs.includes('--pure') ? [] : ['--pure']),
     ...opts.extraArgs,
   ];
 }
