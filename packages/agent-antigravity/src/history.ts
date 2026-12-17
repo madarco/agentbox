@@ -5,7 +5,9 @@
  * A session is `antigravity-cli/brain/<uuid>/.system_generated/logs/transcript.jsonl`:
  * one line per step, `{step_index, type, source, status, created_at, ...}`.
  * The id is the dir name; no line carries it. Types seen:
- *   - `USER_INPUT` (`content`): the prompt.
+ *   - `USER_INPUT` (`content`): the prompt, wrapped by agy in `<USER_REQUEST>`
+ *     and followed by blocks it adds (`<ADDITIONAL_METADATA>`, the local time;
+ *     `<USER_SETTINGS_CHANGE>`).
  *   - `PLANNER_RESPONSE` (`model`, `input_tokens`, `cache_read_tokens`,
  *     `output_tokens`, then `content` and/or `tool_calls: [{name, args}]`, args
  *     values JSON-encoded strings). `input_tokens` excludes the cached part.
@@ -27,6 +29,14 @@ import {
   type JsonObject,
   type ParseState,
 } from '@agentbox/core';
+
+const USER_REQUEST = /<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/;
+
+/** What the user typed: the `<USER_REQUEST>` body, or the whole content without one. */
+export function userPromptText(content: unknown): string {
+  if (typeof content !== 'string') return '';
+  return (USER_REQUEST.exec(content)?.[1] ?? content).trim();
+}
 
 const SESSION_IN_PATH = /(?:^|\/)brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/;
 
@@ -68,7 +78,7 @@ export function antigravityLineRecords(
   const tsPart = ts ? { ts } : {};
   const model = nonEmptyString(line.model);
   if (line.type === 'USER_INPUT') {
-    const t = typeof line.content === 'string' ? line.content.trim() : '';
+    const t = userPromptText(line.content);
     return t ? [{ kind: 'turn', role: 'user', text: clipText(t), ...tsPart, at }] : [];
   }
   if (line.type === 'ERROR_MESSAGE') {

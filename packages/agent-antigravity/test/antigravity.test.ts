@@ -22,7 +22,7 @@ import {
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
 import { AGY_RESUME_PROBE } from '../src/cli/runtime.js';
-import { antigravityHistoryModule } from '../src/history.js';
+import { antigravityHistoryModule, userPromptText } from '../src/history.js';
 
 const spec = resolveAgentSpec('antigravity');
 const TOKEN_REL = 'antigravity-cli/antigravity-oauth-token-unified';
@@ -467,6 +467,11 @@ describe('antigravity history', () => {
     expect(records[4]).toMatchObject({ name: 'run_command' });
     expect(records[5]).toMatchObject({ text: expect.stringContaining('ls') });
     expect(records[7]).toMatchObject({ role: 'assistant', text: 'done' });
+  });
+
+  it('keeps a prompt without the wrapper as is', () => {
+    expect(userPromptText('plain prompt ')).toBe('plain prompt');
+    expect(userPromptText(42)).toBe('');
   });
 
   it('declares the transcript on the registry row', () => {
