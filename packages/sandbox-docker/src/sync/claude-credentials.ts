@@ -72,12 +72,14 @@ export async function extractVolumeAuthToBackup(opts: {
   volume: string;
   image: string;
   backupFile: string;
+  /** The credential's path inside the volume. Defaults to `auth.json`. */
+  relPath?: string;
 }): Promise<{ copied: boolean }> {
   try {
     await mkdir(STATE_DIR, { recursive: true });
     const script =
       'COPIED=no; ' +
-      'if [ -s /dst/auth.json ]; then cp -a /dst/auth.json "/host-state/$DEST" && COPIED=yes; fi; ' +
+      'if [ -s "/dst/$SRC" ]; then cp -a "/dst/$SRC" "/host-state/$DEST" && COPIED=yes; fi; ' +
       'echo "COPIED=$COPIED"';
     const { stdout } = await execa('docker', [
       'run',
@@ -92,6 +94,8 @@ export async function extractVolumeAuthToBackup(opts: {
       // Pass the destination filename via env so the path isn't interpolated
       // into the script string (keeps the docker arg list static + injection-safe).
       `DEST=${basename(opts.backupFile)}`,
+      '-e',
+      `SRC=${opts.relPath ?? 'auth.json'}`,
       opts.image,
       'sh',
       '-c',

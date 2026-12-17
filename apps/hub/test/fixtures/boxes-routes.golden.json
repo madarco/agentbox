@@ -1219,22 +1219,22 @@
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"openclaw\"}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{\"got\":\"openclaw\"}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, antigravity, none\",\"details\":{\"got\":\"openclaw\"}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":\"nope\"}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{\"got\":\"nope\"}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, antigravity, none\",\"details\":{\"got\":\"nope\"}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\",\"agent\":5}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{\"got\":5}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, antigravity, none\",\"details\":{\"got\":5}}}"
  },
  {
   "call": "POST /boxes {\"projectId\":\"p1\"}",
   "status": 400,
-  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, none\",\"details\":{}}}"
+  "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agent must be one of claude, codex, opencode, pi, antigravity, none\",\"details\":{}}}"
  },
  {
   "call": "POST /boxes {\"agent\":\"claude\"}",

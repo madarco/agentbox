@@ -6,6 +6,7 @@
  * the agent's config into its volume, launch the agent, then attach. Cloud boxes
  * short-circuit to the SDK attach path before any of that.
  */
+import { assertDockerUnattendedStartReady } from '../../lib/unattended-start.js';
 import { loadEffectiveConfig, type EffectiveConfig, type UserConfig } from '@agentbox/config';
 import { isDefaultAccount, parseProviderWarning, type LoopbackEndpoint } from '@agentbox/core';
 import {
@@ -285,6 +286,7 @@ export async function startOrAttach(
     effectiveArgs = buildPromptArgs(a.spec.wireId ?? a.id, resyncWarning, effectiveArgs);
   }
 
+  if (!wantAttach) await assertDockerUnattendedStartReady(a.id, box.container, box.name);
   s.message(`starting ${a.id} session`);
   await a.runtime.startSession({
     container: box.container,
@@ -327,7 +329,7 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
         });
         await cloudAgentAttach({
           box,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName: resolveSessionName(a, opts, cfg.effective),
           mode: a.id,
           openIn: hostAwareOpenIn(cfg),
@@ -423,7 +425,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
           // of deferring the agent until the next attach.
           await cloudAgentStartDetached({
             box,
-            binary: a.spec.binary,
+            binary: a.spec.id,
             sessionName,
             extraArgs: effectiveArgs,
           });
@@ -434,7 +436,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
         }
         await cloudAgentAttach({
           box,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName,
           mode: a.id,
           extraArgs: effectiveArgs,

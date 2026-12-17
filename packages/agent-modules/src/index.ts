@@ -25,6 +25,7 @@ import { registerExampleAgent } from '@agentbox/agent-example';
 import { registerOpenclawAgent } from '@agentbox/agent-openclaw';
 import { registerOpencodeAgent } from '@agentbox/agent-opencode';
 import { registerPiAgent } from '@agentbox/agent-pi';
+import { registerAntigravityAgent } from '@agentbox/agent-antigravity';
 
 /**
  * Register every agent this build ships. Idempotent — registering twice
@@ -36,6 +37,7 @@ export function registerAllAgentModules(): void {
   registerCodexAgent();
   registerOpencodeAgent();
   registerPiAgent();
+  registerAntigravityAgent();
   // The first service agent: a daemon the box hosts, with no CLI module of its
   // own (see @agentbox/agent-openclaw).
   registerOpenclawAgent();
@@ -56,6 +58,7 @@ const CLI_MODULES: Record<string, () => Promise<{ agentModule: AgentModule }>> =
   codex: () => import('@agentbox/agent-codex/cli'),
   opencode: () => import('@agentbox/agent-opencode/cli'),
   pi: () => import('@agentbox/agent-pi/cli'),
+  antigravity: () => import('@agentbox/agent-antigravity/cli'),
   example: () => import('@agentbox/agent-example/cli'),
 };
 

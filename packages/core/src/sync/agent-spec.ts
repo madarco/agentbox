@@ -203,6 +203,19 @@ export interface AgentCredential {
    * file, so only it can switch to another login on docker.
    */
   bindMountable?: boolean;
+  /**
+   * Empty files the agent needs NEXT TO the credential, relative to its
+   * directory. Created (0600) at launch when the credential exists and they do
+   * not, since every push path moves only the credential itself. Antigravity:
+   * `agy` reads a login as signed out without its empty `-session` marker.
+   */
+  companions?: readonly string[];
+  /**
+   * `false`: this login is never lent to another agent as model auth (a
+   * `modelAuth` source naming this agent is refused, built-in or plugin).
+   * Antigravity's Google login is licensed for agy only. Absent means lendable.
+   */
+  borrowable?: false;
 }
 
 /**
@@ -862,10 +875,27 @@ export function agentLaunchFlags(spec: Pick<AgentSyncSpec, 'launchFlags' | 'skil
  * path is a constant with no shell metacharacters, so it is safe unquoted inside
  * either launcher's quoting.
  */
-export function agentLaunchPrelude(spec: Pick<AgentSyncSpec, 'skills'>): string {
-  return spec.skills?.inject.kind === 'flag'
-    ? `mkdir -p ${BOX_SKILLS_LIBRARY_DIR} 2>/dev/null; `
-    : '';
+export function agentLaunchPrelude(spec: Pick<AgentSyncSpec, 'skills' | 'credential'>): string {
+  const skills =
+    spec.skills?.inject.kind === 'flag' ? `mkdir -p ${BOX_SKILLS_LIBRARY_DIR} 2>/dev/null; ` : '';
+  return skills + credentialCompanionsPrelude(spec);
+}
+
+/**
+ * `credential.companions` as launch shell. Double quotes only: the cloud
+ * launcher wraps the prelude in a single-quoted `bash -lc`. The paths come from
+ * the registry row, never from user input.
+ */
+function credentialCompanionsPrelude(spec: Pick<AgentSyncSpec, 'credential'>): string {
+  const cred = spec.credential;
+  if (!cred?.companions?.length) return '';
+  const dir = cred.boxAbsPath.slice(0, cred.boxAbsPath.lastIndexOf('/'));
+  return cred.companions
+    .map(
+      (name) =>
+        `if [ -s "${cred.boxAbsPath}" ] && [ ! -e "${dir}/${name}" ]; then (umask 077; : > "${dir}/${name}"); fi 2>/dev/null; `,
+    )
+    .join('');
 }
 
 /**
@@ -1051,6 +1081,15 @@ export interface AgentSyncSpec {
    * flags have to precede it.
    */
   launchFlags?: readonly string[];
+  /**
+   * A file the box must hold before the agent is started with nobody attached
+   * (`-d`, a queued `-i` run, the hub worker, a restore). Without it the agent
+   * would sit on a screen only a person can answer while the start reports
+   * success, so the start fails with `message` instead (`{box}` is replaced by
+   * the box name). Antigravity: Google's first-run screens, which the user
+   * answers themselves and AgentBox never answers for them.
+   */
+  unattendedStartRequires?: { readonly path: string; readonly message: string };
   /**
    * The flag this agent takes its `-i` seed prompt behind (`--prompt` for
    * opencode). Absent means the prompt is a leading positional, which is what

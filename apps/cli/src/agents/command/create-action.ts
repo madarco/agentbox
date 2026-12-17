@@ -7,6 +7,7 @@
  * this through {@link AgentCliSpec} — its runtime bindings for the docker calls,
  * and at most five hooks for the code an agent runs itself.
  */
+import { assertDockerUnattendedStartReady } from '../../lib/unattended-start.js';
 import { homedir } from 'node:os';
 import type { LlmProxyRecord } from '@agentbox/core';
 import { expandRemoteUrlAtEdge, resolveLlmProxyRecord } from '@agentbox/sandbox-core';
@@ -1083,7 +1084,7 @@ export async function runAgentCreate(
           // a box that was created fine.
           await cloudAgentStartDetached({
             box: adopted,
-            binary: a.spec.binary,
+            binary: a.spec.id,
             sessionName,
             extraArgs: effectiveArgs,
           });
@@ -1095,7 +1096,7 @@ export async function runAgentCreate(
         }
         await cloudAgentAttach({
           box: adopted,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName,
           mode: a.id,
           extraArgs: effectiveArgs,
@@ -1174,7 +1175,7 @@ export async function runAgentCreate(
           remoteHost,
         }),
       },
-      binary: a.spec.binary,
+      binary: a.spec.id,
       sessionName,
       mode: a.id,
       onCreated: (box) => recordCreate({ boxId: box.id }),
@@ -1348,6 +1349,9 @@ export async function runAgentCreate(
       effectiveArgs = buildPromptArgs(a.spec.wireId ?? a.id, createResyncWarning, effectiveArgs);
     }
 
+    if (opts.attach === false) {
+      await assertDockerUnattendedStartReady(a.id, result.record.container, result.record.name);
+    }
     s.message(`starting ${a.id} session`);
     await a.runtime.startSession({
       container: result.record.container,

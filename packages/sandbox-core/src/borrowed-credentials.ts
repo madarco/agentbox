@@ -54,10 +54,18 @@ export function resolveModelAuthSources(
       const options = declared.size > 0 ? [...declared.keys()].join(', ') : 'nothing';
       throw new Error(`${spec.id} cannot use "${id}" as model auth — it declares ${options}`);
     }
-    if (source.kind === 'agent' && !findAgentSpec(source.agent)?.credential) {
-      throw new Error(
-        `${spec.id} declares a borrow of "${source.agent}", which has no host-side credential`,
-      );
+    if (source.kind === 'agent') {
+      const lender = findAgentSpec(source.agent)?.credential;
+      if (!lender) {
+        throw new Error(
+          `${spec.id} declares a borrow of "${source.agent}", which has no host-side credential`,
+        );
+      }
+      if (lender.borrowable === false) {
+        throw new Error(
+          `${spec.id} cannot borrow the "${source.agent}" login: ${source.agent} does not lend its login to other agents`,
+        );
+      }
     }
   }
   return wanted;

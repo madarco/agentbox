@@ -12,7 +12,7 @@
   {
     "call": "bare agents: GET /agents",
     "status": 200,
-    "body": "{\"agents\":[{\"id\":\"claude\",\"label\":\"Claude\"},{\"id\":\"codex\",\"label\":\"Codex\"},{\"id\":\"opencode\",\"label\":\"OpenCode\"},{\"id\":\"pi\",\"label\":\"Pi\"},{\"id\":\"openclaw\",\"label\":\"OpenClaw\"}]}"
+    "body": "{\"agents\":[{\"id\":\"claude\",\"label\":\"Claude\"},{\"id\":\"codex\",\"label\":\"Codex\"},{\"id\":\"opencode\",\"label\":\"OpenCode\"},{\"id\":\"pi\",\"label\":\"Pi\"},{\"id\":\"antigravity\",\"label\":\"Antigravity\"},{\"id\":\"openclaw\",\"label\":\"OpenClaw\"}]}"
   },
   {
     "call": "bare open-targets: GET /open-targets",
@@ -524,7 +524,7 @@
   {
     "call": "prepare agents unknown: POST /providers/hetzner/prepare",
     "status": 400,
-    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agents must each be one of claude, codex, opencode, pi\"}}"
+    "body": "{\"error\":{\"code\":\"invalid_request\",\"message\":\"agents must each be one of claude, codex, opencode, pi, antigravity\"}}"
   },
   {
     "call": "prepare build string: POST /providers/hetzner/prepare",

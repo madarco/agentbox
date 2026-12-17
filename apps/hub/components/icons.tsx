@@ -184,5 +184,7 @@ export const AGENTS: { id: AgentMode; label: string; icon: Icon }[] = [
   { id: 'codex', label: 'Codex', icon: Icons.codex },
   { id: 'opencode', label: 'OpenCode', icon: Icons.opencode },
   { id: 'pi', label: 'Pi', icon: Icons.pi },
+  // No brand mark shipped yet (backlog).
+  { id: 'antigravity', label: 'Antigravity', icon: Icons.box },
   { id: 'shell', label: 'Shell', icon: Icons.terminal },
 ];

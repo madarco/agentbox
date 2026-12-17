@@ -25,6 +25,7 @@ import { claudeCommand, attachClaudeWrapped } from './claude/command.js';
 import { codexCommand, attachCodexWrapped } from './codex/command.js';
 import { opencodeCommand, attachOpencodeWrapped } from './opencode/command.js';
 import { piCommand, attachPiWrapped } from './pi/command.js';
+import { antigravityCommand, attachAntigravityWrapped } from './antigravity/command.js';
 import { exampleCommand, attachExampleWrapped } from './example/command.js';
 import { buildServiceAgentCommand } from './command/service-factory.js';
 
@@ -73,6 +74,7 @@ const AGENT_COMMANDS: Record<string, AgentCommandEntry> = {
   codex: { command: codexCommand, attachWrapped: attachCodexWrapped },
   opencode: { command: opencodeCommand, attachWrapped: attachOpencodeWrapped },
   pi: { command: piCommand, attachWrapped: attachPiWrapped },
+  antigravity: { command: antigravityCommand, attachWrapped: attachAntigravityWrapped },
   example: { command: exampleCommand, attachWrapped: attachExampleWrapped },
   ...serviceAgentEntries(),
 };

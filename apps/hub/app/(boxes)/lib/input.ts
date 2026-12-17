@@ -20,7 +20,7 @@ export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string; d
 // their own so an agent registered by `agentbox agent add` is creatable too.
 // Hardcoded for the same reason PROVIDERS below is: importing @agentbox/* here
 // would pull it into the Next bundle.
-export const AGENTS = ['claude', 'codex', 'opencode', 'pi', 'none'] as const;
+export const AGENTS = ['claude', 'codex', 'opencode', 'pi', 'antigravity', 'none'] as const;
 // Sandbox providers (mirrors @agentbox/config PROVIDER_NAMES; hardcoded to keep
 // that package out of the Next bundle, like AGENTS above). The backend enforces
 // that the chosen provider is actually configured on the host.

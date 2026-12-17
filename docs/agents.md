@@ -401,7 +401,7 @@ above for what interpolating it silently broke.
 `caps.surface` on the registry row says what an agent IS, and it is DECLARED,
 never derived from the id:
 
-- **`tui`** (the default when absent) — claude, codex, opencode, pi. An
+- **`tui`** (the default when absent) — claude, codex, opencode, pi, antigravity. An
   interactive tool the user attaches to: a tmux session, a wrapped pty,
   `attach` / `start` / `login`, session resume and teleport.
 - **`service`** — openclaw. A daemon the box HOSTS. It has no AGENT session;

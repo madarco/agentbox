@@ -75,6 +75,7 @@ const BUILTIN_AGENTS: AgentOption[] = [
   { id: 'codex', label: 'Codex' },
   { id: 'opencode', label: 'OpenCode' },
   { id: 'pi', label: 'Pi' },
+  { id: 'antigravity', label: 'Antigravity' },
 ];
 
 /** One row of GET /api/v1/skill-bindings/resolve. */

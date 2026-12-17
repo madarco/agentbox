@@ -29,28 +29,11 @@
  * compiled into the CLI.
  */
 
-import { claudeSpec } from './specs/claude.js';
-import { codexSpec } from './specs/codex.js';
-import { exampleSpec } from './specs/example.js';
-import { openclawSpec } from './specs/openclaw.js';
-import { opencodeSpec } from './specs/opencode.js';
-import { piSpec } from './specs/pi.js';
+import { BUILTIN_AGENT_SPECS } from './specs/_builtins.js';
+
+export { BUILTIN_AGENT_SPECS };
 import { pluginAgentSpecs } from './plugin-agents.js';
 import type { AgentId, AgentSyncSpec } from '@agentbox/core';
-
-/**
- * Canonical order — claude first, matching the order these rows had when they
- * lived in one table. `list`, the dashboard and the pickers all present agents
- * in this order, so it is a user-visible fact, not an implementation detail.
- */
-export const BUILTIN_AGENT_SPECS: readonly AgentSyncSpec[] = [
-  claudeSpec,
-  codexSpec,
-  opencodeSpec,
-  piSpec,
-  openclawSpec,
-  exampleSpec,
-];
 
 /**
  * Built-ins plus whatever `agentbox agent add` registered, resolved once at

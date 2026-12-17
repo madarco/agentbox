@@ -43,6 +43,12 @@ import {
 } from '@agentbox/agent-opencode';
 import { DEFAULT_PI_SESSION, ensurePiInstalled, startPiSession } from '@agentbox/agent-pi';
 import {
+  DEFAULT_ANTIGRAVITY_SESSION,
+  ensureAntigravityInstalled,
+  startAntigravitySession,
+} from '@agentbox/agent-antigravity';
+import { antigravityRuntime } from '@agentbox/agent-antigravity/cli';
+import {
   DEFAULT_CODEX_SESSION,
   ensureCodexInstalled,
   startCodexSession,
@@ -533,6 +539,26 @@ export const dashboardCommand = new Command('dashboard')
         };
       };
 
+      const startAntigravity = async (boxId: string): Promise<RightTarget> => {
+        const box = await findBox(boxId);
+        if (isCloudBox(box)) {
+          return buildCloudAttachTarget(await loadBoxRecord(boxId), 'antigravity');
+        }
+        await ensureAntigravityInstalled(box.container);
+        const agyCfg = await loadEffectiveConfig(box.workspacePath);
+        await startAntigravitySession({
+          container: box.container,
+          agyArgs: antigravityRuntime.skipPermissions!.apply([], agyCfg.effective),
+        });
+        await waitForTmuxPaneContent(box.container, DEFAULT_ANTIGRAVITY_SESSION);
+        return {
+          kind: 'attach',
+          command: 'docker',
+          args: buildDashboardAttachArgv(box.container, DEFAULT_ANTIGRAVITY_SESSION),
+          mode: 'antigravity',
+        };
+      };
+
       const openShell = async (boxId: string): Promise<RightTarget> => {
         const box = await findBox(boxId);
         if (isCloudBox(box)) {
@@ -589,6 +615,13 @@ export const dashboardCommand = new Command('dashboard')
           // `agentConfig` is what an agent outside the built-in three uses.
           ...(agent === 'pi'
             ? { agentConfig: { pi: { isolate: cfg.effective.box.isolatePiConfig } } }
+            : {}),
+          ...(agent === 'antigravity'
+            ? {
+                agentConfig: {
+                  antigravity: { isolate: cfg.effective.box.isolateAntigravityConfig },
+                },
+              }
             : {}),
           withPlaywright:
             cfg.effective.box.withPlaywright || cfg.effective.browser.default !== 'agent-browser',
@@ -647,6 +680,23 @@ export const dashboardCommand = new Command('dashboard')
               command: 'docker',
               args: buildDashboardAttachArgv(ctr, DEFAULT_PI_SESSION),
               mode: 'pi',
+            },
+          };
+        }
+        if (agent === 'antigravity') {
+          await ensureAntigravityInstalled(ctr, { onProgress });
+          await startAntigravitySession({
+            container: ctr,
+            agyArgs: antigravityRuntime.skipPermissions!.apply([], cfg.effective),
+          });
+          await waitForTmuxPaneContent(ctr, DEFAULT_ANTIGRAVITY_SESSION);
+          return {
+            boxId: result.record.id,
+            attach: {
+              kind: 'attach',
+              command: 'docker',
+              args: buildDashboardAttachArgv(ctr, DEFAULT_ANTIGRAVITY_SESSION),
+              mode: 'antigravity',
             },
           };
         }
@@ -897,6 +947,7 @@ export const dashboardCommand = new Command('dashboard')
           startCodex,
           startOpencode,
           startPi,
+          startAntigravity,
           openShell,
           createNewBox,
           resumeBox,

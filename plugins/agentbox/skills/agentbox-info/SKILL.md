@@ -1,6 +1,6 @@
 ---
 name: agentbox-info
-description: "Spin up isolated sandboxes (\"boxes\") for coding agents, run them in parallel, queue background runs with -i, and push commits safely through the host relay. Use when the user wants to run Claude Code / Codex / OpenCode in a sandbox, start more boxes, attach to a running box, or otherwise operate the `agentbox` CLI on their laptop."
+description: "Spin up isolated sandboxes (\"boxes\") for coding agents, run them in parallel, queue background runs with -i, and push commits safely through the host relay. Use when the user wants to run Claude Code / Codex / OpenCode / Pi / Antigravity in a sandbox, start more boxes, attach to a running box, or otherwise operate the `agentbox` CLI on their laptop."
 user-invocable: false
 ---
 <!-- agentbox-managed:v1 -->
