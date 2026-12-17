@@ -193,7 +193,7 @@ $ agentbox instructions show
 $ agentbox instructions clear
 ```
 
-The hub has the same field under **Settings > General > Boxes**. It takes plain text or Markdown, up to 16 KiB. Each agent reads it with its own instructions. For Claude Code, AgentBox appends it to the box's `/etc/claude-code/CLAUDE.md`.
+The hub has the same field under **Settings > General > Boxes**. It takes plain text or Markdown, up to 16 KiB. Each agent reads it with its own instructions. For Claude Code, AgentBox appends it to the box's `/etc/claude-code/CLAUDE.md`. Antigravity reads it through an include in `~/.gemini/AGENTS.md`.
 
 New boxes get your text at create time, with no rebuild. A box that already runs gets an edit only with `agentbox instructions apply <box>`. On a hub with several people, each box gets only its owner's text.
 

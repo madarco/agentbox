@@ -55,7 +55,9 @@ working a phase go here, not into the phase.
   instead of installing it. Installing an old build needs a URL source Google does not publish.
 - **The sha512 comes from the same manifest** as the URL: it catches a corrupt or truncated
   download, not a tampered manifest. No signature is published to check against.
-- **No brand mark** in the hub (`icons.tsx` falls back to the box glyph) or the usage view.
+- **Brand mark: a neutral glyph (Phase 3).** Google's brand terms allow its logos only with
+  permission, so the hub shows an orbit glyph (`icons.tsx`) and the usage view its colour swatch.
+  Swap in the real mark if Google grants it.
 - **Tray:** the tray's agent lists (create panel, per-box agent menu) don't know `antigravity`;
   update them with the release that ships this (see `../agentbox-tray/CLAUDE.md`).
 - **Not a workspace manager agent** (`MANAGER_AGENT_NAMES` unchanged): running agy on the host
@@ -111,9 +113,10 @@ working a phase go here, not into the phase.
   session id; `SessionStart` fires only at the first prompt), so the user's `hooks.json` is
   never touched. If a later release reports approvals through a hook, merge into it by group
   name, never replace it.
-- **Session title is the first prompt.** agy's generated `conversation_title` is in the title
-  payload only (it is the pane title), not in the transcript, so history shows the prompt.
-  Could be reported through ctl as a `meta` title if wanted.
+- **Session title: done in Phase 3.** The title command appends agy's generated
+  `conversation_title` to `brain/<id>/.system_generated/agentbox-title.jsonl` (only when it
+  changes, only once the transcript exists); the history shipper tails it beside the transcript
+  and the parser makes each line a `meta` title.
 - **agy wraps every prompt** in `<USER_REQUEST>` plus `<ADDITIONAL_METADATA>` /
   `<USER_SETTINGS_CHANGE>` blocks (1.6.0); the parser keeps the `<USER_REQUEST>` body. Recheck
   on upgrades.
@@ -148,9 +151,34 @@ working a phase go here, not into the phase.
   state change; a box stopped inside that window restarts without agy.
 - **`--ack` on older ctl:** a ctl baked before the flag rejects it; the script then sends the
   report again without it, which cannot tell a failed delivery (the old behaviour).
-- **Pre-existing, all agents:** a restart (`agentbox stop`/`start`) relaunches with the
-  skip-permissions flag from config even when the box was created with
-  `--no-dangerously-skip-permissions` (seen live on agy).
+- **Restart skip-permissions: fixed in Phase 3, all agents.** The create records the choice
+  per agent (`BoxRecord.skipPermissions`, carried on the relay registration and the Box payload),
+  and every relaunch (start/unpause/recover, the dashboard, the hub's agent restart, an explicit
+  `agentbox <agent> <box>`) applies it; a flag given on the relaunch still wins. A box created
+  before this records nothing and keeps the old behaviour (config default).
+
+## Open from Phase 3
+
+- **The SDK carries the new surfaces** (`AgentSkillsSpec.inject` kind `manifest`,
+  `BoxRecord.skipPermissions`, the registration field): rebuild and republish
+  `@madarco/agentbox-provider-sdk` with the release.
+- **Tray:** the Box payload has a new optional `skipPermissions` map; the tray need not read it.
+- **`parseAgentMcpSpec` (ctl, pre-existing)** does not refuse prototype keys (`__proto__`) in
+  `serversPath`, as the new `parseSkillsManifest` does. The registry rows are ours, so low risk.
+- **Skills in `~/.agents/skills` are shared on docker** (the `agentbox-agents-config` volume) and
+  so are `~/.gemini` skills: the library is therefore listed in `skills.json`, which every box
+  writes the same entry into. A box whose library dir does not exist yet is skipped by agy
+  silently (measured), so a box with no library does not break.
+- **Box instructions with a missing include target** leave the raw `@[...]` line in agy's prompt
+  (measured). The box program always writes the file (empty when cleared), so it only happens if
+  the file is deleted by hand.
+- **API key on argv: fixed in Phase 3** (coordinator finding). The docker launcher passed the
+  forwarded `GEMINI_API_KEY` as `tmux new-session -e KEY=value`, readable from `ps` in the box.
+  The in-box wrapper now writes each value to a `0600` file under
+  `~/.local/state/agentbox/launch-env/<session>/`, and the session command exports and deletes
+  it. The other launchers (claude, codex, opencode, pi; docker and cloud) never put a value on
+  tmux's argv: they set only fixed box env with `-e`, and the cloud launchers source a `0600` env
+  file.
 
 ## Later (from the plan)
 

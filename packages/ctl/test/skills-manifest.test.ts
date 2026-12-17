@@ -107,6 +107,7 @@ describe('registerSkillsManifests', () => {
 });
 
 function withoutKind<T extends { kind: string }>(v: T): Omit<T, 'kind'> {
-  const { kind: _kind, ...rest } = v;
-  return rest;
+  const rest: Partial<T> = { ...v };
+  delete rest.kind;
+  return rest as Omit<T, 'kind'>;
 }
