@@ -32,26 +32,33 @@ import {
 
 const OPEN = '<USER_REQUEST>';
 const CLOSE = '</USER_REQUEST>';
-/** What agy appends after the request: its own blocks only, then the end. */
-const AGY_TAIL = /^(?:\s*<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>[\s\S]*?<\/\1>)*\s*$/;
+/** Only agy's own blocks (`<ADDITIONAL_METADATA>`, `<USER_SETTINGS_CHANGE>`, any `<UPPER_CASE>` one), then the end. */
+const AGY_BLOCKS = /^(?:\s*<([A-Z][A-Z_]*)>[\s\S]*?<\/\1>)*\s*$/;
 
 /**
- * What the user typed. agy's layout is `<USER_REQUEST>` at the very start,
- * the prompt, `</USER_REQUEST>`, then only its own blocks. The body runs to the
- * LAST `</USER_REQUEST>` that only agy's blocks follow, so a prompt that
- * itself contains the tag keeps it; anything else keeps the whole content.
+ * What the user typed. agy's layout is its own blocks, `<USER_REQUEST>`, the
+ * prompt, `</USER_REQUEST>`, then its own blocks again. The body starts at the
+ * first `<USER_REQUEST>` that only agy's blocks precede and runs to the LAST
+ * `</USER_REQUEST>` that only agy's blocks follow, so a prompt that itself
+ * contains the tags keeps them; content not in that layout is kept whole.
  */
 export function userPromptText(content: unknown): string {
   if (typeof content !== 'string') return '';
-  const lead = content.length - content.trimStart().length;
-  if (!content.startsWith(OPEN, lead)) return content.trim();
-  const bodyStart = lead + OPEN.length;
+  let open = -1;
+  for (let i = content.indexOf(OPEN); i !== -1; i = content.indexOf(OPEN, i + 1)) {
+    if (AGY_BLOCKS.test(content.slice(0, i))) {
+      open = i;
+      break;
+    }
+  }
+  if (open === -1) return content.trim();
+  const bodyStart = open + OPEN.length;
   for (
     let end = content.lastIndexOf(CLOSE);
     end >= bodyStart;
     end = content.lastIndexOf(CLOSE, end - 1)
   ) {
-    if (AGY_TAIL.test(content.slice(end + CLOSE.length)))
+    if (AGY_BLOCKS.test(content.slice(end + CLOSE.length)))
       return content.slice(bodyStart, end).trim();
     if (end === 0) break;
   }

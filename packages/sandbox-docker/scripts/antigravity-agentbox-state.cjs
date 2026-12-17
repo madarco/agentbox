@@ -77,10 +77,10 @@ function sessionOf(payload, home) {
 
 /**
  * Pure: the report for `payload`, or null. `last` is the key of the previous
- * delivered report; `agyPid` tells one agy process from the next. `capture`
- * is set only when the session or the agy process changed since then: ctl
- * appends a history binding per capture, and it keeps the session id between
- * reports that carry none.
+ * delivered report; `agyPid` tells one agy process from the next. Every report
+ * with a session captures it: that rewrites ctl's resume pointer each time
+ * (so a pointer cleared by a late probe comes back), and ctl skips a history
+ * binding identical to its last one, so the log does not grow per state.
  */
 function reportFor(payload, last, agyPid, home) {
   const state = stateOf(payload);
@@ -88,9 +88,7 @@ function reportFor(payload, last, agyPid, home) {
   const session = sessionOf(payload, home);
   const key = `${agyPid}\0${state}\0${session ? session.id : ''}`;
   if (key === last) return null;
-  const [lastPid, , lastSession] = last.split('\0');
-  const capture = session !== null && (lastPid !== agyPid || lastSession !== session.id);
-  return { state, session, capture, key };
+  return { state, session, capture: session !== null, key };
 }
 
 /**

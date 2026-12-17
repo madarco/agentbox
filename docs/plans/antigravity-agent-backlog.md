@@ -134,6 +134,10 @@ working a phase go here, not into the phase.
   it, so `agentStatus` stays `{}`. ctl is part of every cloud base's fingerprint, so a base
   from before this change reads as stale and `agentbox prepare --provider <name>` re-bakes it
   (docs say so).
+- **A pointer cleared while agy runs is not resumed** (PR #780 review). With the `-tracked`
+  marker a missing pointer reads as "the user quit agy", so `-c` is not used. Every report
+  with a session rewrites the pointer, so a late probe's clear lasts only until agy's next
+  state change; a box stopped inside that window restarts without agy.
 - **`--ack` on older ctl:** a ctl baked before the flag rejects it; the script then sends the
   report again without it, which cannot tell a failed delivery (the old behaviour).
 - **Pre-existing, all agents:** a restart (`agentbox stop`/`start`) relaunches with the

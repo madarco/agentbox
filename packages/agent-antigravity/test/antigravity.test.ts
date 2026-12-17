@@ -497,6 +497,14 @@ describe('antigravity history', () => {
     );
   });
 
+  it('accepts agy blocks before the request and new block names after it', () => {
+    expect(
+      userPromptText(
+        '<EPHEMERAL_MESSAGE>\nnote\n</EPHEMERAL_MESSAGE>\n<USER_REQUEST>\nhi\n</USER_REQUEST>\n<SOME_NEW_BLOCK>\nx\n</SOME_NEW_BLOCK>',
+      ),
+    ).toBe('hi');
+  });
+
   it("keeps the whole content when it does not follow agy's layout", () => {
     expect(userPromptText('see <USER_REQUEST>x</USER_REQUEST> here')).toBe(
       'see <USER_REQUEST>x</USER_REQUEST> here',

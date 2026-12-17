@@ -7,7 +7,7 @@ const fsMock = {
   writeFileSync: vi.fn(),
   mkdirSync: vi.fn(),
   rmSync: vi.fn(),
-  existsSync: vi.fn((_p: string) => false),
+  existsSync: vi.fn<(path: string) => boolean>(() => false),
 };
 vi.mock('node:fs', () => fsMock);
 

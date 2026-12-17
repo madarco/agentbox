@@ -323,18 +323,12 @@ describe('antigravity title command', () => {
     expect(titleOf({ conversation_title: 'x'.repeat(500) })).toHaveLength(200);
   });
 
-  it('captures the session only when it or the agy process changed', () => {
+  it('captures the session on every report that has one', () => {
     const { reportFor } = load();
     const s = { session_id: ID };
     const a = reportFor({ agent_state: 'working', ...s }, '', '42', '/h')!;
     expect(a.capture).toBe(true);
-    const b = reportFor({ agent_state: 'idle', ...s }, a.key, '42', '/h')!;
-    expect(b.capture).toBe(false);
-    expect(reportFor({ agent_state: 'working', ...s }, b.key, '43', '/h')!.capture).toBe(true);
-    const other = 'aaaaaaaa-0000-0000-0000-000000000000';
-    expect(
-      reportFor({ agent_state: 'working', session_id: other }, b.key, '42', '/h')!.capture,
-    ).toBe(true);
+    expect(reportFor({ agent_state: 'idle', ...s }, a.key, '42', '/h')!.capture).toBe(true);
     expect(reportFor({ agent_state: 'idle' }, '', '42', '/h')!.capture).toBe(false);
   });
 
