@@ -81,6 +81,7 @@ export async function startOrAttach(
   const cliOverrides: Partial<UserConfig> = a.runtime.cliOverrides({
     sessionName: opts.sessionName,
     skipPermissions: opts.dangerouslySkipPermissions,
+    agentOptions: opts as unknown as Record<string, unknown>,
   });
   if (attachIn !== undefined) cliOverrides.attach = { openIn: attachIn };
   if (opts.resync !== undefined)
@@ -415,9 +416,10 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
           cliOverrides: {
             ...(attachIn ? { attach: { openIn: attachIn } } : {}),
-            ...(opts.dangerouslySkipPermissions !== undefined
-              ? a.runtime.cliOverrides({ skipPermissions: opts.dangerouslySkipPermissions })
-              : {}),
+            ...a.runtime.cliOverrides({
+              skipPermissions: opts.dangerouslySkipPermissions,
+              agentOptions: opts as unknown as Record<string, unknown>,
+            }),
           },
         });
         effectiveArgs = applyRelaunchSkipPermissions(

@@ -127,6 +127,7 @@ function buildCliOverrides(a: AgentCliSpec, opts: AgentCreateOptions): Partial<U
     sessionName: opts.sessionName,
     skipPermissions: opts.dangerouslySkipPermissions,
     isolate: opts[isolateOptionKey(a.id)] === true ? true : undefined,
+    agentOptions: opts as Record<string, unknown>,
   });
   const mergedBox = { ...box, ...(out.box ?? {}) };
   if (Object.keys(mergedBox).length > 0) out.box = mergedBox;
@@ -1397,7 +1398,13 @@ export async function runAgentCreate(
       checkpointRef: effectiveCheckpointRef,
       attaching: opts.attach !== false,
     });
-    if (opts.attach === false) return;
+    if (opts.attach === false) {
+      const lines = await a.hooks
+        ?.afterDetachedStart?.(result.record, { sessionName, args: effectiveArgs })
+        .catch(() => undefined);
+      for (const line of lines ?? []) log.info(line);
+      return;
+    }
     await a.attachWrapped(
       result.record,
       sessionName,

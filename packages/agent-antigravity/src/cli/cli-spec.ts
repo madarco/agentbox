@@ -4,7 +4,8 @@
  */
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
 import type { AgentCliSpec } from '@agentbox/cli-kit';
-import { antigravityRuntime } from './runtime.js';
+import { readDockerTakeoverUrl } from '../remote-control.js';
+import { antigravityRuntime, REMOTE_CONTROL_FLAG } from './runtime.js';
 
 const STUB_HELP = 'session teleport (not yet supported for Antigravity; emits a friendly error)';
 
@@ -41,5 +42,26 @@ export const antigravityCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
       '--via-hub is ignored for --resume runs (they teleport host state at create time); building this box locally.',
     resumeIntoRunningError: (boxName) =>
       `cannot resume into ${boxName}: an Antigravity session is already running. Kill it first or use \`agentbox antigravity attach\`.`,
+  },
+  hooks: {
+    // `--remote-control` maps to `antigravity.remoteControl` for this run
+    // (`antigravityRuntime.cliOverrides`).
+    async afterDetachedStart(box, { sessionName, args }) {
+      if (!args.includes(REMOTE_CONTROL_FLAG)) return;
+      const url = await readDockerTakeoverUrl(box.container, sessionName);
+      return url
+        ? [`Remote Control: take this session over at ${url}`]
+        : [
+            `Remote Control is on, but agy has not shown its takeover URL yet. Read it with: agentbox drive snapshot ${box.name}`,
+          ];
+    },
+    extendCommand(cmd, subcommands) {
+      for (const c of [cmd, subcommands.start, subcommands.attach]) {
+        c.option(
+          '--remote-control',
+          'launch agy with --remote-control, so the session can be taken over from antigravity.google.com (or set antigravity.remoteControl)',
+        );
+      }
+    },
   },
 };
