@@ -34,8 +34,8 @@ function accountOf(a: CodexAuthShape): string | null {
 
 /**
  * `'backup'` or `'host'`. The backup wins unless the host file is a login of the
- * same account renewed later; a login of another account is never swapped in,
- * since the backup is the one `agentbox codex login` chose.
+ * same account renewed later; another account, or an API key, is never swapped
+ * in, since the backup is the one `agentbox codex login` chose.
  */
 export function pickCodexAuth(
   backupText: string | null,
@@ -47,6 +47,8 @@ export function pickCodexAuth(
   if (!host) return 'backup';
   const a = accountOf(backup);
   const b = accountOf(host);
-  if (a !== null && b !== null && a !== b) return 'backup';
+  // Only a login of the same account replaces the backup: an API-key backup has
+  // no account id, and must not turn into the host's ChatGPT login.
+  if (a === null || b === null || a !== b) return 'backup';
   return refreshedAt(host) > refreshedAt(backup) ? 'host' : 'backup';
 }

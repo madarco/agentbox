@@ -28,6 +28,11 @@ describe('pickCodexAuth', () => {
       pickCodexAuth(auth('a', '2026-11-22T10:00:00Z'), auth('b', '2026-12-08T10:00:00Z')),
     ).toBe('backup');
   });
+  it('keeps an API-key backup over a host ChatGPT login', () => {
+    expect(
+      pickCodexAuth(JSON.stringify({ OPENAI_API_KEY: 'sk-x' }), auth('a', '2026-12-08T10:00:00Z')),
+    ).toBe('backup');
+  });
   it('falls back to whichever copy parses', () => {
     expect(pickCodexAuth(null, auth('a', '2026-12-08T10:00:00Z'))).toBe('host');
     expect(pickCodexAuth('not json', auth('a', '2026-12-08T10:00:00Z'))).toBe('host');
