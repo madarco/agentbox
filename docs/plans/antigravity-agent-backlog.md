@@ -122,6 +122,20 @@ working a phase go here, not into the phase.
   from the CLI's `runtime/_shared/` at create/start. Not live-checked on a cloud box in this phase.
 - **Usage on the first prompt includes agy's own context** (~11.5k input tokens for a short
   prompt: system prompt and tools). Counted as reported.
+- **`transcript.jsonl` is append-only: measured (PR #780 review, 1.6.0).** agy also writes
+  `logs/chunks/transcript/NNNNNNNN.jsonl`, cut at exactly 102400 bytes, mid-line. In a
+  290-line, 117 KB session (two chunks) `transcript.jsonl` kept its inode, never shrank, and
+  was byte-equal to the chunks joined, so it is the file to ship. Recheck on upgrades.
+- **`step_index` keeps counting across `-r`** (measured: a resumed conversation went on from
+  5), so usage rows key on it; a line without one keys on its byte offset.
+- **Cloud live status needs a re-prepared base** (coordinator, Hetzner, base from
+  2026-12-06): the status script arrives through the upload fallback and the old ctl takes
+  `agent-state antigravity`, but its status reporter (`BAKED_AGENT_SESSIONS`) never publishes
+  it, so `agentStatus` stays `{}`. ctl is part of every cloud base's fingerprint, so a base
+  from before this change reads as stale and `agentbox prepare --provider <name>` re-bakes it
+  (docs say so).
+- **`--ack` on older ctl:** a ctl baked before the flag rejects it; the script then sends the
+  report again without it, which cannot tell a failed delivery (the old behaviour).
 - **Pre-existing, all agents:** a restart (`agentbox stop`/`start`) relaunches with the
   skip-permissions flag from config even when the box was created with
   `--no-dangerously-skip-permissions` (seen live on agy).
