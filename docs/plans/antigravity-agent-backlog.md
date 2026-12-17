@@ -33,8 +33,8 @@ working a phase go here, not into the phase.
   the rule only reads ms-epoch numbers. Revisit if item 9 shows rotation.
 - **`liveReload`** not measured: does a running `agy` pick up a rewritten token file? Matters
   only for hot-switching accounts.
-- **`title` payload `transcript_path` is wrong** in 1.5.32 (points at `~/.gemini/antigravity/`,
-  the app's dir). Derive from `session_id`; recheck on upgrades.
+- **`title` payload `transcript_path` is wrong** in 1.5.32 and still in 1.6.0 (points at
+  `~/.gemini/antigravity/`, the app's dir). Phase 2 derives it from `session_id`; recheck on upgrades.
 - **Agent mode `auto` is the default** and needs the terminal sandbox; inside a box it falls
   back to default mode (the notice shows on first run). With `--dangerously-skip-permissions`
   this does not matter; check that `-i` queued runs never stop on the sandbox prompt.
@@ -72,11 +72,11 @@ working a phase go here, not into the phase.
   (agy ignores the env alone). Since the PR #778 review the key counts as a sign-in only with
   that setting. Could ride the box `--settings` when only the key is present (not done: a box
   with both would then lose OAuth unless the token's presence is checked in the box).
-- **No resume on the shared docker volume.** `agy -c` takes the newest conversation in
-  `~/.gemini`, which the shared volume holds for every box, so a box on it starts fresh (the
-  volume carries `.agentbox-shared-volume`). Isolated volumes and cloud boxes resume. A per-box
-  pointer (`-r <conversation id>`, once live status reports the id) would lift this. `-c`
-  measured live (1.5.32): a new `agy -c` in the same folder answered from the previous turn.
+- **Resume on the shared docker volume: done in Phase 2.** ctl keeps the id the `title` command
+  reports in `~/.local/state/agentbox/antigravity-session` (per box); a restart runs
+  `agy -r <id>` when that conversation's transcript exists (live: stop/start of a shared-volume
+  box ran `-r` with its own id). Without a pointer (an image from before Phase 2) it still falls
+  back to `-c` only off the shared volume.
 - **First-run screens on cloud boxes: done (owner, 2026-12-17, "Yes, carry it").** The user's
   own `cache/onboarding.json`, written by agy when they finished the screens in
   `agentbox antigravity login`, is copied from the volume to
@@ -95,7 +95,33 @@ working a phase go here, not into the phase.
 - **No hub in a box for the queue:** the live `-i` check ran `_run-queued-job <id>` by hand.
 - **Pre-existing:** `sandbox-cloud` `renderAgentEnvFile` round-trip test fails in this box with
   or without this branch.
-- **Live status, history, teleport:** Phases 2-4 of the plan.
+- **Live status, history: done in Phase 2.** Teleport: later phases.
+
+## Open from Phase 2
+
+- **The title command replaces the user's own** `title` (box only, through `--settings`). A user
+  `title`/`statusLine` command could be chained (run it and print its output), not done.
+- **No `error` state.** The title payload has no failed-turn state; a turn that ends on an API
+  error reads `idle`. The transcript's `ERROR_MESSAGE` lines reach history as `api-error`
+  records (retries `fatal: false`); a final failure's shape is not measured.
+- **No hooks.json.** Nothing needs a hook (the title payload carries state, waiting and the
+  session id; `SessionStart` fires only at the first prompt), so the user's `hooks.json` is
+  never touched. If a later release reports approvals through a hook, merge into it by group
+  name, never replace it.
+- **Session title is the first prompt.** agy's generated `conversation_title` is in the title
+  payload only (it is the pane title), not in the transcript, so history shows the prompt.
+  Could be reported through ctl as a `meta` title if wanted.
+- **agy wraps every prompt** in `<USER_REQUEST>` plus `<ADDITIONAL_METADATA>` /
+  `<USER_SETTINGS_CHANGE>` blocks (1.6.0); the parser keeps the `<USER_REQUEST>` body. Recheck
+  on upgrades.
+- **Cloud bases carry no baked copy** of `antigravity-agentbox-state.cjs` (the VPS install
+  scripts don't install pi's extension either): the `seeds` upload fallback puts it in the box
+  from the CLI's `runtime/_shared/` at create/start. Not live-checked on a cloud box in this phase.
+- **Usage on the first prompt includes agy's own context** (~11.5k input tokens for a short
+  prompt: system prompt and tools). Counted as reported.
+- **Pre-existing, all agents:** a restart (`agentbox stop`/`start`) relaunches with the
+  skip-permissions flag from config even when the box was created with
+  `--no-dangerously-skip-permissions` (seen live on agy).
 
 ## Later (from the plan)
 

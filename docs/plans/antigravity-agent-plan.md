@@ -75,7 +75,7 @@ container, 2026-12-17, unless marked "docs":
 
 ## How to run it
 
-Status: Phase 0 done for items 1-9 (GO), 10-11 open. Phase 1 done, with the PR #778 review fixes (docker live-checked: a real turn and an `-i` queued run; Hetzner live-checked by items 8-9, OAuth and API key). Branch `feat/antigravity-agent` off `origin/nightly`; keep
+Status: Phase 0 done for items 1-9 (GO), 10-11 open. Phase 1 done, with the PR #778 review fixes (docker live-checked: a real turn and an `-i` queued run; Hetzner live-checked by items 8-9, OAuth and API key). Phase 2 done on `feat/antigravity-phase2` (docker live-checked on agy 1.6.0: working/idle and waiting in `agentbox ls`, the transcript in `agentbox sessions`, `-r <id>` resume on the shared volume). Branch `feat/antigravity-agent` off `origin/nightly`; keep
 `docs/plans/antigravity-agent-backlog.md` live. One phase per session; Phases 1-3 run in a box.
 
 ## Phase 0: live PoC (gates the rest; results go in the plan doc)
@@ -279,6 +279,17 @@ What each remaining item needs, from the findings above:
    `node scripts/check-plugin-skill-sync.mjs --fix`. Tray: note for `../agentbox-tray` (agent label/icon).
 
 ## Phase 2: live status, session id, history
+
+**Done.** As built: no `hooks.json` at all. The box `--settings` sets agy's `title` command to
+the seeded `~/.gemini/antigravity-cli/agentbox-state.cjs` (baked at
+`/usr/local/share/agentbox/antigravity-agentbox-state.cjs`), which maps `agent_state` /
+`tool_confirmation_pending` to working/waiting/idle and reports the session id with a
+transcript path derived from it (`caps.activitySource: ['plugin']`, `paneTitle` placeholder
+`Antigravity`). ctl keeps a per-box `antigravity-session` pointer, which `-r <id>` resume
+reads. `history` ships `antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`,
+parsed by `packages/agent-antigravity/src/history.ts`. Rechecked on 1.6.0: the `title` payload
+is unchanged, `transcript_path` is still wrong, the command runs via `sh -c` about every 300 ms
+while the state changes and not at all while idle. The original plan follows.
 
 - Seed `hooks.json` entries (and the `title` command if Phase 0 picks it for approvals) that
   call `agentbox-ctl agent-state antigravity <state> --capture-session` through a small baked
