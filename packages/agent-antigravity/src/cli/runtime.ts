@@ -95,6 +95,16 @@ const SIGN_IN_PROMPT = 'Sign in to Antigravity? (opens a Google sign-in URL to p
 const SKIPPED =
   'Skipped sign-in — run `agentbox antigravity login`, or set GEMINI_API_KEY with "modelProvider": "gemini" in ~/.gemini/antigravity-cli/settings.json.';
 
+/**
+ * Prints `r:<id>` for the box's recorded conversation (ctl's pointer, a
+ * transcript on disk), else `c` when `~/.gemini` is not the shared volume and
+ * holds a conversation, else nothing.
+ */
+export const AGY_RESUME_PROBE =
+  'id=$(cat "$HOME/.local/state/agentbox/antigravity-session" 2>/dev/null); ' +
+  'if [ -n "$id" ] && [ -s "$HOME/.gemini/antigravity-cli/brain/$id/.system_generated/logs/transcript.jsonl" ]; then printf "r:%s" "$id"; ' +
+  `elif [ ! -e "$HOME/.gemini/${SHARED_VOLUME_MARKER}" ] && [ -n "$(find "$HOME/.gemini/antigravity-cli/brain" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1)" ]; then printf c; fi`;
+
 export const antigravityRuntime: AgentRuntime = {
   hostCredStatus: async ({ image, env }) =>
     (await antigravityAuthAvailable(image, env)) ? { status: 'ok' } : { status: 'missing' },
@@ -175,15 +185,19 @@ export const antigravityRuntime: AgentRuntime = {
 
   resume: {
     /**
-     * `-c` continues the most recent conversation in `~/.gemini`. On the shared
-     * docker volume that is any box's, so resume only where `~/.gemini` is this
-     * box's own: an isolated volume or a cloud box's disk.
+     * `-r <id>` for the conversation this box last reported (ctl's per-box
+     * pointer, written by the `title` command), when agy kept a transcript of
+     * it. Without one, `-c` (agy's most recent conversation) only where
+     * `~/.gemini` is this box's own: on the shared docker volume the most
+     * recent one may be another box's.
      */
     async resumeArgs(exec) {
-      const ran = await exec(
-        `[ -e "$HOME/.gemini/${SHARED_VOLUME_MARKER}" ] || find "$HOME/.gemini/antigravity-cli/brain" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -1`,
-      );
-      return ran.length > 0 ? ['-c'] : null;
+      const out = await exec(AGY_RESUME_PROBE);
+      if (out.startsWith('r:')) {
+        const id = out.slice(2);
+        return /^[0-9a-fA-F][0-9a-fA-F-]{7,}$/.test(id) ? ['-r', id] : null;
+      }
+      return out === 'c' ? ['-c'] : null;
     },
   },
 };

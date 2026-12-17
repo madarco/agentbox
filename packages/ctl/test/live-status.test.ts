@@ -132,6 +132,8 @@ describe('pane-title rules on the registry rows (Phase 0 samples)', () => {
     ['opencode', 'OpenCode', null],
     ['pi', 'π - refactor-auth - /workspace', 'refactor-auth'],
     ['pi', 'π - workspace', null],
+    ['antigravity', 'Three Word Greeting Request', 'Three Word Greeting Request'],
+    ['antigravity', 'Antigravity', null],
   ];
   it.each(cases)('%s: %j -> %j', (agent, raw, want) => {
     const rules = shippedRules(agent);

@@ -61,6 +61,7 @@ export interface AgentSessionPointer {
 export const AGENT_SESSION_POINTERS: Readonly<Record<string, AgentSessionPointer>> = {
   claude: { path: join(SESSION_POINTER_DIR, 'claude-session'), kind: 'session-id' },
   codex: { path: join(SESSION_POINTER_DIR, 'codex-active'), kind: 'presence' },
+  antigravity: { path: join(SESSION_POINTER_DIR, 'antigravity-session'), kind: 'session-id' },
 };
 
 function writePointer(path: string, content: string): void {

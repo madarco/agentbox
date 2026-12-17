@@ -7,6 +7,8 @@
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
 import { registerAgentSyncModule, type AgentSyncModule } from '@agentbox/sandbox-docker';
 import { registerAgentCloudModule, type AgentCloudModule } from '@agentbox/sandbox-cloud';
+import { registerAgentHistoryModule } from '@agentbox/core';
+import { antigravityHistoryModule } from './history.js';
 import {
   stageAntigravityCredentialsForUpload,
   stageAntigravityStaticForUpload,
@@ -44,6 +46,7 @@ export const antigravityCloudModule: AgentCloudModule = {
 export function registerAntigravityAgent(): void {
   registerAgentSyncModule(antigravitySyncModule);
   registerAgentCloudModule(antigravityCloudModule);
+  registerAgentHistoryModule(antigravityHistoryModule);
 }
 
 export * from './docker-sync.js';
@@ -55,3 +58,4 @@ export {
 } from './host-stage.js';
 export { antigravityTokenIsReal } from './auth-shape.js';
 export { antigravityStagedItems } from './staged-items.js';
+export { antigravityHistoryModule, antigravityLineRecords } from './history.js';

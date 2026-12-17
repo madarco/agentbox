@@ -410,6 +410,10 @@ export const DOCKER_CONTEXT_FILE_MAP: Record<string, { staged: string; dev: stri
     staged: 'packages/sandbox-docker/scripts/pi-agentbox-extension.js',
     dev: 'scripts/pi-agentbox-extension.js',
   },
+  'scripts/antigravity-agentbox-state.cjs': {
+    staged: 'packages/sandbox-docker/scripts/antigravity-agentbox-state.cjs',
+    dev: 'scripts/antigravity-agentbox-state.cjs',
+  },
 };
 
 /**

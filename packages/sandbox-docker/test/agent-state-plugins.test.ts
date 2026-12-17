@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -223,5 +224,87 @@ describe('pi extension tracker', () => {
       state: 'idle',
       session: s2,
     });
+  });
+});
+
+describe('antigravity title command', () => {
+  interface AgyReport {
+    state: string;
+    session: { id: string; file: string } | null;
+    key: string;
+  }
+  type AgyScript = {
+    reportFor: (payload: unknown, last: string, agyPid: string, home: string) => AgyReport | null;
+    titleOf: (payload: unknown) => string;
+  };
+  const load = (): AgyScript =>
+    createRequire(import.meta.url)(join(scripts, 'antigravity-agentbox-state.cjs')) as AgyScript;
+  const ID = '1ef62ee7-533d-4027-9642-1b8afad1fdb4';
+
+  /** Replays payloads through the dedupe the script keeps in its file. */
+  function run(payloads: Record<string, unknown>[], pid = '42'): (string | null)[] {
+    const { reportFor } = load();
+    let last = '';
+    return payloads.map((p) => {
+      const r = reportFor(p, last, pid, '/home/vscode');
+      if (r) last = r.key;
+      return r?.state ?? null;
+    });
+  }
+
+  it('maps a turn with an approval: working, waiting, working, idle', () => {
+    const s = { session_id: ID };
+    expect(
+      run([
+        { agent_state: 'authenticating' },
+        { agent_state: 'idle' },
+        { agent_state: 'idle' },
+        { agent_state: 'working', ...s },
+        { agent_state: 'working', ...s },
+        { agent_state: 'tool_use', tool_confirmation_pending: false, ...s },
+        { agent_state: 'tool_use', tool_confirmation_pending: true, ...s },
+        { agent_state: 'tool_use', tool_confirmation_pending: true, ...s },
+        { agent_state: 'working', ...s },
+        { agent_state: 'idle', ...s },
+      ]),
+    ).toEqual([null, 'idle', null, 'working', null, null, 'waiting', null, 'working', 'idle']);
+  });
+
+  it('derives the transcript from the session id, not the payload path', () => {
+    const r = load().reportFor(
+      {
+        agent_state: 'working',
+        session_id: ID,
+        transcript_path: `/home/vscode/.gemini/antigravity/brain/${ID}/.system_generated/logs/transcript.jsonl`,
+      },
+      '',
+      '42',
+      '/home/vscode',
+    );
+    expect(r?.session).toEqual({
+      id: ID,
+      file: `/home/vscode/.gemini/antigravity-cli/brain/${ID}/.system_generated/logs/transcript.jsonl`,
+    });
+  });
+
+  it('reports again after agy restarts, and on a new conversation', () => {
+    const { reportFor } = load();
+    const first = reportFor({ agent_state: 'idle', session_id: ID }, '', '42', '/h');
+    expect(reportFor({ agent_state: 'idle', session_id: ID }, first!.key, '43', '/h')?.state).toBe(
+      'idle',
+    );
+    const other = 'aaaaaaaa-0000-0000-0000-000000000000';
+    expect(
+      reportFor({ agent_state: 'idle', session_id: other }, first!.key, '42', '/h')?.state,
+    ).toBe('idle');
+  });
+
+  it('ignores a junk session id and still titles the pane', () => {
+    const { reportFor, titleOf } = load();
+    expect(
+      reportFor({ agent_state: 'idle', session_id: '../x' }, '', '1', '/h')?.session,
+    ).toBeNull();
+    expect(titleOf({ conversation_title: ' Run ls ' })).toBe('Run ls');
+    expect(titleOf(null)).toBe('Antigravity');
   });
 });

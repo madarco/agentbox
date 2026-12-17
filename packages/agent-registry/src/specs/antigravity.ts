@@ -6,7 +6,7 @@
  * every other row: the registry sits below `sandbox-core`.
  *
  * Measured facts this row rests on are in
- * `docs/plans/antigravity-agent-plan.md`, Phase 0 (agy 1.5.32).
+ * `docs/plans/antigravity-agent-plan.md`, Phase 0 (agy 1.5.32, rechecked on 1.6.0).
  */
 
 import { join } from 'node:path';
@@ -21,15 +21,23 @@ const TOKEN_FILE = 'antigravity-oauth-token-unified';
 const MANIFEST_BASE =
   'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests';
 
+/** Baked into every base: the `title` command that reports agy's activity. */
+const AGY_STATE_SCRIPT_BAKED = '/usr/local/share/agentbox/antigravity-agentbox-state.cjs';
+/** Where the seed puts it, relative to the volume root (`~/.gemini`). */
+const AGY_STATE_SCRIPT_REL = `${AGY_CLI_REL}/agentbox-state.cjs`;
+
 /**
  * Box-only settings, passed as `--settings` (merged over the user's synced
  * `settings.json` key by key, never written back — measured). Trusting
  * `/workspace` removes the "Do you trust this project?" prompt nothing on the
- * host could answer.
+ * host could answer. The `title` command is agy's only report of "waiting for
+ * approval", so it is the activity source (it replaces a `title` command the
+ * user set, in the box only).
  */
 export const ANTIGRAVITY_BOX_SETTINGS = JSON.stringify({
   trustedWorkspaces: ['/workspace'],
   showFeedbackSurvey: false,
+  title: { command: `node ${GEMINI_BOX_DIR}/${AGY_STATE_SCRIPT_REL}` },
 });
 
 /** Where the install records the agy version it put on the box. */
@@ -87,6 +95,9 @@ export const antigravitySpec: AgentSyncSpec = {
   aliases: ['agy'],
   sessionName: 'antigravity',
   binary: 'agy',
+  // The pane title is the `title` command's output: the conversation's
+  // generated title, or this placeholder before the first prompt.
+  paneTitle: { placeholders: ['Antigravity'] },
   seedPromptFlag: '-i',
   install: {
     recipe: { kind: 'exec', script: buildAgyInstall() },
@@ -125,6 +136,19 @@ export const antigravitySpec: AgentSyncSpec = {
       exclude: ['projects'],
     },
   ],
+  // Session history (docs/agent-history-plan.md): one append-only JSONL per
+  // conversation, in a dir named after its id. `transcript_full.jsonl` beside
+  // it is the same steps with more detail; the short one is enough.
+  history: {
+    transcripts: [
+      {
+        root: `${AGY_CLI_REL}/brain`,
+        format: 'jsonl',
+        mode: 'append',
+        sessionFiles: ['<sessionId>/.system_generated/logs/transcript.jsonl'],
+      },
+    ],
+  },
   credential: {
     boxRelPath: `${AGY_CLI_REL}/${TOKEN_FILE}`,
     boxAbsPath: `${GEMINI_BOX_DIR}/${AGY_CLI_REL}/${TOKEN_FILE}`,
@@ -165,8 +189,17 @@ export const antigravitySpec: AgentSyncSpec = {
     teleport: 'stub',
     teleportStubReason:
       'Antigravity sessions cannot be moved from this machine into a box yet; start a new one in the box.',
-    activitySource: [],
+    // The seeded `title` command (`seeds` below).
+    activitySource: ['plugin'],
   },
+  seeds: [
+    {
+      bakedPath: AGY_STATE_SCRIPT_BAKED,
+      destRel: AGY_STATE_SCRIPT_REL,
+      sharedAsset: 'antigravity-agentbox-state.cjs',
+      label: 'the agentbox-state title command',
+    },
+  ],
   settings: [
     {
       key: 'version',
