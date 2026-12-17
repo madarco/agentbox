@@ -114,6 +114,8 @@ agentbox pi login                     # opens Pi's TUI; run /login, then /exit
 
 Sign-in runs in a throwaway container, but the agent's own login TUI never takes over your terminal: AgentBox drives it behind the scenes, prints the approval URL, and prompts you for the code (or API key) itself. That keeps the flow identical in every terminal emulator.
 
+OpenCode providers with several login methods (OpenAI: ChatGPT or an API key) ask which one on the host. The browser method is left out when a headless one exists, since its redirect can't reach the container; the headless one prints a URL and a one-time code. Pass `-- --provider openai --method "<label>"` to skip the question. The login runs with `--pure`, so a plugin in your OpenCode config can't stall it.
+
 **Pi is the exception**, and not by omission: its only sign-in is the in-TUI `/login` slash command, so there is no prompt sequence a host can drive. `agentbox pi login` hands your terminal to Pi itself — run `/login`, pick a provider, then `/exit`, and the captured `auth.json` is reused by every later box. Pi also reads `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and the other provider keys straight from your environment, which is the headless path.
 
 ### Pi's config in a box
