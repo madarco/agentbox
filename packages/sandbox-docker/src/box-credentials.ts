@@ -10,11 +10,21 @@
 // would leave the container reading the old file. Inside the box, claude's own
 // rename onto the mount fails with EBUSY and it falls back to writing in place
 // (measured), so its refreshes land here too, never in the volume.
+//
+// The bind sits on the credential file's dentry INSIDE the account volume,
+// which every box on the account and every throwaway container on it share.
+// Linux lets a rename or unlink over that dentry succeed in a mount namespace
+// where it is no mountpoint, and then detaches the bind in every other one
+// (measured on Docker Desktop and docker 29). So no process outside a box may
+// replace the volume's credential file: our own writers go in place
+// (`volumeCredentialWriteScript`), and a container that runs the agent on an
+// account volume mounts the file over itself (`protectVolumeCredential`), so
+// the agent's rename fails with EBUSY there too and it writes in place.
 import { chmod, mkdir, open, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { execa } from 'execa';
 import { BOX_USER } from '@agentbox/core';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
+import { localDockerRun, type DockerRun } from './docker-run.js';
 import { boxRunDirFor, type BoxDirRef } from './sync/host-export.js';
 
 /** Host path of `agent`'s per-box credential file. Throws for an agent without a credential. */
@@ -89,32 +99,164 @@ export async function ensureVolumeCredentialIsFile(
   volume: string,
   image: string,
   agent: string,
+  run: DockerRun = localDockerRun,
 ): Promise<void> {
   const cred = resolveAgentSpec(agent).credential;
   if (!cred) return;
   const f = `/v/${cred.boxRelPath}`;
-  const r = await execa(
-    'docker',
-    [
-      'run',
-      '--rm',
-      '--user',
-      '0',
-      '--entrypoint',
-      'sh',
-      '-v',
-      `${volume}:/v`,
-      image,
-      '-c',
-      `if [ -L '${f}' ] || [ ! -e '${f}' ]; then rm -f '${f}' && printf '{}\\n' > '${f}' && chown ${BOX_USER}:${BOX_USER} '${f}' && chmod 600 '${f}'; fi`,
-    ],
-    { reject: false },
-  );
+  const r = await run([
+    'run',
+    '--rm',
+    '--user',
+    '0',
+    '--entrypoint',
+    'sh',
+    '-v',
+    `${volume}:/v`,
+    image,
+    '-c',
+    `if [ -L '${f}' ] || [ ! -e '${f}' ]; then rm -f '${f}' && printf '{}\\n' > '${f}' && chown ${BOX_USER}:${BOX_USER} '${f}' && chmod 600 '${f}'; fi`,
+  ]);
   if (r.exitCode !== 0) {
     throw new Error(
       `could not prepare ${agent}'s credential path in ${volume}: ${r.stderr.trim()}`,
     );
   }
+}
+
+/**
+ * The shell script that writes stdin to the file `$1` of a volume without
+ * replacing it, owned by `$2` when that is set. Pure.
+ *
+ * An existing regular file is rewritten IN PLACE (see the header): the new
+ * blob, padded with spaces to the old length, is written over it, then it is
+ * cut to the new length, so a reader in between sees the whole new blob (JSON
+ * allows trailing whitespace) and never an empty file. A missing file or a
+ * symlink (the bake's link into the cloud credentials mount) is replaced.
+ */
+export function volumeCredentialWriteScript(): string {
+  return [
+    'set -e',
+    'f="$1"',
+    'own="$2"',
+    't="$f.agentbox-tmp.$$"',
+    `trap 'rm -f "$t"' EXIT`,
+    'umask 077',
+    'mkdir -p "$(dirname "$f")"',
+    'cat > "$t"',
+    'if [ -f "$f" ] && [ ! -L "$f" ]; then',
+    '  n=$(wc -c < "$t" | tr -d " ")',
+    '  o=$(wc -c < "$f" | tr -d " ")',
+    `  if [ "$o" -gt "$n" ]; then head -c "$((o - n))" /dev/zero | tr '\\0' ' ' >> "$t"; fi`,
+    '  dd if="$t" of="$f" conv=notrunc 2>/dev/null',
+    '  dd if=/dev/null of="$f" bs=1 seek="$n" 2>/dev/null',
+    'else',
+    '  rm -f "$f"',
+    '  mv -f "$t" "$f"',
+    'fi',
+    '[ -z "$own" ] || chown "$own" "$f"',
+    'chmod 600 "$f"',
+  ].join('\n');
+}
+
+function assertSafeVolumeRel(rel: string): void {
+  if (!/^[A-Za-z0-9._/-]+$/.test(rel) || rel.split('/').some((p) => p === '' || p === '..')) {
+    throw new Error(`refusing to write an unsafe volume path: ${rel}`);
+  }
+}
+
+/**
+ * Write `content` into a docker volume's `rel` with
+ * {@link volumeCredentialWriteScript}, owned by the box user. For any file a
+ * box may have a bind on: an agent's credential file.
+ */
+export async function writeVolumeFileInPlace(
+  volume: string,
+  image: string,
+  rel: string,
+  content: string,
+  run: DockerRun = localDockerRun,
+): Promise<void> {
+  assertSafeVolumeRel(rel);
+  const r = await run(
+    [
+      'run',
+      '--rm',
+      '-i',
+      '--user',
+      '0',
+      '--entrypoint',
+      'sh',
+      '-v',
+      `${volume}:/dst`,
+      image,
+      '-c',
+      volumeCredentialWriteScript(),
+      'sh',
+      `/dst/${rel}`,
+      `${BOX_USER}:${BOX_USER}`,
+    ],
+    { input: content },
+  );
+  if (r.exitCode !== 0) {
+    throw new Error(`could not write ${rel} into ${volume}: ${r.stderr.trim().slice(-300)}`);
+  }
+}
+
+/**
+ * `--mount` args that put an account volume's credential file over itself in
+ * a container that mounts that volume at the agent's config dir. Pure.
+ */
+export function volumeCredentialSelfMount(volume: string, agent: string): string[] {
+  const cred = resolveAgentSpec(agent).credential;
+  if (!cred) return [];
+  return [
+    '--mount',
+    `type=volume,src=${volume},dst=${cred.boxAbsPath},volume-subpath=${cred.boxRelPath}`,
+  ];
+}
+
+/** `volume-subpath` needs Engine API 1.45 (docker 26). */
+const MIN_SUBPATH_API = [1, 45] as const;
+
+const subpathSupport = new WeakMap<DockerRun, Promise<boolean>>();
+
+/** Whether the engine behind `run` supports `volume-subpath`, asked once per engine. */
+export function engineSupportsVolumeSubpath(run: DockerRun = localDockerRun): Promise<boolean> {
+  let p = subpathSupport.get(run);
+  if (!p) {
+    p = run(['version', '--format', '{{.Server.APIVersion}}'])
+      .then((r) => {
+        const m = /^(\d+)\.(\d+)/.exec(r.stdout.trim());
+        if (r.exitCode !== 0 || !m) return false;
+        const [maj, min] = [Number(m[1]), Number(m[2])];
+        return (
+          maj > MIN_SUBPATH_API[0] || (maj === MIN_SUBPATH_API[0] && min >= MIN_SUBPATH_API[1])
+        );
+      })
+      .catch(() => false);
+    subpathSupport.set(run, p);
+  }
+  return p;
+}
+
+/**
+ * The docker args a container needs to run `agent` on its config `volume`
+ * without detaching any box's credential bind (see the header): the credential
+ * file, made a regular file first, mounted over itself. Empty for an agent
+ * with no per-box file, or on an engine too old for `volume-subpath`, where
+ * the container runs as before.
+ */
+export async function protectVolumeCredential(
+  volume: string,
+  image: string,
+  agent: string,
+  run: DockerRun = localDockerRun,
+): Promise<string[]> {
+  if (!hasBoxCredentialFile(agent)) return [];
+  if (!(await engineSupportsVolumeSubpath(run))) return [];
+  await ensureVolumeCredentialIsFile(volume, image, agent, run);
+  return volumeCredentialSelfMount(volume, agent);
 }
 
 /** Whether `agent` gets a per-box credential file (`credential.bindMountable`). */

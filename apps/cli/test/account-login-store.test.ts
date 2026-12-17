@@ -9,26 +9,7 @@ vi.hoisted(() => {
   process.env.HOME = mk(`${td()}/agentbox-acct-store-`);
 });
 
-import { atomicVolumeWriteScript, bestEffort } from '../src/lib/login-fanout.js';
-
-describe('atomicVolumeWriteScript (a hub sign-in writes the account volume)', () => {
-  it('writes a temp file beside the target, then renames it over', () => {
-    const script = atomicVolumeWriteScript('.credentials.json');
-    expect(script).toContain(`t='/dst/.credentials.json.tmp.'$$`);
-    expect(script).toContain('cat > "$t"');
-    expect(script).toContain(`mv -f "$t" '/dst/.credentials.json'`);
-    expect(script).toContain('chmod 600 "$t"');
-    // Never a plain write into the live file a box re-reads.
-    expect(script).not.toContain(`cat > '/dst/.credentials.json'`);
-    expect(script.indexOf('chown')).toBeLessThan(script.indexOf('mv -f'));
-  });
-
-  it('creates the parent of a nested path, and refuses an unsafe one', () => {
-    expect(atomicVolumeWriteScript('auth/auth.json')).toContain(`mkdir -p '/dst/auth'`);
-    expect(() => atomicVolumeWriteScript('../etc/passwd')).toThrow(/unsafe/);
-    expect(() => atomicVolumeWriteScript("a'; rm -rf /")).toThrow(/unsafe/);
-  });
-});
+import { bestEffort } from '../src/lib/login-fanout.js';
 
 describe('bestEffort (a step after the login is stored)', () => {
   it('logs a failure and never throws, so the sign-in still ends signed in', async () => {

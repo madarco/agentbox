@@ -5,6 +5,7 @@
  * `lib/agent-login-bindings.ts` for why it is not in the shared lib.
  */
 import {
+  protectVolumeCredential,
   syncClaudeCredentials,
   volumeClaudeCredentials,
   type DockerRun,
@@ -30,6 +31,13 @@ export function claudeLoginBinding(o: {
   return {
     spec: CLAUDE_LOGIN_SPEC,
     dockerArgv: buildClaudeLoginRunArgv({ volume, image, extraArgs }),
+    prepareDockerArgv: async () =>
+      buildClaudeLoginRunArgv({
+        volume,
+        image,
+        extraArgs,
+        credentialMount: await protectVolumeCredential(volume, image, 'claude', o.docker),
+      }),
     verify: async () => (await volumeClaudeCredentials(volume, image, o.docker)).hasRefreshToken,
     // Absorb the fresh-token first-request 400 in a throwaway container before
     // any box uses these credentials, then mirror them to the host backup.

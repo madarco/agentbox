@@ -47,6 +47,7 @@ import {
   writeAccountSecret,
 } from '@agentbox/sandbox-core';
 import { readDockerVolumeFiles } from './account-login.js';
+import { writeVolumeFileInPlace } from '../box-credentials.js';
 import type { AgentSyncSpec } from '@agentbox/sandbox-core';
 import { seedAgentDeclaredFiles, seedLabels } from './agents/seed.js';
 import { requireAgentSyncModule, type AgentVolumeChoice } from './agents/module.js';
@@ -375,34 +376,13 @@ async function syncNamedAccountCredential(
   ) {
     return null;
   }
-  const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
-  const res = await execa(
-    'docker',
-    [
-      'run',
-      '--rm',
-      '-i',
-      '--user',
-      '0',
-      '-v',
-      `${choice.volume}:/dst`,
-      image,
-      'sh',
-      '-c',
-      // The path is a positional arg, never spliced into the script.
-      'umask 077; d="/dst/$1"; mkdir -p "/dst/$2" && cat > "$d.agentbox-tmp" && ' +
-        'chown 1000:1000 "$d.agentbox-tmp" && chmod 600 "$d.agentbox-tmp" && mv -f "$d.agentbox-tmp" "$d"',
-      'sh',
-      rel,
-      dir,
-    ],
-    { input: stored, reject: false },
-  );
-  if (res.exitCode !== 0) {
+  // In place: a running box on this account has its own credential file bound
+  // over this one, and a rename here would detach that bind.
+  try {
+    await writeVolumeFileInPlace(choice.volume, image, rel, stored);
+  } catch (err) {
     throw new Error(
-      `seeding ${choice.volume} failed: ${String(res.stderr ?? '')
-        .trim()
-        .slice(-200)}`,
+      `seeding ${choice.volume} failed: ${(err instanceof Error ? err.message : String(err)).slice(-200)}`,
     );
   }
   return `seeded ${agent} account '${account}' credentials into ${choice.volume}`;
