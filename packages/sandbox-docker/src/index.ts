@@ -463,7 +463,12 @@ export {
 export {
   boxCredentialFile,
   boxCredentialMount,
+  engineSupportsVolumeSubpath,
+  protectVolumeCredential,
+  volumeCredentialSelfMount,
+  volumeCredentialWriteScript,
   writeBoxCredentialFile,
+  writeVolumeFileInPlace,
 } from './box-credentials.js';
 export {
   localDockerRun,

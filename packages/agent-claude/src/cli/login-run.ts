@@ -11,7 +11,11 @@
  *   - the create-job worker (`_run-queued-job.ts`) uses the queue manifest's
  *     `login` sub-state so the hub API/UI can surface it.
  */
-import { syncClaudeCredentials, volumeClaudeCredentials } from '@agentbox/sandbox-docker';
+import {
+  protectVolumeCredential,
+  syncClaudeCredentials,
+  volumeClaudeCredentials,
+} from '@agentbox/sandbox-docker';
 import {
   buildClaudeLoginRunArgv,
   SHARED_CLAUDE_VOLUME,
@@ -78,7 +82,12 @@ export async function runClaudeLogin(opts: RunClaudeLoginOptions): Promise<RunCl
 
   const { ok, error, warmed, exitCode } = await runAgentLogin({
     spec: CLAUDE_LOGIN_SPEC,
-    dockerArgv: buildClaudeLoginRunArgv({ volume, image, extraArgs }),
+    dockerArgv: buildClaudeLoginRunArgv({
+      volume,
+      image,
+      extraArgs,
+      credentialMount: await protectVolumeCredential(volume, image, 'claude'),
+    }),
     writeRaw: opts.writeRaw,
     writeLog: opts.writeLog,
     onPhase: (phase, update) => {

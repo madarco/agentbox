@@ -58,3 +58,72 @@ describe('per-box credential file', () => {
     expect(mod.emptyCredentialPlaceholder('pi')).toBe('{}\n');
   });
 });
+
+describe('volumeCredentialWriteScript (a write into an account volume)', () => {
+  // The script runs in the box image's sh; it is POSIX, so this host's sh runs
+  // it the same way, against a plain dir standing in for the volume.
+  const runScript = async (file: string, content: string): Promise<void> => {
+    const { execFileSync } = await import('node:child_process');
+    execFileSync('sh', ['-c', mod.volumeCredentialWriteScript(), 'sh', file, ''], {
+      input: content,
+    });
+  };
+
+  it('keeps the inode a box`s credential bind sits on, longer or shorter', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'agentbox-vol-'));
+    const file = join(dir, '.credentials.json');
+    await runScript(file, '{"a":1}');
+    const ino = (await stat(file)).ino;
+    await runScript(file, `{"longer":"${'x'.repeat(40)}"}`);
+    expect((await stat(file)).ino).toBe(ino);
+    await runScript(file, '{"b":2}');
+    expect((await stat(file)).ino).toBe(ino);
+    // Cut back to the new length: no padding or old tail left.
+    expect(await readFile(file, 'utf8')).toBe('{"b":2}');
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    const { readdir } = await import('node:fs/promises');
+    expect(await readdir(dir)).toEqual(['.credentials.json']);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('creates a missing file and its parent, and replaces a symlink', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'agentbox-vol-'));
+    const nested = join(dir, 'auth', 'auth.json');
+    await runScript(nested, '{}');
+    expect(await readFile(nested, 'utf8')).toBe('{}');
+    const { lstat, symlink, writeFile } = await import('node:fs/promises');
+    const target = join(dir, 'elsewhere.json');
+    await writeFile(target, 'old');
+    const link = join(dir, '.credentials.json');
+    await symlink(target, link);
+    await runScript(link, '{"c":3}');
+    expect((await lstat(link)).isFile()).toBe(true);
+    expect(await readFile(target, 'utf8')).toBe('old');
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('is what the seed and the sign-in write with, never a rename over the file', () => {
+    const script = mod.volumeCredentialWriteScript();
+    expect(script).toContain('conv=notrunc');
+    // The only rename is onto a path that is missing or a symlink.
+    expect(script.indexOf('mv -f')).toBeGreaterThan(script.indexOf('else'));
+  });
+});
+
+describe('volumeCredentialSelfMount (a container that runs the agent on an account volume)', () => {
+  it('mounts the volume`s credential file over itself', () => {
+    expect(mod.volumeCredentialSelfMount('agentbox-claude-config-acct-work', 'claude')).toEqual([
+      '--mount',
+      'type=volume,src=agentbox-claude-config-acct-work,dst=/home/vscode/.claude/.credentials.json,volume-subpath=.credentials.json',
+    ]);
+  });
+
+  it('is skipped on an engine older than API 1.45', async () => {
+    const run = (v: string) => () => Promise.resolve({ exitCode: 0, stdout: `${v}\n`, stderr: '' });
+    expect(await mod.engineSupportsVolumeSubpath(run('1.44'))).toBe(false);
+    expect(await mod.engineSupportsVolumeSubpath(run('1.45'))).toBe(true);
+    expect(await mod.engineSupportsVolumeSubpath(run('1.55'))).toBe(true);
+    const old = run('1.41');
+    expect(await mod.protectVolumeCredential('v', 'img', 'claude', old)).toEqual([]);
+  });
+});

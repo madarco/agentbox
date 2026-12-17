@@ -19,16 +19,16 @@ vi.mock('@agentbox/cli-kit', async (orig) => ({
   runAgentLogin: (o: unknown) => runAgentLogin(o),
 }));
 const storeDefaultLogin = vi.fn().mockResolvedValue(true);
-const writeVolumeFileAtomic = vi.fn().mockResolvedValue(undefined);
+const writeVolumeFileInPlace = vi.fn().mockResolvedValue(undefined);
 vi.mock('../src/lib/login-fanout.js', async (orig) => ({
   ...(await orig<typeof import('../src/lib/login-fanout.js')>()),
   storeDefaultLogin: (...a: unknown[]) => storeDefaultLogin(...a),
-  writeVolumeFileAtomic: (...a: unknown[]) => writeVolumeFileAtomic(...a),
 }));
 const captureVolumeLogin = vi.fn().mockResolvedValue({ written: true, reason: 'stored' });
 vi.mock('@agentbox/sandbox-docker', async (orig) => ({
   ...(await orig<typeof import('@agentbox/sandbox-docker')>()),
   captureVolumeLogin: (...a: unknown[]) => captureVolumeLogin(...a),
+  writeVolumeFileInPlace: (...a: unknown[]) => writeVolumeFileInPlace(...a),
 }));
 vi.mock('../src/commands/control-plane.js', () => ({
   syncAgentCredentialsIfChanged: () => Promise.resolve(),
@@ -136,7 +136,7 @@ describe('a hub sign-in on the control box engine', () => {
     const { engine } = fakeEngine('hub');
     await signInAndStore(codex, req('work'), ctx(engine));
     expect(captureVolumeLogin).toHaveBeenCalledTimes(1);
-    expect(writeVolumeFileAtomic).not.toHaveBeenCalled();
+    expect(writeVolumeFileInPlace).not.toHaveBeenCalled();
     expect(resetAccountVolume).not.toHaveBeenCalled();
   });
 });
@@ -145,7 +145,7 @@ describe('a hub sign-in on local docker (unchanged)', () => {
   it('still writes the stored login into the volumes its boxes mount', async () => {
     const { engine } = fakeEngine('local');
     await signInAndStore(codex, req('work'), ctx(engine));
-    expect(writeVolumeFileAtomic).toHaveBeenCalledWith(
+    expect(writeVolumeFileInPlace).toHaveBeenCalledWith(
       'agentbox-codex-config-acct-work',
       'agentbox/box:feedfacefeedface',
       expect.any(String),

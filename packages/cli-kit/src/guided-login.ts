@@ -106,9 +106,10 @@ export async function runGuidedLogin(
 
   startSpinner('starting sign-in');
 
+  const dockerArgv = (await binding.prepareDockerArgv?.()) ?? binding.dockerArgv;
   const result = await runAgentLogin({
     spec,
-    dockerArgv: binding.dockerArgv,
+    dockerArgv,
     // The raw container stream goes to the log, NEVER to the user's terminal.
     writeRaw: (chunk) => cmdLog.raw(chunk),
     writeLog: (line) => cmdLog.write(line),
