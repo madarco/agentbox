@@ -31,6 +31,11 @@
 // which does not exist; the file is under `antigravity-cli/`), so the path is
 // derived from `session_id`.
 //
+// The generated title (`conversation_title`) is in this payload only, never in
+// the transcript, so it is appended to a per-session sidecar beside it
+// (`agentbox-title.jsonl`, one line per new title) that history ships with the
+// transcript; the hub's parser turns it into the session's title.
+//
 // agy calls this several times per state (about every 300 ms while it
 // changes), each a fresh process, so the last delivered report is kept in a
 // file and a repeat is dropped. The key includes agy's pid and start time so a
@@ -40,7 +45,7 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
 
@@ -91,6 +96,49 @@ function reportFor(payload, last, agyPid, home) {
   return { state, session, capture: session !== null, key };
 }
 
+/** The sidecar for a session's generated titles, beside its `logs/` dir. */
+function titleFileOf(sessionFile) {
+  return join(sessionFile, '..', '..', 'agentbox-title.jsonl');
+}
+
+/**
+ * Append `title` to the session's sidecar unless it is the last one there.
+ * Only once the transcript exists: the dir is agy's, and the title shows up
+ * after the first turn anyway. Best-effort: a failure never breaks agy.
+ */
+function recordTitle(session, title, now) {
+  if (!existsSync(session.file)) return false;
+  const file = titleFileOf(session.file);
+  let last = null;
+  try {
+    const lines = readFileSync(file, 'utf8').trim().split('\n');
+    last = JSON.parse(lines[lines.length - 1]).title;
+  } catch {
+    // No sidecar yet, or a torn last line: write one.
+  }
+  if (last === title) return false;
+  try {
+    appendFileSync(
+      file,
+      `${JSON.stringify({ type: 'AGENTBOX_TITLE', title, created_at: (now || new Date()).toISOString() })}\n`,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The generated title, cleaned, or null before agy has made one. */
+function generatedTitleOf(payload) {
+  const t = payload && payload.conversation_title;
+  if (typeof t !== 'string') return null;
+  const clean = t
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+    .trim()
+    .slice(0, 200);
+  return clean || null;
+}
+
 /**
  * The terminal title agy shows: the conversation's generated title, if any.
  * The model writes that title, so control characters (an escape sequence
@@ -98,15 +146,7 @@ function reportFor(payload, last, agyPid, home) {
  * the tray.
  */
 function titleOf(payload) {
-  const t = payload && payload.conversation_title;
-  const clean =
-    typeof t === 'string'
-      ? t
-          .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
-          .trim()
-          .slice(0, 200)
-      : '';
-  return clean || 'Antigravity';
+  return generatedTitleOf(payload) || 'Antigravity';
 }
 
 /**
@@ -216,6 +256,9 @@ function main() {
       // Not JSON: still answer a title.
     }
     process.stdout.write(`${titleOf(payload)}\n`);
+    const session = sessionOf(payload, homedir());
+    const generated = generatedTitleOf(payload);
+    if (session && generated) recordTitle(session, generated);
     const r = reportFor(payload, readLast(), agyPid(), homedir());
     if (!r) return;
     send(r, (ok) => {
@@ -235,4 +278,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { reportFor, stateOf, sessionOf, titleOf, send };
+module.exports = { reportFor, stateOf, sessionOf, titleOf, recordTitle, titleFileOf, send };

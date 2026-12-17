@@ -583,8 +583,30 @@ describe('antigravity history', () => {
         root: 'antigravity-cli/brain',
         format: 'jsonl',
         mode: 'append',
-        sessionFiles: ['<sessionId>/.system_generated/logs/transcript.jsonl'],
+        sessionFiles: [
+          '<sessionId>/.system_generated/logs/transcript.jsonl',
+          '<sessionId>/.system_generated/agentbox-title.jsonl',
+        ],
       }),
+    ]);
+  });
+
+  it("makes agy's generated title, from the title command's sidecar, the session's title", () => {
+    const side = 'antigravity-cli/brain/1ef62ee7-533d-4027-9642-1b8afad1fdb4/.system_generated/agentbox-title.jsonl';
+    expect(antigravityHistoryModule.identify(new Uint8Array(), side)).toEqual({
+      sessionId: '1ef62ee7-533d-4027-9642-1b8afad1fdb4',
+    });
+    const text =
+      JSON.stringify({ type: 'AGENTBOX_TITLE', title: 'Fix the login bug', created_at: '2026-12-17T10:00:00Z' }) +
+      '\n' +
+      JSON.stringify({ type: 'AGENTBOX_TITLE', title: '' }) +
+      '\n';
+    const { records } = antigravityHistoryModule.parse(
+      { path: side, offset: 0, bytes: new TextEncoder().encode(text) },
+      {},
+    );
+    expect(records).toEqual([
+      { kind: 'meta', title: 'Fix the login bug', ts: '2026-12-17T10:00:00Z', at: 0 },
     ]);
   });
 });

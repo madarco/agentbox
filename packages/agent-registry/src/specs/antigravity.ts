@@ -146,7 +146,12 @@ export const antigravitySpec: AgentSyncSpec = {
         root: `${AGY_CLI_REL}/brain`,
         format: 'jsonl',
         mode: 'append',
-        sessionFiles: ['<sessionId>/.system_generated/logs/transcript.jsonl'],
+        sessionFiles: [
+          '<sessionId>/.system_generated/logs/transcript.jsonl',
+          // agy's generated titles, written by the `title` command (not agy):
+          // the transcript never carries them.
+          '<sessionId>/.system_generated/agentbox-title.jsonl',
+        ],
       },
     ],
   },
