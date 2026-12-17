@@ -8,6 +8,7 @@ import {
   BOX_INSTRUCTIONS_BEGIN,
   BOX_INSTRUCTIONS_END,
   BOX_INSTRUCTIONS_FILE,
+  BOX_INSTRUCTIONS_ANTIGRAVITY_FILE,
   boxInstructionsProgramForTest,
   boxInstructionsScript,
   checkBoxInstructions,
@@ -222,6 +223,41 @@ describe('the in-box program', () => {
     it('leaves pi alone in a box without it', () => {
       expect(run('rule')).not.toContain('pi=');
       expect(existsSync(join(home(), '.pi'))).toBe(false);
+    });
+
+    describe('antigravity', () => {
+      const rules = () => join(home(), '.gemini/AGENTS.md');
+      const agyText = () => join(root, BOX_INSTRUCTIONS_ANTIGRAVITY_FILE);
+      const include = `@[AgentBox box instructions](${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE})`;
+
+      it('writes the text box-local and an include of it beside the user rules', () => {
+        mkdirSync(join(home(), '.gemini'), { recursive: true });
+        writeFileSync(rules(), 'my own rule\n');
+        expect(run('agy rule')).toContain('antigravity=set');
+        const r = readFileSync(rules(), 'utf8');
+        // The shared volume file holds no text, only the include.
+        expect(r).not.toContain('agy rule');
+        expect(r.startsWith('my own rule\n\n')).toBe(true);
+        expect(r).toContain(include);
+        expect(readFileSync(agyText(), 'utf8')).toContain('agy rule');
+        run('agy rule');
+        expect(readFileSync(rules(), 'utf8').split(include)).toHaveLength(2);
+      });
+
+      it('keeps the include and an empty text when there is none', () => {
+        mkdirSync(join(home(), '.gemini'), { recursive: true });
+        run('agy rule');
+        expect(run(null)).toContain('antigravity=cleared');
+        // agy leaves a dangling include's raw line in the prompt.
+        expect(readFileSync(agyText(), 'utf8')).toBe('');
+        expect(readFileSync(rules(), 'utf8')).toContain(include);
+      });
+
+      it('leaves a box without agy alone', () => {
+        expect(run('rule')).not.toContain('antigravity');
+        expect(existsSync(join(home(), '.gemini'))).toBe(false);
+        expect(existsSync(agyText())).toBe(false);
+      });
     });
   });
 

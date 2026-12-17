@@ -160,3 +160,8 @@ export {
   usageSummary,
   usageTotal,
 } from './live-status-view.js';
+export {
+  applySkillsManifest,
+  filledManifestEntry,
+  type SkillsManifestResult,
+} from './skills-manifest.js';

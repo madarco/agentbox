@@ -78,13 +78,14 @@ export function buildAgyInstall(): string {
 
 /**
  * What of `~/.gemini/antigravity-cli/` a box gets from the host: user config
- * only. `skills/***` keeps a skills dir with its contents.
+ * only. `skills/***` keeps a skills dir with its contents. Never an
+ * `mcp_config.json`: MCP servers carry keys, and a box's come from the hub
+ * library (agy reads them from `config/`, whose copy the stager strips).
  */
 export const AGY_CLI_ALLOWLIST: readonly string[] = [
   'settings.json',
   'keybindings.json',
   'hooks.json',
-  'mcp_config.json',
   'AGENTS.md',
   'skills/',
   'skills/***',
@@ -200,6 +201,32 @@ export const antigravitySpec: AgentSyncSpec = {
       label: 'the agentbox-state title command',
     },
   ],
+  // The hub's skills library (docs/hub-skills-plan.md). agy 1.6.0 loads skills
+  // from `~/.gemini/config/skills`, `~/.gemini/antigravity-cli/skills` and
+  // `~/.agents/skills`, symlinked skill dirs included, and from every dir a
+  // `~/.gemini/config/skills.json` `entries` item names; a missing one is
+  // skipped silently (all measured). On docker both `~/.gemini` and `~/.agents`
+  // are volumes every box shares, so ctl names the box-local library dir in
+  // `skills.json` (the same entry in every box) instead of linking into one.
+  skills: {
+    dirs: ['.gemini/config/skills', '.gemini/antigravity-cli/skills', '.agents/skills'],
+    inject: {
+      kind: 'manifest',
+      file: '~/.gemini/config/skills.json',
+      arrayPath: ['entries'],
+      entry: { path: '{dir}' },
+    },
+  },
+  // AgentBox MCP server and the box's library servers, written by ctl. agy reads
+  // `mcpServers` from this file and takes ctl's `{type: 'stdio', command, args}`
+  // entry as is (measured, 1.6.0). The host's own servers never reach a box: the
+  // stager drops them (`stripAntigravityMcpInDir`).
+  mcp: {
+    file: '~/.gemini/config/mcp_config.json',
+    format: 'json',
+    serversPath: ['mcpServers'],
+    entry: 'stdio',
+  },
   settings: [
     {
       key: 'version',

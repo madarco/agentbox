@@ -29,6 +29,8 @@ export const LOCAL_SKILL_DIRS: readonly string[] = [
   '.config/opencode/skills',
   '.pi/agent/skills',
   '.openclaw/skills',
+  '.gemini/config/skills',
+  '.gemini/antigravity-cli/skills',
 ];
 
 /**

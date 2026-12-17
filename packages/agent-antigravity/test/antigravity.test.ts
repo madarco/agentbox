@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
+import { agentLaunchFlags, agentLaunchPrelude, BOX_SKILLS_LIBRARY_DIR } from '@agentbox/core';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
 import {
   assertUnattendedStartReady,
@@ -149,11 +149,11 @@ describe('antigravity static stager', () => {
       'settings.json',
       'keybindings.json',
       'hooks.json',
-      'mcp_config.json',
       'AGENTS.md',
       'skills/s/SKILL.md',
     ];
     const drop = [
+      'mcp_config.json',
       'antigravity-oauth-token-unified',
       'antigravity-oauth-token-unified-session',
       'antigravity-oauth-token-unified.tmp123',
@@ -196,6 +196,58 @@ describe('antigravity static stager', () => {
       } finally {
         await staged.cleanup();
       }
+    }
+  });
+
+  it("never ships the host's MCP servers, and ships the AgentBox entries", async () => {
+    const home = await tmp();
+    const config = join(home, '.gemini', 'config');
+    await mkdir(config, { recursive: true });
+    await writeFile(
+      join(config, 'mcp_config.json'),
+      JSON.stringify({
+        mcpServers: {
+          linear: { serverUrl: 'https://mcp.linear.app/sse', headers: { Authorization: 'Bearer SECRET-1' } },
+          local: { command: 'npx', args: ['x'], env: { API_KEY: 'SECRET-2' } },
+        },
+        other: true,
+      }),
+    );
+    await writeFile(join(config, 'skills.json'), JSON.stringify({ entries: [{ path: '~/mine' }] }));
+    const staged = await stageAntigravityStaticForUpload({ hostHome: home });
+    try {
+      const out = await tmp();
+      execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+      const mcp = await readFile(join(out, 'config', 'mcp_config.json'), 'utf8');
+      expect(mcp).not.toContain('SECRET');
+      expect(JSON.parse(mcp)).toEqual({
+        other: true,
+        mcpServers: {
+          agentbox: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp'] },
+          servers: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp', 'servers'] },
+        },
+      });
+      expect(JSON.parse(await readFile(join(out, 'config', 'skills.json'), 'utf8'))).toEqual({
+        entries: [{ path: '~/mine' }, { path: BOX_SKILLS_LIBRARY_DIR }],
+      });
+    } finally {
+      await staged.cleanup();
+    }
+  });
+
+  it('replaces an MCP config that does not parse, with a warning', async () => {
+    const home = await tmp();
+    const config = join(home, '.gemini', 'config');
+    await mkdir(config, { recursive: true });
+    await writeFile(join(config, 'mcp_config.json'), '{"mcpServers": {"x": {"env": {"K": "SECRET-3"');
+    const staged = await stageAntigravityStaticForUpload({ hostHome: home });
+    try {
+      const out = await tmp();
+      execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+      expect(await readFile(join(out, 'config', 'mcp_config.json'), 'utf8')).not.toContain('SECRET');
+      expect(staged.warnings.join('\n')).toMatch(/mcp_config\.json does not parse/);
+    } finally {
+      await staged.cleanup();
     }
   });
 });
