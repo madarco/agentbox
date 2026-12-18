@@ -133,6 +133,10 @@ declare global {
   // eslint-disable-next-line no-var
   var __AGENTBOX_HUB_NOTIFIER: { subscribe(fn: () => void): () => void } | undefined;
 
+  // Clears the hub's shared box-list state (dashboard-state.ts) after a REST
+  // write, so the writer's next read is computed after its change.
+  var __AGENTBOX_HUB_STATE_CHANGED: (() => void) | undefined;
+
   // Payload-carrying per-box prompt fan-out for the `/api/v1` prompt stream route
   // (the attach footer's channel). Set by the custom server from the relay handle's
   // PromptSubscribers/PendingPrompts/BoxNotices. `subscribe` registers a callback

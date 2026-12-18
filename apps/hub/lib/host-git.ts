@@ -106,7 +106,10 @@ const repoFacts = createStampedCache<{ branch: string | null; origin: string | n
 export async function hostRepoFacts(
   repo: string,
 ): Promise<{ branch: string | null; origin: string | null }> {
-  return repoFacts(repo, await gitStamp(repo), async () => {
+  const stamp = await gitStamp(repo);
+  // No checkout here (a deleted or moved project folder): nothing for git to read.
+  if (stamp === 'no-git') return { branch: null, origin: null };
+  return repoFacts(repo, stamp, async () => {
     const [branch, origin] = await Promise.all([hostBranchOf(repo), hostOriginOf(repo)]);
     return { branch, origin };
   });
