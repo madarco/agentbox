@@ -14,10 +14,13 @@ import {
   UnattendedStartError,
 } from '@agentbox/sandbox-core';
 import { agentSpecProblem } from '@agentbox/agent-registry';
+import { buildCloudAgentEnv } from '@agentbox/sandbox-cloud';
+import { sessionAccountPolicy } from '@agentbox/sandbox-docker';
 import {
   antigravityTokenIsReal,
   buildAntigravitySessionExec,
   buildAntigravityLoginRunArgv,
+  antigravitySessionHostEnv,
   buildAntigravityLoginScript,
   buildAntigravityMounts,
   buildAntigravitySeedIfMissingScript,
@@ -73,10 +76,45 @@ describe('antigravity registry row', () => {
     expect(spec.credential?.borrowable).toBe(false);
   });
 
-  it('keeps the host API key out of a box on a named Google login', () => {
+  it('keeps the host API key out of a box on a named Google login', async () => {
     expect(accountSuppressKeys(spec)).toEqual(['GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL']);
-    const policy = { inject: {}, suppress: accountSuppressKeys(spec) };
-    expect(applyAccountEnv({ GEMINI_API_KEY: 'k', OTHER: 'x' }, policy)).toEqual({ OTHER: 'x' });
+    const saved = process.env['GEMINI_API_KEY'];
+    process.env['GEMINI_API_KEY'] = 'host-key';
+    try {
+      // Cloud: the sandbox's create env (what the provider's console shows).
+      expect(await buildCloudAgentEnv(['antigravity'], { antigravity: 'work' })).not.toHaveProperty(
+        'GEMINI_API_KEY',
+      );
+      expect(await buildCloudAgentEnv(['antigravity'], {})).toHaveProperty(
+        'GEMINI_API_KEY',
+        'host-key',
+      );
+    } finally {
+      if (saved === undefined) delete process.env['GEMINI_API_KEY'];
+      else process.env['GEMINI_API_KEY'] = saved;
+    }
+    // Docker: the session start's env, through the box's account policy.
+    const forwardFor =
+      (account: string | undefined) =>
+      async (agent: string, container: string, forwarded: Record<string, string>) => {
+        const policy = await sessionAccountPolicy(agent, container, () =>
+          Promise.resolve({
+            version: 1 as const,
+            boxes: [
+              {
+                container,
+                ...(account ? { accounts: { antigravity: account } } : {}),
+              },
+            ],
+          } as never),
+        );
+        return applyAccountEnv(forwarded, policy);
+      };
+    const host = { GEMINI_API_KEY: 'host-key', PATH: '/bin' };
+    expect(await antigravitySessionHostEnv('c1', host, forwardFor('work'))).toEqual({
+      PATH: '/bin',
+    });
+    expect(await antigravitySessionHostEnv('c1', host, forwardFor(undefined))).toEqual(host);
   });
 
   it("reads a login's Google address for the account list", () => {
