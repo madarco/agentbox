@@ -10,7 +10,7 @@ import {
 } from './session-pointer.js';
 import type { Supervisor } from './supervisor.js';
 import type { ResourceSampler, SampleContext } from './resource-sampler.js';
-import { probeAgentSession } from './tmux.js';
+import { capturePane, probeAgentSession } from './tmux.js';
 import { discoverListeningPorts } from './ports.js';
 import {
   BOX_STATUS_EVENT,
@@ -23,7 +23,7 @@ import {
   type BoxStatus,
   type BoxStatusPort,
 } from './types.js';
-import { legacyAgentStatusFields, type AgentId } from '@agentbox/core';
+import { isRemoteControlUrl, legacyAgentStatusFields, type AgentId } from '@agentbox/core';
 
 /** One agent whose tmux session the reporter probes each snapshot. */
 export interface WatchedAgentSession {
@@ -32,6 +32,11 @@ export interface WatchedAgentSession {
   sessionName: string;
   /** Cleanup rules for the probed pane title, from the host's registry row. */
   paneTitle?: PaneTitleRules;
+  /**
+   * The line the agent prints its Remote Control link on, link in group 1
+   * (`AgentSyncSpec.remoteControlLine`, from the host's registry row).
+   */
+  remoteControlLine?: RegExp;
 }
 
 /**
@@ -74,6 +79,26 @@ export const BAKED_AGENT_SESSIONS: readonly WatchedAgentSession[] = [
   { agent: 'antigravity', sessionName: 'antigravity' },
 ];
 
+/**
+ * How often a running session with no Remote Control link yet is captured
+ * again: from the first value, doubling after each miss up to the second, and
+ * back to the first for a new tmux session. Remote Control is off by default,
+ * so most sessions never print one; `/remote-control` can turn it on later.
+ */
+const REMOTE_CONTROL_RESCAN_MS = 15_000;
+const REMOTE_CONTROL_RESCAN_MAX_MS = 5 * 60_000;
+/** How often a session's known link is checked for a newer one (agy reconnected). */
+const REMOTE_CONTROL_RECHECK_MS = 60_000;
+
+/** What was read from one tmux session's pane: the link, or that there was none at `checkedAt`. */
+interface RemoteControlScan {
+  tmuxId: string | undefined;
+  url: string | null;
+  checkedAt: number;
+  /** The wait before the next capture while `url` is null. */
+  backoffMs: number;
+}
+
 interface AgentRuntimeState {
   state: AgentActivityState;
   updatedAt: string | null;
@@ -98,6 +123,8 @@ export interface StatusReporterOptions {
   periodicMs?: number;
   /** Override the per-agent session resolvers (tests). */
   sessionResolvers?: Readonly<Record<string, SessionResolver>>;
+  /** Override the pane capture the Remote Control link is read from (tests). */
+  capturePane?: (target: string) => Promise<string | null>;
   /** The resource sampler whose sample rides each snapshot; absent = no `resources`. */
   sampler?: ResourceSampler;
 }
@@ -131,6 +158,9 @@ export class StatusReporter {
   private readonly lastTmuxId = new Map<AgentId, string>();
   /** Agents whose session was seen to end and has not come back. */
   private readonly ended = new Set<AgentId>();
+  /** Per agent, the Remote Control link read from its current tmux session. */
+  private readonly remoteControl = new Map<AgentId, RemoteControlScan>();
+  private readonly capturePane: (target: string) => Promise<string | null>;
   /** The push in flight, and whether another was asked for meanwhile. */
   private pushing: Promise<void> | null = null;
   private pushAgain = false;
@@ -147,6 +177,7 @@ export class StatusReporter {
     this.periodicMs = opts.periodicMs ?? 15_000;
     this.sessionResolvers = opts.sessionResolvers ?? SESSION_RESOLVERS;
     this.sampler = opts.sampler;
+    this.capturePane = opts.capturePane ?? ((target) => capturePane(target));
   }
 
   start(): void {
@@ -407,7 +438,7 @@ export class StatusReporter {
    */
   private async agentStatusMap(): Promise<AgentStatusMap> {
     const out: AgentStatusMap = {};
-    for (const { agent, sessionName, paneTitle } of this.sessions) {
+    for (const { agent, sessionName, paneTitle, remoteControlLine } of this.sessions) {
       const probeStart = Date.now();
       const probe = await probeAgentSession(sessionName, this.lastTmuxId.get(agent));
 
@@ -452,6 +483,7 @@ export class StatusReporter {
         else if (!running) this.lastTmuxId.delete(agent);
       }
 
+      if (!running) this.remoteControl.delete(agent);
       const cur = this.agents.get(agent);
       if (!running && (!cur || cur.state === 'unknown')) continue;
 
@@ -460,18 +492,68 @@ export class StatusReporter {
       const rawTitle = probe.probeFailed ? (this.lastTitle.get(agent) ?? null) : probe.title;
       const title = rawTitle ? cleanPaneTitle(rawTitle, paneTitle) : null;
       const sessionId = this.currentSessionId(agent, cur?.sessionId, title, running);
+      const rcUrl = running
+        ? await this.remoteControlUrl(agent, sessionName, remoteControlLine, probe.probeFailed)
+        : null;
       const entry: AgentStatusEntry = {
         state: cur?.state ?? 'unknown',
         updatedAt: cur?.updatedAt ?? null,
         sessionRunning: running,
         ...(title ? { sessionTitle: title } : {}),
         ...(sessionId ? { sessionId } : {}),
+        ...(rcUrl ? { remoteControlUrl: rcUrl } : {}),
         ...(cur?.plan ? { plan: cur.plan } : {}),
         ...(cur?.question ? { question: cur.question } : {}),
       };
       out[agent] = entry;
     }
     return out;
+  }
+
+  /**
+   * The Remote Control link the agent printed in its running session, or null.
+   * Read from the pane, since the agent reports it nowhere else, and only off
+   * the line the agent prints it on (`line`, the link in group 1), so a link in
+   * a file or page the agent showed does not pass for it; the newest such line
+   * wins. Kept per tmux session (`$N`) once found, because it scrolls away as
+   * the conversation grows, and checked again every
+   * {@link REMOTE_CONTROL_RECHECK_MS} for a newer one. A session with no link
+   * yet backs off from {@link REMOTE_CONTROL_RESCAN_MS}. A failed probe keeps
+   * the last answer.
+   */
+  private async remoteControlUrl(
+    agent: AgentId,
+    sessionName: string,
+    line: RegExp | undefined,
+    probeFailed: boolean | undefined,
+  ): Promise<string | null> {
+    if (!line) return null;
+    const last = this.remoteControl.get(agent);
+    const tmuxId = this.lastTmuxId.get(agent);
+    if (probeFailed) return last?.url ?? null;
+    const same = last !== undefined && last.tmuxId === tmuxId;
+    if (
+      same &&
+      Date.now() - last.checkedAt < (last.url ? REMOTE_CONTROL_RECHECK_MS : last.backoffMs)
+    ) {
+      return last.url;
+    }
+    let screen: string | null = null;
+    try {
+      screen = await this.capturePane(tmuxId ?? sessionName);
+    } catch {
+      // Best-effort: no link this time, the next scan tries again.
+    }
+    const global = line.flags.includes('g') ? line : new RegExp(line.source, `${line.flags}g`);
+    const found = screen ? ([...screen.matchAll(global)].at(-1)?.[1] ?? null) : null;
+    // A link that scrolled out of the capture is still the session's.
+    const url = found && isRemoteControlUrl(found) ? found : same ? last.url : null;
+    const backoffMs =
+      url || !same
+        ? REMOTE_CONTROL_RESCAN_MS
+        : Math.min(last.backoffMs * 2, REMOTE_CONTROL_RESCAN_MAX_MS);
+    this.remoteControl.set(agent, { tmuxId, url, checkedAt: Date.now(), backoffMs });
+    return url;
   }
 
   /**

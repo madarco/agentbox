@@ -50,6 +50,48 @@ async function onboardingIsComplete(path: string): Promise<boolean> {
 
 export interface StageAntigravityOptions {
   hostHome?: string;
+  /** Test seam for the Linux-host fallback; defaults to `process.platform`. */
+  platform?: NodeJS.Platform;
+}
+
+/**
+ * The user's own finished `onboarding.json`: the `~/.agentbox` backup (captured
+ * from their `agentbox antigravity login`), else a Linux host's own agy state
+ * when it says `onboardingComplete: true`. Null when neither is one.
+ */
+export async function antigravityOnboardingSource(
+  opts: StageAntigravityOptions = {},
+): Promise<string | null> {
+  const hostHome = opts.hostHome ?? homedir();
+  // `hostHome` is a test seam; for real, the state dir is where backups live.
+  const stateDir = opts.hostHome ? join(hostHome, '.agentbox') : STATE_DIR;
+  const candidates = [antigravityOnboardingBackup(stateDir)];
+  if ((opts.platform ?? process.platform) === 'linux') {
+    candidates.push(join(hostHome, '.gemini', AGY_ONBOARDING_REL));
+  }
+  for (const c of candidates) {
+    if (await onboardingIsComplete(c)) return c;
+  }
+  return null;
+}
+
+/**
+ * Tarball holding only `antigravity-cli/cache/onboarding.json` from
+ * {@link antigravityOnboardingSource}, extracting into `~/.gemini`; empty when
+ * the user has none. Separate from the token so a volume that already has a
+ * login (or runs on an API key) still gets it.
+ */
+export async function stageAntigravityOnboardingForUpload(
+  opts: StageAntigravityOptions = {},
+): Promise<StageResult> {
+  const source = await antigravityOnboardingSource(opts);
+  if (source === null) return emptyResult();
+  const stageDir = await mkStageDir('antigravity-onboarding');
+  const dest = join(stageDir, AGY_ONBOARDING_REL);
+  await mkdir(dirname(dest), { recursive: true });
+  await copyFile(source, dest);
+  const tarballPath = await tarballFromDir(stageDir, 'antigravity-onboarding');
+  return { tarballPath, cleanup: makeCleanup([stageDir, tarballPath]), warnings: [] };
 }
 
 /**
@@ -76,10 +118,10 @@ export async function stageAntigravityStaticForUpload(
 /**
  * Tarball holding `antigravity-cli/<token>`, its empty marker and, when the
  * user has one, their own `cache/onboarding.json` (their acceptance of Google's
- * first-run screens, captured from their `agentbox antigravity login`),
+ * first-run screens, from {@link antigravityOnboardingSource}),
  * extracting into `~/.gemini` (the credential's `cloudMountPath`). The source is the
- * `~/.agentbox` backup, else a Linux host's own token; empty when neither is a
- * real login. macOS keeps agy's token in the Keychain, so there the backup
+ * `~/.agentbox` backup, else a Linux host's own token; with neither a real
+ * login, only the onboarding file (empty when there is none either). macOS keeps agy's token in the Keychain, so there the backup
  * (captured from a box after `agentbox antigravity login`) is the only source.
  */
 export async function stageAntigravityCredentialsForUpload(
@@ -99,7 +141,9 @@ export async function stageAntigravityCredentialsForUpload(
       break;
     }
   }
-  if (source === null) return emptyResult();
+  // No login to send (a box on an API key): still the user's own acceptance,
+  // or that box shows the first-run screens they already finished.
+  if (source === null) return stageAntigravityOnboardingForUpload(opts);
 
   const stageDir = await mkStageDir('antigravity-creds');
   const token = join(stageDir, CREDENTIAL.boxRelPath);
@@ -109,8 +153,8 @@ export async function stageAntigravityCredentialsForUpload(
   for (const name of CREDENTIAL.companions ?? []) {
     await writeFile(join(dirname(token), name), '', { mode: 0o600 });
   }
-  const onboarding = antigravityOnboardingBackup(stateDir);
-  if (await onboardingIsComplete(onboarding)) {
+  const onboarding = await antigravityOnboardingSource(opts);
+  if (onboarding !== null) {
     const dest = join(stageDir, AGY_ONBOARDING_REL);
     await mkdir(dirname(dest), { recursive: true });
     await copyFile(onboarding, dest);

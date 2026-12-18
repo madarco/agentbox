@@ -169,6 +169,11 @@ export interface BoxRegistration {
    */
   skipPermissions?: Record<string, boolean>;
   /**
+   * Per agent, `true` when it was launched at create with its Remote Control
+   * flag (`BoxRecord.remoteControl`), carried for the same reason.
+   */
+  remoteControl?: Record<string, boolean>;
+  /**
    * Custody `projects/<slug>` key of the box's project (owner__repo). Links a
    * registration to its seed material and secrets without re-deriving the slug
    * from `originUrl` on every consumer.
@@ -337,6 +342,8 @@ export interface RegisterBoxBody {
   llmProxy?: LlmProxyRecord;
   /** The create-time skip-permissions choice per agent (see `BoxRegistration.skipPermissions`). */
   skipPermissions?: Record<string, boolean>;
+  /** The create-time Remote Control choice per agent (see `BoxRegistration.remoteControl`). */
+  remoteControl?: Record<string, boolean>;
   /** Custody `projects/<slug>` key of the box's project. */
   projectSlug?: string;
   /** Alias-expanded repo key, computed by the registering machine. */

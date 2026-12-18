@@ -94,6 +94,11 @@ export interface AgentStatusWire {
   sessionTitle?: string;
   /** Opaque id of the session the agent is in now (box-side). */
   sessionId?: string;
+  /**
+   * The link that takes the session over from another device, when the agent
+   * runs with Remote Control (antigravity). Read from the agent's pane in the box.
+   */
+  remoteControlUrl?: string;
   /** What the agent is doing: one line, at most 120 chars, redacted. */
   activity?: string;
   usage?: AgentLiveUsage;
@@ -352,6 +357,8 @@ export interface Box {
   llmProxy?: { mode: 'forward'; upstream: string };
   /** Per agent, the create-time skip-permissions choice every relaunch follows. */
   skipPermissions?: Record<string, boolean>;
+  /** Per agent, `true` when it was launched at create with Remote Control; every relaunch adds it. */
+  remoteControl?: Record<string, boolean>;
   // Sync federation shape ('cloud' | 'control-plane'); a hub-created box is
   // 'control-plane'. Absent for docker.
   topology?: string;

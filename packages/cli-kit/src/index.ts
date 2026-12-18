@@ -33,6 +33,7 @@ export { withLoginDefaults, type AgentLoginBinding } from './agent-login-binding
 export {
   applyRelaunchSkipPermissions,
   applySkipPermissions,
+  launchedWithRemoteControl,
   launchedWithSkipPermissions,
   type SkipPermissionsRule,
 } from './skip-permissions.js';

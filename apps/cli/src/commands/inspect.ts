@@ -173,12 +173,14 @@ export function renderAgentLiveLines(b: HubApiBox | null): string[] {
   for (const [agent, e] of Object.entries(b?.agentStatus ?? {})) {
     const activity = running ? liveActivity(e) : undefined;
     const usage = usageSummary(e.usage);
-    if (!e.sessionTitle && !activity && !usage) continue;
+    const remote = running ? e.remoteControlUrl : undefined;
+    if (!e.sessionTitle && !activity && !usage && !remote) continue;
     const label = `${clip(agent, LIVE_LABEL_WIDTH - 7)} (hub)`;
     const state = running && e.state ? clip(e.state, 40) : '';
     out.push(`${label.padEnd(LIVE_LABEL_WIDTH)}${state}`.trimEnd());
     if (e.sessionTitle) out.push(`  title         ${clip(e.sessionTitle, 200)}`);
     if (activity) out.push(`  working on    ${clip(activity, 200)}`);
+    if (remote) out.push(`  remote ctl    ${remote}`);
     if (usage) {
       out.push(`  tokens        ${usage}`);
       const detail = usageBreakdown(e.usage)

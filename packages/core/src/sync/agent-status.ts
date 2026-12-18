@@ -107,6 +107,13 @@ export interface AgentStatusEntry {
    * An opaque id, absent until the agent reported one. Additive.
    */
   sessionId?: string;
+  /**
+   * The link that takes this session over from another device, read from the
+   * agent's pane when it runs with Remote Control (antigravity's
+   * `https://antigravity.google.com/r/<id>`). Absent when the agent was not
+   * launched with it or has not printed it yet. Additive.
+   */
+  remoteControlUrl?: string;
   /** Populated while `state === 'end-plan'`; cleared by the matching post-hook. */
   plan?: AgentPlanPayload;
   /** Populated while `state === 'question'`; cleared by the matching post-hook. */
@@ -122,6 +129,21 @@ export type AgentStatusMap = Record<AgentId, AgentStatusEntry>;
  * it never grows — a fourth agent lives only in `agents`.
  */
 export const LEGACY_AGENT_STATUS_KEYS: readonly AgentId[] = ['claude', 'codex', 'opencode'];
+
+/**
+ * A takeover link a box may report: `https://`, short, printable ASCII only
+ * (no control characters, spaces, quotes, backticks or angle brackets). The box
+ * is untrusted, the terminal prints it and UIs render it as a link, so anything
+ * else is dropped. Which host it may name is the hub's check, against the
+ * agent's registry pattern.
+ */
+export function isRemoteControlUrl(v: unknown): v is string {
+  return (
+    typeof v === 'string' &&
+    v.length <= 300 &&
+    /^https:\/\/[\x21\x23-\x26\x28-\x3b\x3d\x3f-\x5f\x61-\x7e]+$/.test(v)
+  );
+}
 
 /**
  * Narrow one agent's body from an untrusted payload, or null if it isn't one.
@@ -146,6 +168,7 @@ export function parseAgentStatusEntry(raw: unknown): AgentStatusEntry | null {
   if (typeof o.sessionId === 'string' && o.sessionId.length > 0) {
     entry.sessionId = o.sessionId;
   }
+  if (isRemoteControlUrl(o.remoteControlUrl)) entry.remoteControlUrl = o.remoteControlUrl;
   const plan = o.plan as Record<string, unknown> | undefined;
   if (plan && typeof plan === 'object' && typeof plan.plan === 'string') {
     entry.plan = {

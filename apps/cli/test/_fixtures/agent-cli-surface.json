@@ -393,10 +393,17 @@
       },
       {
         "flags": "--remote-control",
-        "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
+        "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl); a box created with it keeps it on every restart",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
+      },
+      {
+        "flags": "--no-remote-control",
+        "description": "launch agy without --remote-control this time, even when the box was created with it or antigravity.remoteControl is set",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": true
       }
     ],
     "subcommands": [
@@ -437,10 +444,17 @@
           },
           {
             "flags": "--remote-control",
-            "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
+            "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl); a box created with it keeps it on every restart",
             "defaultValue": null,
             "mandatory": false,
             "negate": false
+          },
+          {
+            "flags": "--no-remote-control",
+            "description": "launch agy without --remote-control this time, even when the box was created with it or antigravity.remoteControl is set",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": true
           }
         ],
         "subcommands": []
@@ -517,10 +531,17 @@
           },
           {
             "flags": "--remote-control",
-            "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl)",
+            "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl); a box created with it keeps it on every restart",
             "defaultValue": null,
             "mandatory": false,
             "negate": false
+          },
+          {
+            "flags": "--no-remote-control",
+            "description": "launch agy without --remote-control this time, even when the box was created with it or antigravity.remoteControl is set",
+            "defaultValue": null,
+            "mandatory": false,
+            "negate": true
           }
         ],
         "subcommands": []

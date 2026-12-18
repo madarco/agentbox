@@ -104,6 +104,9 @@ export const AGY_CLI_ALLOWLIST: readonly string[] = [
   'skills/***',
 ];
 
+/** The takeover link `agy --remote-control` prints, as a regex source. */
+export const ANTIGRAVITY_TAKEOVER_URL = 'https://antigravity\\.google\\.com/r/[A-Za-z0-9-]+';
+
 export const antigravitySpec: AgentSyncSpec = {
   id: 'antigravity',
   aliases: ['agy'],
@@ -112,6 +115,11 @@ export const antigravitySpec: AgentSyncSpec = {
   // The pane title is the `title` command's output: the conversation's
   // generated title, or this placeholder before the first prompt.
   paneTitle: { placeholders: ['Antigravity'] },
+  // What `agy --remote-control` prints (measured, 1.6.0): `.../r/<uuid>-v2`.
+  remoteControlUrl: ANTIGRAVITY_TAKEOVER_URL,
+  // The line it prints the link on (measured, 1.6.0, `--remote-control` and the
+  // `/remote-control` command alike).
+  remoteControlLine: `Open (${ANTIGRAVITY_TAKEOVER_URL}) on another device to take over`,
   seedPromptFlag: '-i',
   install: {
     recipe: { kind: 'exec', script: buildAgyInstall() },

@@ -159,13 +159,11 @@ working a phase go here, not into the phase.
 
 ## Open from Phase 3
 
-- **`error` state: still open.** No transcript where agy gave up after its retries could be
-  produced in Phase 3 (it needs a real API failure); see "No `error` state" above.
-- **A docker volume gets agy's first-run acceptance only from an in-box login.** A Linux host
-  whose own `~/.gemini` already holds `onboarding.json` still meets the first-run screens in
-  its first docker box (the live check copied the host's file into the volume by hand). Cloud
-  boxes are seeded from the `~/.agentbox` backup. Seeding the docker volume from the same
-  sources would match.
+- **`error` state: done in Phase 5.** See "Open from Phase 5".
+- **First-run acceptance in docker volumes: done in Phase 5.** A volume with no
+  `cache/onboarding.json` is seeded from `~/.agentbox/antigravity-onboarding.json`, else a
+  Linux host's own `~/.gemini/antigravity-cli/cache/onboarding.json` with
+  `onboardingComplete: true`; the cloud stager reads the same two sources.
 - **`agentbox start` does not relaunch the agent;** `agentbox antigravity start <box>` (or
   attach, the dashboard, the hub's restart) does. The skip-permissions fix covers those paths.
 
@@ -195,14 +193,9 @@ working a phase go here, not into the phase.
 
 ## Open from Phase 4
 
-- **The takeover URL is printed only by a detached docker create.** An attached create shows it
-  on agy's own screen; a cloud create, a queued `-i` run and the hub do not capture it (a queued
-  run does launch with `--remote-control`: the submitter puts it in the job's argv):
-  `agentbox drive snapshot <box>` reads it. Surfacing it in `agentbox ls` / the Box payload
-  would need ctl to read it from the pane (or agy's log) and report it.
-- **The flag covers one launch, the setting every launch.** A box created with
-  `--remote-control` comes back from a restart without it unless `antigravity.remoteControl`
-  is set (not recorded per box, unlike skip-permissions).
+- **Takeover URL in `agentbox ls` / the Box payload: done in Phase 5** (ctl reads it from the
+  pane, every provider).
+- **Remote Control per box: done in Phase 5** (`BoxRecord.remoteControl`).
 - **The app on a docker box: not measured.** Docker boxes run a loopback sshd with an `ssh <box>`
   alias, so the app can likely connect, but `~/.gemini` there is the shared volume: the app's
   login and dirs would reach every docker agy box. The docs say to use
@@ -211,6 +204,43 @@ working a phase go here, not into the phase.
   box. Documented; no scrub before capture.
 - **`agy remote-control start` (the daemon) needs systemd:** never usable in a docker box; a
   VPS box (hetzner, digitalocean, vz) has systemd but the daemon was not measured there.
+
+## Open from Phase 5
+
+- **`error` is read from the transcript, not reported by agy** (measured on 1.6.0): the title
+  payload has no failed state, and a turn that gives up goes `idle`. agy retries 8 times,
+  writing `ERROR_MESSAGE` `(attempt N)` each time (the last attempt says `(attempt 8)` too),
+  then stops with no `PLANNER_RESPONSE`. The state script reads `error` when the last
+  USER_INPUT / PLANNER_RESPONSE / ERROR_MESSAGE line is an error with no `(attempt N)` or with
+  N >= 8; history marks the same line fatal (`AGY_LAST_ATTEMPT`). An Esc during the retries
+  leaves an earlier attempt last and reads `idle`. Limits: if Google changes the attempt count
+  a give-up stops reading `error` (recheck on upgrades); a non-retryable error (a bad API
+  key's 400, or OAuth with no network: `plan model not specified`) writes no transcript line
+  and reads `idle`. agy's `cli.log` names the failure but is rewritten by each agy process on
+  the shared volume, so it is not read.
+- **The takeover URL is read from agy's pane, off its own line** (`Open <link> on another
+  device to take over.`, `AgentSyncSpec.remoteControlLine`; a link the agent shows from a
+  file or page does not count). Kept per tmux session `$N` once found, rechecked every 60 s
+  for a newer line; a session with none is read again from 15 s, doubling to 5 min. If the
+  user turns Remote Control off inside agy, the link stays listed until the session ends.
+  A host whose `agents.list` predates the field gets no link (no baked fallback).
+- **The hub records the create's choices even when the PC starts the session** (a foreground
+  create via a control box): skip-permissions from an explicit
+  `--[no-]dangerously-skip-permissions`, Remote Control from `--remote-control`.
+- **Only "on" is recorded per box.** A box created without `--remote-control` records
+  nothing, so `antigravity.remoteControl` set later still reaches it; a box created with it
+  keeps it until `--no-remote-control` on a relaunch (one launch) or a recreate.
+- **Cloud paths not live-checked in Phase 5** (docker only): ctl's pane reader and the state
+  script are the same code on every provider; a cloud base needs a re-bake for both
+  (`agentbox prepare --provider <name> -f`), as for Phase 2's live status.
+- **The Linux-host onboarding fallback is unit-tested only** (this box's `~/.gemini` has no
+  `cache/`); the backup path is live-checked.
+- **Tray:** the Box payload has `agentStatus.<agent>.remoteControlUrl` (the takeover link) and
+  `remoteControl` (`{agent: true}`, the per-box choice). The tray can offer "Open Remote
+  Control" from the first.
+- **SDK:** `AgentSyncSpec.remoteControlUrl`, `AgentStatusEntry.remoteControlUrl` and
+  `BoxRecord.remoteControl` are additive fields on re-exported types: republish
+  `@madarco/agentbox-provider-sdk` with the release.
 
 ## Later (from the plan)
 

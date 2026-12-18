@@ -123,6 +123,23 @@ export function agentLiveRows(
   if (title) rows.push({ k: 'Session', v: title });
   const activity = running ? liveActivity(entry) : undefined;
   if (activity) rows.push({ k: 'Working on', v: <WorkingOn text={activity} /> });
+  // Validated box-side and again by the hub (`https://`, no quotes or spaces).
+  if (running && entry.remoteControlUrl) {
+    rows.push({
+      k: 'Remote control',
+      v: (
+        <a
+          href={entry.remoteControlUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all underline underline-offset-2"
+        >
+          {entry.remoteControlUrl}
+        </a>
+      ),
+      mono: true,
+    });
+  }
   if (usageTotal(entry.usage) !== undefined || contextFillPct(entry.usage) !== undefined) {
     rows.push({
       k: 'Tokens',

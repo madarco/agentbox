@@ -957,6 +957,22 @@ export interface AgentSyncSpec {
    * the image, the host's registry is not.
    */
   paneTitle?: AgentPaneTitleSpec;
+  /**
+   * A JavaScript regex source (compiled with the `u` flag) matching the whole
+   * takeover link the agent prints when it runs with Remote Control
+   * (antigravity: `https://antigravity.google.com/r/<id>`). The hub passes a
+   * link a box reports only when it matches this in full.
+   */
+  remoteControlUrl?: string;
+  /**
+   * A regex source matching the LINE the agent prints that link on, with the
+   * link as capture group 1 (antigravity: `Open <link> on another device to
+   * take over.`). ctl reads it from the agent's pane and reports the link as
+   * `agentStatus[agent].remoteControlUrl`; matching the line, not any link, keeps
+   * a link in a file or page the agent printed from passing for it. Shipped
+   * like {@link paneTitle}, so a new format needs no re-bake.
+   */
+  remoteControlLine?: string;
   /** Command name to probe with `command -v` — how we tell "already installed". */
   binary: string;
   /** How to install the binary into a box that lacks it. */

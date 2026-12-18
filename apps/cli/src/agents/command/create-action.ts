@@ -149,6 +149,12 @@ export function withSettingLaunchArgs(
   return add.length > 0 ? [...add, ...agentArgs] : agentArgs;
 }
 
+/** `--remote-control` / `--no-remote-control` given on this create, for an agent that adds them. */
+function explicitRemoteControl(opts: object): boolean | undefined {
+  const v = (opts as { remoteControl?: unknown }).remoteControl;
+  return typeof v === 'boolean' ? v : undefined;
+}
+
 /** The subset of the create flags the background-queue worker replays. */
 export function pickQueueCreateOpts(
   a: AgentCliSpec,
@@ -170,6 +176,7 @@ export function pickQueueCreateOpts(
     ...(a.runtime.skipPermissions
       ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
       : {}),
+    ...(explicitRemoteControl(opts) === true ? { remoteControl: true } : {}),
     memory: opts.memory,
     cpus: opts.cpus,
     pidsLimit: opts.pidsLimit,
@@ -303,7 +310,12 @@ export async function runAgentCreate(
   const recordCreate = async (target: { boxId: string } | { boxJobId: string }): Promise<void> => {
     // Every relaunch of the box follows this create's skip-permissions choice.
     if ('boxId' in target) {
-      await recordCreateSkipPermissions(target.boxId, a.id, applySkip(agentArgs));
+      await recordCreateSkipPermissions(
+        target.boxId,
+        a.id,
+        applySkip(agentArgs),
+        explicitRemoteControl(opts),
+      );
     }
     if (sessionHint) {
       // Quiet: a docker create never needed the hub, so an unreachable one must
@@ -652,6 +664,7 @@ export async function runAgentCreate(
           ...(opts.dangerouslySkipPermissions !== undefined
             ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
             : {}),
+          ...(explicitRemoteControl(opts) === true ? { remoteControl: true } : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),
@@ -1024,6 +1037,7 @@ export async function runAgentCreate(
           ...(opts.dangerouslySkipPermissions !== undefined
             ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
             : {}),
+          ...(explicitRemoteControl(opts) === true ? { remoteControl: true } : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),

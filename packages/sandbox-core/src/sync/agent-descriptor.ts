@@ -86,6 +86,11 @@ export interface AgentDescriptor {
    */
   paneTitle?: AgentPaneTitleSpec;
   /**
+   * The line the agent prints its Remote Control link on, link in group 1
+   * (`AgentSyncSpec.remoteControlLine`). An older ctl ignores it.
+   */
+  remoteControlLine?: string;
+  /**
    * How this agent reports activity — see `AgentCapabilities.activitySource`.
    * An empty list means it reports none, and ctl skips probing it entirely
    * rather than adding a permanently-`unknown` entry to every snapshot.
@@ -215,6 +220,7 @@ export function buildAgentDescriptors(
       id: spec.id,
       sessionName: spec.sessionName,
       ...(spec.paneTitle ? { paneTitle: spec.paneTitle } : {}),
+      ...(spec.remoteControlLine ? { remoteControlLine: spec.remoteControlLine } : {}),
       activitySource: spec.caps.activitySource,
       surface: spec.caps.surface ?? ('tui' as const),
       ...(spec.service && runsHere(spec.id)

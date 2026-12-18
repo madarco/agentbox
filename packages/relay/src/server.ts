@@ -2622,6 +2622,7 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
         // drop the create-time choice.
         skipPermissions:
           sanitizeSkipPermissions(body.skipPermissions) ?? existingReg?.skipPermissions,
+        remoteControl: sanitizeSkipPermissions(body.remoteControl) ?? existingReg?.remoteControl,
         projectSlug:
           typeof body.projectSlug === 'string' && body.projectSlug.length > 0
             ? body.projectSlug
@@ -4149,7 +4150,7 @@ function parseReachPrompt(raw: unknown): Omit<PromptAskEvent, 'id'> | null {
 }
 
 /** A registration's `accounts`, kept only when it is `{ agent: account-id }`. */
-/** A registration's `skipPermissions`, kept only when it is `{ agent-id: boolean }`. */
+/** A registration's `skipPermissions` (or `remoteControl`), kept only when it is `{ agent-id: boolean }`. */
 function sanitizeSkipPermissions(v: unknown): Record<string, boolean> | undefined {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return undefined;
   const out: Record<string, boolean> = {};

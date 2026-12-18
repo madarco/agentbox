@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_SYNC_SPECS, buildAgentDescriptors } from '@agentbox/sandbox-core';
 import { parseAgentStatusEntry } from '@agentbox/core';
-import { cleanPaneTitle, parsePaneTitleRules } from '../src/pane-title.js';
+import { cleanPaneTitle, parsePaneTitleRules, parseRemoteControlLine } from '../src/pane-title.js';
 import { parseAgentDescriptors } from '../src/agent-registry.js';
 import { pickSessionByTitle, readSessionCandidates } from '../src/session-by-title.js';
 import { loadSqlite } from '../src/history-shipper.js';
@@ -19,6 +19,7 @@ const { RUNNING, TITLES, POINTER, CALLS } = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/tmux.js', () => ({
+  capturePane: () => Promise.resolve(null),
   probeAgentSession: (sessionName: string) =>
     Promise.resolve({
       running: RUNNING.has(sessionName),
@@ -154,6 +155,29 @@ describe('pane-title rules on the registry rows (Phase 0 samples)', () => {
     expect(cleanPaneTitle('x hello', rules)).toBe('hello');
     expect(cleanPaneTitle('y', rules)).toBe(null);
     expect(parsePaneTitleRules('nope')).toBeUndefined();
+  });
+});
+
+describe('Remote Control link on the registry rows', () => {
+  it("ships antigravity's pattern over agents.list, and ctl compiles it", () => {
+    const sessions = parseAgentDescriptors(JSON.stringify(buildAgentDescriptors()))!.sessions;
+    const agy = sessions.find((s) => s.agent === 'antigravity');
+    const url = 'https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2';
+    const line = ` Open ${url} on another device to take over.\n`;
+    expect([...line.matchAll(agy!.remoteControlLine!)][0]?.[1]).toBe(url);
+    expect(sessions.find((s) => s.agent === 'claude')?.remoteControlLine).toBeUndefined();
+  });
+
+  it('drops a pattern that does not compile, or the reported link when it is not https', () => {
+    expect(parseRemoteControlLine('(')).toBeUndefined();
+    expect(parseRemoteControlLine(42)).toBeUndefined();
+    expect(
+      parseAgentStatusEntry({ state: 'idle', remoteControlUrl: 'javascript:x' }),
+    ).not.toHaveProperty('remoteControlUrl');
+    expect(
+      parseAgentStatusEntry({ state: 'idle', remoteControlUrl: 'https://a.example/r/1' })
+        ?.remoteControlUrl,
+    ).toBe('https://a.example/r/1');
   });
 });
 

@@ -2,7 +2,7 @@ import { parseAgentMcpSpec, type AgentMcpSpec } from '@agentbox/core';
 import { postRpcAwait } from './relay-rpc.js';
 import { agentUnitsFromWire, type AgentUnits } from './agent-units.js';
 import { WATCHED_CREDENTIALS, type WatchedCredential } from './credentials-watcher.js';
-import { parsePaneTitleRules } from './pane-title.js';
+import { parsePaneTitleRules, parseRemoteControlLine } from './pane-title.js';
 import { BAKED_AGENT_SESSIONS, type WatchedAgentSession } from './status-reporter.js';
 import type { SkillsManifestTarget } from './skills-manifest.js';
 
@@ -54,6 +54,7 @@ interface WireAgent {
   watch?: unknown;
   sessionName?: unknown;
   paneTitle?: unknown;
+  remoteControlLine?: unknown;
   activitySource?: unknown;
   surface?: unknown;
   service?: unknown;
@@ -233,7 +234,13 @@ export function parseAgentDescriptors(
       const sessionName = typeof raw.sessionName === 'string' ? raw.sessionName : '';
       if (sessionName.length > 0) {
         const paneTitle = parsePaneTitleRules(raw.paneTitle);
-        sessions.push({ agent: id, sessionName, ...(paneTitle ? { paneTitle } : {}) });
+        const remoteControlLine = parseRemoteControlLine(raw.remoteControlLine);
+        sessions.push({
+          agent: id,
+          sessionName,
+          ...(paneTitle ? { paneTitle } : {}),
+          ...(remoteControlLine ? { remoteControlLine } : {}),
+        });
       }
     }
 

@@ -11,8 +11,11 @@
  *   - `PLANNER_RESPONSE` (`model`, `input_tokens`, `cache_read_tokens`,
  *     `output_tokens`, then `content` and/or `tool_calls: [{name, args}]`, args
  *     values JSON-encoded strings). `input_tokens` excludes the cached part.
- *   - `ERROR_MESSAGE` (`error`, sometimes `error_code`): an API error, retried
- *     when the text says `(attempt N)`.
+ *   - `ERROR_MESSAGE` (`error`, sometimes `error_code`): an API error. A
+ *     retried one says `(attempt N)`, and so does the last attempt before agy
+ *     gives up (measured, 1.6.0: attempts 1-8, then the turn ends with no
+ *     `PLANNER_RESPONSE`; see {@link AGY_LAST_ATTEMPT}). A non-retryable error
+ *     (a bad API key's 400) writes no line at all.
  *   - `GENERIC` (tool output), `SYSTEM_MESSAGE`: not projected.
  *
  * Beside it, `.system_generated/agentbox-title.jsonl` (AgentBox's, not agy's):
@@ -93,6 +96,23 @@ function activityInput(args: JsonObject | undefined): Record<string, unknown> {
   return typeof summary === 'string' ? { description: summary } : {};
 }
 
+/**
+ * The attempt agy gives up after (measured, 1.6.0: it writes `(attempt 1)` to
+ * `(attempt 8)`, then the turn ends with no response). Mirrored in the box's
+ * state script (`antigravity-agentbox-state.cjs`), which reads the same lines.
+ */
+export const AGY_LAST_ATTEMPT = 8;
+
+/**
+ * Whether an `ERROR_MESSAGE` is the turn's last: no `(attempt N)` (not retried),
+ * or the attempt agy gives up after. An Esc during the retries leaves an
+ * earlier attempt last, which stays a retry.
+ */
+export function agyErrorIsFinal(text: string | undefined): boolean {
+  const m = text ? /\(attempt (\d+)\)/.exec(text) : null;
+  return !m || Number(m[1]) >= AGY_LAST_ATTEMPT;
+}
+
 function httpStatus(line: JsonObject, text: string | undefined): number | undefined {
   const code = finiteNumber(line.error_code);
   if (code >= 100 && code < 600) return code;
@@ -130,7 +150,7 @@ export function antigravityLineRecords(
           ...(text ? { text } : {}),
         }),
         ...(status !== undefined ? { status } : {}),
-        fatal: !(text && /\(attempt \d+\)/.test(text)),
+        fatal: agyErrorIsFinal(text),
         ...(typeof state.model === 'string' ? { model: state.model } : {}),
         ...tsPart,
         at,
@@ -175,7 +195,9 @@ export function antigravityLineRecords(
 
 export const antigravityHistoryModule: AgentHistoryModule = {
   id: 'antigravity',
-  parserVersion: 1,
+  // 2: the attempt agy gives up after is fatal (perf rows only).
+  parserVersion: 2,
+  recentReparseFrom: 1,
 
   identify(_head, path) {
     const id = SESSION_IN_PATH.exec(path)?.[1];

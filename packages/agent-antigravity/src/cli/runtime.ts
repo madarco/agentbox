@@ -147,13 +147,16 @@ export const antigravityRuntime: AgentRuntime = {
     const agy: NonNullable<UserConfig['antigravity']> = {};
     if (sessionName !== undefined) agy.sessionName = sessionName;
     if (skipPermissions !== undefined) agy.dangerouslySkipPermissions = skipPermissions;
-    if (agentOptions?.['remoteControl'] === true) agy.remoteControl = true;
+    // `--remote-control` / `--no-remote-control`; absent leaves the setting alone.
+    const rc = agentOptions?.['remoteControl'];
+    if (typeof rc === 'boolean') agy.remoteControl = rc;
     if (Object.keys(agy).length > 0) out.antigravity = agy;
     if (isolate === true) out.box = { isolateAntigravityConfig: true };
     return out;
   },
 
   settingLaunchArgs: (cfg) => remoteControlArgs(cfg),
+  remoteControlFlag: REMOTE_CONTROL_FLAG,
 
   skipPermissions: {
     flag: SKIP_PERMISSIONS_RULE.flag,

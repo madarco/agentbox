@@ -53,7 +53,9 @@ export * from './docker-sync.js';
 export {
   AGY_ONBOARDING_REL,
   antigravityOnboardingBackup,
+  antigravityOnboardingSource,
   stageAntigravityCredentialsForUpload,
+  stageAntigravityOnboardingForUpload,
   stageAntigravityStaticForUpload,
 } from './host-stage.js';
 export { antigravityTokenIsReal } from './auth-shape.js';

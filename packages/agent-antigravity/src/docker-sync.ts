@@ -185,18 +185,19 @@ export async function ensureAntigravityVolume(
 }
 
 /**
- * Give a volume with no login the host's: the `~/.agentbox` backup, else a
- * Linux host's own token (the static sync never carries it). A login already in
- * the volume always wins: tar's `--skip-old-files` keeps it, and the fan-out
- * keeps the copies current after that.
+ * `sh -c` that unpacks a staged tarball from stdin into the volume at `/dst`
+ * without replacing a file already there (`--skip-old-files`), then hands
+ * `antigravity-cli/` to the box user.
  */
-async function seedVolumeLoginIfMissing(
+export function buildAntigravitySeedIfMissingScript(): string {
+  return `tar -xzf - -C /dst --skip-old-files --no-same-owner && chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst/antigravity-cli`;
+}
+
+async function seedVolumeFromStage(
   volume: string,
-  opts: EnsureAntigravityVolumeOptions,
+  image: string,
+  staged: { tarballPath: string | null; cleanup: () => Promise<void> },
 ): Promise<void> {
-  const staged = await stageAntigravityCredentialsForUpload(
-    opts.hostHome ? { hostHome: opts.hostHome } : {},
-  );
   try {
     if (!staged.tarballPath) return;
     await execa(
@@ -209,16 +210,36 @@ async function seedVolumeLoginIfMissing(
         '0',
         '-v',
         `${volume}:/dst`,
-        opts.image,
+        image,
         'sh',
         '-c',
-        `tar -xzf - -C /dst --skip-old-files --no-same-owner && chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst/antigravity-cli`,
+        buildAntigravitySeedIfMissingScript(),
       ],
       { inputFile: staged.tarballPath, reject: false },
     );
   } finally {
     await staged.cleanup();
   }
+}
+
+/**
+ * Give a volume with no login the host's: the `~/.agentbox` backup, else a
+ * Linux host's own token (the static sync never carries it). A login already in
+ * the volume always wins: tar's `--skip-old-files` keeps it, and the fan-out
+ * keeps the copies current after that. The same tarball carries the user's own
+ * `cache/onboarding.json` (even with no token to send), so a box does not show
+ * agy's first-run screens they already finished; never a made-up one, and one
+ * already in the volume wins the same way.
+ */
+async function seedVolumeLoginIfMissing(
+  volume: string,
+  opts: EnsureAntigravityVolumeOptions,
+): Promise<void> {
+  await seedVolumeFromStage(
+    volume,
+    opts.image,
+    await stageAntigravityCredentialsForUpload(opts.hostHome ? { hostHome: opts.hostHome } : {}),
+  );
 }
 
 export interface AntigravityMountResult {
