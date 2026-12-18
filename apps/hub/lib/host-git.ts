@@ -90,8 +90,11 @@ async function gitStamp(repo: string): Promise<string> {
 
 /** At most this old even with an unchanged repo: an ssh alias edit changes the expanded origin. */
 const REPO_FACTS_MAX_AGE_MS = 60_000;
+// A checkout with no branch read may be a git spawn that failed (EAGAIN with ~90
+// at once), not a detached HEAD: read it again next time rather than keep it.
 const repoFacts = createStampedCache<{ branch: string | null; origin: string | null }>(
   REPO_FACTS_MAX_AGE_MS,
+  (facts) => facts.branch !== null,
 );
 
 /**

@@ -33,6 +33,14 @@ const JOB_POLL_MS = 3000;
 const BAKE_TIMEOUT_MS = 45 * 60_000;
 /** How long the hub may fail every status read before the CLI stops following the bake. */
 const UNREACHABLE_MS = 5 * 60_000;
+/** One status read: a hub killed while holding the connection must not hang the poll. */
+const JOB_READ_TIMEOUT_MS = 30_000;
+
+/** A status read worth retrying: no answer at all, or the hub failing (5xx, 408, 429). */
+function isTransient(err: unknown): boolean {
+  if (!(err instanceof HubApiError)) return true;
+  return err.status >= 500 || err.status === 408 || err.status === 429;
+}
 
 export type HubBakeOutcome =
   /**
@@ -132,18 +140,27 @@ export async function bakeViaHub(args: {
   // unknown (a timeout, a 502 while it restarts): not a verdict on the bake.
   let unreachableSince: number | undefined;
   let lostContact = false;
+  let refusal: string | undefined;
   try {
     await sayJobContinuesOnInterrupt('bake', jobId, async () => {
       for (;;) {
         await delay(pollMs);
+        let refused: HubApiError | undefined;
         const job = await args.client
-          .getJob(jobId)
-          .catch((err: unknown) =>
-            err instanceof HubApiError && err.code === 'not_found' ? null : undefined,
-          );
+          .getJob(jobId, { timeoutMs: JOB_READ_TIMEOUT_MS })
+          .catch((err: unknown) => {
+            if (err instanceof HubApiError && err.code === 'not_found') return null;
+            if (!isTransient(err)) refused = err as HubApiError;
+            return undefined;
+          });
         // Only the hub saying it has no such job means the job vanished.
         if (job === null) {
           status = 'gone';
+          break;
+        }
+        // A refusal (a revoked token, a 403) will not change by asking again.
+        if (refused) {
+          refusal = refused.message;
           break;
         }
         if (job) {
@@ -164,6 +181,12 @@ export async function bakeViaHub(args: {
         }
       }
     });
+    if (refusal) {
+      return {
+        status: 'failed',
+        detail: `the hub refused to report bake job ${jobId}: ${refusal}`,
+      };
+    }
     if (lostContact) {
       return {
         status: 'failed',

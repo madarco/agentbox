@@ -59,3 +59,16 @@ describe('bakeViaHub status polling', () => {
     expect(out.status === 'failed' && out.detail).toMatch(/lost contact with the hub.*job-1/);
   });
 });
+
+describe('bakeViaHub refusals', () => {
+  it('stops at once when the hub refuses the status read', async () => {
+    const refused: Read = async () => {
+      throw new HubApiError('invalid token', 'unauthorized', 401);
+    };
+    const out = await bake(clientOf([running, refused]));
+    expect(out).toEqual({
+      status: 'failed',
+      detail: 'the hub refused to report bake job job-1: invalid token',
+    });
+  });
+});

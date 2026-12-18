@@ -63,3 +63,14 @@ describe('createStampedCache', () => {
     expect(await cache('k', 's', async () => 7)).toBe(7);
   });
 });
+
+describe('createStampedCache keep', () => {
+  it('reads again a value keep declines', async () => {
+    let calls = 0;
+    const cache = createStampedCache<number | null>(60_000, (v) => v !== null);
+    expect(await cache('k', 's', async () => (++calls, null))).toBe(null);
+    expect(await cache('k', 's', async () => (++calls, 5))).toBe(5);
+    expect(await cache('k', 's', async () => (++calls, 9))).toBe(5);
+    expect(calls).toBe(2);
+  });
+});
