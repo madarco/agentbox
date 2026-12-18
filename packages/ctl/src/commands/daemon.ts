@@ -2,6 +2,7 @@ import { Command } from 'commander';
 import { HistoryLoop } from '../history-shipper.js';
 import { MemoryLoop } from '../memory-sync.js';
 import { registerBoxMcp } from '../mcp-register.js';
+import { registerSkillsManifests } from '../skills-manifest.js';
 import { fetchMcpServers } from '../mcp-servers/launch.js';
 import { describeSkillsSync, syncBoxSkills } from '../skills-sync.js';
 import { DEFAULT_BOX_RELAY_PORT, startRelayServer, type RelayServerHandle } from '@agentbox/relay';
@@ -375,10 +376,13 @@ export const daemonCommand = new Command('daemon')
               `agentbox-ctl: skills sync failed: ${err instanceof Error ? err.message : String(err)}\n`,
             );
           });
-        // Fifth: the AgentBox MCP server in each agent's MCP config. Never
-        // throws; a file it cannot parse is logged and left alone.
-        // The AgentBox entries in each agent's MCP config. Never throws; a file
-        // it cannot parse is logged and left alone.
+        // The library dir named in each agent's skills manifest (a `manifest`
+        // injection). Never throws; a file it cannot parse is logged and left alone.
+        void registerSkillsManifests(watch.skillManifests, {
+          log: (m) => void process.stderr.write(`agentbox-ctl: ${m}\n`),
+        });
+        // Fifth: the AgentBox entries in each agent's MCP config. Never throws;
+        // a file it cannot parse is logged and left alone.
         void registerBoxMcp(watch.mcpTargets, {
           log: (m) => void process.stderr.write(`agentbox-ctl: ${m}\n`),
         });

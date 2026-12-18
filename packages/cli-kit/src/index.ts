@@ -30,7 +30,12 @@ export {
   type LoginNeed,
 } from './agent-login-specs.js';
 export { withLoginDefaults, type AgentLoginBinding } from './agent-login-bindings.js';
-export { applySkipPermissions, type SkipPermissionsRule } from './skip-permissions.js';
+export {
+  applyRelaunchSkipPermissions,
+  applySkipPermissions,
+  launchedWithSkipPermissions,
+  type SkipPermissionsRule,
+} from './skip-permissions.js';
 export {
   loadPtyBackend,
   type PtyBackend,

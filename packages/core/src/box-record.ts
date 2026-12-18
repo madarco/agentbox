@@ -500,6 +500,15 @@ export interface BoxRecord {
    */
   persistent?: boolean;
   /**
+   * Per agent id: whether the agent was launched at create with its
+   * skip-permissions flag (`--dangerously-skip-permissions` and the like).
+   * Every relaunch (stop/start, unpause, recover, the hub's restart) follows it
+   * instead of the config default, so a box created with
+   * `--no-dangerously-skip-permissions` keeps prompting. Absent for an agent:
+   * the config decides, as before.
+   */
+  skipPermissions?: Record<string, boolean>;
+  /**
    * Carry summary recorded at create time: which host paths were copied into
    * the box from `agentbox.yaml`'s `carry:` block. Audit trail for inspect
    * (the actual file content is not retained — only the src/dest pairs and
@@ -750,7 +759,8 @@ export function primaryAgent(box: {
  *    gateway `agents.list` hands only to a box that names it);
  *  - the repo identity and origin stamp: the MCP history scope, skill
  *    bindings and host-reach routing are keyed by them;
- *  - skills, MCP servers, accounts and the egress proxy: the box's create-time choices.
+ *  - skills, MCP servers, accounts, the egress proxy and the skip-permissions
+ *    flag: the box's create-time choices.
  */
 export function registrationFromRecord(
   box: Pick<
@@ -771,6 +781,7 @@ export function registrationFromRecord(
     | 'triggeredByUserId'
     | 'accounts'
     | 'llmProxy'
+    | 'skipPermissions'
   >,
 ): {
   agent?: string;
@@ -789,6 +800,7 @@ export function registrationFromRecord(
   triggeredByUserId?: string;
   accounts?: Record<string, string>;
   llmProxy?: BoxRecord['llmProxy'];
+  skipPermissions?: Record<string, boolean>;
 } {
   const agents = box.agents?.filter((a) => a.length > 0 && a !== 'none') ?? [];
   const agent = primaryAgent(box);
@@ -811,5 +823,8 @@ export function registrationFromRecord(
     ...ownerStampOf(box),
     ...(box.accounts && Object.keys(box.accounts).length > 0 ? { accounts: box.accounts } : {}),
     ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
+    ...(box.skipPermissions && Object.keys(box.skipPermissions).length > 0
+      ? { skipPermissions: box.skipPermissions }
+      : {}),
   };
 }

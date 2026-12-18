@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 
 // The plugin and extension are plain .js files baked into the box image and
 // loaded by opencode / pi, so they are imported by URL rather than as modules
@@ -276,6 +277,36 @@ describe('antigravity title command', () => {
         { agent_state: 'idle', ...s },
       ]),
     ).toEqual([null, 'idle', null, 'working', null, null, 'waiting', null, 'working', 'idle']);
+  });
+
+  it("appends each new generated title to the session's sidecar, once", async () => {
+    const { recordTitle, titleFileOf } = createRequire(import.meta.url)(
+      join(scripts, 'antigravity-agentbox-state.cjs'),
+    ) as {
+      recordTitle: (s: { id: string; file: string }, t: string, now?: Date) => boolean;
+      titleFileOf: (file: string) => string;
+    };
+    const dir = await mkdtemp(join(tmpdir(), 'agy-title-'));
+    const file = join(dir, 'brain', ID, '.system_generated', 'logs', 'transcript.jsonl');
+    const session = { id: ID, file };
+    // No transcript yet: nothing is written into agy's dir.
+    expect(recordTitle(session, 'First', new Date(0))).toBe(false);
+    await mkdir(join(file, '..'), { recursive: true });
+    await writeFile(file, '');
+    expect(recordTitle(session, 'First', new Date(0))).toBe(true);
+    expect(recordTitle(session, 'First', new Date(1))).toBe(false);
+    expect(recordTitle(session, 'Second', new Date(2))).toBe(true);
+    const side = titleFileOf(file);
+    expect(side).toBe(join(dir, 'brain', ID, '.system_generated', 'agentbox-title.jsonl'));
+    expect(
+      (await readFile(side, 'utf8'))
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l) as { title: string }),
+    ).toEqual([
+      { type: 'AGENTBOX_TITLE', title: 'First', created_at: '1970-01-01T00:00:00.000Z' },
+      { type: 'AGENTBOX_TITLE', title: 'Second', created_at: '1970-01-01T00:00:00.002Z' },
+    ]);
   });
 
   it('derives the transcript from the session id, not the payload path', () => {

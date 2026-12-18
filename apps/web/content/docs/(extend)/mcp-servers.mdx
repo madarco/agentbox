@@ -17,7 +17,7 @@ Each server has a **placement**, which decides where it runs and where its crede
 
 The hub keeps a library with one definition per server. Secret values are stored apart and never shown again. Each box gets the servers its bindings allow, which is all of them by default.
 
-Every agent in the box has one MCP entry called `servers` that starts the box's servers on demand. In Claude the tools show up as `mcp__servers__<server>__<tool>`. Claude, Codex and OpenCode get it. Pi has no MCP client, so it gets none.
+Every agent in the box has one MCP entry called `servers` that starts the box's servers on demand. In Claude the tools show up as `mcp__servers__<server>__<tool>`. Claude, Codex, OpenCode and Antigravity get it. Pi has no MCP client, so it gets none.
 
 A secret value reaches only that server's environment and a `0600` file on a tmpfs, removed when the agent's session ends. It's never in an agent config, a command line, a log or a checkpoint.
 
@@ -113,9 +113,9 @@ Boxes no longer get the MCP servers from your `~/.claude.json`, `~/.codex/config
 Linear, Notion, Sentry, GitHub's MCP server: anything with a URL can stay out of the box.
 
 <Callout title="HOW IT WORKS">
-  The agent's MCP entry forwards each message over the box's relay channel to the hub. The hub
-  holds the server's token or OAuth login, calls the upstream, and sends back only the answer. The
-  box never holds the credentials.
+  The agent's MCP entry forwards each message over the box's relay channel to the hub. The hub holds
+  the server's token or OAuth login, calls the upstream, and sends back only the answer. The box
+  never holds the credentials.
 </Callout>
 
 ### Add a remote server
@@ -171,9 +171,9 @@ The hub records every tool call with the box, the tool, the decision and the dur
 Some servers make sense only on your own machine: a desktop app's server (Figma, Blender), 1Password, a database on `localhost`. With placement `pc`, the agent in the box calls the server as if it were local, and your PC runs it.
 
 <Callout title="HOW IT WORKS">
-  The agent's MCP entry forwards each message over the box's relay channel. On a
-  [deployed hub](/docs/deployed-hub), the hub queues it for your PC, as it does for
-  [host tools](/docs/host-tools), and your PC's relay runs the server. The box never holds its
+  The agent's MCP entry forwards each message over the box's relay channel. On a [deployed
+  hub](/docs/deployed-hub), the hub queues it for your PC, as it does for [host
+  tools](/docs/host-tools), and your PC's relay runs the server. The box never holds its
   credentials.
 </Callout>
 

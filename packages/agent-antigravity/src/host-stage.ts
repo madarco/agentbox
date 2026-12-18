@@ -11,7 +11,7 @@ import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { STATE_DIR } from '@agentbox/config';
-import { requireAgentCredential } from '@agentbox/core';
+import { providerWarning, requireAgentCredential } from '@agentbox/core';
 import type { AgentPushTarget } from '@agentbox/core';
 import {
   emptyResult,
@@ -23,6 +23,7 @@ import {
   type StageResult,
 } from '@agentbox/sandbox-core';
 import { antigravityTokenIsReal } from './auth-shape.js';
+import { prepareAntigravityBoxConfig } from './box-config.js';
 
 const CREDENTIAL = requireAgentCredential(resolveAgentSpec('antigravity'));
 
@@ -51,14 +52,25 @@ export interface StageAntigravityOptions {
   hostHome?: string;
 }
 
-/** Filtered tarball of `~/.gemini/{antigravity-cli,config}`, extracting into `~/.gemini`. */
-export function stageAntigravityStaticForUpload(
+/**
+ * Filtered tarball of `~/.gemini/{antigravity-cli,config}`, extracting into
+ * `~/.gemini`, with the host's MCP servers taken out ({@link prepareAntigravityBoxConfig}).
+ */
+export async function stageAntigravityStaticForUpload(
   opts: StageAntigravityOptions & { target?: AgentPushTarget } = {},
 ): Promise<StageResult> {
-  return stageAgentStaticForUpload('antigravity', {
+  const configWarnings: string[] = [];
+  const staged = await stageAgentStaticForUpload('antigravity', {
     ...(opts.hostHome ? { hostHome: opts.hostHome } : {}),
     ...(opts.target ? { target: opts.target } : {}),
+    transform: async (stageDir) => {
+      configWarnings.push(...(await prepareAntigravityBoxConfig(stageDir)));
+    },
   });
+  return {
+    ...staged,
+    warnings: [...staged.warnings, ...configWarnings.map((w) => providerWarning(w))],
+  };
 }
 
 /**

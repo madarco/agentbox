@@ -14,6 +14,7 @@ export {
   revertAccountSwitch,
   recordAgentAdded,
   recordLastAgent,
+  recordBoxSkipPermissions,
   recordBoxReady,
   removeBoxRecord,
   reserveProjectIndex,

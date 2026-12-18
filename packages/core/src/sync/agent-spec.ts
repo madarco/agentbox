@@ -836,11 +836,22 @@ export interface AgentSkillsSpec {
    * - `config`: a config array the agent's OWN boot task merges `{dir}` into
    *   (nothing generic writes another agent's config format). openclaw
    *   (`skills.load.extraDirs`).
+   * - `manifest`: ctl adds `entry` (each `{dir}` filled) to the JSON array at
+   *   `arrayPath` in `file` (absolute or `~/`-relative), once, leaving the rest
+   *   of the file alone. The entry names the library dir, the same path in every
+   *   box, so a file on a shared docker volume stays right for all of them.
+   *   antigravity (`~/.gemini/config/skills.json` `entries`).
    */
   inject:
     | { kind: 'dir'; path: string }
     | { kind: 'flag'; argv: readonly string[] }
-    | { kind: 'config'; jsonPath: readonly string[] };
+    | { kind: 'config'; jsonPath: readonly string[] }
+    | {
+        kind: 'manifest';
+        file: string;
+        arrayPath: readonly string[];
+        entry: Readonly<Record<string, string>>;
+      };
 }
 
 /**

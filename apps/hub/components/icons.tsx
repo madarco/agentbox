@@ -153,6 +153,12 @@ export const Icons = {
   opencode: logo('opencode'),
   pi: logo('pi'),
   openclaw: logo('openclaw'),
+  // A neutral orbit glyph, not Antigravity's mark: Google's brand terms allow
+  // its logos only with permission.
+  antigravity: mk([
+    'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+    'M3 12c0-2.2 4-4 9-4s9 1.8 9 4-4 4-9 4-9-1.8-9-4Z',
+  ]),
   github,
 } satisfies Record<string, Icon>;
 
@@ -176,6 +182,7 @@ export function LangDot({ lang }: { lang: string }) {
 
 /** An agent's brand mark, or a fallback glyph for agents with none (plugins). */
 export function agentIcon(agent: string, fallback: Icon = Icons.box): Icon {
+  if (agent === 'antigravity') return Icons.antigravity;
   return (AGENT_LOGOS[agent] && (Icons as Record<string, Icon>)[agent]) || fallback;
 }
 
@@ -184,7 +191,6 @@ export const AGENTS: { id: AgentMode; label: string; icon: Icon }[] = [
   { id: 'codex', label: 'Codex', icon: Icons.codex },
   { id: 'opencode', label: 'OpenCode', icon: Icons.opencode },
   { id: 'pi', label: 'Pi', icon: Icons.pi },
-  // No brand mark shipped yet (backlog).
-  { id: 'antigravity', label: 'Antigravity', icon: Icons.box },
+  { id: 'antigravity', label: 'Antigravity', icon: Icons.antigravity },
   { id: 'shell', label: 'Shell', icon: Icons.terminal },
 ];

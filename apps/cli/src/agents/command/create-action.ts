@@ -56,6 +56,7 @@ import { hostAwareOpenIn } from '../../terminal/host.js';
 import { buildResyncWarning } from '../../lib/resync-warning.js';
 import { resolveAttachInOption } from '../../commands/_attach-in.js';
 import { cloudAgentAttach, cloudAgentStartDetached } from '../../commands/_cloud-attach.js';
+import { recordCreateSkipPermissions } from '../../lib/box-skip-permissions.js';
 import { cloudAgentCreate } from '../../commands/_cloud-agent-create.js';
 import {
   createCloudBoxViaHubAndAdopt,
@@ -288,6 +289,10 @@ export async function runAgentCreate(
    * fails the create.
    */
   const recordCreate = async (target: { boxId: string } | { boxJobId: string }): Promise<void> => {
+    // Every relaunch of the box follows this create's skip-permissions choice.
+    if ('boxId' in target) {
+      await recordCreateSkipPermissions(target.boxId, a.id, applySkip(agentArgs));
+    }
     if (sessionHint) {
       // Quiet: a docker create never needed the hub, so an unreachable one must
       // not print an error, set a failing exit code, or get auto-started here.
@@ -632,6 +637,9 @@ export async function runAgentCreate(
           ...(typeof opts.image === 'string' ? { image: opts.image } : {}),
           ...(typeof opts.snapshot === 'string' ? { snapshot: opts.snapshot } : {}),
           ...(typeof opts.useBranch === 'string' ? { useBranch: opts.useBranch } : {}),
+          ...(opts.dangerouslySkipPermissions !== undefined
+            ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
+            : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),
@@ -999,6 +1007,9 @@ export async function runAgentCreate(
           ...(typeof opts.image === 'string' ? { image: opts.image } : {}),
           ...(typeof opts.snapshot === 'string' ? { snapshot: opts.snapshot } : {}),
           ...(typeof opts.useBranch === 'string' ? { useBranch: opts.useBranch } : {}),
+          ...(opts.dangerouslySkipPermissions !== undefined
+            ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
+            : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),

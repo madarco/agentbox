@@ -115,6 +115,12 @@ const FIELDS_ADDED_SINCE: Record<string, Json> = {
     sshForwardLinks: { type: 'boolean' },
     // The PC hub runs the box itself (local-hub-exception plan Phase 1).
     hostedHere: { type: 'boolean' },
+    // The create-time skip-permissions choice per agent (antigravity Phase 3).
+    skipPermissions: {
+      type: 'object',
+      propertyNames: { type: 'string' },
+      additionalProperties: { type: 'boolean' },
+    },
     // A running vz box's memory (vz-memory-plan Phase 1).
     memory: {
       type: 'object',

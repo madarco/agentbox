@@ -11,7 +11,7 @@
 
 import { join } from 'node:path';
 import { STATE_DIR } from '@agentbox/config';
-import { BOX_HOME, agentDirPrelude } from '@agentbox/core';
+import { BOX_HOME, BOX_INSTRUCTIONS_ANTIGRAVITY_FILE, agentDirPrelude } from '@agentbox/core';
 import type { AgentSyncSpec } from '@agentbox/core';
 
 /** The volume root: everything agy keeps is under `~/.gemini`. */
@@ -78,13 +78,14 @@ export function buildAgyInstall(): string {
 
 /**
  * What of `~/.gemini/antigravity-cli/` a box gets from the host: user config
- * only. `skills/***` keeps a skills dir with its contents.
+ * only. `skills/***` keeps a skills dir with its contents. Never an
+ * `mcp_config.json`: MCP servers carry keys, and a box's come from the hub
+ * library (agy reads them from `config/`, whose copy the stager strips).
  */
 export const AGY_CLI_ALLOWLIST: readonly string[] = [
   'settings.json',
   'keybindings.json',
   'hooks.json',
-  'mcp_config.json',
   'AGENTS.md',
   'skills/',
   'skills/***',
@@ -107,6 +108,11 @@ export const antigravitySpec: AgentSyncSpec = {
       // temp file + rename, which replaces a symlink with a real file (measured),
       // so the token stays a plain file under ~/.gemini on every provider.
       ...agentDirPrelude([GEMINI_BOX_DIR, `${GEMINI_BOX_DIR}/${AGY_CLI_REL}`]),
+      // The target of the box-instructions include another box may have written
+      // into the shared `~/.gemini/AGENTS.md`: empty until this box's owner has
+      // text. A missing one leaves the raw include line in agy's prompt (measured).
+      `mkdir -p "$(dirname ${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE})"`,
+      `{ [ -e ${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE} ] || install -m 0644 /dev/null ${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE}; }`,
     ].join(' && '),
   },
   dockerVolume: 'agentbox-antigravity-config',
@@ -145,7 +151,12 @@ export const antigravitySpec: AgentSyncSpec = {
         root: `${AGY_CLI_REL}/brain`,
         format: 'jsonl',
         mode: 'append',
-        sessionFiles: ['<sessionId>/.system_generated/logs/transcript.jsonl'],
+        sessionFiles: [
+          '<sessionId>/.system_generated/logs/transcript.jsonl',
+          // agy's generated titles, written by the `title` command (not agy):
+          // the transcript never carries them.
+          '<sessionId>/.system_generated/agentbox-title.jsonl',
+        ],
       },
     ],
   },
@@ -200,6 +211,32 @@ export const antigravitySpec: AgentSyncSpec = {
       label: 'the agentbox-state title command',
     },
   ],
+  // The hub's skills library (docs/hub-skills-plan.md). agy 1.6.0 loads skills
+  // from `~/.gemini/config/skills`, `~/.gemini/antigravity-cli/skills` and
+  // `~/.agents/skills`, symlinked skill dirs included, and from every dir a
+  // `~/.gemini/config/skills.json` `entries` item names; a missing one is
+  // skipped silently (all measured). On docker both `~/.gemini` and `~/.agents`
+  // are volumes every box shares, so ctl names the box-local library dir in
+  // `skills.json` (the same entry in every box) instead of linking into one.
+  skills: {
+    dirs: ['.gemini/config/skills', '.gemini/antigravity-cli/skills', '.agents/skills'],
+    inject: {
+      kind: 'manifest',
+      file: '~/.gemini/config/skills.json',
+      arrayPath: ['entries'],
+      entry: { path: '{dir}' },
+    },
+  },
+  // AgentBox MCP server and the box's library servers, written by ctl. agy reads
+  // `mcpServers` from this file and takes ctl's `{type: 'stdio', command, args}`
+  // entry as is (measured, 1.6.0). The host's own servers never reach a box: the
+  // stager drops them (`stripAntigravityMcpInDir`).
+  mcp: {
+    file: '~/.gemini/config/mcp_config.json',
+    format: 'json',
+    serversPath: ['mcpServers'],
+    entry: 'stdio',
+  },
   settings: [
     {
       key: 'version',
@@ -213,7 +250,9 @@ export const antigravitySpec: AgentSyncSpec = {
   pull: {
     items: [
       { group: AGY_CLI_REL, names: ['settings.json'] },
-      { group: 'config', names: ['hooks.json', 'mcp_config.json', 'AGENTS.md'] },
+      // Not `mcp_config.json`: a box's is AgentBox's own (the `agentbox` and
+      // `servers` entries), which on the host would replace the user's servers.
+      { group: 'config', names: ['hooks.json', 'AGENTS.md'] },
     ],
   },
 };

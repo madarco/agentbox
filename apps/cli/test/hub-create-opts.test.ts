@@ -39,6 +39,17 @@ describe('what a control-box create carries', () => {
     expect(opts.providerOptions).toMatchObject({ size: 'cx33' });
   });
 
+  it('carries an explicit --[no-]dangerously-skip-permissions, and nothing without one', () => {
+    // The control box records it on the box, so its restarts follow it.
+    expect(hetzner({}, { dangerouslySkipPermissions: false }).opts.dangerouslySkipPermissions).toBe(
+      false,
+    );
+    expect(hetzner({}, { dangerouslySkipPermissions: true }).opts.dangerouslySkipPermissions).toBe(
+      true,
+    );
+    expect('dangerouslySkipPermissions' in hetzner({}).opts).toBe(false);
+  });
+
   it('says whether the snapshot is the flag or the configured default', () => {
     expect(hetzner({}, { snapshot: 'warm-2' }).opts.snapshotSource).toBe('flag');
     expect(

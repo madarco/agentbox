@@ -25,7 +25,7 @@ export interface McpRegisterResult {
   reason?: string;
 }
 
-function expandHome(file: string, home: string): string {
+export function expandHome(file: string, home: string): string {
   return file.startsWith('~/') ? `${home}/${file.slice(2)}` : file;
 }
 
@@ -34,7 +34,7 @@ function expandHome(file: string, home: string): string {
  * into the config volume). A dangling link resolves to its target, so writing
  * creates the target instead of replacing the link with a regular file.
  */
-async function resolveTarget(path: string): Promise<string> {
+export async function resolveTarget(path: string): Promise<string> {
   let p = path;
   for (let i = 0; i < 8; i++) {
     const st = await lstat(p).catch(() => null);
@@ -55,6 +55,25 @@ async function ownerFor(path: string): Promise<{ uid: number; gid: number } | nu
   return null;
 }
 
+/**
+ * Replace an agent's config file atomically, keeping its mode (new: `0600`) and
+ * handing new dirs and the file to the owner of the nearest non-root dir.
+ */
+export async function writeAgentConfigFile(path: string, text: string): Promise<void> {
+  const owner = await ownerFor(path);
+  const made = await mkdir(dirname(path), { recursive: true });
+  if (owner && made) {
+    for (let d = dirname(path); d.length >= made.length; d = dirname(d)) {
+      await chown(d, owner.uid, owner.gid).catch(() => undefined);
+    }
+  }
+  const mode = (await stat(path).catch(() => null))?.mode;
+  const tmp = `${path}.agentbox-${randomBytes(4).toString('hex')}`;
+  await writeFile(tmp, text, { mode: mode !== undefined ? mode & 0o777 : 0o600 });
+  if (owner) await chown(tmp, owner.uid, owner.gid).catch(() => undefined);
+  await rename(tmp, path);
+}
+
 export async function registerMcpTarget(
   target: AgentMcpTarget,
   home: string = BOX_HOME,
@@ -71,18 +90,7 @@ export async function registerMcpTarget(
     const r = applyMcpRegistration(current, target, entry);
     if (!r.ok) return { ...base, outcome: 'skipped', reason: r.reason };
     if (!r.changed) return { ...base, outcome: 'present' };
-    const owner = await ownerFor(path);
-    const made = await mkdir(dirname(path), { recursive: true });
-    if (owner && made) {
-      for (let d = dirname(path); d.length >= made.length; d = dirname(d)) {
-        await chown(d, owner.uid, owner.gid).catch(() => undefined);
-      }
-    }
-    const mode = (await stat(path).catch(() => null))?.mode;
-    const tmp = `${path}.agentbox-${randomBytes(4).toString('hex')}`;
-    await writeFile(tmp, r.text, { mode: mode !== undefined ? mode & 0o777 : 0o600 });
-    if (owner) await chown(tmp, owner.uid, owner.gid).catch(() => undefined);
-    await rename(tmp, path);
+    await writeAgentConfigFile(path, r.text);
     return { ...base, outcome: 'added' };
   } catch (err) {
     return { ...base, outcome: 'skipped', reason: (err as Error).message };

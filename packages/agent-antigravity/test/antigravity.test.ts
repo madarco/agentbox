@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { agentLaunchFlags, agentLaunchPrelude } from '@agentbox/core';
+import { agentLaunchFlags, agentLaunchPrelude, BOX_SKILLS_LIBRARY_DIR } from '@agentbox/core';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
 import {
   assertUnattendedStartReady,
@@ -149,11 +150,11 @@ describe('antigravity static stager', () => {
       'settings.json',
       'keybindings.json',
       'hooks.json',
-      'mcp_config.json',
       'AGENTS.md',
       'skills/s/SKILL.md',
     ];
     const drop = [
+      'mcp_config.json',
       'antigravity-oauth-token-unified',
       'antigravity-oauth-token-unified-session',
       'antigravity-oauth-token-unified.tmp123',
@@ -196,6 +197,66 @@ describe('antigravity static stager', () => {
       } finally {
         await staged.cleanup();
       }
+    }
+  });
+
+  it("never ships the host's MCP servers, and ships the AgentBox entries", async () => {
+    const home = await tmp();
+    const config = join(home, '.gemini', 'config');
+    await mkdir(config, { recursive: true });
+    await writeFile(
+      join(config, 'mcp_config.json'),
+      JSON.stringify({
+        mcpServers: {
+          linear: {
+            serverUrl: 'https://mcp.linear.app/sse',
+            headers: { Authorization: 'Bearer SECRET-1' },
+          },
+          local: { command: 'npx', args: ['x'], env: { API_KEY: 'SECRET-2' } },
+        },
+        other: true,
+      }),
+    );
+    await writeFile(join(config, 'skills.json'), JSON.stringify({ entries: [{ path: '~/mine' }] }));
+    const staged = await stageAntigravityStaticForUpload({ hostHome: home });
+    try {
+      const out = await tmp();
+      execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+      const mcp = await readFile(join(out, 'config', 'mcp_config.json'), 'utf8');
+      expect(mcp).not.toContain('SECRET');
+      expect(JSON.parse(mcp)).toEqual({
+        other: true,
+        mcpServers: {
+          agentbox: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp'] },
+          servers: { type: 'stdio', command: 'agentbox-ctl', args: ['mcp', 'servers'] },
+        },
+      });
+      expect(JSON.parse(await readFile(join(out, 'config', 'skills.json'), 'utf8'))).toEqual({
+        entries: [{ path: '~/mine' }, { path: BOX_SKILLS_LIBRARY_DIR }],
+      });
+    } finally {
+      await staged.cleanup();
+    }
+  });
+
+  it('replaces an MCP config that does not parse, with a warning', async () => {
+    const home = await tmp();
+    const config = join(home, '.gemini', 'config');
+    await mkdir(config, { recursive: true });
+    await writeFile(
+      join(config, 'mcp_config.json'),
+      '{"mcpServers": {"x": {"env": {"K": "SECRET-3"',
+    );
+    const staged = await stageAntigravityStaticForUpload({ hostHome: home });
+    try {
+      const out = await tmp();
+      execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+      expect(await readFile(join(out, 'config', 'mcp_config.json'), 'utf8')).not.toContain(
+        'SECRET',
+      );
+      expect(staged.warnings.join('\n')).toMatch(/mcp_config\.json does not parse/);
+    } finally {
+      await staged.cleanup();
     }
   });
 });
@@ -269,9 +330,88 @@ describe('antigravity docker surface', () => {
     });
     expect(exec.argv.join('\n')).not.toContain(secret);
     expect(exec.env).toEqual({ GEMINI_API_KEY: secret });
-    // Passed by name to docker, then set on the tmux session from the box env.
+    // Passed by name to docker, then to the session through a box-local file.
     expect(exec.argv).toContain('GEMINI_API_KEY');
-    expect(exec.argv).toContain('@ENV:GEMINI_API_KEY');
+  });
+
+  it('never puts a forwarded value on an argv in the box, tmux included', async () => {
+    const secret = 'sk-secret-value-2';
+    const exec = buildAntigravitySessionExec({
+      container: 'c',
+      sessionName: 'antigravity',
+      agyArgs: [],
+      hostEnv: { GEMINI_API_KEY: secret, TERM: 'xterm' },
+    });
+    // Run the in-box part (after `docker exec ... c`) with a fake tmux that
+    // records its argv, the launch dir moved into a temp dir.
+    const t = await tmp();
+    const bin = join(t, 'bin');
+    await mkdir(bin);
+    await writeFile(
+      join(bin, 'tmux'),
+      `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > ${t}/tmux-argv\n`,
+      {
+        mode: 0o755,
+      },
+    );
+    const at = exec.argv.indexOf('sh');
+    const realDir = exec.argv[at + 4]!;
+    const dir = join(t, 'launch');
+    const inBox = exec.argv.slice(at).map((a) => a.split(realDir).join(dir));
+    execFileSync(inBox[0]!, inBox.slice(1), {
+      env: { PATH: `${bin}:/usr/bin:/bin`, ...exec.env },
+    });
+    const tmuxArgv = await readFile(join(t, 'tmux-argv'), 'utf8');
+    expect(tmuxArgv).not.toContain(secret);
+    expect(tmuxArgv.split('\n')[0]).toBe('new-session');
+    const file = join(dir, 'GEMINI_API_KEY');
+    expect(await readFile(file, 'utf8')).toBe(secret);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    // The session command exports it and deletes the file.
+    const cmd = inBox.find((a) => a.includes('exec agy'))!;
+    const reader = cmd.slice(0, cmd.indexOf('exec agy'));
+    const out = execFileSync('sh', ['-c', `${reader}printf %s "$GEMINI_API_KEY"`], {
+      env: { PATH: '/usr/bin:/bin' },
+    }).toString();
+    expect(out).toBe(secret);
+    expect(existsSync(file)).toBe(false);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('gives every launch its own key dir', () => {
+    const build = () =>
+      buildAntigravitySessionExec({
+        container: 'c',
+        sessionName: 'antigravity',
+        agyArgs: [],
+        hostEnv: { GEMINI_API_KEY: 'k', TERM: 'xterm' },
+      });
+    const dirOf = (e: { argv: string[] }) => e.argv[e.argv.indexOf('sh') + 4]!;
+    expect(dirOf(build())).not.toBe(dirOf(build()));
+    expect(dirOf(build())).toMatch(/launch-env\/antigravity-[0-9a-f]{16}$/);
+  });
+
+  it('removes the key file when tmux refuses the session', async () => {
+    const exec = buildAntigravitySessionExec({
+      container: 'c',
+      sessionName: 'antigravity',
+      agyArgs: [],
+      hostEnv: { GEMINI_API_KEY: 'sk-x', TERM: 'xterm' },
+    });
+    const t = await tmp();
+    const bin = join(t, 'bin');
+    await mkdir(bin);
+    await writeFile(join(bin, 'tmux'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    const at = exec.argv.indexOf('sh');
+    const realDir = exec.argv[at + 4]!;
+    const dir = join(t, 'launch');
+    const inBox = exec.argv.slice(at).map((a) => a.split(realDir).join(dir));
+    expect(() =>
+      execFileSync(inBox[0]!, inBox.slice(1), {
+        env: { PATH: `${bin}:/usr/bin:/bin`, ...exec.env },
+      }),
+    ).toThrow();
+    expect(existsSync(dir)).toBe(false);
   });
 
   it('counts an API key only when settings.json selects the gemini provider', async () => {
@@ -314,6 +454,19 @@ describe('antigravity docker surface', () => {
     expect(apply(['-i', 'hi'], on)).toContain('--dangerously-skip-permissions');
     expect(apply(['--mode', 'plan'], on)).not.toContain('--dangerously-skip-permissions');
     expect(apply([], off)).not.toContain('--dangerously-skip-permissions');
+  });
+});
+
+describe('antigravity install and pull', () => {
+  it('creates the empty box-instructions file the shared AGENTS.md include names', () => {
+    expect(spec.install?.postInstall).toContain(
+      'install -m 0644 /dev/null /etc/agentbox/antigravity-box-instructions.md',
+    );
+  });
+
+  it("never pulls the box's MCP config onto the host", () => {
+    const names = (spec.pull?.items ?? []).flatMap((i) => i.names.map((n) => `${i.group}/${n}`));
+    expect(names).not.toContain('config/mcp_config.json');
   });
 });
 
@@ -531,8 +684,35 @@ describe('antigravity history', () => {
         root: 'antigravity-cli/brain',
         format: 'jsonl',
         mode: 'append',
-        sessionFiles: ['<sessionId>/.system_generated/logs/transcript.jsonl'],
+        sessionFiles: [
+          '<sessionId>/.system_generated/logs/transcript.jsonl',
+          '<sessionId>/.system_generated/agentbox-title.jsonl',
+        ],
       }),
+    ]);
+  });
+
+  it("makes agy's generated title, from the title command's sidecar, the session's title", () => {
+    const side =
+      'antigravity-cli/brain/1ef62ee7-533d-4027-9642-1b8afad1fdb4/.system_generated/agentbox-title.jsonl';
+    expect(antigravityHistoryModule.identify(new Uint8Array(), side)).toEqual({
+      sessionId: '1ef62ee7-533d-4027-9642-1b8afad1fdb4',
+    });
+    const text =
+      JSON.stringify({
+        type: 'AGENTBOX_TITLE',
+        title: 'Fix the login bug',
+        created_at: '2026-12-17T10:00:00Z',
+      }) +
+      '\n' +
+      JSON.stringify({ type: 'AGENTBOX_TITLE', title: '' }) +
+      '\n';
+    const { records } = antigravityHistoryModule.parse(
+      { path: side, offset: 0, bytes: new TextEncoder().encode(text) },
+      {},
+    );
+    expect(records).toEqual([
+      { kind: 'meta', title: 'Fix the login bug', ts: '2026-12-17T10:00:00Z', at: 0 },
     ]);
   });
 });

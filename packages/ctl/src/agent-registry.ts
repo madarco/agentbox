@@ -4,6 +4,7 @@ import { agentUnitsFromWire, type AgentUnits } from './agent-units.js';
 import { WATCHED_CREDENTIALS, type WatchedCredential } from './credentials-watcher.js';
 import { parsePaneTitleRules } from './pane-title.js';
 import { BAKED_AGENT_SESSIONS, type WatchedAgentSession } from './status-reporter.js';
+import type { SkillsManifestTarget } from './skills-manifest.js';
 
 /**
  * The agent watch list, pulled from the host over `agents.list`.
@@ -115,11 +116,52 @@ export interface AgentDescriptors {
    * that declares a `dir` injection (`AgentSyncSpec.skills`). Deduplicated.
    */
   skillDirs: readonly string[];
+  /** Config files to name the library dir in, one per agent with a `manifest` injection. */
+  skillManifests: readonly SkillsManifestTarget[];
   /** Where to register the AgentBox MCP server, one per agent that declares it. */
   mcpTargets: readonly AgentMcpTarget[];
 }
 
 export type AgentMcpTarget = AgentMcpSpec & { agent: string };
+
+/** A key path ctl may walk: plain keys only, never one that reaches a prototype. */
+function isKeyPath(v: unknown): v is string[] {
+  return (
+    Array.isArray(v) &&
+    v.length > 0 &&
+    v.every(
+      (k) =>
+        typeof k === 'string' &&
+        /^[A-Za-z0-9_-]+$/.test(k) &&
+        k !== '__proto__' &&
+        k !== 'constructor' &&
+        k !== 'prototype',
+    )
+  );
+}
+
+/**
+ * A `manifest` injection, or null. The file must be absolute or `~/`-relative
+ * with no `..`, and every entry value a string: ctl must never be talked into
+ * writing somewhere unexpected.
+ */
+export function parseSkillsManifest(agent: string, inject: unknown): SkillsManifestTarget | null {
+  if (inject === null || typeof inject !== 'object') return null;
+  const m = inject as { kind?: unknown; file?: unknown; arrayPath?: unknown; entry?: unknown };
+  if (m.kind !== 'manifest' || typeof m.file !== 'string') return null;
+  if (!m.file.startsWith('/') && !m.file.startsWith('~/')) return null;
+  if (m.file.split('/').includes('..')) return null;
+  if (!isKeyPath(m.arrayPath)) return null;
+  if (m.entry === null || typeof m.entry !== 'object' || Array.isArray(m.entry)) return null;
+  const values = Object.entries(m.entry as Record<string, unknown>);
+  if (values.length === 0 || !values.every(([, v]) => typeof v === 'string')) return null;
+  return {
+    agent,
+    file: m.file,
+    arrayPath: m.arrayPath,
+    entry: Object.fromEntries(values) as Record<string, string>,
+  };
+}
 
 /**
  * Narrow the wire payload, dropping anything malformed rather than throwing.
@@ -147,6 +189,7 @@ export function parseAgentDescriptors(
   const units: AgentUnits[] = [];
   const renders: AgentRenderDescriptor[] = [];
   const skillDirs = new Set<string>();
+  const skillManifests: SkillsManifestTarget[] = [];
   const mcpTargets: AgentMcpTarget[] = [];
   const warn = onWarn ?? ((m: string) => process.stderr.write(`agentbox-ctl: ${m}\n`));
   for (const raw of agents as WireAgent[]) {
@@ -173,6 +216,8 @@ export function parseAgentDescriptors(
     ) {
       skillDirs.add(inject.path);
     }
+    const manifest = parseSkillsManifest(id, inject);
+    if (manifest) skillManifests.push(manifest);
     const mcp = parseAgentMcpSpec(raw.mcp);
     if (mcp) mcpTargets.push({ ...mcp, agent: id });
 
@@ -208,7 +253,15 @@ export function parseAgentDescriptors(
   // empty on their own (a host whose agents all opt out of activity), but not
   // when the credentials were unusable too.
   if (files.length === 0) return null;
-  return { files, sessions, units, renders, skillDirs: [...skillDirs], mcpTargets };
+  return {
+    files,
+    sessions,
+    units,
+    renders,
+    skillDirs: [...skillDirs],
+    skillManifests,
+    mcpTargets,
+  };
 }
 
 /**
@@ -246,6 +299,7 @@ export async function fetchWatchList(): Promise<
     units: [],
     renders: [],
     skillDirs: [],
+    skillManifests: [],
     mcpTargets: [],
   } satisfies AgentDescriptors;
   try {
@@ -267,6 +321,7 @@ export async function fetchWatchList(): Promise<
       units: parsed.units,
       renders: parsed.renders,
       skillDirs: parsed.skillDirs,
+      skillManifests: parsed.skillManifests,
       mcpTargets: parsed.mcpTargets,
       source: 'host',
     };

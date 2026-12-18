@@ -156,6 +156,8 @@ export function hubBoxToRegistration(box: HubApiBox, freshToken: () => string): 
     agent: box.agents?.find((a) => a !== 'none') ?? box.lastAgent ?? undefined,
     // Without it an adopted forward box's agent would start unproxied.
     ...(box.llmProxy ? { llmProxy: { ...box.llmProxy } } : {}),
+    // And a relaunch from this PC follows the create-time skip-permissions choice.
+    ...(box.skipPermissions ? { skipPermissions: { ...box.skipPermissions } } : {}),
   };
 }
 

@@ -67,6 +67,8 @@ export interface HubApiBox {
   accountsInfo?: Array<{ agent: string; account: string; kind?: string }>;
   /** The hub egress proxy the box was created with (llm-accounts Phase 7). */
   llmProxy?: { mode: 'forward'; upstream: string };
+  /** Per agent, the create-time skip-permissions choice (see `BoxRecord.skipPermissions`). */
+  skipPermissions?: Record<string, boolean>;
   name?: string;
   /** Cosmetic user label (set via rename); the CLI prefers it over `name`. */
   displayName?: string | null;

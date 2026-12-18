@@ -215,6 +215,11 @@ export function registrationToBoxRecord(
     ...((reg.llmProxy ?? existing?.llmProxy)
       ? { llmProxy: reg.llmProxy ?? existing?.llmProxy }
       : {}),
+    // And the create-time skip-permissions choice, or a relaunch from here
+    // would follow this machine's config default.
+    ...((reg.skipPermissions ?? existing?.skipPermissions)
+      ? { skipPermissions: reg.skipPermissions ?? existing?.skipPermissions }
+      : {}),
     // The repo identity, so this PC's own re-registrations keep it.
     ...((reg.originUrl ?? existing?.originUrl)
       ? { originUrl: reg.originUrl ?? existing?.originUrl }

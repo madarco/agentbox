@@ -12,6 +12,7 @@
  * `cloudAgentStartDetached` → `buildAttach({ detached: true })` (`runCloudJob`).
  */
 
+import { recordQueuedSkipPermissions } from '../lib/box-skip-permissions.js';
 import { assertDockerUnattendedStartReady } from '../lib/unattended-start.js';
 import { Command } from 'commander';
 import { stat } from 'node:fs/promises';
@@ -518,7 +519,10 @@ async function runDockerJob(
   // registered. Written before the session starts so a crash mid-launch is
   // still attributable to a box.
   onBoxCreated(result.record.id);
-  if (plan.spec) await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+  if (plan.spec) {
+    await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+    await recordQueuedSkipPermissions(result.record.id, plan.spec.id, job.agentArgs, cfg.effective);
+  }
   // Preserve any `login` sub-state a re-login wrote to the manifest: the in-memory
   // `job` predates it, so a bare replace would wipe it mid-stream and the hub could
   // lose the OAuth phase/url or leave the create modal stuck on "Login required".
@@ -870,7 +874,10 @@ async function runCloudJob(
   // Record boxId before the session starts so a crash mid-launch is still
   // attributable to a box and the working-agent gate can join it to its box.
   onBoxCreated(result.record.id);
-  if (plan.spec) await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+  if (plan.spec) {
+    await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+    await recordQueuedSkipPermissions(result.record.id, plan.spec.id, job.agentArgs, cfg.effective);
+  }
   // Preserve any `login` sub-state a re-login wrote to the manifest: the in-memory
   // `job` predates it, so a bare replace would wipe it mid-stream and the hub could
   // lose the OAuth phase/url or leave the create modal stuck on "Login required".

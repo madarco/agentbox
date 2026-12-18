@@ -14,6 +14,10 @@
  *   - `ERROR_MESSAGE` (`error`, sometimes `error_code`): an API error, retried
  *     when the text says `(attempt N)`.
  *   - `GENERIC` (tool output), `SYSTEM_MESSAGE`: not projected.
+ *
+ * Beside it, `.system_generated/agentbox-title.jsonl` (AgentBox's, not agy's):
+ * `{type: 'AGENTBOX_TITLE', title, created_at}` per generated title, which the
+ * `title` command sees and the transcript never carries.
  */
 import {
   activityLine,
@@ -65,7 +69,8 @@ export function userPromptText(content: unknown): string {
   return content.trim();
 }
 
-const SESSION_IN_PATH = /(?:^|\/)brain\/([^/]+)\/\.system_generated\/logs\/transcript\.jsonl$/;
+const SESSION_IN_PATH =
+  /(?:^|\/)brain\/([^/]+)\/\.system_generated\/(?:logs\/transcript\.jsonl|agentbox-title\.jsonl)$/;
 
 /** An args value is JSON-encoded (`"\"ls -la\""`); a non-JSON one is kept as is. */
 function decodeArg(v: unknown): unknown {
@@ -107,6 +112,11 @@ export function antigravityLineRecords(
   if (line.type === 'USER_INPUT') {
     const t = userPromptText(line.content);
     return t ? [{ kind: 'turn', role: 'user', text: clipText(t), ...tsPart, at }] : [];
+  }
+  // The sidecar the `title` command writes: agy's generated title, newest last.
+  if (line.type === 'AGENTBOX_TITLE') {
+    const title = nonEmptyString(line.title);
+    return title ? [{ kind: 'meta', title: clipText(title), ...tsPart, at }] : [];
   }
   if (line.type === 'ERROR_MESSAGE') {
     // The message is read to classify only, never kept.

@@ -75,7 +75,7 @@ container, 2026-12-17, unless marked "docs":
 
 ## How to run it
 
-Status: Phase 0 done for items 1-9 (GO), 10-11 open. Phase 1 done, with the PR #778 review fixes (docker live-checked: a real turn and an `-i` queued run; Hetzner live-checked by items 8-9, OAuth and API key). Phase 2 done on `feat/antigravity-phase2` (docker live-checked on agy 1.6.0: working/idle and waiting in `agentbox ls`, the transcript in `agentbox sessions`, `-r <id>` resume on the shared volume). Branch `feat/antigravity-agent` off `origin/nightly`; keep
+Status: Phase 0 done for items 1-9 (GO), 10-11 open. Phase 1 done, with the PR #778 review fixes (docker live-checked: a real turn and an `-i` queued run; Hetzner live-checked by items 8-9, OAuth and API key). Phase 2 done on `feat/antigravity-phase2` (docker live-checked on agy 1.6.0: working/idle and waiting in `agentbox ls`, the transcript in `agentbox sessions`, `-r <id>` resume on the shared volume). Phase 3 done on `feat/antigravity-phase3` (docker live-checked on agy 1.6.0: a hub library skill listed and used, a hub MCP server listed and its tool called, an answer from the owner's box instructions, agy's generated title in `agentbox sessions` and the hub, a `--no-dangerously-skip-permissions` box still prompting after stop/start; plus the forwarded-key argv fix and the restart skip-permissions fix for every agent). Branch `feat/antigravity-agent` off `origin/nightly`; keep
 `docs/plans/antigravity-agent-backlog.md` live. One phase per session; Phases 1-3 run in a box.
 
 ## Phase 0: live PoC (gates the rest; results go in the plan doc)

@@ -69,8 +69,10 @@ import {
   readAccounts,
   readState,
   recordBoxReady,
+  recordBoxSkipPermissions,
   STATE_DIR,
 } from '@agentbox/sandbox-core';
+import { launchedWithSkipPermissions, loadAgentCliModule } from '@agentbox/agent-modules';
 import { reportLoginRefused } from '../app/(boxes)/lib/login-refused.js';
 import {
   applyProjectSeedForRepo,
@@ -1087,6 +1089,22 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
             extraArgs,
           });
           log(`${boxAgent} session is running in ${created.record.name}`);
+          // Every relaunch follows this create's skip-permissions choice.
+          const cli = await loadAgentCliModule(boxAgent).catch(() => null);
+          // The CLI sends its argv with the flag already applied; the web UI and
+          // the tray send none, so only an explicit choice is recorded.
+          const launched = cli
+            ? launchedWithSkipPermissions(cli.runtime, agentArgs ?? [])
+            : undefined;
+          const skip =
+            launched === true
+              ? true
+              : createOpts?.dangerouslySkipPermissions === false && launched === false
+                ? false
+                : undefined;
+          if (skip !== undefined) {
+            await recordBoxSkipPermissions(created.record.id, boxAgent, skip).catch(() => {});
+          }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`agent start failed (box was created): ${msg}`);
