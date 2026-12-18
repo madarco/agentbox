@@ -31,6 +31,16 @@ const JOB_POLL_MS = 3000;
  * user is told where to watch it rather than left with a hung terminal.
  */
 const BAKE_TIMEOUT_MS = 45 * 60_000;
+/** How long the hub may fail every status read before the CLI stops following the bake. */
+const UNREACHABLE_MS = 5 * 60_000;
+/** One status read: a hub killed while holding the connection must not hang the poll. */
+const JOB_READ_TIMEOUT_MS = 30_000;
+
+/** A status read worth retrying: no answer at all, or the hub failing (5xx, 408, 429). */
+function isTransient(err: unknown): boolean {
+  if (!(err instanceof HubApiError)) return true;
+  return err.status >= 500 || err.status === 408 || err.status === 429;
+}
 
 export type HubBakeOutcome =
   /**
@@ -83,7 +93,12 @@ export async function bakeViaHub(args: {
    */
   remoteHost?: string;
   onLog: (line: string) => void;
+  /** Tests only: the poll interval and the unreachable budget. */
+  pollMs?: number;
+  unreachableMs?: number;
 }): Promise<HubBakeOutcome> {
+  const pollMs = args.pollMs ?? JOB_POLL_MS;
+  const unreachableMs = args.unreachableMs ?? UNREACHABLE_MS;
   let jobId: string;
   try {
     jobId = args.remoteHost
@@ -121,25 +136,63 @@ export async function bakeViaHub(args: {
   // field; `prepare` was throwing it away.
   let jobError: string | undefined;
   let timedOut = false;
+  // Since when every status read has failed without the hub saying the job is
+  // unknown (a timeout, a 502 while it restarts): not a verdict on the bake.
+  let unreachableSince: number | undefined;
+  let lostContact = false;
+  let refusal: string | undefined;
   try {
     await sayJobContinuesOnInterrupt('bake', jobId, async () => {
       for (;;) {
-        await delay(JOB_POLL_MS);
-        const job = await args.client.getJob(jobId).catch(() => null);
-        // A job that vanished (hub restarted mid-bake) is not a success.
-        if (!job) {
+        await delay(pollMs);
+        let refused: HubApiError | undefined;
+        const job = await args.client
+          .getJob(jobId, { timeoutMs: JOB_READ_TIMEOUT_MS })
+          .catch((err: unknown) => {
+            if (err instanceof HubApiError && err.code === 'not_found') return null;
+            if (!isTransient(err)) refused = err as HubApiError;
+            return undefined;
+          });
+        // Only the hub saying it has no such job means the job vanished.
+        if (job === null) {
           status = 'gone';
           break;
         }
-        status = job.status;
-        jobError = job.error;
-        if (status === 'done' || status === 'failed' || status === 'cancelled') break;
+        // A refusal (a revoked token, a 403) will not change by asking again.
+        if (refused) {
+          refusal = refused.message;
+          break;
+        }
+        if (job) {
+          unreachableSince = undefined;
+          status = job.status;
+          jobError = job.error;
+          if (status === 'done' || status === 'failed' || status === 'cancelled') break;
+        } else {
+          unreachableSince ??= Date.now();
+          if (Date.now() - unreachableSince > unreachableMs) {
+            lostContact = true;
+            break;
+          }
+        }
         if (Date.now() > deadline) {
           timedOut = true;
           break;
         }
       }
     });
+    if (refusal) {
+      return {
+        status: 'failed',
+        detail: `the hub refused to report bake job ${jobId}: ${refusal}`,
+      };
+    }
+    if (lostContact) {
+      return {
+        status: 'failed',
+        detail: `lost contact with the hub for ${String(Math.round(unreachableMs / 60_000))} minutes; the bake may still be running there: watch job ${jobId}`,
+      };
+    }
     if (timedOut) {
       return {
         status: 'failed',

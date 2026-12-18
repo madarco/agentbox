@@ -119,6 +119,10 @@ function makeBackend(log: unknown[]): HubBackend {
         controlPlane: null,
       };
     },
+    providers: async () => {
+      call('providers');
+      return PROVIDER_ROWS.slice(0, 2);
+    },
     providersWithFreshness: async (opts?: unknown) => {
       call('providersWithFreshness', opts);
       maybeThrow();

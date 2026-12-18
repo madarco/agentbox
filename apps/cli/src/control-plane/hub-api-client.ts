@@ -1773,8 +1773,8 @@ export class HubApiClient {
   }
 
   /** Create-job status (poll until done/failed). */
-  getJob(id: string): Promise<HubApiJob> {
-    return this.call((api) => api.jobs.get({ params: { id } }));
+  getJob(id: string, opts: { timeoutMs?: number } = {}): Promise<HubApiJob> {
+    return this.call((api) => api.jobs.get({ params: { id } }, callSignal(opts)));
   }
 
   /** The unified background-job listing (`queue list` / `hub jobs`). Newest first. */

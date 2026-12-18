@@ -77,7 +77,7 @@ import { createTimelineBackend, withBoxTimeline } from '../app/(workspaces)/lib/
 import { createWorkspaceBackend } from '../app/(workspaces)/lib/workspaces';
 import type { BackendDeps } from './backend-deps';
 import type { HubBackend } from './boxes/backend-types';
-import { branchListHost, hostOriginOf } from './host-git';
+import { branchListHost, hostRepoFacts } from './host-git';
 
 /*
  * Node-only host backend, assembled from the domains' slices. This module imports
@@ -132,7 +132,7 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       async originUrlOf(box) {
         const root = box.projectRoot;
         if (root && !isHubWorkerClone(root) && existsSync(root)) {
-          const origin = await hostOriginOf(root);
+          const { origin } = await hostRepoFacts(root);
           if (origin) return origin;
         }
         const reg = await handle.store.getBox(box.id, ALL_ORGANIZATIONS).catch(() => undefined);
