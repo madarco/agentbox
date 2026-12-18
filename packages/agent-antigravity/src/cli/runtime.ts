@@ -32,6 +32,7 @@ import {
   startAntigravitySession,
 } from '../docker-sync.js';
 import { antigravityLoginBinding } from './login-binding.js';
+import { antigravityAccountIdentity } from './account-identity.js';
 import { antigravityAuthAvailable, antigravityHostCredAvailable } from './host-creds.js';
 
 /** agy's "never prompt" flag; `--mode` and `--sandbox` are the user's own choice of the same surface. */
@@ -134,7 +135,15 @@ export const antigravityRuntime: AgentRuntime = {
   sessionInfo: (container, sessionName) => antigravitySessionInfo(container, sessionName),
   ensureInstalled: (container, o) => ensureAntigravityInstalled(container, o),
   ensureVolume: (target, o) =>
-    ensureAntigravityVolume(target, { syncFromHost: o.syncFromHost, image: o.image }),
+    ensureAntigravityVolume(target, {
+      syncFromHost: o.syncFromHost,
+      image: o.image,
+      ...(o.account === undefined ? {} : { account: o.account }),
+    }),
+  // A named login's volume starts with no token (see ensureAntigravityVolume),
+  // and `agentbox credentials add antigravity <name> --login` signs in there.
+  supportsAccountLogin: true,
+  accountIdentity: antigravityAccountIdentity,
   buildAttachArgv: (container, sessionName) => buildAntigravityAttachArgv(container, sessionName),
 
   resolveConfigVolume: (box: BoxRecord) => agentConfigVolume(box, 'antigravity'),

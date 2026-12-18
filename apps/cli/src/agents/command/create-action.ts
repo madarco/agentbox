@@ -866,6 +866,9 @@ export async function runAgentCreate(
    */
   let portlessEnabled: boolean | undefined;
   const offerSignIn = async (): Promise<void> => {
+    // A box on a named account signs in nothing here: the offer is for the
+    // default login, and accepting it would change that, not the account's.
+    if (await namesAccount()) return;
     // The cloud login runs in a throwaway DOCKER container to capture the token
     // to ~/.agentbox, so it needs a docker image — `box.image` on the cloud path
     // can be a snapshot ref that `docker build` rejects.

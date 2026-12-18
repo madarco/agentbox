@@ -168,7 +168,7 @@ MCP servers defined outside `~/.pi/agent` aren't copied, because those files can
 
 On macOS, Antigravity keeps its login in the Keychain, so a box can't reuse the one on your Mac: sign in once with `agentbox antigravity login`. On Linux, a host login is reused. An API key works too: set `GEMINI_API_KEY` on the host and `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. Without that setting, AgentBox asks you to sign in.
 
-Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, `AGENTS.md`), never the login, your conversation history or your MCP servers: a box gets the hub's [skills](/docs/skills) and [MCP servers](/docs/mcp-servers) and your [box instructions](/docs/configuration#your-own-box-instructions) like the other agents. `agentbox ls`, the hub and the tray show whether Antigravity is working, idle, waiting for your approval, or in error (its last turn ended on API errors, after its retries), and its sessions reach the hub's history like the other agents'. On a cloud provider, the status needs a base prepared with this version: re-bake the base with `agentbox prepare --provider <name> -f` (rebuilding only the agent layer keeps the old ctl). One login can't be split into named accounts yet.
+Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, `AGENTS.md`), never the login, your conversation history or your MCP servers: a box gets the hub's [skills](/docs/skills) and [MCP servers](/docs/mcp-servers) and your [box instructions](/docs/configuration#your-own-box-instructions) like the other agents. `agentbox ls`, the hub and the tray show whether Antigravity is working, idle, waiting for your approval, or in error (its last turn ended on API errors, after its retries), and its sessions reach the hub's history like the other agents'. On a cloud provider, the status needs a base prepared with this version: re-bake the base with `agentbox prepare --provider <name> -f` (rebuilding only the agent layer keeps the old ctl). Several Google accounts work too: see [Several accounts per agent](#several-accounts-per-agent).
 
 ### Remote Control
 
@@ -198,17 +198,18 @@ It needs a browser on the computer where you run it, and port `1455` free. On a 
 
 ## Several accounts per agent
 
-Claude, Codex, OpenCode and Pi can keep more than one login, such as a personal and a work subscription. Claude and Codex also take a setup token for CI or an API key. `agentbox <agent> login` signs in the default account. Run `agentbox credentials` in a terminal for a menu of every account with its status and boxes.
+Claude, Codex, OpenCode, Pi and Antigravity can keep more than one login, such as a personal and a work subscription. Claude and Codex also take a setup token for CI or an API key. `agentbox <agent> login` signs in the default account. Run `agentbox credentials` in a terminal for a menu of every account with its status and boxes.
 
 ```bash
 agentbox credentials add claude work --login         # a second subscription
 agentbox credentials add claude ci --setup-token     # paste a setup token
 agentbox credentials add claude overflow --api-key   # paste an API key
 agentbox credentials add opencode work --login       # asks which provider to sign in to
+agentbox credentials add antigravity work --login    # a second Google account
 agentbox credentials list
 ```
 
-A named OpenCode or Pi login holds only what you signed in to it, not your other providers. Sign these in from a terminal: the hub can't run their sign-in, so the hub page shows the command to run instead.
+A named OpenCode or Pi login holds only what you signed in to it, not your other providers. A named Antigravity login is its own Google account, kept apart from your default one. Sign these in from a terminal: the hub can't run their sign-in, so the hub page shows the command to run instead.
 
 AgentBox reads setup tokens and API keys from a hidden prompt, never from the command line. Accounts are stored on this machine in `~/.agentbox/accounts.json`.
 
@@ -238,7 +239,7 @@ agentbox credentials use claude work --global  # default everywhere
 agentbox credentials switch my-box claude work
 ```
 
-The agent keeps its conversation. Claude switches to a login without restarting. Switching to a setup token or API key restarts the session and resumes the conversation. The box page in the hub has the same choice under **Details**.
+The agent keeps its conversation. Claude switches to a login without restarting. An Antigravity box on Docker can't switch: create one with `--account` instead; on a cloud provider, Antigravity restarts on the new login. Switching to a setup token or API key restarts the session and resumes the conversation. The box page in the hub has the same choice under **Details**.
 
 When an account hits its plan limit, the hub asks whether to move its running boxes to another account. To move them without asking:
 

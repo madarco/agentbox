@@ -26,7 +26,10 @@ export const antigravitySyncModule: AgentSyncModule = {
   resolveVolume: (opts) => resolveAntigravityVolume(opts),
   buildMounts: (spec, env) => buildAntigravityMounts(spec, env),
   ensureVolume: async (spec, opts) => {
-    const r = await ensureAntigravityVolume(spec, opts);
+    const r = await ensureAntigravityVolume(spec, {
+      ...opts,
+      ...(spec.account === undefined ? {} : { account: spec.account }),
+    });
     return { created: r.created, synced: r.synced, notes: r.notes };
   },
   sessionInfo: (container) => antigravitySessionInfo(container),
@@ -38,6 +41,9 @@ export const antigravitySyncModule: AgentSyncModule = {
 export const antigravityCloudModule: AgentCloudModule = {
   id: 'antigravity',
   stageCredentials: () => stageAntigravityCredentialsForUpload(),
+  // A named login: its stored token, the empty marker and the user's own
+  // onboarding.json (a single-file tarball would drop the last two).
+  stageAccountCredentials: (secretPath) => stageAntigravityCredentialsForUpload({ secretPath }),
   stageStatic: () => stageAntigravityStaticForUpload(),
   afterSeed: () => Promise.resolve(),
 };

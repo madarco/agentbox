@@ -392,6 +392,13 @@
         "negate": false
       },
       {
+        "flags": "--account <name>",
+        "description": "named LLM account the box runs on (see `agentbox credentials`; default: antigravity.account, else the default login). Fixed at create.",
+        "defaultValue": null,
+        "mandatory": false,
+        "negate": false
+      },
+      {
         "flags": "--remote-control",
         "description": "launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl); a box created with it keeps it on every restart",
         "defaultValue": null,
@@ -966,7 +973,7 @@
       },
       {
         "flags": "--account <name>",
-        "description": "named LLM account the box runs on (see `agentbox credentials`; default: claude.account, else the default login). Use <agent>=<name> for a borrowed --model-auth login; repeatable. Fixed at create.",
+        "description": "named LLM account the box runs on (see `agentbox credentials`; default: claude.account, else the default login). Fixed at create.",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
@@ -1525,7 +1532,7 @@
       },
       {
         "flags": "--account <name>",
-        "description": "named LLM account the box runs on (see `agentbox credentials`; default: codex.account, else the default login). Use <agent>=<name> for a borrowed --model-auth login; repeatable. Fixed at create.",
+        "description": "named LLM account the box runs on (see `agentbox credentials`; default: codex.account, else the default login). Fixed at create.",
         "defaultValue": null,
         "mandatory": false,
         "negate": false
