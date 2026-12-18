@@ -397,6 +397,8 @@ describe('gh-shim: open surface + pr branch injection', () => {
     [['pr', 'reopen', '-c', 'reopening'], 'pr reopen agentbox/test-branch -c'],
     [['pr', 'close', '-c', 'done'], 'pr close agentbox/test-branch -c'],
     [['pr', 'comment', '-b', 'hi'], 'pr comment agentbox/test-branch -b'],
+    [['pr', 'comment', '--attach', 'shot.png'], 'pr comment agentbox/test-branch --attach'],
+    [['pr', 'review', '--attach', 'shot.png'], 'pr review agentbox/test-branch --attach'],
     [['pr', 'merge', '--author-email', 'a@b.c'], 'pr merge agentbox/test-branch --author-email'],
     [['pr', 'checks', '--template', '{{.x}}'], 'pr checks agentbox/test-branch --template'],
     [['pr', 'diff', '--color', 'always'], 'pr diff agentbox/test-branch --color'],
