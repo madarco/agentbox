@@ -209,20 +209,24 @@ working a phase go here, not into the phase.
 
 - **`error` is read from the transcript, not reported by agy** (measured on 1.6.0): the title
   payload has no failed state, and a turn that gives up goes `idle`. agy retries 8 times,
-  writing `ERROR_MESSAGE` `(attempt N)` each time (the last attempt says `(attempt N)` too),
+  writing `ERROR_MESSAGE` `(attempt N)` each time (the last attempt says `(attempt 8)` too),
   then stops with no `PLANNER_RESPONSE`. The state script reads `error` when the last
-  USER_INPUT / PLANNER_RESPONSE / ERROR_MESSAGE line is an error. Limits: an Esc during the
-  retries leaves the same lines (reads `error`); a non-retryable error (a bad API key's 400,
-  or OAuth with no network: `plan model not specified`) writes no transcript line at all and
-  reads `idle`. agy's `cli.log` names the failure but is rewritten by each agy process on the
-  shared volume, so it is not read.
-- **History marks the attempt agy gave up on fatal only at the next prompt.** The parser
-  re-emits that `api-error` with `fatal: true` at its own offset (the hub's perf row is keyed
-  by file and offset, so it is replaced). The last turn of a session that is never prompted
-  again stays a retry.
-- **The takeover URL is read from agy's pane** (the last 200 lines, every 10 s until found,
-  then kept per tmux session `$N`, since it scrolls away). If the user turns Remote Control
-  off inside agy, the link stays listed until the session ends.
+  USER_INPUT / PLANNER_RESPONSE / ERROR_MESSAGE line is an error with no `(attempt N)` or with
+  N >= 8; history marks the same line fatal (`AGY_LAST_ATTEMPT`). An Esc during the retries
+  leaves an earlier attempt last and reads `idle`. Limits: if Google changes the attempt count
+  a give-up stops reading `error` (recheck on upgrades); a non-retryable error (a bad API
+  key's 400, or OAuth with no network: `plan model not specified`) writes no transcript line
+  and reads `idle`. agy's `cli.log` names the failure but is rewritten by each agy process on
+  the shared volume, so it is not read.
+- **The takeover URL is read from agy's pane, off its own line** (`Open <link> on another
+  device to take over.`, `AgentSyncSpec.remoteControlLine`; a link the agent shows from a
+  file or page does not count). Kept per tmux session `$N` once found, rechecked every 60 s
+  for a newer line; a session with none is read again from 15 s, doubling to 5 min. If the
+  user turns Remote Control off inside agy, the link stays listed until the session ends.
+  A host whose `agents.list` predates the field gets no link (no baked fallback).
+- **The hub records the create's choices even when the PC starts the session** (a foreground
+  create via a control box): skip-permissions from an explicit
+  `--[no-]dangerously-skip-permissions`, Remote Control from `--remote-control`.
 - **Only "on" is recorded per box.** A box created without `--remote-control` records
   nothing, so `antigravity.remoteControl` set later still reaches it; a box created with it
   keeps it until `--no-remote-control` on a relaunch (one launch) or a recreate.

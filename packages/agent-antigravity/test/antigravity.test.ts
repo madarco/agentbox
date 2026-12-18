@@ -406,19 +406,38 @@ describe('antigravity onboarding seed', () => {
     }
   });
 
-  it('never replaces a file the volume already has', () => {
-    expect(buildAntigravitySeedIfMissingScript()).toContain('--skip-old-files');
+  it('fills in what the volume lacks and never replaces a file it has', async () => {
+    const home = await tmp();
+    await mkdir(join(home, '.agentbox'), { recursive: true });
+    await writeFile(join(home, '.agentbox', 'antigravity-credentials.json'), REAL_TOKEN);
+    await writeFile(join(home, '.agentbox', 'antigravity-onboarding.json'), done);
+    const staged = await stageAntigravityCredentialsForUpload({ hostHome: home });
+    const dst = await tmp();
+    await mkdir(join(dst, 'antigravity-cli'), { recursive: true });
+    await writeFile(join(dst, TOKEN_REL), 'the volume login');
+    try {
+      // The real script, run against a temp dir instead of the mounted volume.
+      const script = buildAntigravitySeedIfMissingScript()
+        .replaceAll('/dst', dst)
+        .replace(/chown .*$/, 'true');
+      execFileSync('sh', ['-c', script], { input: await readFile(staged.tarballPath!) });
+      expect(await readFile(join(dst, TOKEN_REL), 'utf8')).toBe('the volume login');
+      expect(await readFile(join(dst, ONB), 'utf8')).toBe(done);
+    } finally {
+      await staged.cleanup();
+    }
   });
 });
 
 describe('antigravity remote control', () => {
-  it('finds the takeover URL in a pane capture', () => {
-    const screen =
-      ' Remote control on for this session\n agentbox-box-calm-otter\n https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2\n';
-    expect(takeoverUrlIn(screen)).toBe(
-      'https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2',
-    );
+  it('finds the takeover URL only on the line agy prints it on (measured, 1.6.0)', () => {
+    const url = 'https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2';
+    const screen = `  ⎿  Remote control on for this session.\n     Hostname: agentbox-calm-otter\n     Open ${url} on another device to take over.\n`;
+    expect(takeoverUrlIn(screen)).toBe(url);
     expect(takeoverUrlIn('> \n')).toBeNull();
+    // A link the agent printed from a file or page is not it.
+    const other = 'https://antigravity.google.com/r/ffffffff-0000-0000-0000-000000000000-v2';
+    expect(takeoverUrlIn(`${screen}\n README: see ${other}\n`)).toBe(url);
   });
 
   it('gives up on the takeover URL at the deadline even when docker exec hangs', async () => {
@@ -773,37 +792,32 @@ describe('antigravity history', () => {
     expect(records[7]).toMatchObject({ role: 'assistant', text: 'done' });
   });
 
-  it('makes the attempt agy gave up on fatal once the next prompt shows no reply came', () => {
+  it('makes the attempt agy gives up after fatal, an earlier one (an Esc) a retry', () => {
     const enc = (ls: object[]): Uint8Array =>
       new TextEncoder().encode(ls.map((l) => JSON.stringify(l)).join('\n') + '\n');
-    const prompt = (n: number): object => ({ step_index: n, type: 'USER_INPUT', content: 'hi' });
     const attempt = (n: number): object => ({
       step_index: n,
       type: 'ERROR_MESSAGE',
       error: `API error (attempt ${String(n)}): proxyconnect tcp: connection refused`,
       error_code: 2,
     });
-    // The failed turn in one chunk, the next prompt in another: the state carries it.
-    const first = enc([prompt(0), attempt(1), attempt(2)]);
-    const a = antigravityHistoryModule.parse({ path: PATH, offset: 0, bytes: first }, {});
-    expect(a.records.filter((r) => r.kind === 'api-error').map((r) => r.fatal)).toEqual([
-      false,
-      false,
+    const prompt = { step_index: 0, type: 'USER_INPUT', content: 'hi' };
+    const fatal = (ls: object[]): boolean[] =>
+      antigravityHistoryModule
+        .parse({ path: PATH, offset: 0, bytes: enc(ls) }, {})
+        .records.filter((r) => r.kind === 'api-error')
+        .map((r) => r.fatal);
+    // Gave up: attempts 1-8 (measured).
+    expect(fatal([prompt, ...[1, 2, 3, 4, 5, 6, 7, 8].map(attempt)])).toEqual([
+      ...Array<boolean>(7).fill(false),
+      true,
     ]);
-    const last = a.records.at(-1)!;
-    const b = antigravityHistoryModule.parse(
-      { path: PATH, offset: first.length, bytes: enc([prompt(3)]) },
-      a.state,
-    );
-    expect(b.records[0]).toEqual({ ...last, fatal: true });
-    expect(b.records[1]).toMatchObject({ kind: 'turn', role: 'user' });
-
-    // A retry that worked stays a retry.
-    const c = antigravityHistoryModule.parse(
-      { path: PATH, offset: 0, bytes: enc([prompt(0), attempt(1), lines[2]!, prompt(3)]) },
-      {},
-    );
-    expect(c.records.filter((r) => r.kind === 'api-error').map((r) => r.fatal)).toEqual([false]);
+    // Esc during the retries, then a new prompt.
+    expect(fatal([prompt, attempt(1), attempt(2), prompt])).toEqual([false, false]);
+    // Not retried at all.
+    expect(fatal([prompt, { step_index: 1, type: 'ERROR_MESSAGE', error: 'boom' }])).toEqual([
+      true,
+    ]);
   });
 
   it('keeps a prompt without the wrapper as is', () => {

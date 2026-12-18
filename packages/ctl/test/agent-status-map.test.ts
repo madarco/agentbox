@@ -115,58 +115,109 @@ describe('BAKED_AGENT_SESSIONS drift vs the agent registry', () => {
     }
     expect(BAKED_AGENT_SESSIONS).toHaveLength(baked_specs.length);
   });
-
-  it("bakes the registry's Remote Control link pattern", () => {
-    for (const spec of AGENT_SYNC_SPECS.filter((s) => s.remoteControlUrl)) {
-      const baked = BAKED_AGENT_SESSIONS.find((s) => s.agent === spec.id);
-      expect(baked?.remoteControlUrl?.source).toBe(new RegExp(spec.remoteControlUrl!, 'u').source);
-    }
-  });
 });
 
 describe('snapshot agent map', () => {
-  it("reports the Remote Control link from the agent's pane, kept per tmux session", async () => {
+  it("reports the Remote Control link from the agent's own line, kept per tmux session", async () => {
     RUNNING.clear();
     PANES.clear();
     IDS.clear();
     const url = 'https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2';
-    const sessions = [
-      {
-        agent: 'antigravity',
-        sessionName: 'antigravity',
-        remoteControlUrl: /https:\/\/antigravity\.google\.com\/r\/[A-Za-z0-9-]+/u,
-      },
-    ];
-    const { reporter, posted } = makeReporter(sessions);
+    const said = (u: string): string => `     Open ${u} on another device to take over.\n`;
+    const remoteControlLine = new RegExp(
+      `Open (https://antigravity\\.google\\.com/r/[A-Za-z0-9-]+) on another device to take over`,
+      'gu',
+    );
+    const { reporter, posted } = makeReporter([
+      { agent: 'antigravity', sessionName: 'antigravity', remoteControlLine },
+    ] as never);
+    const link = async (): Promise<string | undefined> =>
+      (await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl;
     RUNNING.add('antigravity');
     IDS.set('antigravity', '$1');
-    expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBeUndefined();
+    // A link the agent showed from a file is not its Remote Control link.
+    PANES.set('$1', ' README: https://antigravity.google.com/r/ffff-v2\n');
+    expect(await link()).toBeUndefined();
 
-    PANES.set('$1', ` Remote control on\n ${url}\n`);
-    // A session with no link yet is captured again only after the rescan interval.
+    PANES.set('$1', ` Remote control on for this session.\n${said(url)}`);
     const now = Date.now();
-    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 11_000);
+    const spy = vi.spyOn(Date, 'now');
     try {
-      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(url);
-      // Kept once the link scrolls out of the capture, even at the next check.
+      // No link yet: the next capture waits for the rescan interval.
+      spy.mockReturnValue(now + 5_000);
+      expect(await link()).toBeUndefined();
+      spy.mockReturnValue(now + 16_000);
+      expect(await link()).toBe(url);
+      // Read again at the next check with the link scrolled out: still the session's.
       PANES.set('$1', 'a long conversation');
-      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(url);
-      spy.mockReturnValue(now + 80_000);
-      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(url);
-      // A newer link in the same session (agy reconnected) replaces it.
+      spy.mockReturnValue(now + 90_000);
+      expect(await link()).toBe(url);
+      // A newer link line in the same session (agy reconnected) replaces it.
       const next = url.replace('0c1d', '9f9f');
-      PANES.set('$1', ` ${url}\n later\n ${next}\n`);
-      spy.mockReturnValue(now + 150_000);
-      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(next);
+      PANES.set('$1', `${said(url)} later\n${said(next)}`);
+      spy.mockReturnValue(now + 160_000);
+      expect(await link()).toBe(next);
     } finally {
       spy.mockRestore();
     }
 
     // A new tmux session reads its own pane; an ended one reports nothing.
     IDS.set('antigravity', '$2');
-    expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBeUndefined();
+    expect(await link()).toBeUndefined();
     RUNNING.delete('antigravity');
     expect((await latest(reporter, posted)).agents?.antigravity).toBeUndefined();
+  });
+
+  it('backs off reading a pane that shows no Remote Control link', async () => {
+    RUNNING.clear();
+    PANES.clear();
+    IDS.clear();
+    const reads: string[] = [];
+    const posted: Posted[] = [];
+    const sup = Object.assign(new EventEmitter(), {
+      list: () => [],
+      listTasks: () => [],
+      serviceProbePorts: () => new Map<string, number>(),
+      probedServices: () => new Set<string>(),
+      serviceExposes: () => new Map<string, { port: number; as: number }>(),
+      webProxyState: () => ({ port: 80, target: null }),
+    });
+    type Opts = ConstructorParameters<typeof StatusReporter>[0];
+    const reporter = new StatusReporter({
+      supervisor: sup as unknown as Opts['supervisor'],
+      relay: {
+        enabled: true,
+        post: (type: string, payload: unknown) => {
+          posted.push({ type, payload });
+          return Promise.resolve({ ok: true, status: 202 });
+        },
+      } as unknown as Opts['relay'],
+      boxId: 'b1',
+      sessions: [
+        { agent: 'antigravity', sessionName: 'antigravity', remoteControlLine: /Open (\S+) on/gu },
+      ],
+      capturePane: (t) => {
+        reads.push(t);
+        return Promise.resolve('no link here');
+      },
+      debounceMs: 0,
+      periodicMs: 60_000,
+    });
+    RUNNING.add('antigravity');
+    IDS.set('antigravity', '$1');
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now');
+    try {
+      // Snapshots every 15 s for 10 minutes: reads back off 15 s, 30 s, 60 s ... 5 min.
+      for (let t = 0; t <= 600_000; t += 15_000) {
+        spy.mockReturnValue(now + t);
+        await latest(reporter, posted);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(reads.length).toBeLessThanOrEqual(8);
+    expect(reads.length).toBeGreaterThanOrEqual(4);
   });
 
   it('writes the legacy named blocks as a DERIVED mirror of the map', async () => {

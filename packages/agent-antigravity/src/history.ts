@@ -14,8 +14,8 @@
  *   - `ERROR_MESSAGE` (`error`, sometimes `error_code`): an API error. A
  *     retried one says `(attempt N)`, and so does the last attempt before agy
  *     gives up (measured, 1.6.0: attempts 1-8, then the turn ends with no
- *     `PLANNER_RESPONSE`). A non-retryable error (a bad API key's 400) writes
- *     no line at all.
+ *     `PLANNER_RESPONSE`; see {@link AGY_LAST_ATTEMPT}). A non-retryable error
+ *     (a bad API key's 400) writes no line at all.
  *   - `GENERIC` (tool output), `SYSTEM_MESSAGE`: not projected.
  *
  * Beside it, `.system_generated/agentbox-title.jsonl` (AgentBox's, not agy's):
@@ -96,15 +96,21 @@ function activityInput(args: JsonObject | undefined): Record<string, unknown> {
   return typeof summary === 'string' ? { description: summary } : {};
 }
 
-type ApiErrorRecord = Extract<HistoryRecord, { kind: 'api-error' }>;
+/**
+ * The attempt agy gives up after (measured, 1.6.0: it writes `(attempt 1)` to
+ * `(attempt 8)`, then the turn ends with no response). Mirrored in the box's
+ * state script (`antigravity-agentbox-state.cjs`), which reads the same lines.
+ */
+export const AGY_LAST_ATTEMPT = 8;
 
-/** The turn's last retried error, while no response has followed it (kept across chunks). */
-const RETRIED_ERROR = 'agyRetriedError';
-
-function takeRetriedError(state: ParseState): ApiErrorRecord | null {
-  const r = state[RETRIED_ERROR] as ApiErrorRecord | undefined;
-  delete state[RETRIED_ERROR];
-  return r?.kind === 'api-error' ? r : null;
+/**
+ * Whether an `ERROR_MESSAGE` is the turn's last: no `(attempt N)` (not retried),
+ * or the attempt agy gives up after. An Esc during the retries leaves an
+ * earlier attempt last, which stays a retry.
+ */
+export function agyErrorIsFinal(text: string | undefined): boolean {
+  const m = text ? /\(attempt (\d+)\)/.exec(text) : null;
+  return !m || Number(m[1]) >= AGY_LAST_ATTEMPT;
 }
 
 function httpStatus(line: JsonObject, text: string | undefined): number | undefined {
@@ -124,17 +130,8 @@ export function antigravityLineRecords(
   const tsPart = ts ? { ts } : {};
   const model = nonEmptyString(line.model);
   if (line.type === 'USER_INPUT') {
-    // The previous turn's retried error with no response after it was the
-    // attempt agy gave up on: sent again as fatal, at the same offset, so the
-    // hub's row for it (keyed by file and offset) is replaced.
-    const gaveUp = takeRetriedError(state);
     const t = userPromptText(line.content);
-    return [
-      ...(gaveUp ? [{ ...gaveUp, fatal: true }] : []),
-      ...(t
-        ? [{ kind: 'turn' as const, role: 'user' as const, text: clipText(t), ...tsPart, at }]
-        : []),
-    ];
+    return t ? [{ kind: 'turn', role: 'user', text: clipText(t), ...tsPart, at }] : [];
   }
   // The sidecar the `title` command writes: agy's generated title, newest last.
   if (line.type === 'AGENTBOX_TITLE') {
@@ -145,25 +142,22 @@ export function antigravityLineRecords(
     // The message is read to classify only, never kept.
     const text = typeof line.error === 'string' ? line.error : undefined;
     const status = httpStatus(line, text);
-    const record: ApiErrorRecord = {
-      kind: 'api-error',
-      category: classifyApiError({
+    return [
+      {
+        kind: 'api-error',
+        category: classifyApiError({
+          ...(status !== undefined ? { status } : {}),
+          ...(text ? { text } : {}),
+        }),
         ...(status !== undefined ? { status } : {}),
-        ...(text ? { text } : {}),
-      }),
-      ...(status !== undefined ? { status } : {}),
-      fatal: !(text && /\(attempt \d+\)/.test(text)),
-      ...(typeof state.model === 'string' ? { model: state.model } : {}),
-      ...tsPart,
-      at,
-    };
-    if (record.fatal) delete state[RETRIED_ERROR];
-    else state[RETRIED_ERROR] = record;
-    return [record];
+        fatal: agyErrorIsFinal(text),
+        ...(typeof state.model === 'string' ? { model: state.model } : {}),
+        ...tsPart,
+        at,
+      },
+    ];
   }
   if (line.type !== 'PLANNER_RESPONSE') return [];
-  // A response after a retried error: the retry worked.
-  delete state[RETRIED_ERROR];
   const out: HistoryRecord[] = [];
   if (model && model !== state.model) {
     state.model = model;
@@ -201,7 +195,7 @@ export function antigravityLineRecords(
 
 export const antigravityHistoryModule: AgentHistoryModule = {
   id: 'antigravity',
-  // 2: the attempt agy gave up on is fatal (perf rows only).
+  // 2: the attempt agy gives up after is fatal (perf rows only).
   parserVersion: 2,
   recentReparseFrom: 1,
 

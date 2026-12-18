@@ -32,8 +32,11 @@ export interface WatchedAgentSession {
   sessionName: string;
   /** Cleanup rules for the probed pane title, from the host's registry row. */
   paneTitle?: PaneTitleRules;
-  /** The Remote Control link the agent prints in its pane (`AgentSyncSpec.remoteControlUrl`). */
-  remoteControlUrl?: RegExp;
+  /**
+   * The line the agent prints its Remote Control link on, link in group 1
+   * (`AgentSyncSpec.remoteControlLine`, from the host's registry row).
+   */
+  remoteControlLine?: RegExp;
 }
 
 /**
@@ -73,16 +76,17 @@ export const BAKED_AGENT_SESSIONS: readonly WatchedAgentSession[] = [
   { agent: 'codex', sessionName: 'codex' },
   { agent: 'opencode', sessionName: 'opencode' },
   { agent: 'pi', sessionName: 'pi' },
-  {
-    agent: 'antigravity',
-    sessionName: 'antigravity',
-    // The registry row's `remoteControlUrl`, for a host that predates shipping it.
-    remoteControlUrl: /https:\/\/antigravity\.google\.com\/r\/[A-Za-z0-9-]+/u,
-  },
+  { agent: 'antigravity', sessionName: 'antigravity' },
 ];
 
-/** How often a running session with no Remote Control link yet is captured again. */
-const REMOTE_CONTROL_RESCAN_MS = 10_000;
+/**
+ * How often a running session with no Remote Control link yet is captured
+ * again: from the first value, doubling after each miss up to the second, and
+ * back to the first for a new tmux session. Remote Control is off by default,
+ * so most sessions never print one; `/remote-control` can turn it on later.
+ */
+const REMOTE_CONTROL_RESCAN_MS = 15_000;
+const REMOTE_CONTROL_RESCAN_MAX_MS = 5 * 60_000;
 /** How often a session's known link is checked for a newer one (agy reconnected). */
 const REMOTE_CONTROL_RECHECK_MS = 60_000;
 
@@ -91,6 +95,8 @@ interface RemoteControlScan {
   tmuxId: string | undefined;
   url: string | null;
   checkedAt: number;
+  /** The wait before the next capture while `url` is null. */
+  backoffMs: number;
 }
 
 interface AgentRuntimeState {
@@ -432,7 +438,7 @@ export class StatusReporter {
    */
   private async agentStatusMap(): Promise<AgentStatusMap> {
     const out: AgentStatusMap = {};
-    for (const { agent, sessionName, paneTitle, remoteControlUrl } of this.sessions) {
+    for (const { agent, sessionName, paneTitle, remoteControlLine } of this.sessions) {
       const probeStart = Date.now();
       const probe = await probeAgentSession(sessionName, this.lastTmuxId.get(agent));
 
@@ -487,7 +493,7 @@ export class StatusReporter {
       const title = rawTitle ? cleanPaneTitle(rawTitle, paneTitle) : null;
       const sessionId = this.currentSessionId(agent, cur?.sessionId, title, running);
       const rcUrl = running
-        ? await this.remoteControlUrl(agent, sessionName, remoteControlUrl, probe.probeFailed)
+        ? await this.remoteControlUrl(agent, sessionName, remoteControlLine, probe.probeFailed)
         : null;
       const entry: AgentStatusEntry = {
         state: cur?.state ?? 'unknown',
@@ -506,28 +512,29 @@ export class StatusReporter {
 
   /**
    * The Remote Control link the agent printed in its running session, or null.
-   * Read from the pane, since the agent reports it nowhere else: the newest
-   * (last) link in the capture. Kept per tmux session (`$N`) once found,
-   * because it scrolls away as the conversation grows, and checked again every
+   * Read from the pane, since the agent reports it nowhere else, and only off
+   * the line the agent prints it on (`line`, the link in group 1), so a link in
+   * a file or page the agent showed does not pass for it; the newest such line
+   * wins. Kept per tmux session (`$N`) once found, because it scrolls away as
+   * the conversation grows, and checked again every
    * {@link REMOTE_CONTROL_RECHECK_MS} for a newer one. A session with no link
-   * yet is captured again at most every {@link REMOTE_CONTROL_RESCAN_MS}, so a
-   * link turned on later is still found. A failed probe keeps the last answer.
+   * yet backs off from {@link REMOTE_CONTROL_RESCAN_MS}. A failed probe keeps
+   * the last answer.
    */
   private async remoteControlUrl(
     agent: AgentId,
     sessionName: string,
-    pattern: RegExp | undefined,
+    line: RegExp | undefined,
     probeFailed: boolean | undefined,
   ): Promise<string | null> {
-    if (!pattern) return null;
+    if (!line) return null;
     const last = this.remoteControl.get(agent);
     const tmuxId = this.lastTmuxId.get(agent);
     if (probeFailed) return last?.url ?? null;
     const same = last !== undefined && last.tmuxId === tmuxId;
     if (
       same &&
-      Date.now() - last.checkedAt <
-        (last.url ? REMOTE_CONTROL_RECHECK_MS : REMOTE_CONTROL_RESCAN_MS)
+      Date.now() - last.checkedAt < (last.url ? REMOTE_CONTROL_RECHECK_MS : last.backoffMs)
     ) {
       return last.url;
     }
@@ -537,14 +544,15 @@ export class StatusReporter {
     } catch {
       // Best-effort: no link this time, the next scan tries again.
     }
-    const global = new RegExp(
-      pattern.source,
-      pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
-    );
-    const found = screen ? ([...screen.matchAll(global)].at(-1)?.[0] ?? null) : null;
+    const global = line.flags.includes('g') ? line : new RegExp(line.source, `${line.flags}g`);
+    const found = screen ? ([...screen.matchAll(global)].at(-1)?.[1] ?? null) : null;
     // A link that scrolled out of the capture is still the session's.
     const url = found && isRemoteControlUrl(found) ? found : same ? last.url : null;
-    this.remoteControl.set(agent, { tmuxId, url, checkedAt: Date.now() });
+    const backoffMs =
+      url || !same
+        ? REMOTE_CONTROL_RESCAN_MS
+        : Math.min(last.backoffMs * 2, REMOTE_CONTROL_RESCAN_MAX_MS);
+    this.remoteControl.set(agent, { tmuxId, url, checkedAt: Date.now(), backoffMs });
     return url;
   }
 

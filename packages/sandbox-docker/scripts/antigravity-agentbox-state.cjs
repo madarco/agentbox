@@ -26,11 +26,12 @@
 //   idle    — `idle`.
 //   error   — `idle` when the turn ended on API errors: the transcript's last
 //             USER_INPUT / PLANNER_RESPONSE / ERROR_MESSAGE line is an
-//             ERROR_MESSAGE. The payload has no failed state (measured on
-//             1.6.0: agy retries 8 times, writing `(attempt N)` each time, then
-//             goes `idle`). An Esc during the retries leaves the same lines, so
-//             it reads `error` too; a non-retryable error (a bad API key's 400)
-//             writes no line and reads `idle`.
+//             ERROR_MESSAGE that is not retried (no `(attempt N)`) or is the
+//             last attempt. The payload has no failed state (measured on 1.6.0:
+//             agy writes `(attempt 1)` to `(attempt 8)`, then goes `idle`). An
+//             Esc during the retries leaves an earlier attempt last and reads
+//             `idle`; a non-retryable error (a bad API key's 400) writes no
+//             line and reads `idle`.
 //   anything else (`authenticating`, a state a later release adds) reports
 //   nothing.
 //
@@ -99,21 +100,32 @@ function sessionOf(payload, home) {
 /** How much of the transcript's end is read for {@link turnFailed}: 8 attempts are ~4 KB. */
 const TAIL_BYTES = 64 * 1024;
 
+/** The attempt agy gives up after (measured, 1.6.0); `AGY_LAST_ATTEMPT` in the history parser. */
+const LAST_ATTEMPT = 8;
+
+/** Whether an ERROR_MESSAGE's text is the turn's last: not retried, or the last attempt. */
+function errorIsFinal(text) {
+  const m = typeof text === 'string' ? /\(attempt (\d+)\)/.exec(text) : null;
+  return !m || Number(m[1]) >= LAST_ATTEMPT;
+}
+
 /**
  * Whether the turn in `text` (the end of a transcript) ended on an API error:
- * its last USER_INPUT, PLANNER_RESPONSE or ERROR_MESSAGE line is an
- * ERROR_MESSAGE. The first line may be cut by the tail read and is skipped.
+ * its last USER_INPUT, PLANNER_RESPONSE or ERROR_MESSAGE line is a final
+ * ERROR_MESSAGE ({@link errorIsFinal}). The first line may be cut by the tail
+ * read and is skipped.
  */
 function turnFailedIn(text) {
   const lines = text.split('\n');
   for (let i = lines.length - 1; i >= 1; i -= 1) {
-    let type;
+    let line;
     try {
-      type = JSON.parse(lines[i]).type;
+      line = JSON.parse(lines[i]);
     } catch {
       continue;
     }
-    if (type === 'ERROR_MESSAGE') return true;
+    const type = line && line.type;
+    if (type === 'ERROR_MESSAGE') return errorIsFinal(line.error);
     if (type === 'PLANNER_RESPONSE' || type === 'USER_INPUT') return false;
   }
   return false;

@@ -117,6 +117,9 @@ export const antigravitySpec: AgentSyncSpec = {
   paneTitle: { placeholders: ['Antigravity'] },
   // What `agy --remote-control` prints (measured, 1.6.0): `.../r/<uuid>-v2`.
   remoteControlUrl: ANTIGRAVITY_TAKEOVER_URL,
+  // The line it prints the link on (measured, 1.6.0, `--remote-control` and the
+  // `/remote-control` command alike).
+  remoteControlLine: `Open (${ANTIGRAVITY_TAKEOVER_URL}) on another device to take over`,
   seedPromptFlag: '-i',
   install: {
     recipe: { kind: 'exec', script: buildAgyInstall() },

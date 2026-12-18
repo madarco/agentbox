@@ -342,8 +342,12 @@ describe('antigravity title command', () => {
       line({ step_index: n, type: 'ERROR_MESSAGE', error: `API error (attempt ${String(n)}): x` });
     const reply = line({ step_index: 9, type: 'PLANNER_RESPONSE', content: 'hi' });
     const tool = line({ step_index: 10, type: 'GENERIC' });
-    // agy gave up after 8 attempts, or the user pressed Esc during them.
+    // agy gave up after 8 attempts; an Esc during them leaves an earlier one last.
     expect(turnFailedIn(['', prompt, attempt(1), attempt(8), ''].join('\n'))).toBe(true);
+    expect(turnFailedIn(['', prompt, attempt(1), attempt(3), ''].join('\n'))).toBe(false);
+    expect(
+      turnFailedIn(['', prompt, line({ type: 'ERROR_MESSAGE', error: 'boom' }), ''].join('\n')),
+    ).toBe(true);
     // A retry that worked, a normal turn, a non-retryable error (no line at all).
     expect(turnFailedIn(['', prompt, attempt(1), reply, tool, ''].join('\n'))).toBe(false);
     expect(turnFailedIn(['', prompt, reply, ''].join('\n'))).toBe(false);
@@ -352,7 +356,7 @@ describe('antigravity title command', () => {
     const dir = await mkdtemp(join(tmpdir(), 'agy-fail-'));
     try {
       const file = join(dir, 'transcript.jsonl');
-      await writeFile(file, [prompt, attempt(1), attempt(2), ''].join('\n'));
+      await writeFile(file, [prompt, attempt(1), attempt(8), ''].join('\n'));
       expect(turnFailed(file)).toBe(true);
       expect(turnFailed(join(dir, 'missing.jsonl'))).toBe(false);
       const failed = (): boolean => true;

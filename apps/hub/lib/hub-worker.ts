@@ -1094,37 +1094,23 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
             extraArgs,
           });
           log(`${boxAgent} session is running in ${created.record.name}`);
-          // Every relaunch follows this create's skip-permissions choice.
-          const cli = await loadAgentCliModule(boxAgent).catch(() => null);
-          // The CLI sends its argv with the flag already applied; the web UI and
-          // the tray send none, so only an explicit choice is recorded.
-          const launched = cli
-            ? launchedWithSkipPermissions(cli.runtime, agentArgs ?? [])
-            : undefined;
-          const skip =
-            launched === true
-              ? true
-              : createOpts?.dangerouslySkipPermissions === false && launched === false
-                ? false
-                : undefined;
-          if (skip !== undefined) {
-            await recordBoxSkipPermissions(created.record.id, boxAgent, skip).catch(() => {});
-          }
-          // Only the submitter's own `--remote-control` (the setting adds the
-          // flag to the argv too, and a box under the setting follows it).
-          if (
-            createOpts?.remoteControl === true &&
-            cli &&
-            launchedWithRemoteControl(cli.runtime, agentArgs ?? [])
-          ) {
-            await recordBoxRemoteControl(created.record.id, boxAgent, true).catch(() => {});
-          }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           log(`agent start failed (box was created): ${msg}`);
           await reportLoginRefused(err, created.record);
           return { id: created.record.id, agentStartError: msg, ...warned };
         }
+      }
+      // Every relaunch (the hub's agent restart, another PC adopting the box)
+      // follows this create's choices, whether or not the hub started the
+      // session: a foreground create's session is started by the PC.
+      if (boxAgent) {
+        await recordCreateChoices(
+          created.record.id,
+          boxAgent,
+          seedPrompt || startAgent ? (agentArgs ?? []) : undefined,
+          createOpts,
+        );
       }
       return { id: created.record.id, ...warned };
     },
@@ -1383,4 +1369,43 @@ export function startHubWorker(opts: HubWorkerOptions): HubWorkerHandle {
       await Promise.all([...drainer.parked]);
     },
   };
+}
+
+/**
+ * Record on the box the create's skip-permissions and Remote Control choices
+ * (`BoxRecord.skipPermissions` / `remoteControl`). `launchedArgs`: the argv the
+ * hub started the agent with, or undefined when the PC starts it (a foreground
+ * create), where only the submitter's explicit flags in `createOpts` count. The
+ * CLI sends its argv with the flags applied; the web UI and the tray send none,
+ * so only an explicit choice is recorded. Remote Control only from the
+ * submitter's own `--remote-control` (the setting adds the flag to the argv
+ * too, and a box under the setting follows it). Best-effort.
+ */
+async function recordCreateChoices(
+  boxId: string,
+  agent: string,
+  launchedArgs: readonly string[] | undefined,
+  createOpts: { dangerouslySkipPermissions?: boolean; remoteControl?: boolean } | undefined,
+): Promise<void> {
+  const cli = await loadAgentCliModule(agent).catch(() => null);
+  if (!cli) return;
+  let skip: boolean | undefined;
+  if (launchedArgs) {
+    const launched = launchedWithSkipPermissions(cli.runtime, launchedArgs);
+    skip =
+      launched === true
+        ? true
+        : createOpts?.dangerouslySkipPermissions === false && launched === false
+          ? false
+          : undefined;
+  } else if (cli.runtime.skipPermissions) {
+    skip = createOpts?.dangerouslySkipPermissions;
+  }
+  if (skip !== undefined) await recordBoxSkipPermissions(boxId, agent, skip).catch(() => {});
+  const rc =
+    createOpts?.remoteControl === true &&
+    (launchedArgs
+      ? launchedWithRemoteControl(cli.runtime, launchedArgs) === true
+      : cli.runtime.remoteControlFlag !== undefined);
+  if (rc) await recordBoxRemoteControl(boxId, agent, true).catch(() => {});
 }

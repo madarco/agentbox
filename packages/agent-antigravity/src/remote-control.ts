@@ -2,12 +2,12 @@ import { execa } from 'execa';
 import { CONTAINER_USER } from '@agentbox/sandbox-docker';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
 
-/** agy's takeover link, as `agy --remote-control` prints it (the registry row's pattern). */
-const TAKEOVER_URL = new RegExp(resolveAgentSpec('antigravity').remoteControlUrl ?? '$^', 'u');
+/** The line agy prints its takeover link on, link in group 1 (the registry row's pattern). */
+const TAKEOVER_LINE = new RegExp(resolveAgentSpec('antigravity').remoteControlLine ?? '$^', 'gu');
 
-/** The takeover URL in a capture of agy's pane, or null. */
+/** The takeover URL in a capture of agy's pane (the newest), or null. */
 export function takeoverUrlIn(screen: string): string | null {
-  return TAKEOVER_URL.exec(screen)?.[0] ?? null;
+  return [...screen.matchAll(TAKEOVER_LINE)].at(-1)?.[1] ?? null;
 }
 
 /**
