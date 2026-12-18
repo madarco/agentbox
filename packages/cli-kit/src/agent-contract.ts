@@ -188,6 +188,15 @@ export interface AgentRuntime {
   }): Partial<UserConfig>;
 
   /**
+   * Launch flags this agent adds from its own settings (antigravity's
+   * `--remote-control`), already folded into `skipPermissions.apply`. A queued
+   * `-i` run sends its argv raw and the worker rebuilds config from the job, so
+   * the submitter prepends these to the job's argv: a setting given as a flag
+   * on this command must not stay behind.
+   */
+  settingLaunchArgs?(cfg: EffectiveConfig): string[];
+
+  /**
    * The agent's "never prompt me" flag, or null when it has none (opencode).
    * Non-null is also what makes the command grow
    * `--dangerously-skip-permissions` / `--no-…`.
@@ -615,7 +624,7 @@ export interface AgentCommandHooks {
    */
   afterDetachedStart?(
     box: BoxRecord,
-    o: { sessionName: string; args: readonly string[] },
+    o: { sessionName: string; args: readonly string[]; progress: (line: string) => void },
   ): Promise<string[] | void>;
 }
 

@@ -42,9 +42,12 @@ const SKIP_PERMISSIONS_RULE: SkipPermissionsRule = {
 
 /** `--remote-control` ahead of the user's args when `antigravity.remoteControl` is on, once. */
 export function withRemoteControl(args: string[], cfg: EffectiveConfig): string[] {
-  if (cfg.antigravity?.['remoteControl'] !== true) return args;
-  if (args.includes(REMOTE_CONTROL_FLAG)) return args;
-  return [REMOTE_CONTROL_FLAG, ...args];
+  const add = remoteControlArgs(cfg).filter((f) => !args.includes(f));
+  return add.length > 0 ? [...add, ...args] : args;
+}
+
+function remoteControlArgs(cfg: EffectiveConfig): string[] {
+  return cfg.antigravity?.['remoteControl'] === true ? [REMOTE_CONTROL_FLAG] : [];
 }
 
 export const REMOTE_CONTROL_FLAG = '--remote-control';
@@ -149,6 +152,8 @@ export const antigravityRuntime: AgentRuntime = {
     if (isolate === true) out.box = { isolateAntigravityConfig: true };
     return out;
   },
+
+  settingLaunchArgs: (cfg) => remoteControlArgs(cfg),
 
   skipPermissions: {
     flag: SKIP_PERMISSIONS_RULE.flag,

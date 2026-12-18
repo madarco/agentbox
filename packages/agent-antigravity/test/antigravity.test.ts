@@ -23,7 +23,7 @@ import {
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
 import { withRemoteControl } from '../src/cli/runtime.js';
-import { takeoverUrlIn } from '../src/remote-control.js';
+import { readDockerTakeoverUrl, takeoverUrlIn } from '../src/remote-control.js';
 import { AGY_RESUME_PROBE } from '../src/cli/runtime.js';
 import {
   antigravityHistoryModule,
@@ -115,7 +115,7 @@ describe('antigravity registry row', () => {
     expect(cli?.exclude).toEqual([
       'antigravity-oauth-token-unified*',
       'jetski-standalone-oauth-token-unified*',
-      'antigravity/',
+      '/antigravity/',
       '*',
     ]);
     // An allowlist of two dirs: `~/.gemini/oauth_creds.json` is never shipped.
@@ -187,6 +187,9 @@ describe('antigravity static stager', () => {
     }
     await mkdir(join(home, '.gemini', 'config'), { recursive: true });
     await writeFile(join(home, '.gemini', 'config', 'mcp_config.json'), '{}');
+    // A user skill that happens to be named like the app's dir still ships.
+    await mkdir(join(home, '.gemini', 'config', 'skills', 'antigravity'), { recursive: true });
+    await writeFile(join(home, '.gemini', 'config', 'skills', 'antigravity', 'SKILL.md'), 'x');
     // What the Antigravity app installs over SSH, its own login included.
     const app = [
       '.gemini/jetski-standalone-oauth-token-unified',
@@ -214,7 +217,11 @@ describe('antigravity static stager', () => {
           .map((f) => f.replace(/^\.\//, ''))
           .sort();
         expect(listed).toEqual(
-          [...keep.map((k) => `antigravity-cli/${k}`), 'config/mcp_config.json'].sort(),
+          [
+            ...keep.map((k) => `antigravity-cli/${k}`),
+            'config/mcp_config.json',
+            'config/skills/antigravity/SKILL.md',
+          ].sort(),
         );
       } finally {
         await staged.cleanup();
@@ -351,6 +358,23 @@ describe('antigravity remote control', () => {
     expect(takeoverUrlIn('> \n')).toBeNull();
   });
 
+  it('gives up on the takeover URL at the deadline even when docker exec hangs', async () => {
+    const bin = await tmp();
+    // `exec` so the timeout's kill reaches the sleeping process itself.
+    await writeFile(join(bin, 'docker'), '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    const path = process.env['PATH'];
+    process.env['PATH'] = `${bin}:${path ?? ''}`;
+    try {
+      const t0 = Date.now();
+      await expect(
+        readDockerTakeoverUrl('c', 's', { timeoutMs: 1_500, intervalMs: 50 }),
+      ).resolves.toBeNull();
+      expect(Date.now() - t0).toBeLessThan(5_000);
+    } finally {
+      process.env['PATH'] = path;
+    }
+  });
+
   it('adds --remote-control once, only when antigravity.remoteControl is on', () => {
     const on = { antigravity: { sessionName: 'a', remoteControl: true } } as unknown as Parameters<
       typeof withRemoteControl
@@ -361,6 +385,9 @@ describe('antigravity remote control', () => {
     expect(withRemoteControl(['-r', 'x'], on)).toEqual(['--remote-control', '-r', 'x']);
     expect(withRemoteControl(['--remote-control'], on)).toEqual(['--remote-control']);
     expect(withRemoteControl(['-r', 'x'], off)).toEqual(['-r', 'x']);
+    // What a queued `-i` run carries in its argv (the worker has no flag to replay).
+    expect(antigravityRuntime.settingLaunchArgs!(on as never)).toEqual(['--remote-control']);
+    expect(antigravityRuntime.settingLaunchArgs!(off as never)).toEqual([]);
     // The flag maps to the setting for this run, through the runtime's overrides.
     expect(antigravityRuntime.cliOverrides({ agentOptions: { remoteControl: true } })).toEqual({
       antigravity: { remoteControl: true },

@@ -196,7 +196,8 @@ working a phase go here, not into the phase.
 ## Open from Phase 4
 
 - **The takeover URL is printed only by a detached docker create.** An attached create shows it
-  on agy's own screen; a cloud create, a queued `-i` run and the hub do not capture it:
+  on agy's own screen; a cloud create, a queued `-i` run and the hub do not capture it (a queued
+  run does launch with `--remote-control`: the submitter puts it in the job's argv):
   `agentbox drive snapshot <box>` reads it. Surfacing it in `agentbox ls` / the Box payload
   would need ctl to read it from the pane (or agy's log) and report it.
 - **The flag covers one launch, the setting every launch.** A box created with

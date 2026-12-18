@@ -90,7 +90,9 @@ export function buildAgyInstall(): string {
  */
 export const AGY_APP_PATHS: readonly string[] = [
   'jetski-standalone-oauth-token-unified*',
-  'antigravity/',
+  // Anchored to the synced dir's root: unanchored, rsync would also drop a
+  // user's own `skills/antigravity/`.
+  '/antigravity/',
 ];
 
 export const AGY_CLI_ALLOWLIST: readonly string[] = [
