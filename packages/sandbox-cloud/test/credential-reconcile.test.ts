@@ -77,6 +77,34 @@ describe('reconcileAgentCredentialsViaTransport', () => {
     expect(t.ops.filter((o) => o.op === 'pushFile')).toHaveLength(1);
   });
 
+  it("never stores the default login a checkpoint carried as a named account's", async () => {
+    // antigravity's login is on the box disk, so a checkpoint keeps it.
+    const agy = (email: string): string =>
+      JSON.stringify({ token: { refresh_token: 'r' }, id_token_email: email });
+    const AGY_BOX = '/home/vscode/.gemini/antigravity-cli/antigravity-oauth-token-unified';
+    const defaults = { antigravity: join(dir, 'default-agy.json') };
+    await writeFile(defaults.antigravity, agy('me@example.com'));
+    const run = async (boxEmail: string): Promise<boolean> => {
+      await rm(backups.antigravity!, { force: true });
+      const t = makeRecordingTransport({
+        readText: (path) => (path === AGY_BOX ? agy(boxEmail) : null),
+      });
+      await reconcileAgentCredentialsViaTransport(t, {
+        backups,
+        accountBackups: true,
+        defaultBackups: defaults,
+        agents: ['antigravity'],
+      });
+      return readFile(backups.antigravity!, 'utf8').then(
+        () => true,
+        () => false,
+      );
+    };
+    expect(await run('me@example.com')).toBe(false);
+    // A login signed in inside the box for this account is still kept.
+    expect(await run('work@example.com')).toBe(true);
+  });
+
   it('captures the box claude blob to the backup when the box is newer', async () => {
     await writeFile(backups.claude, claudeBlob(100));
     const t = makeRecordingTransport({

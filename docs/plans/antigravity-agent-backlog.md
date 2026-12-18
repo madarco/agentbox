@@ -263,10 +263,22 @@ working a phase go here, not into the phase.
   Google login stored under two names (a second sign-in needs a person); `credentials add
   antigravity work --login` was checked up to agy's Google URL in the account's own volume.
 - **The host's `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` never reach a box on a named
-  account** (`AgentSyncSpec.accountSuppressEnv`, read by `accountSuppressKeys`, so docker
-  and cloud alike; live: a named box's agy had no key while a default box's had it). The
-  synced `settings.json` still reaches the account volume: with `"modelProvider": "gemini"`
-  in it, agy on a named login has no key and fails rather than bill the host's key.
+  account** (`AgentSyncSpec.accountSuppressEnv`, read by `accountSuppressKeys`): not the docker
+  session start (live: a named box's agy had no key while a default box's had it), and not a
+  cloud sandbox's create env either (PR #786 review: it used to drop only `accountEnv`, so on
+  daytona, vercel, e2b and remote-docker the key sat in the provider's sandbox env; unit
+  tested, not live). The synced `settings.json` still reaches the account volume: with
+  `"modelProvider": "gemini"` in it, agy on a named login has no key and fails rather than
+  bill the host's key.
+- **A checkpoint carries agy's login** (it lives on the box disk). A cloud box on a named
+  login whose stored secret is missing or not real gets its login file cleared at create
+  (`clearPastedAccountCredentials` now covers it), and the resume reconcile never stores the
+  default login as the account's (identity checked against the default backup).
+- **A docker account volume is never re-seeded from a newer stored login** once it holds a
+  real token (`syncNamedAccountCredential`): agy declares no `freshness` rule (its expiry is
+  RFC 3339, the refresh token does not rotate). A re-login of the account through `credentials
+  renew` reaches running boxes through the fan-out, but a stale volume token is not replaced at
+  the next create.
 - **`--isolate-antigravity-config` does not apply to a box on a named account** (the account
   volume is mounted, as for every agent's accounts), so the Antigravity app's login over SSH
   would reach every box on that account. Documented; not refused.
