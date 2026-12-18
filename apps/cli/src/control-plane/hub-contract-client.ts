@@ -20,7 +20,7 @@ export type HubContractClient = ContractRouterClient<HubApiContract>;
 export interface ContractClientOptions {
   fetchImpl?: typeof fetch;
   /** Sent on every call (the content type is added to a call with a body). */
-  headers: () => Record<string, string> | Promise<Record<string, string>>;
+  headers: (method: string) => Record<string, string> | Promise<Record<string, string>>;
   timeoutMs?: number;
   /**
    * Reads the response before the contract does: throws what a refusal should
@@ -67,7 +67,7 @@ export function contractClient(hubUrl: string, opts: ContractClientOptions): Hub
         ...(signal ? [signal] : []),
         ...(opts.timeoutMs !== undefined ? [AbortSignal.timeout(opts.timeoutMs)] : []),
       ];
-      const headers = await opts.headers();
+      const headers = await opts.headers(request.method);
       // fetch drops `Authorization` on a redirect to another host, but not this.
       const pinned = 'x-agentbox-admin-token' in headers;
       const res = await (opts.fetchImpl ?? fetch)(request.url, {

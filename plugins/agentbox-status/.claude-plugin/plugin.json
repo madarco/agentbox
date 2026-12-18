@@ -1,6 +1,6 @@
 {
   "name": "agentbox-status",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Live status of this session's and this project's AgentBox boxes: running, idle, approvals.",
   "author": {
     "name": "Marco D'Alia"

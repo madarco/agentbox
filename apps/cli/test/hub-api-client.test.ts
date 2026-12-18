@@ -47,19 +47,32 @@ const target = (fetchImpl: typeof fetch) => ({
 describe('the session headers', () => {
   const health = { 'GET /api/v1/health': { status: 200, body: { apiVersion: 'v1' } } };
 
-  it('sends the turn next to the session it belongs to', async () => {
-    const { fetchImpl, calls } = stub(health);
+  it('sends the turn next to the session it belongs to, on a write', async () => {
+    const { fetchImpl, calls } = stub({ 'POST /api/v1/boxes/b1/stop': { status: 204 } });
     await new HubApiClient({
       url: 'https://hub.example',
       apiKey: 'KEY',
       fetchImpl,
       session: 'claude:abc',
       sessionTurn: '7;refactor%20the%20gate',
-    }).health();
+    }).lifecycle('b1', 'stop');
     expect(calls[0]?.headers).toMatchObject({
       'X-AgentBox-Session': 'claude:abc',
       'X-AgentBox-Session-Turn': '7;refactor%20the%20gate',
     });
+  });
+
+  it('sends no turn on a read: nothing is stamped, and reading it is slow', async () => {
+    const { fetchImpl, calls } = stub(health);
+    await new HubApiClient({
+      url: 'https://hub.example',
+      apiKey: 'KEY',
+      fetchImpl,
+      session: 'claude:abc',
+      sessionTurn: '7',
+    }).health();
+    expect(calls[0]?.headers).toMatchObject({ 'X-AgentBox-Session': 'claude:abc' });
+    expect(calls[0]?.headers).not.toHaveProperty('X-AgentBox-Session-Turn');
   });
 
   it('sends no turn outside a session: a turn on its own names nobody', async () => {

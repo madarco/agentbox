@@ -124,8 +124,19 @@ export function restRoute(path: `/${string}`) {
         nonObjectJsonBody: routed.nonObject,
       },
     });
+    afterRest(req);
     return matched && response ? response : notFound(`no ${req.method} route at this path`);
   };
+}
+
+/**
+ * A REST write may have changed what the box list shows: the caller's next read
+ * must not get the shared state computed before it.
+ */
+function afterRest(req: Request): void {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    globalThis.__AGENTBOX_HUB_STATE_CHANGED?.();
+  }
 }
 
 /** Serves any `/api/v1` request the contract has a route for, matched by its URL. */
@@ -139,6 +150,7 @@ export async function handleRest(req: Request): Promise<Response> {
       nonObjectJsonBody: routed.nonObject,
     },
   });
+  afterRest(req);
   return matched && response ? response : notFound(`no ${req.method} route at this path`);
 }
 

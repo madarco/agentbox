@@ -1597,10 +1597,14 @@ export class HubApiClient {
     return this.sessionTurnValue;
   }
 
-  private async requestHeaders(): Promise<Record<string, string>> {
+  private async requestHeaders(method = 'GET'): Promise<Record<string, string>> {
     const session = await this.sessionHeader();
-    // Only with a session: a turn on its own names nobody.
-    const turn = session ? await this.sessionTurnHeader() : undefined;
+    // Only with a session: a turn on its own names nobody. Only on a write: the
+    // turn stamps the timeline entry a change makes, and reading it parses the
+    // session's whole transcript, a second of CPU in a long session that a
+    // bounded read (`ls`, 1.5 s) cannot spend.
+    const write = method !== 'GET' && method !== 'HEAD';
+    const turn = session && write ? await this.sessionTurnHeader() : undefined;
     return {
       Authorization: `Bearer ${this.token}`,
       ...(session ? { 'X-AgentBox-Session': session } : {}),
@@ -1615,10 +1619,13 @@ export class HubApiClient {
   ): Promise<T> {
     const { contractClient } = await import('./hub-contract-client.js');
     // Before `fn`: a call's timeout must not spend itself on detecting the session.
-    const headers = { ...(await this.requestHeaders()), ...extraHeaders };
+    const base = { ...(await this.requestHeaders()), ...extraHeaders };
     const api = contractClient(this.base, {
       fetchImpl: this.fetchImpl,
-      headers: () => headers,
+      headers: async (method) =>
+        method === 'GET' || method === 'HEAD'
+          ? base
+          : { ...(await this.requestHeaders(method)), ...extraHeaders },
       settle: settleAnswer,
     });
     return fn(api);
