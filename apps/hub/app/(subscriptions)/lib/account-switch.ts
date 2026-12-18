@@ -133,13 +133,16 @@ export function mountsAccountVolume(
  */
 export function loginSwitchRefusal(
   box: Pick<BoxRecord, 'name' | 'provider' | 'credentialFiles'>,
-  spec: Pick<AgentSyncSpec, 'id' | 'credential'>,
+  spec: Pick<AgentSyncSpec, 'id' | 'credential' | 'accountKinds'>,
   state: string,
 ): string | null {
   const agent = spec.id;
   if ((box.provider ?? 'docker') === 'docker') {
     if (!spec.credential?.bindMountable) {
-      return `a docker box's ${agent} cannot switch to another login yet; use an API key`;
+      // Its login lives in the account's config volume, mounted at create.
+      return spec.accountKinds?.includes('api-key') === false
+        ? `a docker box's ${agent} login is its account's config volume, fixed at create; create a box with --account <name> to use another login`
+        : `a docker box's ${agent} cannot switch to another login yet; use an API key`;
     }
     return box.credentialFiles?.includes(agent)
       ? null

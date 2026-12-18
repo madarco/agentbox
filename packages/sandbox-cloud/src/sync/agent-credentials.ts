@@ -28,7 +28,10 @@ import type { AccountEnvAuthority } from '../agent-env-file.js';
 import {
   accountEnvClears,
   accountEnvPolicy,
+  accountSuppressKeys,
   AGENT_SYNC_SPECS,
+  credentialIdentityMatch,
+  readAccountSecret,
   applyAccountEnv,
   clearAccountCredential,
   ensureAgentInstalled,
@@ -380,10 +383,10 @@ async function buildForwardedEnv(
   for (const agent of agents) {
     const account = accounts[agent];
     if (!account || isDefaultAccount(account)) continue;
-    const suppress = Object.values(resolveAgentSpec(agent).accountEnv ?? {}).filter(
-      (k): k is string => typeof k === 'string',
-    );
-    out = applyAccountEnv(out, { inject: {}, suppress });
+    out = applyAccountEnv(out, {
+      inject: {},
+      suppress: accountSuppressKeys(resolveAgentSpec(agent)),
+    });
   }
   return out;
 }
@@ -562,6 +565,7 @@ async function seedCredentialsOne(
           await reconcileAgentCredentials(backend, handle, {
             agents: [spec.kind],
             backups: plan.backups,
+            accountBackups: true,
             onLog: (l) => log(`${spec.kind}: ${l}`),
           });
           log(
@@ -722,7 +726,11 @@ export async function ensureAgentsInstalledForCloud(
 /**
  * A pasted-kind account's box must hold no login file at all — a checkpoint or
  * an earlier install can have carried the owner's — or the agent would use it
- * instead of the account's token. Idempotent; runs after the credential seed.
+ * instead of the account's token. So must a box on a named LOGIN whose stored
+ * secret is missing or not a real login: nothing was seeded over the file a
+ * checkpoint carried (an agent whose login lives on the box disk, antigravity),
+ * and the agent would run on that login under the account's name. Idempotent;
+ * runs after the credential seed.
  */
 export async function clearPastedAccountCredentials(
   backend: CloudBackend,
@@ -736,7 +744,10 @@ export async function clearPastedAccountCredentials(
   const transport = createCloudSyncTransport({ backend, handle });
   for (const [agent, account] of Object.entries(named)) {
     const spec = resolveAgentSpec(agent);
-    if (findAccount(file, spec.id, account)?.kind === 'login') continue;
+    if (findAccount(file, spec.id, account)?.kind === 'login') {
+      const secret = await readAccountSecret(spec.id, account).catch(() => null);
+      if (secret !== null && isRealAgentCredential(spec.id, secret)) continue;
+    }
     await clearAccountCredential(transport, spec);
     cleared.push(agent);
   }
@@ -808,6 +819,13 @@ export interface ReconcileAgentCredentialsOptions {
   /** Override host backup paths per agent (tests). Defaults to the registry `hostBackup`. */
   backups?: Partial<Record<CloudAgentKind, string>>;
   /**
+   * `backups` are NAMED accounts' secrets (`accountReconcilePlan`): a box
+   * login that is the default login is then never stored as an account's.
+   */
+  accountBackups?: boolean;
+  /** Override the DEFAULT login's backup path per agent, for that check (tests). */
+  defaultBackups?: Partial<Record<CloudAgentKind, string>>;
+  /**
    * Which agents this box is FOR. Absent = all, the historical behaviour.
    *
    * Load-bearing on the RESUME path: this runs on every start, so without the
@@ -837,6 +855,22 @@ export async function reconcileAgentCredentialsViaTransport(
         boxText !== null && boxText.length > 0 && isRealAgentCredential(spec.id, boxText);
       if (!hostReal && !boxReal) continue;
       if (!hostReal && boxReal) {
+        // A named account with no login of its own must not adopt the
+        // DEFAULT login a checkpoint carried into the box under its name.
+        if (opts.accountBackups === true && backupPath !== undefined) {
+          const defaultText = await readCredentialBackup(spec.id, {
+            backupPath: opts.defaultBackups?.[spec.id],
+          }).catch(() => null);
+          if (
+            defaultText !== null &&
+            credentialIdentityMatch(spec, boxText, defaultText) === true
+          ) {
+            log(
+              `box holds the default ${spec.id} login, not its account's; not stored as the account's`,
+            );
+            continue;
+          }
+        }
         await writeCredentialBackup(spec.id, boxText, { backupPath });
         log(`captured ${spec.id} credential from box (no host backup)`);
         continue;
@@ -905,12 +939,17 @@ async function withAccountStager(
     return rest;
   }
   const secret = accountSecretPath(registry, account, STATE_DIR);
+  const own = agentCloudModule(spec.kind)?.stageAccountCredentials;
   return {
     ...spec,
+    // The agent's own stager decides even when the secret is missing: it may
+    // still have files to send (antigravity's onboarding state).
     stageCredentials: () =>
-      secret && existsSync(secret)
-        ? stageSingleFileTarball(`${spec.kind}-acct-creds`, secret, cred.boxRelPath)
-        : Promise.resolve({ tarballPath: null, cleanup: () => Promise.resolve(), warnings: [] }),
+      own && secret
+        ? own(secret)
+        : secret && existsSync(secret)
+          ? stageSingleFileTarball(`${spec.kind}-acct-creds`, secret, cred.boxRelPath)
+          : Promise.resolve({ tarballPath: null, cleanup: () => Promise.resolve(), warnings: [] }),
   };
 }
 

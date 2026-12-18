@@ -7,15 +7,20 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { agentLaunchFlags, agentLaunchPrelude, BOX_SKILLS_LIBRARY_DIR } from '@agentbox/core';
 import { resolveAgentSpec } from '@agentbox/sandbox-core';
 import {
+  accountSuppressKeys,
+  applyAccountEnv,
   assertUnattendedStartReady,
   resolveModelAuthSources,
   UnattendedStartError,
 } from '@agentbox/sandbox-core';
 import { agentSpecProblem } from '@agentbox/agent-registry';
+import { buildCloudAgentEnv } from '@agentbox/sandbox-cloud';
+import { sessionAccountPolicy } from '@agentbox/sandbox-docker';
 import {
   antigravityTokenIsReal,
   buildAntigravitySessionExec,
   buildAntigravityLoginRunArgv,
+  antigravitySessionHostEnv,
   buildAntigravityLoginScript,
   buildAntigravityMounts,
   buildAntigravitySeedIfMissingScript,
@@ -26,6 +31,7 @@ import {
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
 import { withRemoteControl } from '../src/cli/runtime.js';
+import { antigravityAccountIdentity } from '../src/cli/account-identity.js';
 import { readDockerTakeoverUrl, takeoverUrlIn } from '../src/remote-control.js';
 import { AGY_RESUME_PROBE } from '../src/cli/runtime.js';
 import {
@@ -62,9 +68,63 @@ describe('antigravity registry row', () => {
     expect(cred.companions).toEqual(['antigravity-oauth-token-unified-session']);
   });
 
-  it('declares no named accounts and no model-auth source', () => {
-    expect(spec.accountKinds).toBeUndefined();
+  it('has named Google logins, signed in from a terminal, and no model-auth source', () => {
+    expect(spec.accountKinds).toEqual(['login']);
+    expect(spec.accountLoginFromTerminal).toBe(true);
+    expect(antigravityRuntime.supportsAccountLogin).toBe(true);
     expect(spec.modelAuth).toBeUndefined();
+    expect(spec.credential?.borrowable).toBe(false);
+  });
+
+  it('keeps the host API key out of a box on a named Google login', async () => {
+    expect(accountSuppressKeys(spec)).toEqual(['GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL']);
+    const saved = process.env['GEMINI_API_KEY'];
+    process.env['GEMINI_API_KEY'] = 'host-key';
+    try {
+      // Cloud: the sandbox's create env (what the provider's console shows).
+      expect(await buildCloudAgentEnv(['antigravity'], { antigravity: 'work' })).not.toHaveProperty(
+        'GEMINI_API_KEY',
+      );
+      expect(await buildCloudAgentEnv(['antigravity'], {})).toHaveProperty(
+        'GEMINI_API_KEY',
+        'host-key',
+      );
+    } finally {
+      if (saved === undefined) delete process.env['GEMINI_API_KEY'];
+      else process.env['GEMINI_API_KEY'] = saved;
+    }
+    // Docker: the session start's env, through the box's account policy.
+    const forwardFor =
+      (account: string | undefined) =>
+      async (agent: string, container: string, forwarded: Record<string, string>) => {
+        const policy = await sessionAccountPolicy(agent, container, () =>
+          Promise.resolve({
+            version: 1 as const,
+            boxes: [
+              {
+                container,
+                ...(account ? { accounts: { antigravity: account } } : {}),
+              },
+            ],
+          } as never),
+        );
+        return applyAccountEnv(forwarded, policy);
+      };
+    const host = { GEMINI_API_KEY: 'host-key', PATH: '/bin' };
+    expect(await antigravitySessionHostEnv('c1', host, forwardFor('work'))).toEqual({
+      PATH: '/bin',
+    });
+    expect(await antigravitySessionHostEnv('c1', host, forwardFor(undefined))).toEqual(host);
+  });
+
+  it("reads a login's Google address for the account list", () => {
+    const parse = antigravityAccountIdentity.parse;
+    expect(
+      parse({ [TOKEN_REL]: JSON.stringify({ token: {}, id_token_email: 'a@example.com' }) }),
+    ).toEqual({ email: 'a@example.com' });
+    expect(parse({ [TOKEN_REL]: '{}' })).toBeUndefined();
+    expect(parse({ [TOKEN_REL]: null })).toBeUndefined();
+    expect(antigravityAccountIdentity.files).toEqual([TOKEN_REL]);
   });
 
   it("never lends its login as another agent's model auth", () => {
@@ -342,6 +402,29 @@ describe('antigravity cloud credential stager', () => {
       '{"onboardingComplete":true}',
     );
     expect(await stageAndList()).toBe(true);
+  });
+
+  it("stages a named account's own token with its marker and the onboarding file", async () => {
+    const home = await tmp();
+    await mkdir(join(home, '.agentbox'), { recursive: true });
+    await writeFile(join(home, '.agentbox', 'antigravity-credentials.json'), REAL_TOKEN);
+    await writeFile(
+      join(home, '.agentbox', 'antigravity-onboarding.json'),
+      '{"onboardingComplete":true}',
+    );
+    const secretPath = join(home, 'work.json');
+    const acct = JSON.stringify({ token: { refresh_token: 'acct' }, id_token_email: 'w@x' });
+    await writeFile(secretPath, acct);
+    const staged = await stageAntigravityCredentialsForUpload({ hostHome: home, secretPath });
+    try {
+      const out = await tmp();
+      execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+      expect(await readFile(join(out, TOKEN_REL), 'utf8')).toBe(acct);
+      expect(existsSync(join(out, `${TOKEN_REL}-session`))).toBe(true);
+      expect(existsSync(join(out, 'antigravity-cli/cache/onboarding.json'))).toBe(true);
+    } finally {
+      await staged.cleanup();
+    }
   });
 
   it('stages nothing without a real login, else only the onboarding file', async () => {

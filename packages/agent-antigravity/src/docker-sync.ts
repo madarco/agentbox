@@ -27,6 +27,8 @@ import {
   tmuxSessionEnvArgs,
   CONTAINER_USER,
   createDockerSyncTransport,
+  boxAccountForContainer,
+  sessionForwardEnv,
   ensureVolume,
   extractVolumeAuthToBackup,
   volumeExists,
@@ -38,6 +40,7 @@ import {
   AGY_ONBOARDING_REL,
   antigravityOnboardingBackup,
   stageAntigravityCredentialsForUpload,
+  stageAntigravityOnboardingForUpload,
   stageAntigravityStaticForUpload,
 } from './host-stage.js';
 
@@ -57,6 +60,8 @@ export const SHARED_VOLUME_MARKER = '.agentbox-shared-volume';
 
 export interface AntigravityConfigSpec {
   volume: string;
+  /** Set when the volume is a named LLM account's (see EnsureAntigravityVolumeOptions.account). */
+  account?: string;
 }
 
 export function resolveAntigravityVolume(opts: {
@@ -88,6 +93,12 @@ export interface EnsureAntigravityVolumeOptions {
   syncFromHost: boolean;
   image: string;
   hostHome?: string;
+  /**
+   * A NAMED LLM account's volume: the default login (the `~/.agentbox` backup,
+   * a Linux host's token) is never seeded into it; the account holds only what
+   * was signed in to it. The user's own `onboarding.json` still is.
+   */
+  account?: string;
 }
 
 export interface EnsureAntigravityVolumeResult {
@@ -135,12 +146,22 @@ export async function ensureAntigravityVolume(
   await ensureVolume(spec.volume);
   const created = !existed;
   // The shared volume is marked so `-c` resume knows its conversations are
-  // every box's, not this one's (see `antigravityRuntime.resume`).
-  const mark =
-    spec.volume === SHARED_ANTIGRAVITY_VOLUME ? `touch /dst/${SHARED_VOLUME_MARKER}; ` : '';
+  // every box's, not this one's (see `antigravityRuntime.resume`). So is a
+  // named account's: every box on that account mounts it.
+  const shared = spec.volume === SHARED_ANTIGRAVITY_VOLUME || opts.account !== undefined;
+  const mark = shared ? `touch /dst/${SHARED_VOLUME_MARKER}; ` : '';
   const chown = `${mark}chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`;
 
-  if (opts.syncFromHost) await seedVolumeLoginIfMissing(spec.volume, opts);
+  if (opts.syncFromHost) {
+    if (opts.account === undefined) await seedVolumeLoginIfMissing(spec.volume, opts);
+    else {
+      await seedVolumeFromStage(
+        spec.volume,
+        opts.image,
+        await stageAntigravityOnboardingForUpload(opts.hostHome ? { hostHome: opts.hostHome } : {}),
+      );
+    }
+  }
 
   let synced = false;
   let notes: string[] = [];
@@ -276,12 +297,24 @@ export async function ensureAntigravityInstalled(
   container: string,
   opts: { onProgress?: (line: string) => void } = {},
 ): Promise<{ installed: boolean }> {
+  const transport = createDockerSyncTransport({ container });
   try {
-    return await ensureAgentInstalled(
-      createDockerSyncTransport({ container }),
-      'antigravity',
-      opts,
-    );
+    // Present already: nothing to seed, so the box's account is not read (a
+    // state file that cannot be read must not block a start).
+    const probe = await transport.exec(['sh', '-c', `command -v ${AGY_SPEC.binary}`]);
+    if (probe.exitCode === 0) return { installed: false };
+    // The box's account decides which login an install seeds (never the
+    // owner's default into a box on a named account). Unreadable box state is
+    // a session error, not a guess at the default.
+    const account = await boxAccountForContainer('antigravity', container).catch((err: unknown) => {
+      throw new AntigravitySessionError(
+        `cannot read which account ${container} runs on: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+    return await ensureAgentInstalled(transport, 'antigravity', {
+      ...opts,
+      ...(account ? { account } : {}),
+    });
   } catch (err) {
     if (err instanceof AgentInstallError) throw new AntigravitySessionError(err.message);
     throw err;
@@ -394,6 +427,30 @@ export function buildAntigravitySessionExec(opts: {
 }
 
 /**
+ * `hostEnv` with the forwarded keys (`GEMINI_API_KEY`, ...) the box's account
+ * policy allows: none for a box on a named account. `forward` is the seam a
+ * test replaces (it reads the box's record).
+ */
+export async function antigravitySessionHostEnv(
+  container: string,
+  hostEnv: NodeJS.ProcessEnv,
+  forward: typeof sessionForwardEnv = sessionForwardEnv,
+): Promise<NodeJS.ProcessEnv> {
+  const forwarded: Record<string, string> = {};
+  for (const k of AGY_FORWARDED_ENV_KEYS) {
+    const v = hostEnv[k];
+    if (typeof v === 'string' && v.length > 0) forwarded[k] = v;
+  }
+  const allowed = await forward('antigravity', container, forwarded);
+  const out: NodeJS.ProcessEnv = { ...hostEnv };
+  for (const k of AGY_FORWARDED_ENV_KEYS) {
+    if (allowed[k]) out[k] = allowed[k];
+    else delete out[k];
+  }
+  return out;
+}
+
+/**
  * Start a detached tmux session running the agy TUI. The registry's
  * `launchFlags` (the box `--settings`) and launch prelude (the token's empty
  * `-session` marker) are applied here: docker has no shared launcher that
@@ -405,7 +462,7 @@ export async function startAntigravitySession(opts: StartAntigravitySessionOptio
     container: opts.container,
     sessionName,
     agyArgs: opts.agyArgs,
-    hostEnv: process.env,
+    hostEnv: await antigravitySessionHostEnv(opts.container, process.env),
   });
   const result = await execa('docker', exec.argv, { reject: false, env: exec.env });
   if (result.exitCode === 0) return;

@@ -31,8 +31,9 @@ working a phase go here, not into the phase.
   type the provider SDK re-exports: republish the SDK with the next release.
 - **`freshness` for RFC 3339 expiries.** Not needed now (refresh token does not rotate), but
   the rule only reads ms-epoch numbers. Revisit if item 9 shows rotation.
-- **`liveReload`** not measured: does a running `agy` pick up a rewritten token file? Matters
-  only for hot-switching accounts.
+- **`liveReload`: measured in Phase 5, no.** A running agy kept its in-memory token after the
+  file was replaced (by rename) with one whose access and refresh tokens were invalid; a fresh
+  agy on that file failed with `invalid_grant`. So a switch restarts agy.
 - **`title` payload `transcript_path` is wrong** in 1.5.32 and still in 1.6.0 (points at
   `~/.gemini/antigravity/`, the app's dir). Phase 2 derives it from `session_id`; recheck on upgrades.
 - **Agent mode `auto` is the default** and needs the terminal sandbox; inside a box it falls
@@ -46,9 +47,7 @@ working a phase go here, not into the phase.
 
 ## Open from Phase 1
 
-- **No named accounts in v1** (`accountKinds` unset): one Google login per hub. The account
-  layer's per-account volumes and the fan-out keyed by account would need the two-file
-  credential and the non-`~/.agentbox-creds` path handled first.
+- **Named accounts: done in Phase 5** (see "Open from Phase 5").
 - **The version pin can only refuse** (`antigravity.version`, PR #778 review): Google's manifest
   serves only the newest build (`?version=` is ignored, per-version manifest URLs 404, measured
   2026-12-17 when it moved 1.5.32 -> 1.6.0), so a pin that is not the newest fails the install
@@ -241,6 +240,50 @@ working a phase go here, not into the phase.
 - **SDK:** `AgentSyncSpec.remoteControlUrl`, `AgentStatusEntry.remoteControlUrl` and
   `BoxRecord.remoteControl` are additive fields on re-exported types: republish
   `@madarco/agentbox-provider-sdk` with the release.
+
+## Open from Phase 5 (named accounts)
+
+- **Each account is a config volume** (`agentbox-antigravity-config-acct-<name>`), mounted at
+  `~/.gemini` by every docker box on it, like the default's shared volume (marked shared for
+  the `-c` probe). The default login is never seeded into it; the user's own
+  `onboarding.json` is (the person who finished Google's first-run screens is the same; a
+  second Google account may still be asked server-side, not measured). Owner to confirm
+  seeding it, or the sign-in shows the screens once per account.
+- **A docker box cannot switch account** (the token is not bind-mountable, so the volume is
+  the login, fixed at create); the refusal says to create a box with `--account`. A cloud
+  box takes the file and agy is restarted (no `liveReload`).
+- **Cloud accounts stage agy's own tarball** (`AgentCloudModule.stageAccountCredentials`):
+  the account's token, the empty `-session` marker and `onboarding.json`; the generic
+  single-file stager would drop the last two. New optional field on a re-exported type:
+  republish the SDK.
+- **Live check from a Hetzner box stops at Google's location check**: both named boxes were
+  signed in (agy shows the account) and their turns reached Google, which answered `not
+  eligible ... in your location` (datacenter IP; the same for the default login). A real turn
+  per account needs a residential IP or `GEMINI_API_KEY`. The two accounts were the same
+  Google login stored under two names (a second sign-in needs a person); `credentials add
+  antigravity work --login` was checked up to agy's Google URL in the account's own volume.
+- **The host's `GEMINI_API_KEY` / `GOOGLE_GEMINI_BASE_URL` never reach a box on a named
+  account** (`AgentSyncSpec.accountSuppressEnv`, read by `accountSuppressKeys`): not the docker
+  session start (live: a named box's agy had no key while a default box's had it), and not a
+  cloud sandbox's create env either (PR #786 review: it used to drop only `accountEnv`, so on
+  daytona, vercel, e2b and remote-docker the key sat in the provider's sandbox env; unit
+  tested, not live). The synced `settings.json` still reaches the account volume: with
+  `"modelProvider": "gemini"` in it, agy on a named login has no key and fails rather than
+  bill the host's key.
+- **A checkpoint carries agy's login** (it lives on the box disk). A cloud box on a named
+  login whose stored secret is missing or not real gets its login file cleared at create
+  (`clearPastedAccountCredentials` now covers it), and the resume reconcile never stores the
+  default login as the account's (identity checked against the default backup).
+- **A docker account volume is never re-seeded from a newer stored login** once it holds a
+  real token (`syncNamedAccountCredential`): agy declares no `freshness` rule (its expiry is
+  RFC 3339, the refresh token does not rotate). A re-login of the account through `credentials
+  renew` reaches running boxes through the fan-out, but a stale volume token is not replaced at
+  the next create.
+- **`--isolate-antigravity-config` does not apply to a box on a named account** (the account
+  volume is mounted, as for every agent's accounts), so the Antigravity app's login over SSH
+  would reach every box on that account. Documented; not refused.
+- **Not live-checked:** a cloud box on an account, the relay fan-out of a refreshed named
+  token, a cloud switch.
 
 ## Later (from the plan)
 

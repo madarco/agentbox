@@ -124,12 +124,15 @@ export async function startOrAttach(
     return;
   }
 
-  // First-run sign-in offer — before any box prep.
-  await a.runtime.offerDockerLogin({
-    image: box.image,
-    yes: false,
-    hostWorkspace: box.workspacePath,
-  });
+  // First-run sign-in offer — before any box prep. Not for a box on a named
+  // account: the offer signs in the default login.
+  if (isDefaultAccount(boxAccount(box, a.id))) {
+    await a.runtime.offerDockerLogin({
+      image: box.image,
+      yes: false,
+      hostWorkspace: box.workspacePath,
+    });
+  }
 
   // One spinner for the whole prepare→attach sequence: every phase overwrites
   // the single line instead of leaving a scroll of `●`/`◇` rows.
