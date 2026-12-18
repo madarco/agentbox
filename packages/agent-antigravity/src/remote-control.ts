@@ -37,7 +37,8 @@ export async function readDockerTakeoverUrl(
         '-t',
         sessionName,
       ],
-      { reject: false },
+      // Each capture is bounded too: a stuck exec must not outlive the deadline.
+      { reject: false, timeout: Math.min(5_000, Math.max(1, deadline - Date.now())) },
     );
     const url = r.exitCode === 0 ? takeoverUrlIn(String(r.stdout ?? '')) : null;
     if (url) return url;

@@ -46,8 +46,9 @@ export const antigravityCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
   hooks: {
     // `--remote-control` maps to `antigravity.remoteControl` for this run
     // (`antigravityRuntime.cliOverrides`).
-    async afterDetachedStart(box, { sessionName, args }) {
+    async afterDetachedStart(box, { sessionName, args, progress }) {
       if (!args.includes(REMOTE_CONTROL_FLAG)) return;
+      progress("Waiting for agy's Remote Control link (up to 30 s)...");
       const url = await readDockerTakeoverUrl(box.container, sessionName);
       return url
         ? [`Remote Control: take this session over at ${url}`]
