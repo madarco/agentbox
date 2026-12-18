@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 
 // The plugin and extension are plain .js files baked into the box image and
 // loaded by opencode / pi, so they are imported by URL rather than as modules
@@ -238,8 +238,16 @@ describe('antigravity title command', () => {
     key: string;
   }
   type AgyScript = {
-    reportFor: (payload: unknown, last: string, agyPid: string, home: string) => AgyReport | null;
+    reportFor: (
+      payload: unknown,
+      last: string,
+      agyPid: string,
+      home: string,
+      failed?: (file: string) => boolean,
+    ) => AgyReport | null;
     titleOf: (payload: unknown) => string;
+    turnFailed: (file: string) => boolean;
+    turnFailedIn: (text: string) => boolean;
     send: (
       r: AgyReport,
       done: (ok: boolean) => void,
@@ -324,6 +332,40 @@ describe('antigravity title command', () => {
       id: ID,
       file: `/home/vscode/.gemini/antigravity-cli/brain/${ID}/.system_generated/logs/transcript.jsonl`,
     });
+  });
+
+  it('reads `error` when the turn ended on API errors (shapes measured on 1.6.0)', async () => {
+    const { reportFor, turnFailed, turnFailedIn } = load();
+    const line = (o: Record<string, unknown>): string => JSON.stringify(o);
+    const prompt = line({ step_index: 0, type: 'USER_INPUT', content: 'say hi' });
+    const attempt = (n: number): string =>
+      line({ step_index: n, type: 'ERROR_MESSAGE', error: `API error (attempt ${String(n)}): x` });
+    const reply = line({ step_index: 9, type: 'PLANNER_RESPONSE', content: 'hi' });
+    const tool = line({ step_index: 10, type: 'GENERIC' });
+    // agy gave up after 8 attempts, or the user pressed Esc during them.
+    expect(turnFailedIn(['', prompt, attempt(1), attempt(8), ''].join('\n'))).toBe(true);
+    // A retry that worked, a normal turn, a non-retryable error (no line at all).
+    expect(turnFailedIn(['', prompt, attempt(1), reply, tool, ''].join('\n'))).toBe(false);
+    expect(turnFailedIn(['', prompt, reply, ''].join('\n'))).toBe(false);
+    expect(turnFailedIn(['', attempt(1), prompt, ''].join('\n'))).toBe(false);
+
+    const dir = await mkdtemp(join(tmpdir(), 'agy-fail-'));
+    try {
+      const file = join(dir, 'transcript.jsonl');
+      await writeFile(file, [prompt, attempt(1), attempt(2), ''].join('\n'));
+      expect(turnFailed(file)).toBe(true);
+      expect(turnFailed(join(dir, 'missing.jsonl'))).toBe(false);
+      const failed = (): boolean => true;
+      expect(
+        reportFor({ agent_state: 'idle', session_id: ID }, '', '42', '/h', failed)?.state,
+      ).toBe('error');
+      // Only an idle turns into error.
+      expect(
+        reportFor({ agent_state: 'working', session_id: ID }, '', '42', '/h', failed)?.state,
+      ).toBe('working');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('reports again after agy restarts, and on a new conversation', () => {

@@ -46,3 +46,18 @@ export function cleanPaneTitle(title: string, rules: PaneTitleRules | undefined)
   if (t.length === 0 || rules.placeholders.has(t.toLowerCase())) return null;
   return t;
 }
+
+/**
+ * The Remote Control link pattern off the wire (`AgentSyncSpec.remoteControlUrl`):
+ * a regex source compiled with `u`, or undefined when absent, too long or
+ * invalid. Same posture as {@link parsePaneTitleRules}: a bad pattern costs
+ * the link, never the agent's probe.
+ */
+export function parseRemoteControlUrl(raw: unknown): RegExp | undefined {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 500) return undefined;
+  try {
+    return new RegExp(raw, 'u');
+  } catch {
+    return undefined;
+  }
+}

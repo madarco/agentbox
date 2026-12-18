@@ -105,6 +105,7 @@ export const CLONE_RECORD_POLICY = {
   // a service agent is resolved by prepareClone from the box itself.
   lastAgent: 'drop',
   skipPermissions: 'drop', // the clone's own create records its choice
+  remoteControl: 'drop', // same
   agents: 'drop',
   borrowedCredentials: 'carry',
   accounts: 'carry',

@@ -164,11 +164,11 @@ MCP servers defined outside `~/.pi/agent` aren't copied, because those files can
 
 ### Antigravity's sign-in
 
-`agentbox antigravity login` prints a Google sign-in URL. Open it on any device, sign in, and paste the code back within 5 minutes. The first time, Antigravity then shows Google's own first-run screens, including its terms: read them, finish, and quit with `/exit`. AgentBox never accepts the terms for you. Cloud boxes reuse your own acceptance, so you see them once. A box started without you attached (`-d`, a queued `-i` run) stops with a message until you have finished them.
+`agentbox antigravity login` prints a Google sign-in URL. Open it on any device, sign in, and paste the code back within 5 minutes. The first time, Antigravity then shows Google's own first-run screens, including its terms: read them, finish, and quit with `/exit`. AgentBox never accepts the terms for you. Every box, Docker or cloud, reuses your own acceptance, so you see them once; on Linux, having finished them in `agy` on the host counts too. A box started without you attached (`-d`, a queued `-i` run) stops with a message until you have finished them.
 
 On macOS, Antigravity keeps its login in the Keychain, so a box can't reuse the one on your Mac: sign in once with `agentbox antigravity login`. On Linux, a host login is reused. An API key works too: set `GEMINI_API_KEY` on the host and `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`. Without that setting, AgentBox asks you to sign in.
 
-Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, `AGENTS.md`), never the login, your conversation history or your MCP servers: a box gets the hub's [skills](/docs/skills) and [MCP servers](/docs/mcp-servers) and your [box instructions](/docs/configuration#your-own-box-instructions) like the other agents. `agentbox ls`, the hub and the tray show whether Antigravity is working, idle or waiting for your approval, and its sessions reach the hub's history like the other agents'. On a cloud provider, the status needs a base prepared with this version: re-bake the base with `agentbox prepare --provider <name> -f` (rebuilding only the agent layer keeps the old ctl). One login can't be split into named accounts yet.
+Every Antigravity box gets your Antigravity settings (`settings.json`, keybindings, hooks, skills from `~/.gemini/antigravity-cli`) and the `~/.gemini/config` it shares with the Antigravity app (hooks, `AGENTS.md`), never the login, your conversation history or your MCP servers: a box gets the hub's [skills](/docs/skills) and [MCP servers](/docs/mcp-servers) and your [box instructions](/docs/configuration#your-own-box-instructions) like the other agents. `agentbox ls`, the hub and the tray show whether Antigravity is working, idle, waiting for your approval, or in error (its last turn ended on API errors, after its retries), and its sessions reach the hub's history like the other agents'. On a cloud provider, the status needs a base prepared with this version: re-bake the base with `agentbox prepare --provider <name> -f` (rebuilding only the agent layer keeps the old ctl). One login can't be split into named accounts yet.
 
 ### Remote Control
 
@@ -178,7 +178,7 @@ Start Antigravity with Remote Control to take its session over from antigravity.
 agentbox antigravity -d --remote-control
 ```
 
-A detached Docker create prints the takeover link (`https://antigravity.google.com/r/...`). On any box, `agentbox drive snapshot <box>` shows it on agy's screen. To turn it on for every launch, restarts included, set `agentbox config set antigravity.remoteControl true`; the flag covers one run.
+A detached Docker create prints the takeover link (`https://antigravity.google.com/r/...`). While the session runs, `agentbox ls`, `agentbox inspect` and the box's page in the hub show it, on every provider. A box created with `--remote-control` keeps it on every restart; `agentbox antigravity start <box> --no-remote-control` leaves it off for that launch. To turn it on for every box, set `agentbox config set antigravity.remoteControl true`.
 
 A conversation you start from the web's **New Conversation** runs in Antigravity's scratch folder, not in `/workspace`. To work on the repo, take over the box's own session.
 

@@ -278,6 +278,12 @@ export interface QueueJobCreateOpts {
   sessionName?: string;
   /** Per-box override of `<agent>.dangerouslySkipPermissions` (`--no-...`). */
   dangerouslySkipPermissions?: boolean;
+  /**
+   * The submitter's own `--remote-control`: recorded on the box so its
+   * restarts keep it (`BoxRecord.remoteControl`). Never applied again: the
+   * job's argv already carries the flag.
+   */
+  remoteControl?: boolean;
   memory?: string;
   cpus?: string;
   pidsLimit?: string;

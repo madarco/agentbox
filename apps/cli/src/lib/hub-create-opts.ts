@@ -38,6 +38,11 @@ export interface HubCreateFlags {
    * already carries the flag when it is on).
    */
   dangerouslySkipPermissions?: boolean;
+  /**
+   * `--remote-control` when given. The control box records it on the box so
+   * its restarts keep it (`agentArgs` already carries the flag).
+   */
+  remoteControl?: boolean;
   /** Docker-only or host-local — carried here only so they can be warned about. */
   memory?: string;
   cpus?: string;
@@ -264,6 +269,7 @@ export function buildHubCreateOpts(input: HubCreateOptsInput): HubCreateOpts {
     ...(flags.dangerouslySkipPermissions !== undefined
       ? { dangerouslySkipPermissions: flags.dangerouslySkipPermissions }
       : {}),
+    ...(flags.remoteControl === true ? { remoteControl: true } : {}),
     ...(resolved.borrowCredentials?.length
       ? { borrowCredentials: [...resolved.borrowCredentials] }
       : {}),

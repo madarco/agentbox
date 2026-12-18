@@ -46,6 +46,12 @@ import type { AgentStartOptions } from './options.js';
 import type { AgentCliSpec, HookOutput } from '@agentbox/cli-kit';
 import { assertMayAttach } from '../../lib/attach-gate.js';
 
+/** `--remote-control` / `--no-remote-control` on this command, for an agent that adds them. */
+function explicitRemoteControl(opts: object): boolean | undefined {
+  const v = (opts as { remoteControl?: unknown }).remoteControl;
+  return typeof v === 'boolean' ? v : undefined;
+}
+
 /**
  * The tmux session `<agent> attach` / `<agent> start` should target: the
  * explicit `--session-name`, else the CONFIGURED name.
@@ -249,6 +255,7 @@ export async function startOrAttach(
     box,
     a.id,
     opts.dangerouslySkipPermissions,
+    explicitRemoteControl(opts),
   );
   // Attach path on a box that just came back up: resume the box's recorded
   // session rather than starting fresh. Only when the user gave no args of their
@@ -358,6 +365,7 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
               box,
               a.id,
               opts.dangerouslySkipPermissions,
+              explicitRemoteControl(opts),
             ),
         });
         return;
@@ -437,6 +445,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
           box,
           a.id,
           opts.dangerouslySkipPermissions,
+          explicitRemoteControl(opts),
         );
         if (resumePrepared) {
           try {

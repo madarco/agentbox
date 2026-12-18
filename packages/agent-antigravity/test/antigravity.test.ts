@@ -18,7 +18,10 @@ import {
   buildAntigravityLoginRunArgv,
   buildAntigravityLoginScript,
   buildAntigravityMounts,
+  buildAntigravitySeedIfMissingScript,
+  antigravityOnboardingSource,
   stageAntigravityCredentialsForUpload,
+  stageAntigravityOnboardingForUpload,
   stageAntigravityStaticForUpload,
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
@@ -341,10 +344,70 @@ describe('antigravity cloud credential stager', () => {
     expect(await stageAndList()).toBe(true);
   });
 
-  it('stages nothing without a real login', async () => {
+  it('stages nothing without a real login, else only the onboarding file', async () => {
     const home = await tmp();
     const staged = await stageAntigravityCredentialsForUpload({ hostHome: home });
     expect(staged.tarballPath).toBeNull();
+    await mkdir(join(home, '.agentbox'), { recursive: true });
+    await writeFile(
+      join(home, '.agentbox', 'antigravity-onboarding.json'),
+      '{"onboardingComplete":true}',
+    );
+    const onb = await stageAntigravityCredentialsForUpload({ hostHome: home });
+    try {
+      const out = await tmp();
+      execFileSync('tar', ['-xzf', onb.tarballPath!, '-C', out]);
+      expect(existsSync(join(out, 'antigravity-cli/cache/onboarding.json'))).toBe(true);
+      expect(existsSync(join(out, TOKEN_REL))).toBe(false);
+    } finally {
+      await onb.cleanup();
+    }
+  });
+});
+
+describe('antigravity onboarding seed', () => {
+  const ONB = 'antigravity-cli/cache/onboarding.json';
+  const done = '{"onboardingComplete":true}';
+
+  it("takes the backup first, then a Linux host's own file, never a macOS one", async () => {
+    const home = await tmp();
+    expect(await antigravityOnboardingSource({ hostHome: home, platform: 'linux' })).toBeNull();
+    await mkdir(join(home, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+    await writeFile(join(home, '.gemini', ONB), '{"onboardingComplete":false}');
+    expect(await antigravityOnboardingSource({ hostHome: home, platform: 'linux' })).toBeNull();
+    await writeFile(join(home, '.gemini', ONB), done);
+    expect(await antigravityOnboardingSource({ hostHome: home, platform: 'linux' })).toBe(
+      join(home, '.gemini', ONB),
+    );
+    expect(await antigravityOnboardingSource({ hostHome: home, platform: 'darwin' })).toBeNull();
+    await mkdir(join(home, '.agentbox'), { recursive: true });
+    await writeFile(join(home, '.agentbox', 'antigravity-onboarding.json'), done);
+    expect(await antigravityOnboardingSource({ hostHome: home, platform: 'darwin' })).toBe(
+      join(home, '.agentbox', 'antigravity-onboarding.json'),
+    );
+  });
+
+  it('stages the file alone, without a token, and nothing when there is none', async () => {
+    const home = await tmp();
+    expect(
+      (await stageAntigravityOnboardingForUpload({ hostHome: home, platform: 'linux' }))
+        .tarballPath,
+    ).toBeNull();
+    await mkdir(join(home, '.gemini', 'antigravity-cli', 'cache'), { recursive: true });
+    await writeFile(join(home, '.gemini', ONB), done);
+    const staged = await stageAntigravityOnboardingForUpload({ hostHome: home, platform: 'linux' });
+    try {
+      const out = await tmp();
+      execFileSync('tar', ['-xzf', staged.tarballPath!, '-C', out]);
+      expect(await readFile(join(out, ONB), 'utf8')).toBe(done);
+      expect(existsSync(join(out, TOKEN_REL))).toBe(false);
+    } finally {
+      await staged.cleanup();
+    }
+  });
+
+  it('never replaces a file the volume already has', () => {
+    expect(buildAntigravitySeedIfMissingScript()).toContain('--skip-old-files');
   });
 });
 
@@ -708,6 +771,39 @@ describe('antigravity history', () => {
     expect(records[4]).toMatchObject({ name: 'run_command' });
     expect(records[5]).toMatchObject({ text: expect.stringContaining('ls') });
     expect(records[7]).toMatchObject({ role: 'assistant', text: 'done' });
+  });
+
+  it('makes the attempt agy gave up on fatal once the next prompt shows no reply came', () => {
+    const enc = (ls: object[]): Uint8Array =>
+      new TextEncoder().encode(ls.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    const prompt = (n: number): object => ({ step_index: n, type: 'USER_INPUT', content: 'hi' });
+    const attempt = (n: number): object => ({
+      step_index: n,
+      type: 'ERROR_MESSAGE',
+      error: `API error (attempt ${String(n)}): proxyconnect tcp: connection refused`,
+      error_code: 2,
+    });
+    // The failed turn in one chunk, the next prompt in another: the state carries it.
+    const first = enc([prompt(0), attempt(1), attempt(2)]);
+    const a = antigravityHistoryModule.parse({ path: PATH, offset: 0, bytes: first }, {});
+    expect(a.records.filter((r) => r.kind === 'api-error').map((r) => r.fatal)).toEqual([
+      false,
+      false,
+    ]);
+    const last = a.records.at(-1)!;
+    const b = antigravityHistoryModule.parse(
+      { path: PATH, offset: first.length, bytes: enc([prompt(3)]) },
+      a.state,
+    );
+    expect(b.records[0]).toEqual({ ...last, fatal: true });
+    expect(b.records[1]).toMatchObject({ kind: 'turn', role: 'user' });
+
+    // A retry that worked stays a retry.
+    const c = antigravityHistoryModule.parse(
+      { path: PATH, offset: 0, bytes: enc([prompt(0), attempt(1), lines[2]!, prompt(3)]) },
+      {},
+    );
+    expect(c.records.filter((r) => r.kind === 'api-error').map((r) => r.fatal)).toEqual([false]);
   });
 
   it('keeps a prompt without the wrapper as is', () => {

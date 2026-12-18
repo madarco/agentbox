@@ -24,6 +24,13 @@
 //   working — `working`, or `tool_use` with no confirmation pending.
 //   waiting — `tool_use` with `tool_confirmation_pending: true`.
 //   idle    — `idle`.
+//   error   — `idle` when the turn ended on API errors: the transcript's last
+//             USER_INPUT / PLANNER_RESPONSE / ERROR_MESSAGE line is an
+//             ERROR_MESSAGE. The payload has no failed state (measured on
+//             1.6.0: agy retries 8 times, writing `(attempt N)` each time, then
+//             goes `idle`). An Esc during the retries leaves the same lines, so
+//             it reads `error` too; a non-retryable error (a bad API key's 400)
+//             writes no line and reads `idle`.
 //   anything else (`authenticating`, a state a later release adds) reports
 //   nothing.
 //
@@ -45,7 +52,16 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
-const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} = require('node:fs');
 const { homedir } = require('node:os');
 const { join } = require('node:path');
 
@@ -80,17 +96,61 @@ function sessionOf(payload, home) {
   };
 }
 
+/** How much of the transcript's end is read for {@link turnFailed}: 8 attempts are ~4 KB. */
+const TAIL_BYTES = 64 * 1024;
+
+/**
+ * Whether the turn in `text` (the end of a transcript) ended on an API error:
+ * its last USER_INPUT, PLANNER_RESPONSE or ERROR_MESSAGE line is an
+ * ERROR_MESSAGE. The first line may be cut by the tail read and is skipped.
+ */
+function turnFailedIn(text) {
+  const lines = text.split('\n');
+  for (let i = lines.length - 1; i >= 1; i -= 1) {
+    let type;
+    try {
+      type = JSON.parse(lines[i]).type;
+    } catch {
+      continue;
+    }
+    if (type === 'ERROR_MESSAGE') return true;
+    if (type === 'PLANNER_RESPONSE' || type === 'USER_INPUT') return false;
+  }
+  return false;
+}
+
+/** {@link turnFailedIn} on the end of the transcript at `file`; false when it cannot be read. */
+function turnFailed(file) {
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const size = fstatSync(fd).size;
+    const len = Math.min(size, TAIL_BYTES);
+    const buf = Buffer.alloc(len);
+    readSync(fd, buf, 0, len, size - len);
+    // A whole file has no cut first line: keep it with a leading newline.
+    return turnFailedIn((len === size ? '\n' : '') + buf.toString('utf8'));
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /**
  * Pure: the report for `payload`, or null. `last` is the key of the previous
  * delivered report; `agyPid` tells one agy process from the next. Every report
  * with a session captures it: that rewrites ctl's resume pointer each time
  * (so a pointer cleared by a late probe comes back), and ctl skips a history
  * binding identical to its last one, so the log does not grow per state.
+ * `failed(file)` answers whether the session's last turn ended on API errors,
+ * which turns an `idle` into `error`.
  */
-function reportFor(payload, last, agyPid, home) {
-  const state = stateOf(payload);
+function reportFor(payload, last, agyPid, home, failed) {
+  let state = stateOf(payload);
   if (!state) return null;
   const session = sessionOf(payload, home);
+  if (state === 'idle' && session && failed && failed(session.file)) state = 'error';
   const key = `${agyPid}\0${state}\0${session ? session.id : ''}`;
   if (key === last) return null;
   return { state, session, capture: session !== null, key };
@@ -259,7 +319,7 @@ function main() {
     const session = sessionOf(payload, homedir());
     const generated = generatedTitleOf(payload);
     if (session && generated) recordTitle(session, generated);
-    const r = reportFor(payload, readLast(), agyPid(), homedir());
+    const r = reportFor(payload, readLast(), agyPid(), homedir(), turnFailed);
     if (!r) return;
     send(r, (ok) => {
       // Marked sent only once delivered, so an undelivered report is retried
@@ -278,4 +338,14 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { reportFor, stateOf, sessionOf, titleOf, recordTitle, titleFileOf, send };
+module.exports = {
+  reportFor,
+  stateOf,
+  sessionOf,
+  titleOf,
+  recordTitle,
+  titleFileOf,
+  send,
+  turnFailed,
+  turnFailedIn,
+};

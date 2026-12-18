@@ -957,6 +957,14 @@ export interface AgentSyncSpec {
    * the image, the host's registry is not.
    */
   paneTitle?: AgentPaneTitleSpec;
+  /**
+   * A JavaScript regex source (compiled with the `u` flag) matching the
+   * takeover link the agent prints in its pane when it runs with Remote Control
+   * (antigravity: `https://antigravity.google.com/r/<id>`). ctl reads it from
+   * the pane and reports it as `agentStatus[agent].remoteControlUrl`. Shipped
+   * like {@link paneTitle}, so a new link format needs no re-bake.
+   */
+  remoteControlUrl?: string;
   /** Command name to probe with `command -v` — how we tell "already installed". */
   binary: string;
   /** How to install the binary into a box that lacks it. */

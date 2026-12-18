@@ -509,6 +509,13 @@ export interface BoxRecord {
    */
   skipPermissions?: Record<string, boolean>;
   /**
+   * Per agent id: `true` when the agent was launched at create with its Remote
+   * Control flag (antigravity's `--remote-control`). Every relaunch adds it
+   * again, as for {@link skipPermissions}; a flag on the relaunch wins. Absent:
+   * the agent's `<agent>.remoteControl` setting decides.
+   */
+  remoteControl?: Record<string, boolean>;
+  /**
    * Carry summary recorded at create time: which host paths were copied into
    * the box from `agentbox.yaml`'s `carry:` block. Audit trail for inspect
    * (the actual file content is not retained — only the src/dest pairs and
@@ -782,6 +789,7 @@ export function registrationFromRecord(
     | 'accounts'
     | 'llmProxy'
     | 'skipPermissions'
+    | 'remoteControl'
   >,
 ): {
   agent?: string;
@@ -801,6 +809,7 @@ export function registrationFromRecord(
   accounts?: Record<string, string>;
   llmProxy?: BoxRecord['llmProxy'];
   skipPermissions?: Record<string, boolean>;
+  remoteControl?: Record<string, boolean>;
 } {
   const agents = box.agents?.filter((a) => a.length > 0 && a !== 'none') ?? [];
   const agent = primaryAgent(box);
@@ -825,6 +834,9 @@ export function registrationFromRecord(
     ...(box.llmProxy ? { llmProxy: box.llmProxy } : {}),
     ...(box.skipPermissions && Object.keys(box.skipPermissions).length > 0
       ? { skipPermissions: box.skipPermissions }
+      : {}),
+    ...(box.remoteControl && Object.keys(box.remoteControl).length > 0
+      ? { remoteControl: box.remoteControl }
       : {}),
   };
 }

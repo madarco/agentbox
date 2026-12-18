@@ -212,6 +212,8 @@ export interface CreateBoxOpts {
   remoteHost?: string;
   /** Per-box `--no-dangerously-skip-permissions` opt-out. */
   dangerouslySkipPermissions?: boolean;
+  /** The submitter's own `--remote-control`, recorded on the box (`BoxRecord.remoteControl`). */
+  remoteControl?: boolean;
   sessionName?: string;
   /**
    * carry: entries the CLI resolved + approved on the host (`ResolvedCarryEntry[]`

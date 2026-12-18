@@ -521,7 +521,13 @@ async function runDockerJob(
   onBoxCreated(result.record.id);
   if (plan.spec) {
     await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
-    await recordQueuedSkipPermissions(result.record.id, plan.spec.id, job.agentArgs, cfg.effective);
+    await recordQueuedSkipPermissions(
+      result.record.id,
+      plan.spec.id,
+      job.agentArgs,
+      cfg.effective,
+      job.createOpts.remoteControl,
+    );
   }
   // Preserve any `login` sub-state a re-login wrote to the manifest: the in-memory
   // `job` predates it, so a bare replace would wipe it mid-stream and the hub could
@@ -876,7 +882,13 @@ async function runCloudJob(
   onBoxCreated(result.record.id);
   if (plan.spec) {
     await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
-    await recordQueuedSkipPermissions(result.record.id, plan.spec.id, job.agentArgs, cfg.effective);
+    await recordQueuedSkipPermissions(
+      result.record.id,
+      plan.spec.id,
+      job.agentArgs,
+      cfg.effective,
+      job.createOpts.remoteControl,
+    );
   }
   // Preserve any `login` sub-state a re-login wrote to the manifest: the in-memory
   // `job` predates it, so a bare replace would wipe it mid-stream and the hub could

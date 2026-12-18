@@ -73,6 +73,7 @@ export {
   AGENT_ACTIVITY_STATES,
   LEGACY_AGENT_STATUS_KEYS,
   isAgentActivityState,
+  isRemoteControlUrl,
   parseAgentStatusEntry,
   normalizeAgentStatus,
   legacyAgentStatusFields,

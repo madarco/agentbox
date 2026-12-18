@@ -220,6 +220,9 @@ export function registrationToBoxRecord(
     ...((reg.skipPermissions ?? existing?.skipPermissions)
       ? { skipPermissions: reg.skipPermissions ?? existing?.skipPermissions }
       : {}),
+    ...((reg.remoteControl ?? existing?.remoteControl)
+      ? { remoteControl: reg.remoteControl ?? existing?.remoteControl }
+      : {}),
     // The repo identity, so this PC's own re-registrations keep it.
     ...((reg.originUrl ?? existing?.originUrl)
       ? { originUrl: reg.originUrl ?? existing?.originUrl }

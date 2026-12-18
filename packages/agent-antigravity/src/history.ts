@@ -11,8 +11,11 @@
  *   - `PLANNER_RESPONSE` (`model`, `input_tokens`, `cache_read_tokens`,
  *     `output_tokens`, then `content` and/or `tool_calls: [{name, args}]`, args
  *     values JSON-encoded strings). `input_tokens` excludes the cached part.
- *   - `ERROR_MESSAGE` (`error`, sometimes `error_code`): an API error, retried
- *     when the text says `(attempt N)`.
+ *   - `ERROR_MESSAGE` (`error`, sometimes `error_code`): an API error. A
+ *     retried one says `(attempt N)`, and so does the last attempt before agy
+ *     gives up (measured, 1.6.0: attempts 1-8, then the turn ends with no
+ *     `PLANNER_RESPONSE`). A non-retryable error (a bad API key's 400) writes
+ *     no line at all.
  *   - `GENERIC` (tool output), `SYSTEM_MESSAGE`: not projected.
  *
  * Beside it, `.system_generated/agentbox-title.jsonl` (AgentBox's, not agy's):
@@ -93,6 +96,17 @@ function activityInput(args: JsonObject | undefined): Record<string, unknown> {
   return typeof summary === 'string' ? { description: summary } : {};
 }
 
+type ApiErrorRecord = Extract<HistoryRecord, { kind: 'api-error' }>;
+
+/** The turn's last retried error, while no response has followed it (kept across chunks). */
+const RETRIED_ERROR = 'agyRetriedError';
+
+function takeRetriedError(state: ParseState): ApiErrorRecord | null {
+  const r = state[RETRIED_ERROR] as ApiErrorRecord | undefined;
+  delete state[RETRIED_ERROR];
+  return r?.kind === 'api-error' ? r : null;
+}
+
 function httpStatus(line: JsonObject, text: string | undefined): number | undefined {
   const code = finiteNumber(line.error_code);
   if (code >= 100 && code < 600) return code;
@@ -110,8 +124,17 @@ export function antigravityLineRecords(
   const tsPart = ts ? { ts } : {};
   const model = nonEmptyString(line.model);
   if (line.type === 'USER_INPUT') {
+    // The previous turn's retried error with no response after it was the
+    // attempt agy gave up on: sent again as fatal, at the same offset, so the
+    // hub's row for it (keyed by file and offset) is replaced.
+    const gaveUp = takeRetriedError(state);
     const t = userPromptText(line.content);
-    return t ? [{ kind: 'turn', role: 'user', text: clipText(t), ...tsPart, at }] : [];
+    return [
+      ...(gaveUp ? [{ ...gaveUp, fatal: true }] : []),
+      ...(t
+        ? [{ kind: 'turn' as const, role: 'user' as const, text: clipText(t), ...tsPart, at }]
+        : []),
+    ];
   }
   // The sidecar the `title` command writes: agy's generated title, newest last.
   if (line.type === 'AGENTBOX_TITLE') {
@@ -122,22 +145,25 @@ export function antigravityLineRecords(
     // The message is read to classify only, never kept.
     const text = typeof line.error === 'string' ? line.error : undefined;
     const status = httpStatus(line, text);
-    return [
-      {
-        kind: 'api-error',
-        category: classifyApiError({
-          ...(status !== undefined ? { status } : {}),
-          ...(text ? { text } : {}),
-        }),
+    const record: ApiErrorRecord = {
+      kind: 'api-error',
+      category: classifyApiError({
         ...(status !== undefined ? { status } : {}),
-        fatal: !(text && /\(attempt \d+\)/.test(text)),
-        ...(typeof state.model === 'string' ? { model: state.model } : {}),
-        ...tsPart,
-        at,
-      },
-    ];
+        ...(text ? { text } : {}),
+      }),
+      ...(status !== undefined ? { status } : {}),
+      fatal: !(text && /\(attempt \d+\)/.test(text)),
+      ...(typeof state.model === 'string' ? { model: state.model } : {}),
+      ...tsPart,
+      at,
+    };
+    if (record.fatal) delete state[RETRIED_ERROR];
+    else state[RETRIED_ERROR] = record;
+    return [record];
   }
   if (line.type !== 'PLANNER_RESPONSE') return [];
+  // A response after a retried error: the retry worked.
+  delete state[RETRIED_ERROR];
   const out: HistoryRecord[] = [];
   if (model && model !== state.model) {
     state.model = model;
@@ -175,7 +201,9 @@ export function antigravityLineRecords(
 
 export const antigravityHistoryModule: AgentHistoryModule = {
   id: 'antigravity',
-  parserVersion: 1,
+  // 2: the attempt agy gave up on is fatal (perf rows only).
+  parserVersion: 2,
+  recentReparseFrom: 1,
 
   identify(_head, path) {
     const id = SESSION_IN_PATH.exec(path)?.[1];

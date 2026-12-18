@@ -386,6 +386,12 @@ export const boxSchema = z.object({
           )
           .optional(),
         sessionId: z.string().describe('Opaque id of the session the agent is in now.').optional(),
+        remoteControlUrl: z
+          .string()
+          .describe(
+            "The link that takes this session over from another device (antigravity.google.com, a phone or the Antigravity app), when the agent runs with Remote Control (`agentbox antigravity --remote-control` / `antigravity.remoteControl`): `https://antigravity.google.com/r/<id>`. Read box-side from the agent's pane; absent until the agent printed it, and when Remote Control is off.",
+          )
+          .optional(),
         activity: z
           .string()
           .describe(
@@ -411,7 +417,7 @@ export const boxSchema = z.object({
       }),
     )
     .describe(
-      "Every agent reporting in this box, keyed by agent id. The source of truth; the named fields below are its projection over the three built-ins, kept for older clients. An agent outside those three appears only here. Each value is { state, updatedAt?, sessionTitle?, sessionId?, activity?, usage? }, where state is 'working | idle | waiting | end-plan | question | compacting | error | unknown'. sessionTitle, activity and usage are derived hub-side from the current session's shipped transcript and may lag by a ship interval; absent means no data, never zero.",
+      "Every agent reporting in this box, keyed by agent id. The source of truth; the named fields below are its projection over the three built-ins, kept for older clients. An agent outside those three appears only here. Each value is { state, updatedAt?, sessionTitle?, sessionId?, remoteControlUrl?, activity?, usage? }, where state is 'working | idle | waiting | end-plan | question | compacting | error | unknown'. sessionTitle, activity and usage are derived hub-side from the current session's shipped transcript and may lag by a ship interval; absent means no data, never zero.",
     )
     .optional(),
   claudeSessionTitle: z.string().optional(),
@@ -516,6 +522,12 @@ export const boxSchema = z.object({
     .record(z.string(), z.boolean())
     .describe(
       "Per agent id: whether the agent was launched at create with its skip-permissions flag (`--dangerously-skip-permissions` / `<agent>.dangerouslySkipPermissions`). Every relaunch (start, unpause, the hub's agent restart) follows it rather than the config default. Absent for an agent = the config decides.",
+    )
+    .optional(),
+  remoteControl: z
+    .record(z.string(), z.boolean())
+    .describe(
+      "Per agent id: `true` when the agent was launched at create with its Remote Control flag (antigravity's `--remote-control` / `antigravity.remoteControl`). Every relaunch adds the flag again; `--no-remote-control` on the relaunch turns it off for that launch. Absent for an agent = the setting decides.",
     )
     .optional(),
   persistent: z

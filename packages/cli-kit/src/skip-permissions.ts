@@ -58,19 +58,33 @@ export function applySkipPermissions(
  * when it recorded one, else the config. `explicit` (a flag the user passed on
  * this command) wins over both. Without the box's choice a box created with
  * `--no-dangerously-skip-permissions` came back from a stop with the bypass on.
+ *
+ * The agent's Remote Control flag (`runtime.remoteControlFlag`) is decided the
+ * same way: `explicitRemoteControl` (`--[no-]remote-control` on this command),
+ * else the box's `remoteControl`, else the config. It rides
+ * `skipPermissions.apply`, the one hook every launch path runs.
  */
 export function applyRelaunchSkipPermissions(
-  runtime: Pick<AgentRuntime, 'skipPermissions' | 'cliOverrides'>,
+  runtime: Pick<AgentRuntime, 'skipPermissions' | 'cliOverrides' | 'remoteControlFlag'>,
   args: string[],
   cfg: EffectiveConfig,
-  box: { skipPermissions?: Record<string, boolean> },
+  box: { skipPermissions?: Record<string, boolean>; remoteControl?: Record<string, boolean> },
   agent: string,
   explicit?: boolean,
+  explicitRemoteControl?: boolean,
 ): string[] {
   if (!runtime.skipPermissions) return args;
   const choice = explicit ?? box.skipPermissions?.[agent];
-  if (typeof choice !== 'boolean') return runtime.skipPermissions.apply(args, cfg);
-  const over = runtime.cliOverrides({ skipPermissions: choice }) as Record<string, unknown>;
+  const rc = runtime.remoteControlFlag
+    ? (explicitRemoteControl ?? box.remoteControl?.[agent])
+    : undefined;
+  if (typeof choice !== 'boolean' && typeof rc !== 'boolean') {
+    return runtime.skipPermissions.apply(args, cfg);
+  }
+  const over = runtime.cliOverrides({
+    ...(typeof choice === 'boolean' ? { skipPermissions: choice } : {}),
+    ...(typeof rc === 'boolean' ? { agentOptions: { remoteControl: rc } } : {}),
+  }) as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...(cfg as unknown as Record<string, unknown>) };
   for (const [section, value] of Object.entries(over)) {
     const base = merged[section];
@@ -80,6 +94,19 @@ export function applyRelaunchSkipPermissions(
         : value;
   }
   return runtime.skipPermissions.apply(args, merged as unknown as EffectiveConfig);
+}
+
+/**
+ * Whether a launch's final argv carries the agent's Remote Control flag: `true`
+ * or nothing (undefined). Only "on" is recorded, so a box created without it
+ * still follows `<agent>.remoteControl` when the user sets it later.
+ */
+export function launchedWithRemoteControl(
+  runtime: Pick<AgentRuntime, 'remoteControlFlag'>,
+  args: readonly string[],
+): true | undefined {
+  const flag = runtime.remoteControlFlag;
+  return flag && args.includes(flag) ? true : undefined;
 }
 
 /** Whether a launch's final argv carries the agent's skip-permissions flag. */

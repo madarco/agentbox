@@ -1,8 +1,9 @@
 import { execa } from 'execa';
 import { CONTAINER_USER } from '@agentbox/sandbox-docker';
+import { resolveAgentSpec } from '@agentbox/sandbox-core';
 
-/** agy's takeover link, as `agy --remote-control` prints it (measured, 1.6.0). */
-const TAKEOVER_URL = /https:\/\/antigravity\.google\.com\/r\/[A-Za-z0-9-]+/;
+/** agy's takeover link, as `agy --remote-control` prints it (the registry row's pattern). */
+const TAKEOVER_URL = new RegExp(resolveAgentSpec('antigravity').remoteControlUrl ?? '$^', 'u');
 
 /** The takeover URL in a capture of agy's pane, or null. */
 export function takeoverUrlIn(screen: string): string | null {

@@ -336,6 +336,7 @@ function parseCreateBoxOpts(v: unknown): Parsed<CreateBoxOpts | undefined> {
     'build',
     'credentialSync',
     'dangerouslySkipPermissions',
+    'remoteControl',
     'carryYes',
     'carrySkip',
     'carryAsk',

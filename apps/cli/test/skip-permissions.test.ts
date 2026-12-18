@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   applyRelaunchSkipPermissions,
   applySkipPermissions,
+  launchedWithRemoteControl,
   launchedWithSkipPermissions,
   type SkipPermissionsRule,
 } from '@agentbox/cli-kit';
+import { antigravityRuntime } from '@agentbox/agent-antigravity/cli';
 import { claudeRuntime } from '@agentbox/agent-claude/cli';
 import { codexRuntime } from '@agentbox/agent-codex/cli';
 import { opencodeRuntime } from '@agentbox/agent-opencode/cli';
@@ -137,6 +139,43 @@ describe('applyRelaunchSkipPermissions', () => {
     expect(applyRelaunchSkipPermissions(opencodeRuntime, ['a'], on, box, 'opencode')).toEqual([
       'a',
     ]);
+  });
+
+  it("adds Remote Control for a box created with it; this command's --no wins", () => {
+    const agy = (rc: boolean): EffectiveConfig =>
+      ({
+        antigravity: { dangerouslySkipPermissions: true, remoteControl: rc },
+      }) as unknown as EffectiveConfig;
+    const box = { remoteControl: { antigravity: true } };
+    const run = (c: EffectiveConfig, b: object, explicit?: boolean): string[] =>
+      applyRelaunchSkipPermissions(
+        antigravityRuntime,
+        [],
+        c,
+        b,
+        'antigravity',
+        undefined,
+        explicit,
+      );
+    expect(run(agy(false), box)).toContain('--remote-control');
+    expect(run(agy(false), box, false)).not.toContain('--remote-control');
+    expect(run(agy(false), {})).not.toContain('--remote-control');
+    // Nothing recorded: the setting decides.
+    expect(run(agy(true), {})).toContain('--remote-control');
+    expect(run(agy(false), {}, true)).toContain('--remote-control');
+    // claude has no Remote Control flag: a stray record does nothing.
+    expect(
+      applyRelaunchSkipPermissions(
+        claudeRuntime,
+        [],
+        on,
+        { remoteControl: { claude: true } },
+        'claude',
+      ),
+    ).toEqual([flag]);
+    expect(launchedWithRemoteControl(antigravityRuntime, ['--remote-control'])).toBe(true);
+    expect(launchedWithRemoteControl(antigravityRuntime, [])).toBeUndefined();
+    expect(launchedWithRemoteControl(claudeRuntime, ['--remote-control'])).toBeUndefined();
   });
 
   it('reads the choice back from the launched argv', () => {

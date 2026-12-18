@@ -69,6 +69,8 @@ export interface HubApiBox {
   llmProxy?: { mode: 'forward'; upstream: string };
   /** Per agent, the create-time skip-permissions choice (see `BoxRecord.skipPermissions`). */
   skipPermissions?: Record<string, boolean>;
+  /** Per agent, the create-time Remote Control choice (see `BoxRecord.remoteControl`). */
+  remoteControl?: Record<string, boolean>;
   name?: string;
   /** Cosmetic user label (set via rename); the CLI prefers it over `name`. */
   displayName?: string | null;
@@ -110,6 +112,8 @@ export interface HubApiBox {
       updatedAt?: string;
       sessionTitle?: string;
       sessionId?: string;
+      /** The Remote Control takeover link the agent printed (antigravity). */
+      remoteControlUrl?: string;
       /** Hub-derived working-on line (Phase 3); see `liveActivity` for when it applies. */
       activity?: string;
       usage?: AgentLiveUsageView;
@@ -224,6 +228,7 @@ export function hubBoxAgentStatus(b: HubApiBox): AgentStatusMap {
         sessionRunning: false,
         ...(body?.sessionTitle ? { sessionTitle: body.sessionTitle } : {}),
         ...(body?.sessionId ? { sessionId: body.sessionId } : {}),
+        ...(body?.remoteControlUrl ? { remoteControlUrl: body.remoteControlUrl } : {}),
       });
       if (entry) out[agent] = entry;
     }

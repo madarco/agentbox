@@ -69,10 +69,15 @@ import {
   readAccounts,
   readState,
   recordBoxReady,
+  recordBoxRemoteControl,
   recordBoxSkipPermissions,
   STATE_DIR,
 } from '@agentbox/sandbox-core';
-import { launchedWithSkipPermissions, loadAgentCliModule } from '@agentbox/agent-modules';
+import {
+  launchedWithRemoteControl,
+  launchedWithSkipPermissions,
+  loadAgentCliModule,
+} from '@agentbox/agent-modules';
 import { reportLoginRefused } from '../app/(boxes)/lib/login-refused.js';
 import {
   applyProjectSeedForRepo,
@@ -1104,6 +1109,15 @@ export function makeHubCreateBox(opts: HubWorkerOptions): CreateBoxFn {
                 : undefined;
           if (skip !== undefined) {
             await recordBoxSkipPermissions(created.record.id, boxAgent, skip).catch(() => {});
+          }
+          // Only the submitter's own `--remote-control` (the setting adds the
+          // flag to the argv too, and a box under the setting follows it).
+          if (
+            createOpts?.remoteControl === true &&
+            cli &&
+            launchedWithRemoteControl(cli.runtime, agentArgs ?? [])
+          ) {
+            await recordBoxRemoteControl(created.record.id, boxAgent, true).catch(() => {});
           }
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);

@@ -86,6 +86,11 @@ export interface AgentDescriptor {
    */
   paneTitle?: AgentPaneTitleSpec;
   /**
+   * The Remote Control takeover link's pattern (`AgentSyncSpec.remoteControlUrl`).
+   * An older ctl ignores it.
+   */
+  remoteControlUrl?: string;
+  /**
    * How this agent reports activity — see `AgentCapabilities.activitySource`.
    * An empty list means it reports none, and ctl skips probing it entirely
    * rather than adding a permanently-`unknown` entry to every snapshot.
@@ -215,6 +220,7 @@ export function buildAgentDescriptors(
       id: spec.id,
       sessionName: spec.sessionName,
       ...(spec.paneTitle ? { paneTitle: spec.paneTitle } : {}),
+      ...(spec.remoteControlUrl ? { remoteControlUrl: spec.remoteControlUrl } : {}),
       activitySource: spec.caps.activitySource,
       surface: spec.caps.surface ?? ('tui' as const),
       ...(spec.service && runsHere(spec.id)

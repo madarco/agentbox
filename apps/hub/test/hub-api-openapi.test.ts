@@ -121,6 +121,12 @@ const FIELDS_ADDED_SINCE: Record<string, Json> = {
       propertyNames: { type: 'string' },
       additionalProperties: { type: 'boolean' },
     },
+    // The create-time Remote Control choice per agent (antigravity Phase 5).
+    remoteControl: {
+      type: 'object',
+      propertyNames: { type: 'string' },
+      additionalProperties: { type: 'boolean' },
+    },
     // A running vz box's memory (vz-memory-plan Phase 1).
     memory: {
       type: 'object',

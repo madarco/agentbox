@@ -194,6 +194,28 @@ export async function recordBoxSkipPermissions(
   );
 }
 
+/**
+ * Record that `agent` was launched in a box with its Remote Control flag
+ * (`BoxRecord.remoteControl`), so every relaunch adds it again. Same no-op
+ * rules as {@link recordBoxSkipPermissions}.
+ */
+export async function recordBoxRemoteControl(
+  boxId: string,
+  agent: string,
+  on: boolean,
+  path: string = STATE_FILE,
+): Promise<void> {
+  await mutateState(
+    (state) => ({
+      version: 1,
+      boxes: state.boxes.map((b) =>
+        b.id === boxId ? { ...b, remoteControl: { ...b.remoteControl, [agent]: on } } : b,
+      ),
+    }),
+    path,
+  );
+}
+
 /** Stamp a finished create's `readyAt`. No-op when the box isn't in state. */
 export async function recordBoxReady(
   boxId: string,

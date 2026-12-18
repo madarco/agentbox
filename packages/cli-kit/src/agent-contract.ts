@@ -197,6 +197,14 @@ export interface AgentRuntime {
   settingLaunchArgs?(cfg: EffectiveConfig): string[];
 
   /**
+   * The agent's Remote Control flag (antigravity's `--remote-control`), when it
+   * has one. A box launched with it at create records that
+   * (`BoxRecord.remoteControl`), and every relaunch adds it again. The command's
+   * `--[no-]remote-control` maps to `agentOptions.remoteControl`.
+   */
+  remoteControlFlag?: string;
+
+  /**
    * The agent's "never prompt me" flag, or null when it has none (opencode).
    * Non-null is also what makes the command grow
    * `--dangerously-skip-permissions` / `--no-…`.

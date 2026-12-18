@@ -158,6 +158,7 @@ export function hubBoxToRegistration(box: HubApiBox, freshToken: () => string): 
     ...(box.llmProxy ? { llmProxy: { ...box.llmProxy } } : {}),
     // And a relaunch from this PC follows the create-time skip-permissions choice.
     ...(box.skipPermissions ? { skipPermissions: { ...box.skipPermissions } } : {}),
+    ...(box.remoteControl ? { remoteControl: { ...box.remoteControl } } : {}),
   };
 }
 

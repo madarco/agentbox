@@ -60,7 +60,11 @@ export const antigravityCliSpec: Omit<AgentCliSpec, 'attachWrapped'> = {
       for (const c of [cmd, subcommands.start, subcommands.attach]) {
         c.option(
           '--remote-control',
-          'launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl)',
+          'launch agy with --remote-control when this command starts the session, so it can be taken over from antigravity.google.com (or set antigravity.remoteControl); a box created with it keeps it on every restart',
+        );
+        c.option(
+          '--no-remote-control',
+          'launch agy without --remote-control this time, even when the box was created with it or antigravity.remoteControl is set',
         );
       }
     },

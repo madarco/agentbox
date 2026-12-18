@@ -7,7 +7,9 @@ import type { BoxStatus } from '../src/types.js';
 
 // `vi.mock` is hoisted above every const in the module, so the fake tmux state
 // has to be hoisted with it.
-const { RUNNING, TITLES, PROBE_FAILS, IDS, HOLD } = vi.hoisted(() => ({
+const { RUNNING, TITLES, PROBE_FAILS, IDS, HOLD, PANES } = vi.hoisted(() => ({
+  /** Pane text per session, for the Remote Control link. */
+  PANES: new Map<string, string>(),
   RUNNING: new Set<string>(),
   TITLES: new Map<string, string>(),
   PROBE_FAILS: new Set<string>(),
@@ -18,6 +20,7 @@ const { RUNNING, TITLES, PROBE_FAILS, IDS, HOLD } = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/tmux.js', () => ({
+  capturePane: (target: string) => Promise.resolve(PANES.get(target) ?? null),
   probeAgentSession: async (sessionName: string, knownId?: string) => {
     const hold = HOLD.next;
     HOLD.next = null;
@@ -112,9 +115,60 @@ describe('BAKED_AGENT_SESSIONS drift vs the agent registry', () => {
     }
     expect(BAKED_AGENT_SESSIONS).toHaveLength(baked_specs.length);
   });
+
+  it("bakes the registry's Remote Control link pattern", () => {
+    for (const spec of AGENT_SYNC_SPECS.filter((s) => s.remoteControlUrl)) {
+      const baked = BAKED_AGENT_SESSIONS.find((s) => s.agent === spec.id);
+      expect(baked?.remoteControlUrl?.source).toBe(new RegExp(spec.remoteControlUrl!, 'u').source);
+    }
+  });
 });
 
 describe('snapshot agent map', () => {
+  it("reports the Remote Control link from the agent's pane, kept per tmux session", async () => {
+    RUNNING.clear();
+    PANES.clear();
+    IDS.clear();
+    const url = 'https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2';
+    const sessions = [
+      {
+        agent: 'antigravity',
+        sessionName: 'antigravity',
+        remoteControlUrl: /https:\/\/antigravity\.google\.com\/r\/[A-Za-z0-9-]+/u,
+      },
+    ];
+    const { reporter, posted } = makeReporter(sessions);
+    RUNNING.add('antigravity');
+    IDS.set('antigravity', '$1');
+    expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBeUndefined();
+
+    PANES.set('$1', ` Remote control on\n ${url}\n`);
+    // A session with no link yet is captured again only after the rescan interval.
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 11_000);
+    try {
+      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(url);
+      // Kept once the link scrolls out of the capture, even at the next check.
+      PANES.set('$1', 'a long conversation');
+      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(url);
+      spy.mockReturnValue(now + 80_000);
+      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(url);
+      // A newer link in the same session (agy reconnected) replaces it.
+      const next = url.replace('0c1d', '9f9f');
+      PANES.set('$1', ` ${url}\n later\n ${next}\n`);
+      spy.mockReturnValue(now + 150_000);
+      expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBe(next);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // A new tmux session reads its own pane; an ended one reports nothing.
+    IDS.set('antigravity', '$2');
+    expect((await latest(reporter, posted)).agents?.antigravity?.remoteControlUrl).toBeUndefined();
+    RUNNING.delete('antigravity');
+    expect((await latest(reporter, posted)).agents?.antigravity).toBeUndefined();
+  });
+
   it('writes the legacy named blocks as a DERIVED mirror of the map', async () => {
     // The mirror is what keeps a host or hub older than this build reading
     // activity at all. If it ever stops tracking the map, that back-compat is
