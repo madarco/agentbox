@@ -27,6 +27,8 @@ import {
   tmuxSessionEnvArgs,
   CONTAINER_USER,
   createDockerSyncTransport,
+  boxAccountForContainer,
+  sessionForwardEnv,
   ensureVolume,
   extractVolumeAuthToBackup,
   volumeExists,
@@ -38,6 +40,7 @@ import {
   AGY_ONBOARDING_REL,
   antigravityOnboardingBackup,
   stageAntigravityCredentialsForUpload,
+  stageAntigravityOnboardingForUpload,
   stageAntigravityStaticForUpload,
 } from './host-stage.js';
 
@@ -57,6 +60,8 @@ export const SHARED_VOLUME_MARKER = '.agentbox-shared-volume';
 
 export interface AntigravityConfigSpec {
   volume: string;
+  /** Set when the volume is a named LLM account's (see EnsureAntigravityVolumeOptions.account). */
+  account?: string;
 }
 
 export function resolveAntigravityVolume(opts: {
@@ -88,6 +93,12 @@ export interface EnsureAntigravityVolumeOptions {
   syncFromHost: boolean;
   image: string;
   hostHome?: string;
+  /**
+   * A NAMED LLM account's volume: the default login (the `~/.agentbox` backup,
+   * a Linux host's token) is never seeded into it; the account holds only what
+   * was signed in to it. The user's own `onboarding.json` still is.
+   */
+  account?: string;
 }
 
 export interface EnsureAntigravityVolumeResult {
@@ -135,12 +146,22 @@ export async function ensureAntigravityVolume(
   await ensureVolume(spec.volume);
   const created = !existed;
   // The shared volume is marked so `-c` resume knows its conversations are
-  // every box's, not this one's (see `antigravityRuntime.resume`).
-  const mark =
-    spec.volume === SHARED_ANTIGRAVITY_VOLUME ? `touch /dst/${SHARED_VOLUME_MARKER}; ` : '';
+  // every box's, not this one's (see `antigravityRuntime.resume`). So is a
+  // named account's: every box on that account mounts it.
+  const shared = spec.volume === SHARED_ANTIGRAVITY_VOLUME || opts.account !== undefined;
+  const mark = shared ? `touch /dst/${SHARED_VOLUME_MARKER}; ` : '';
   const chown = `${mark}chown -R ${CONTAINER_USER}:${CONTAINER_USER} /dst`;
 
-  if (opts.syncFromHost) await seedVolumeLoginIfMissing(spec.volume, opts);
+  if (opts.syncFromHost) {
+    if (opts.account === undefined) await seedVolumeLoginIfMissing(spec.volume, opts);
+    else {
+      await seedVolumeFromStage(
+        spec.volume,
+        opts.image,
+        await stageAntigravityOnboardingForUpload(opts.hostHome ? { hostHome: opts.hostHome } : {}),
+      );
+    }
+  }
 
   let synced = false;
   let notes: string[] = [];
@@ -277,11 +298,18 @@ export async function ensureAntigravityInstalled(
   opts: { onProgress?: (line: string) => void } = {},
 ): Promise<{ installed: boolean }> {
   try {
-    return await ensureAgentInstalled(
-      createDockerSyncTransport({ container }),
-      'antigravity',
-      opts,
-    );
+    // The box's account decides which login an install seeds (never the
+    // owner's default into a box on a named account). Unreadable box state is
+    // a session error, not a guess at the default.
+    const account = await boxAccountForContainer('antigravity', container).catch((err: unknown) => {
+      throw new AntigravitySessionError(
+        `cannot read which account ${container} runs on: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
+    return await ensureAgentInstalled(createDockerSyncTransport({ container }), 'antigravity', {
+      ...opts,
+      ...(account ? { account } : {}),
+    });
   } catch (err) {
     if (err instanceof AgentInstallError) throw new AntigravitySessionError(err.message);
     throw err;
@@ -401,11 +429,23 @@ export function buildAntigravitySessionExec(opts: {
  */
 export async function startAntigravitySession(opts: StartAntigravitySessionOptions): Promise<void> {
   const sessionName = opts.sessionName ?? DEFAULT_ANTIGRAVITY_SESSION;
+  // A box on a named account gets none of the host's keys (its account policy).
+  const forwarded: Record<string, string> = {};
+  for (const k of AGY_FORWARDED_ENV_KEYS) {
+    const v = process.env[k];
+    if (typeof v === 'string' && v.length > 0) forwarded[k] = v;
+  }
+  const allowed = await sessionForwardEnv('antigravity', opts.container, forwarded);
+  const hostEnv: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of AGY_FORWARDED_ENV_KEYS) {
+    if (allowed[k]) hostEnv[k] = allowed[k];
+    else delete hostEnv[k];
+  }
   const exec = buildAntigravitySessionExec({
     container: opts.container,
     sessionName,
     agyArgs: opts.agyArgs,
-    hostEnv: process.env,
+    hostEnv,
   });
   const result = await execa('docker', exec.argv, { reject: false, env: exec.env });
   if (result.exitCode === 0) return;

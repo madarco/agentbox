@@ -135,9 +135,7 @@
           "id": "work",
           "kind": "login",
           "hasSecret": true,
-          "boxes": [
-            "b-work"
-          ],
+          "boxes": ["b-work"],
           "limits": {
             "windows": [
               {
@@ -216,31 +214,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],
@@ -258,6 +250,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -275,9 +271,7 @@
           "id": "work",
           "kind": "login",
           "hasSecret": true,
-          "boxes": [
-            "b-work"
-          ],
+          "boxes": ["b-work"],
           "limits": {
             "windows": [
               {
@@ -356,31 +350,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],
@@ -398,6 +386,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -415,9 +407,7 @@
           "id": "work",
           "kind": "login",
           "hasSecret": true,
-          "boxes": [
-            "b-work"
-          ],
+          "boxes": ["b-work"],
           "limits": {
             "windows": [
               {
@@ -496,31 +486,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],
@@ -538,6 +522,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -555,9 +543,7 @@
           "id": "work",
           "kind": "login",
           "hasSecret": true,
-          "boxes": [
-            "b-work"
-          ],
+          "boxes": ["b-work"],
           "limits": {
             "windows": [
               {
@@ -636,31 +622,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],
@@ -678,6 +658,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1035,6 +1019,10 @@
         "pi": {
           "account": "default",
           "source": "default"
+        },
+        "antigravity": {
+          "account": "default",
+          "source": "default"
         }
       }
     }
@@ -1150,6 +1138,10 @@
         "pi": {
           "account": "default",
           "source": "default"
+        },
+        "antigravity": {
+          "account": "default",
+          "source": "default"
         }
       }
     }
@@ -1174,6 +1166,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1202,6 +1198,10 @@
         "pi": {
           "account": "default",
           "source": "default"
+        },
+        "antigravity": {
+          "account": "default",
+          "source": "default"
         }
       }
     }
@@ -1216,9 +1216,7 @@
           "id": "work",
           "kind": "login",
           "hasSecret": true,
-          "boxes": [
-            "b-work"
-          ],
+          "boxes": ["b-work"],
           "limits": {
             "windows": [
               {
@@ -1345,31 +1343,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],
@@ -1389,6 +1381,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1415,6 +1411,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1508,10 +1508,7 @@
     "body": {
       "pushed": 1,
       "failed": 1,
-      "output": [
-        "b-work: pushed",
-        "b-gone: failed"
-      ]
+      "output": ["b-work: pushed", "b-gone: failed"]
     }
   },
   {
@@ -1520,10 +1517,7 @@
     "body": {
       "pushed": 0,
       "failed": 1,
-      "output": [
-        "docker: no such volume",
-        "fan-out died"
-      ]
+      "output": ["docker: no such volume", "fan-out died"]
     }
   },
   {
@@ -1805,9 +1799,7 @@
       "renew": {
         "pushed": 1,
         "failed": 1,
-        "output": [
-          "code {\"code\":\"abc#def\",\"session\":\"0123456789abcdef\"}"
-        ],
+        "output": ["code {\"code\":\"abc#def\",\"session\":\"0123456789abcdef\"}"],
         "error": "one box failed"
       },
       "startedAt": "2026-12-01T11:00:00.000Z",
@@ -1880,9 +1872,7 @@
     "body": {
       "ok": true,
       "volumeRemoved": true,
-      "defaultsCleared": [
-        "global"
-      ]
+      "defaultsCleared": ["global"]
     }
   },
   {
@@ -1904,9 +1894,7 @@
           "id": "work",
           "kind": "login",
           "hasSecret": true,
-          "boxes": [
-            "b-work"
-          ],
+          "boxes": ["b-work"],
           "limits": {
             "windows": [
               {
@@ -2002,31 +1990,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],
@@ -2044,6 +2026,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -2059,31 +2045,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],
@@ -2101,6 +2081,10 @@
           "source": "default"
         },
         "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -2137,31 +2121,25 @@
       "agents": [
         {
           "id": "claude",
-          "kinds": [
-            "login",
-            "setup-token",
-            "api-key"
-          ]
+          "kinds": ["login", "setup-token", "api-key"]
         },
         {
           "id": "codex",
-          "kinds": [
-            "login",
-            "api-key"
-          ]
+          "kinds": ["login", "api-key"]
         },
         {
           "id": "opencode",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
           "terminalLogin": true
         },
         {
           "id": "pi",
-          "kinds": [
-            "login"
-          ],
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
           "terminalLogin": true
         }
       ],

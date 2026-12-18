@@ -202,7 +202,14 @@ export const AGENT_KINDS = [
         type: 'bool',
         default: false,
         description:
-          "Launch agy with `--remote-control`, so the box's session can be taken over from antigravity.google.com (signed in as the box's Google account). A detached docker create (`-d`) prints the takeover URL; `agentbox drive snapshot <box>` shows it on any box. `--remote-control` on `agentbox antigravity` turns it on for that run. Rides the launch, so it takes effect on the agent's next start.",
+          "Launch agy with `--remote-control`, so the box's session can be taken over from antigravity.google.com (signed in as the box's Google account). `agentbox ls` and the hub show the takeover URL while the session runs. `--remote-control` on `agentbox antigravity` turns it on for that box, restarts included. Rides the launch, so it takes effect on the agent's next start.",
+      },
+      {
+        key: 'account',
+        type: 'string',
+        default: 'default',
+        description:
+          "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
       },
     ],
   },

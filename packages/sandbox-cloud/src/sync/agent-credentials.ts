@@ -905,12 +905,17 @@ async function withAccountStager(
     return rest;
   }
   const secret = accountSecretPath(registry, account, STATE_DIR);
+  const own = agentCloudModule(spec.kind)?.stageAccountCredentials;
   return {
     ...spec,
+    // The agent's own stager decides even when the secret is missing: it may
+    // still have files to send (antigravity's onboarding state).
     stageCredentials: () =>
-      secret && existsSync(secret)
-        ? stageSingleFileTarball(`${spec.kind}-acct-creds`, secret, cred.boxRelPath)
-        : Promise.resolve({ tarballPath: null, cleanup: () => Promise.resolve(), warnings: [] }),
+      own && secret
+        ? own(secret)
+        : secret && existsSync(secret)
+          ? stageSingleFileTarball(`${spec.kind}-acct-creds`, secret, cred.boxRelPath)
+          : Promise.resolve({ tarballPath: null, cleanup: () => Promise.resolve(), warnings: [] }),
   };
 }
 

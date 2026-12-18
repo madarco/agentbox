@@ -50,6 +50,8 @@ async function onboardingIsComplete(path: string): Promise<boolean> {
 
 export interface StageAntigravityOptions {
   hostHome?: string;
+  /** A named account's stored token, staged instead of the default login. */
+  secretPath?: string;
   /** Test seam for the Linux-host fallback; defaults to `process.platform`. */
   platform?: NodeJS.Platform;
 }
@@ -130,10 +132,12 @@ export async function stageAntigravityCredentialsForUpload(
   const hostHome = opts.hostHome ?? homedir();
   // `hostHome` is a test seam; for real, the state dir is where backups live.
   const stateDir = opts.hostHome ? join(hostHome, '.agentbox') : STATE_DIR;
-  const candidates = [
-    join(stateDir, basename(CREDENTIAL.hostBackup)),
-    join(hostHome, '.gemini', CREDENTIAL.boxRelPath),
-  ];
+  const candidates = opts.secretPath
+    ? [opts.secretPath]
+    : [
+        join(stateDir, basename(CREDENTIAL.hostBackup)),
+        join(hostHome, '.gemini', CREDENTIAL.boxRelPath),
+      ];
   let source: string | null = null;
   for (const c of candidates) {
     if (await antigravityTokenIsReal(c)) {

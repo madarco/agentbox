@@ -1042,6 +1042,13 @@ export interface AgentSyncSpec {
    */
   accountEnv?: Readonly<Partial<Record<Exclude<LlmAccountKind, 'login'>, string>>>;
   /**
+   * Host env keys a box on a NAMED account must not receive, beyond
+   * {@link accountEnv}'s: an auth route the agent has that is not an account
+   * kind (antigravity's `GEMINI_API_KEY`), which would otherwise run a box
+   * labelled with a Google login on the host's key.
+   */
+  accountSuppressEnv?: readonly string[];
+  /**
    * The shape a pasted token of each kind must have (a regular expression
    * source), checked before a box is switched onto it (hub settings 3c): an
    * agent can ignore a malformed token outright, so a switch would leave the box
