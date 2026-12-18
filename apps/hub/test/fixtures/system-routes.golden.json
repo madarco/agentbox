@@ -194,9 +194,7 @@
     "body": "{\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"configured\":true,\"hasCredentials\":true,\"kind\":\"local\",\"credentials\":{\"envKeys\":[],\"fields\":[]},\"bake\":{\"required\":false,\"approxMinutes\":\"2\",\"createProgressSteps\":20},\"capabilities\":{\"checkpoints\":true,\"ssh\":true,\"pauseSemantics\":\"freeze\",\"hubRoutable\":true},\"baseStatus\":\"fresh\",\"default\":true},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"configured\":false,\"hasCredentials\":false,\"reason\":\"Not set up — add credentials, then bake the base image.\",\"kind\":\"cloud\",\"credentials\":{\"envKeys\":[\"HCLOUD_TOKEN\"],\"fields\":[{\"key\":\"token\",\"label\":\"API token\",\"hint\":\"console\",\"secret\":true}]},\"bake\":{\"required\":true,\"approxMinutes\":\"6\",\"bakeProgressSteps\":40},\"capabilities\":{\"pauseSemantics\":\"stop\",\"checkpoints\":true},\"sizes\":[{\"label\":\"cx23\",\"key\":\"cx23\"}],\"sizeHint\":\"cx43\",\"regions\":[{\"key\":\"nbg1\",\"label\":\"Nuremberg\",\"sizes\":[{\"key\":\"cx23\",\"label\":\"cx23\"}]}],\"regionHint\":\"hel1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]},\"extraFromAFutureHub\":{\"kept\":true}}]}",
     "backend": [
       {
-        "getData": [
-          null
-        ]
+        "providers": []
       }
     ]
   },
@@ -248,9 +246,7 @@
     "body": "{\"providers\":[{\"id\":\"docker\",\"label\":\"Docker\",\"configured\":true,\"hasCredentials\":true,\"kind\":\"local\",\"credentials\":{\"envKeys\":[],\"fields\":[]},\"bake\":{\"required\":false,\"approxMinutes\":\"2\",\"createProgressSteps\":20},\"capabilities\":{\"checkpoints\":true,\"ssh\":true,\"pauseSemantics\":\"freeze\",\"hubRoutable\":true},\"baseStatus\":\"fresh\",\"default\":true},{\"id\":\"hetzner\",\"label\":\"Hetzner\",\"configured\":false,\"hasCredentials\":false,\"reason\":\"Not set up — add credentials, then bake the base image.\",\"kind\":\"cloud\",\"credentials\":{\"envKeys\":[\"HCLOUD_TOKEN\"],\"fields\":[{\"key\":\"token\",\"label\":\"API token\",\"hint\":\"console\",\"secret\":true}]},\"bake\":{\"required\":true,\"approxMinutes\":\"6\",\"bakeProgressSteps\":40},\"capabilities\":{\"pauseSemantics\":\"stop\",\"checkpoints\":true},\"sizes\":[{\"label\":\"cx23\",\"key\":\"cx23\"}],\"sizeHint\":\"cx43\",\"regions\":[{\"key\":\"nbg1\",\"label\":\"Nuremberg\",\"sizes\":[{\"key\":\"cx23\",\"label\":\"cx23\"}]}],\"regionHint\":\"hel1\",\"baseStatus\":\"stale\",\"baseStaleReason\":\"build context changed\",\"bakeDiff\":{\"hasManifest\":true,\"changed\":[{\"rel\":\"Dockerfile\",\"from\":\"a\",\"to\":\"b\"}],\"added\":[],\"removed\":[\"old.sh\"]},\"extraFromAFutureHub\":{\"kept\":true}}]}",
     "backend": [
       {
-        "getData": [
-          null
-        ]
+        "providers": []
       }
     ]
   },

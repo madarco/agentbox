@@ -31,6 +31,8 @@ const JOB_POLL_MS = 3000;
  * user is told where to watch it rather than left with a hung terminal.
  */
 const BAKE_TIMEOUT_MS = 45 * 60_000;
+/** How long the hub may fail every status read before the CLI stops following the bake. */
+const UNREACHABLE_MS = 5 * 60_000;
 
 export type HubBakeOutcome =
   /**
@@ -83,7 +85,12 @@ export async function bakeViaHub(args: {
    */
   remoteHost?: string;
   onLog: (line: string) => void;
+  /** Tests only: the poll interval and the unreachable budget. */
+  pollMs?: number;
+  unreachableMs?: number;
 }): Promise<HubBakeOutcome> {
+  const pollMs = args.pollMs ?? JOB_POLL_MS;
+  const unreachableMs = args.unreachableMs ?? UNREACHABLE_MS;
   let jobId: string;
   try {
     jobId = args.remoteHost
@@ -121,25 +128,48 @@ export async function bakeViaHub(args: {
   // field; `prepare` was throwing it away.
   let jobError: string | undefined;
   let timedOut = false;
+  // Since when every status read has failed without the hub saying the job is
+  // unknown (a timeout, a 502 while it restarts): not a verdict on the bake.
+  let unreachableSince: number | undefined;
+  let lostContact = false;
   try {
     await sayJobContinuesOnInterrupt('bake', jobId, async () => {
       for (;;) {
-        await delay(JOB_POLL_MS);
-        const job = await args.client.getJob(jobId).catch(() => null);
-        // A job that vanished (hub restarted mid-bake) is not a success.
-        if (!job) {
+        await delay(pollMs);
+        const job = await args.client
+          .getJob(jobId)
+          .catch((err: unknown) =>
+            err instanceof HubApiError && err.code === 'not_found' ? null : undefined,
+          );
+        // Only the hub saying it has no such job means the job vanished.
+        if (job === null) {
           status = 'gone';
           break;
         }
-        status = job.status;
-        jobError = job.error;
-        if (status === 'done' || status === 'failed' || status === 'cancelled') break;
+        if (job) {
+          unreachableSince = undefined;
+          status = job.status;
+          jobError = job.error;
+          if (status === 'done' || status === 'failed' || status === 'cancelled') break;
+        } else {
+          unreachableSince ??= Date.now();
+          if (Date.now() - unreachableSince > unreachableMs) {
+            lostContact = true;
+            break;
+          }
+        }
         if (Date.now() > deadline) {
           timedOut = true;
           break;
         }
       }
     });
+    if (lostContact) {
+      return {
+        status: 'failed',
+        detail: `lost contact with the hub for ${String(Math.round(unreachableMs / 60_000))} minutes; the bake may still be running there: watch job ${jobId}`,
+      };
+    }
     if (timedOut) {
       return {
         status: 'failed',

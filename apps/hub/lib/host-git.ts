@@ -1,7 +1,10 @@
 // What the hub reads from a git checkout on its own disk. `execFile`, not execa:
 // this runs on every state read.
 import { execFile } from 'node:child_process';
+import { readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
 import { promisify } from 'node:util';
+import { createStampedCache, fileStamp } from './stamped-cache';
 import { expandRemoteUrlAtEdge } from '@agentbox/sandbox-core';
 import type { BranchList } from './boxes/backend-types';
 
@@ -45,6 +48,65 @@ export async function hostOriginOf(repo: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/**
+ * The git dir (HEAD) and common dir (config) of the checkout holding `dir`: the
+ * nearest `.git` up the tree, followed through a worktree's `gitdir:` file.
+ */
+async function gitDirsOf(dir: string): Promise<{ gitDir: string; commonDir: string } | null> {
+  let cur = path.resolve(dir);
+  for (let i = 0; i < 64; i++) {
+    const dotGit = path.join(cur, '.git');
+    const s = await stat(dotGit).catch(() => null);
+    if (s?.isDirectory()) return { gitDir: dotGit, commonDir: dotGit };
+    if (s?.isFile()) {
+      const m = /^gitdir:\s*(.+)$/m.exec(await readFile(dotGit, 'utf8').catch(() => ''));
+      if (!m) return null;
+      const gitDir = path.resolve(cur, m[1]!.trim());
+      const commonDir = await readFile(path.join(gitDir, 'commondir'), 'utf8').then(
+        (c) => path.resolve(gitDir, c.trim()),
+        () => gitDir,
+      );
+      return { gitDir, commonDir };
+    }
+    const parent = path.dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
+  return null;
+}
+
+/** Changes whenever the checkout switches branch (HEAD) or its remotes change (config). */
+async function gitStamp(repo: string): Promise<string> {
+  const dirs = await gitDirsOf(repo);
+  if (!dirs) return 'no-git';
+  const [head, config] = await Promise.all([
+    fileStamp(path.join(dirs.gitDir, 'HEAD')),
+    fileStamp(path.join(dirs.commonDir, 'config')),
+  ]);
+  return `${dirs.gitDir}|${head}|${config}`;
+}
+
+/** At most this old even with an unchanged repo: an ssh alias edit changes the expanded origin. */
+const REPO_FACTS_MAX_AGE_MS = 60_000;
+const repoFacts = createStampedCache<{ branch: string | null; origin: string | null }>(
+  REPO_FACTS_MAX_AGE_MS,
+);
+
+/**
+ * `hostBranchOf` and `hostOriginOf` for readers that run on every state read
+ * (the project list, the box listing). Two git processes per project on every
+ * client poll kept the hub at full CPU, so the answer is reused while the
+ * repo's HEAD and config are unchanged.
+ */
+export async function hostRepoFacts(
+  repo: string,
+): Promise<{ branch: string | null; origin: string | null }> {
+  return repoFacts(repo, await gitStamp(repo), async () => {
+    const [branch, origin] = await Promise.all([hostBranchOf(repo), hostOriginOf(repo)]);
+    return { branch, origin };
+  });
 }
 
 export const SHA_RE = /^[0-9a-f]{7,40}$/i;
