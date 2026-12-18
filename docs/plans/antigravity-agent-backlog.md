@@ -5,7 +5,7 @@ working a phase go here, not into the phase.
 
 ## Open from Phase 0
 
-- **Items 8-9: done (pass on Hetzner, 2026-12-17).** Items 10-11 (Remote Control, the App over
+- **Items 8-11: done (8-9 on Hetzner; 10-11 by the coordinator, 2026-12-17, recorded in the plan).** Items 10-11 (Remote Control, the App over
   SSH) are still owner and host steps, listed under "Open: host steps" in the plan.
 - **Re-bake hetzner bases made before the allowlist.** A base baked from the old exclude list
   carries the host's `jetbox_summaries_proto.pb` (summaries of past conversations) and
@@ -192,6 +192,25 @@ working a phase go here, not into the phase.
   it. The other launchers (claude, codex, opencode, pi; docker and cloud) never put a value on
   tmux's argv: they set only fixed box env with `-e`, and the cloud launchers source a `0600` env
   file.
+
+## Open from Phase 4
+
+- **The takeover URL is printed only by a detached docker create.** An attached create shows it
+  on agy's own screen; a cloud create, a queued `-i` run and the hub do not capture it (a queued
+  run does launch with `--remote-control`: the submitter puts it in the job's argv):
+  `agentbox drive snapshot <box>` reads it. Surfacing it in `agentbox ls` / the Box payload
+  would need ctl to read it from the pane (or agy's log) and report it.
+- **The flag covers one launch, the setting every launch.** A box created with
+  `--remote-control` comes back from a restart without it unless `antigravity.remoteControl`
+  is set (not recorded per box, unlike skip-permissions).
+- **The app on a docker box: not measured.** Docker boxes run a loopback sshd with an `ssh <box>`
+  alias, so the app can likely connect, but `~/.gemini` there is the shared volume: the app's
+  login and dirs would reach every docker agy box. The docs say to use
+  `--isolate-antigravity-config`; refusing or warning automatically is not done.
+- **A cloud checkpoint carries the app's login** (whole-disk image), like any login made in the
+  box. Documented; no scrub before capture.
+- **`agy remote-control start` (the daemon) needs systemd:** never usable in a docker box; a
+  VPS box (hetzner, digitalocean, vz) has systemd but the daemon was not measured there.
 
 ## Later (from the plan)
 

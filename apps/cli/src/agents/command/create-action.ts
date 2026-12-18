@@ -20,6 +20,7 @@ import {
   registerProject,
   resolveBoxImage,
   resolveDefaultCheckpoint,
+  type EffectiveConfig,
   type UserConfig,
 } from '@agentbox/config';
 import type { ResolvedCarryEntry } from '@agentbox/core';
@@ -127,6 +128,7 @@ function buildCliOverrides(a: AgentCliSpec, opts: AgentCreateOptions): Partial<U
     sessionName: opts.sessionName,
     skipPermissions: opts.dangerouslySkipPermissions,
     isolate: opts[isolateOptionKey(a.id)] === true ? true : undefined,
+    agentOptions: opts as Record<string, unknown>,
   });
   const mergedBox = { ...box, ...(out.box ?? {}) };
   if (Object.keys(mergedBox).length > 0) out.box = mergedBox;
@@ -135,6 +137,16 @@ function buildCliOverrides(a: AgentCliSpec, opts: AgentCreateOptions): Partial<U
   const attachIn = resolveAttachInOption(opts);
   if (attachIn !== undefined) out.attach = { openIn: attachIn };
   return out;
+}
+
+/** `agentArgs` with the agent's setting-driven launch flags ahead, once each. */
+export function withSettingLaunchArgs(
+  a: Pick<AgentCliSpec, 'runtime'>,
+  agentArgs: string[],
+  cfg: EffectiveConfig,
+): string[] {
+  const add = (a.runtime.settingLaunchArgs?.(cfg) ?? []).filter((f) => !agentArgs.includes(f));
+  return add.length > 0 ? [...add, ...agentArgs] : agentArgs;
 }
 
 /** The subset of the create flags the background-queue worker replays. */
@@ -790,7 +802,9 @@ export async function runAgentCreate(
       boxName: opts.name ?? '',
       providerName,
       prompt: opts.initialPrompt,
-      agentArgs,
+      // The agent's setting-driven flags (`--remote-control`): the worker
+      // rebuilds config from the job, where they are not.
+      agentArgs: withSettingLaunchArgs(a, agentArgs, cfg),
       // `persistent` rides RESOLVED, not raw: the worker replays flags, and the
       // agent-surface default is not one of them.
       createOpts: {
@@ -1397,7 +1411,17 @@ export async function runAgentCreate(
       checkpointRef: effectiveCheckpointRef,
       attaching: opts.attach !== false,
     });
-    if (opts.attach === false) return;
+    if (opts.attach === false) {
+      const lines = await a.hooks
+        ?.afterDetachedStart?.(result.record, {
+          sessionName,
+          args: effectiveArgs,
+          progress: (line) => log.info(line),
+        })
+        .catch(() => undefined);
+      for (const line of lines ?? []) log.info(line);
+      return;
+    }
     await a.attachWrapped(
       result.record,
       sessionName,

@@ -179,7 +179,22 @@ export interface AgentRuntime {
     sessionName?: string;
     skipPermissions?: boolean;
     isolate?: boolean;
+    /**
+     * The command's parsed options, for an agent whose `extendCommand` added
+     * flags of its own (antigravity's `--remote-control`): it maps them into its
+     * own config block. Other agents ignore it.
+     */
+    agentOptions?: Readonly<Record<string, unknown>>;
   }): Partial<UserConfig>;
+
+  /**
+   * Launch flags this agent adds from its own settings (antigravity's
+   * `--remote-control`), already folded into `skipPermissions.apply`. A queued
+   * `-i` run sends its argv raw and the worker rebuilds config from the job, so
+   * the submitter prepends these to the job's argv: a setting given as a flag
+   * on this command must not stay behind.
+   */
+  settingLaunchArgs?(cfg: EffectiveConfig): string[];
 
   /**
    * The agent's "never prompt me" flag, or null when it has none (opencode).
@@ -602,6 +617,15 @@ export interface AgentCommandHooks {
   attachExtras?(box: BoxRecord, clipboard: AgentClipboardServices): Promise<AttachExtras>;
   /** Last word on the built command — extra options, extra subcommands. */
   extendCommand?(cmd: Command, subcommands: AgentSubcommands): void;
+  /**
+   * Runs once a detached (`-d`) docker create has started the session, with
+   * the argv it was launched with. Returns lines printed after the recap
+   * (antigravity's Remote Control takeover URL).
+   */
+  afterDetachedStart?(
+    box: BoxRecord,
+    o: { sessionName: string; args: readonly string[]; progress: (line: string) => void },
+  ): Promise<string[] | void>;
 }
 
 /**

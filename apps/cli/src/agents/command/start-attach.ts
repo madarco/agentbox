@@ -81,6 +81,7 @@ export async function startOrAttach(
   const cliOverrides: Partial<UserConfig> = a.runtime.cliOverrides({
     sessionName: opts.sessionName,
     skipPermissions: opts.dangerouslySkipPermissions,
+    agentOptions: opts as unknown as Record<string, unknown>,
   });
   if (attachIn !== undefined) cliOverrides.attach = { openIn: attachIn };
   if (opts.resync !== undefined)
@@ -332,7 +333,15 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
       await assertMayAttach(box);
       if ((box.provider ?? 'docker') !== 'docker') {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
-          cliOverrides: attachIn ? { attach: { openIn: attachIn } } : {},
+          cliOverrides: {
+            ...(attachIn ? { attach: { openIn: attachIn } } : {}),
+            // An agent's own flags (`--remote-control`) for a session this
+            // attach recreates.
+            ...a.runtime.cliOverrides({
+              skipPermissions: opts.dangerouslySkipPermissions,
+              agentOptions: opts as unknown as Record<string, unknown>,
+            }),
+          },
         });
         await cloudAgentAttach({
           box,
@@ -415,9 +424,10 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
           cliOverrides: {
             ...(attachIn ? { attach: { openIn: attachIn } } : {}),
-            ...(opts.dangerouslySkipPermissions !== undefined
-              ? a.runtime.cliOverrides({ skipPermissions: opts.dangerouslySkipPermissions })
-              : {}),
+            ...a.runtime.cliOverrides({
+              skipPermissions: opts.dangerouslySkipPermissions,
+              agentOptions: opts as unknown as Record<string, unknown>,
+            }),
           },
         });
         effectiveArgs = applyRelaunchSkipPermissions(

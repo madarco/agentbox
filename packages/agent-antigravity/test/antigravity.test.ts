@@ -22,6 +22,8 @@ import {
   stageAntigravityStaticForUpload,
 } from '../src/index.js';
 import { antigravityApiKeyUsable, antigravityRuntime } from '../src/cli/index.js';
+import { withRemoteControl } from '../src/cli/runtime.js';
+import { readDockerTakeoverUrl, takeoverUrlIn } from '../src/remote-control.js';
 import { AGY_RESUME_PROBE } from '../src/cli/runtime.js';
 import {
   antigravityHistoryModule,
@@ -110,7 +112,12 @@ describe('antigravity registry row', () => {
     const cli = spec.staticPaths.find((p) => p.hostHomeRel.join('/') === '.gemini/antigravity-cli');
     // An allowlist, everything else out; the token glob named as well.
     expect(cli?.include).toContain('/settings.json');
-    expect(cli?.exclude).toEqual(['antigravity-oauth-token-unified*', '*']);
+    expect(cli?.exclude).toEqual([
+      'antigravity-oauth-token-unified*',
+      'jetski-standalone-oauth-token-unified*',
+      '/antigravity/',
+      '*',
+    ]);
     // An allowlist of two dirs: `~/.gemini/oauth_creds.json` is never shipped.
     expect(spec.staticPaths.map((p) => p.hostHomeRel.join('/')).sort()).toEqual([
       '.gemini/antigravity-cli',
@@ -180,6 +187,24 @@ describe('antigravity static stager', () => {
     }
     await mkdir(join(home, '.gemini', 'config'), { recursive: true });
     await writeFile(join(home, '.gemini', 'config', 'mcp_config.json'), '{}');
+    // A user skill that happens to be named like the app's dir still ships.
+    await mkdir(join(home, '.gemini', 'config', 'skills', 'antigravity'), { recursive: true });
+    await writeFile(join(home, '.gemini', 'config', 'skills', 'antigravity', 'SKILL.md'), 'x');
+    // What the Antigravity app installs over SSH, its own login included.
+    const app = [
+      '.gemini/jetski-standalone-oauth-token-unified',
+      '.gemini/jetski-standalone-oauth-token-unified-session',
+      '.gemini/antigravity/brain/b',
+      '.gemini/antigravity/antigravity_state.pbtxt',
+      '.gemini/config/jetski-standalone-oauth-token-unified',
+      '.gemini/config/antigravity/x',
+      '.gemini/antigravity-cli/jetski-standalone-oauth-token-unified',
+      '.antigravity-hub-server/bin/s',
+    ];
+    for (const rel of app) {
+      await mkdir(dirname(join(home, rel)), { recursive: true });
+      await writeFile(join(home, rel), '{}');
+    }
     for (const target of ['snapshot', 'volume'] as const) {
       const staged = await stageAntigravityStaticForUpload({ hostHome: home, target });
       try {
@@ -192,7 +217,11 @@ describe('antigravity static stager', () => {
           .map((f) => f.replace(/^\.\//, ''))
           .sort();
         expect(listed).toEqual(
-          [...keep.map((k) => `antigravity-cli/${k}`), 'config/mcp_config.json'].sort(),
+          [
+            ...keep.map((k) => `antigravity-cli/${k}`),
+            'config/mcp_config.json',
+            'config/skills/antigravity/SKILL.md',
+          ].sort(),
         );
       } finally {
         await staged.cleanup();
@@ -316,6 +345,56 @@ describe('antigravity cloud credential stager', () => {
     const home = await tmp();
     const staged = await stageAntigravityCredentialsForUpload({ hostHome: home });
     expect(staged.tarballPath).toBeNull();
+  });
+});
+
+describe('antigravity remote control', () => {
+  it('finds the takeover URL in a pane capture', () => {
+    const screen =
+      ' Remote control on for this session\n agentbox-box-calm-otter\n https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2\n';
+    expect(takeoverUrlIn(screen)).toBe(
+      'https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2',
+    );
+    expect(takeoverUrlIn('> \n')).toBeNull();
+  });
+
+  it('gives up on the takeover URL at the deadline even when docker exec hangs', async () => {
+    const bin = await tmp();
+    // `exec` so the timeout's kill reaches the sleeping process itself.
+    await writeFile(join(bin, 'docker'), '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    const path = process.env['PATH'];
+    process.env['PATH'] = `${bin}:${path ?? ''}`;
+    try {
+      const t0 = Date.now();
+      await expect(
+        readDockerTakeoverUrl('c', 's', { timeoutMs: 1_500, intervalMs: 50 }),
+      ).resolves.toBeNull();
+      expect(Date.now() - t0).toBeLessThan(5_000);
+    } finally {
+      process.env['PATH'] = path;
+    }
+  });
+
+  it('adds --remote-control once, only when antigravity.remoteControl is on', () => {
+    const on = { antigravity: { sessionName: 'a', remoteControl: true } } as unknown as Parameters<
+      typeof withRemoteControl
+    >[1];
+    const off = { antigravity: { sessionName: 'a' } } as unknown as Parameters<
+      typeof withRemoteControl
+    >[1];
+    expect(withRemoteControl(['-r', 'x'], on)).toEqual(['--remote-control', '-r', 'x']);
+    expect(withRemoteControl(['--remote-control'], on)).toEqual(['--remote-control']);
+    expect(withRemoteControl(['-r', 'x'], off)).toEqual(['-r', 'x']);
+    // What a queued `-i` run carries in its argv (the worker has no flag to replay).
+    expect(antigravityRuntime.settingLaunchArgs!(on as never)).toEqual(['--remote-control']);
+    expect(antigravityRuntime.settingLaunchArgs!(off as never)).toEqual([]);
+    // The flag maps to the setting for this run, through the runtime's overrides.
+    expect(antigravityRuntime.cliOverrides({ agentOptions: { remoteControl: true } })).toEqual({
+      antigravity: { remoteControl: true },
+    });
+    expect(antigravityRuntime.skipPermissions!.apply([], on as never)).toContain(
+      '--remote-control',
+    );
   });
 });
 
@@ -476,6 +555,11 @@ describe('antigravity pull labels', () => {
     expect(
       antigravityStagedItems(['settings.json', 'config/hooks.json']).map((i) => i.rel),
     ).toEqual(['antigravity-cli/settings.json', 'config/hooks.json']);
+  });
+
+  it('never pulls anything of the Antigravity app', () => {
+    const names = (spec.pull?.items ?? []).flatMap((i) => i.names.map((n) => `${i.group}/${n}`));
+    expect(names.join(' ')).not.toMatch(/jetski|antigravity\//);
   });
 });
 

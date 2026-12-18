@@ -82,6 +82,19 @@ export function buildAgyInstall(): string {
  * `mcp_config.json`: MCP servers carry keys, and a box's come from the hub
  * library (agy reads them from `config/`, whose copy the stager strips).
  */
+/**
+ * What the Antigravity app (the desktop IDE, connected to a box over SSH)
+ * installs in the box, its own Google login included: never synced, staged,
+ * backed up or pulled. Outside both synced dirs anyway; named in their
+ * excludes so that stays true if a release moves one of them inside.
+ */
+export const AGY_APP_PATHS: readonly string[] = [
+  'jetski-standalone-oauth-token-unified*',
+  // Anchored to the synced dir's root: unanchored, rsync would also drop a
+  // user's own `skills/antigravity/`.
+  '/antigravity/',
+];
+
 export const AGY_CLI_ALLOWLIST: readonly string[] = [
   'settings.json',
   'keybindings.json',
@@ -132,14 +145,14 @@ export const antigravitySpec: AgentSyncSpec = {
       include: AGY_CLI_ALLOWLIST.map((name) => `/${name}`),
       // The token glob is covered by `*`; named so the row states the login
       // (and a refresh's leftover temp copy) never travels this way.
-      exclude: [`${TOKEN_FILE}*`, '*'],
+      exclude: [`${TOKEN_FILE}*`, ...AGY_APP_PATHS, '*'],
     },
     {
       hostHomeRel: ['.gemini', 'config'],
       boxDir: GEMINI_BOX_DIR,
       relocToSubpath: 'config',
       // Per-machine project ids, created on first run.
-      exclude: ['projects'],
+      exclude: ['projects', ...AGY_APP_PATHS],
     },
   ],
   // Session history (docs/agent-history-plan.md): one append-only JSONL per
@@ -245,6 +258,13 @@ export const antigravitySpec: AgentSyncSpec = {
       description:
         'Which agy release a box gets: `latest`, or an exact version such as `1.6.0`. Google serves only its newest build, so a pin cannot install an older one: it fails the install, naming the version Google serves, instead of drifting. Bake-time - changing it re-derives the agent layer.',
       affectsBake: true,
+    },
+    {
+      key: 'remoteControl',
+      type: 'bool',
+      default: false,
+      description:
+        "Launch agy with `--remote-control`, so the box's session can be taken over from antigravity.google.com (signed in as the box's Google account). A detached docker create (`-d`) prints the takeover URL; `agentbox drive snapshot <box>` shows it on any box. `--remote-control` on `agentbox antigravity` turns it on for that run. Rides the launch, so it takes effect on the agent's next start.",
     },
   ],
   pull: {

@@ -75,7 +75,7 @@ container, 2026-12-17, unless marked "docs":
 
 ## How to run it
 
-Status: Phase 0 done for items 1-9 (GO), 10-11 open. Phase 1 done, with the PR #778 review fixes (docker live-checked: a real turn and an `-i` queued run; Hetzner live-checked by items 8-9, OAuth and API key). Phase 2 done on `feat/antigravity-phase2` (docker live-checked on agy 1.6.0: working/idle and waiting in `agentbox ls`, the transcript in `agentbox sessions`, `-r <id>` resume on the shared volume). Phase 3 done on `feat/antigravity-phase3` (docker live-checked on agy 1.6.0: a hub library skill listed and used, a hub MCP server listed and its tool called, an answer from the owner's box instructions, agy's generated title in `agentbox sessions` and the hub, a `--no-dangerously-skip-permissions` box still prompting after stop/start; plus the forwarded-key argv fix and the restart skip-permissions fix for every agent). Branch `feat/antigravity-agent` off `origin/nightly`; keep
+Status: Phase 0 done (items 1-11, GO). Phase 1 done, with the PR #778 review fixes (docker live-checked: a real turn and an `-i` queued run; Hetzner live-checked by items 8-9, OAuth and API key). Phase 2 done on `feat/antigravity-phase2` (docker live-checked on agy 1.6.0: working/idle and waiting in `agentbox ls`, the transcript in `agentbox sessions`, `-r <id>` resume on the shared volume). Phase 3 done on `feat/antigravity-phase3` (docker live-checked on agy 1.6.0: a hub library skill listed and used, a hub MCP server listed and its tool called, an answer from the owner's box instructions, agy's generated title in `agentbox sessions` and the hub, a `--no-dangerously-skip-permissions` box still prompting after stop/start; plus the forwarded-key argv fix and the restart skip-permissions fix for every agent). Phase 4 done on `feat/antigravity-phase4`, stacked on Phase 3 (`antigravity.remoteControl` / `--remote-control`, the takeover URL printed on a detached docker create, the app's login and dirs kept out of every sync; docker live-checked). Branch `feat/antigravity-agent` off `origin/nightly`; keep
 `docs/plans/antigravity-agent-backlog.md` live. One phase per session; Phases 1-3 run in a box.
 
 ## Phase 0: live PoC (gates the rest; results go in the plan doc)
@@ -172,8 +172,23 @@ invalidating each other. API-key mode was not needed to decide this and is not m
    ran its queued turn; a headless `agy -p` turn then answered in each box and both still
    report `agy login --status` signed in. A forced refresh (past `expiry`) was not run; the
    refresh token does not rotate (item 3), so last-writer-wins stays safe.
-10. **Open (owner).** `agy --remote-control` inside a docker box.
-11. **Open (host).** The App's Connect over SSH against a Hetzner box.
+10. **Remote Control: done, pass (coordinator, 2026-12-17, agy 1.6.0).** In a docker box (no
+    systemd, no D-Bus) `agy remote-control start` (the daemon) refuses: it needs systemd.
+    `agy --remote-control` (per session) works: with the box's OAuth login it printed `Remote
+    control on for this session`, a hostname (`agentbox-<box>-<words>`) and a takeover URL
+    `https://antigravity.google.com/r/<uuid>-v2`; antigravity.google.com, signed in as the same
+    account, listed the instance and ran a turn on it. A conversation started from the web's "New
+    Conversation" runs in agy's scratch dir (`brain/<id>/scratch`, project "CLI Project"), not
+    `/workspace`: to work on the repo the web user takes over the box's own session.
+11. **The Antigravity app over SSH: done, pass (coordinator, Hetzner box).** The app's "SSH Host"
+    list reads `~/.ssh/config`, so the `Include ~/.agentbox/ssh/config` aliases show up with no
+    setup. Connecting installs `~/.antigravity-hub-server/` and `~/.gemini/antigravity/`
+    (`lib/node_modules`, `bin/agentapi`, `daemon/`, `brain/`, `antigravity_state.pbtxt`). The app
+    signs in separately in the box and keeps its own token at
+    `~/.gemini/jetski-standalone-oauth-token-unified` (+ `-session`); the CLI's token was
+    byte-identical before and after, and the running `agy` was not disturbed. Hetzner's sshd has
+    `allowtcpforwarding yes` and `allowstreamlocalforwarding yes`. The app's agent runs in its own
+    sandbox (`hostname` answered `sandbox`). Vercel and e2b have no SSH path.
 
 No-go only if OAuth login cannot persist in a container and API-key mode also fails.
 
@@ -309,7 +324,7 @@ while the state changes and not at all while idle. The original plan follows.
 - Later, in the backlog: host->box fork (`teleport: 'full'`), `VZ_MACOS_AGENTS`, accounts,
   `agy --hub` on the box web URL. Model-auth from this login is ruled out (see Terms).
 
-## Phase 4: the Antigravity app (if Phase 0 items 10-11 pass)
+## Phase 4: the Antigravity app (done, `feat/antigravity-phase4`)
 
 - Remote Control: an `antigravity.remoteControl` setting (default off) and a
   `--remote-control` flag on `agentbox antigravity` that adds `--remote-control` to the launch.

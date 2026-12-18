@@ -40,6 +40,18 @@ const SKIP_PERMISSIONS_RULE: SkipPermissionsRule = {
   conflictingArgs: ['--dangerously-skip-permissions', '--mode', '--sandbox'],
 };
 
+/** `--remote-control` ahead of the user's args when `antigravity.remoteControl` is on, once. */
+export function withRemoteControl(args: string[], cfg: EffectiveConfig): string[] {
+  const add = remoteControlArgs(cfg).filter((f) => !args.includes(f));
+  return add.length > 0 ? [...add, ...args] : args;
+}
+
+function remoteControlArgs(cfg: EffectiveConfig): string[] {
+  return cfg.antigravity?.['remoteControl'] === true ? [REMOTE_CONTROL_FLAG] : [];
+}
+
+export const REMOTE_CONTROL_FLAG = '--remote-control';
+
 async function signInToAntigravity(
   image: string,
   extraArgs: string[],
@@ -130,24 +142,32 @@ export const antigravityRuntime: AgentRuntime = {
 
   sessionNameOf: (cfg: EffectiveConfig) => cfg.antigravity.sessionName,
   isolateOf: (cfg: EffectiveConfig) => cfg.box.isolateAntigravityConfig,
-  cliOverrides: ({ sessionName, skipPermissions, isolate }) => {
+  cliOverrides: ({ sessionName, skipPermissions, isolate, agentOptions }) => {
     const out: Partial<UserConfig> = {};
     const agy: NonNullable<UserConfig['antigravity']> = {};
     if (sessionName !== undefined) agy.sessionName = sessionName;
     if (skipPermissions !== undefined) agy.dangerouslySkipPermissions = skipPermissions;
+    if (agentOptions?.['remoteControl'] === true) agy.remoteControl = true;
     if (Object.keys(agy).length > 0) out.antigravity = agy;
     if (isolate === true) out.box = { isolateAntigravityConfig: true };
     return out;
   },
 
+  settingLaunchArgs: (cfg) => remoteControlArgs(cfg),
+
   skipPermissions: {
     flag: SKIP_PERMISSIONS_RULE.flag,
     effect: 'never prompt for approval',
+    // Also where `antigravity.remoteControl` joins the launch: this is the one
+    // hook every launch path (create, queue, restarts, the hub) runs with config.
     apply: (args, cfg) =>
-      applySkipPermissions(
-        args,
-        SKIP_PERMISSIONS_RULE,
-        cfg.antigravity.dangerouslySkipPermissions !== false,
+      withRemoteControl(
+        applySkipPermissions(
+          args,
+          SKIP_PERMISSIONS_RULE,
+          cfg.antigravity.dangerouslySkipPermissions !== false,
+        ),
+        cfg,
       ),
   },
 
