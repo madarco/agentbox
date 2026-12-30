@@ -108,4 +108,11 @@ describe('withAdoptedLinkFields', () => {
     const on = box({ vncEnabled: true, portlessVncAlias: 'vnc-x', portlessAlias: 'x' });
     expect(withAdoptedLinkFields(on, { vncEnabled: false }).vncEnabled).toBe(false);
   });
+
+  it('keeps the screen of a box whose VNC password it holds, and restores a cleared one', () => {
+    const made = box({ vncEnabled: true, vncPassword: 'pw', portlessAlias: 'x' });
+    expect(withAdoptedLinkFields(made, { vncEnabled: false }).vncEnabled).toBe(true);
+    const cleared = box({ vncEnabled: false, vncPassword: 'pw', portlessAlias: 'x' });
+    expect(withAdoptedLinkFields(cleared, { vncEnabled: false }).vncEnabled).toBe(true);
+  });
 });

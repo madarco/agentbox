@@ -99,6 +99,21 @@ beforeEach(() => {
   });
 });
 
+describe('a cloud box whose vncEnabled was cleared', () => {
+  it('lists its screen while the record holds a VNC password, and none without', async () => {
+    mode.value = HTTPS;
+    records.value = [
+      { ...cloudBox, vncEnabled: false },
+      { ...cloudBox, id: 'c2', vncEnabled: false, vncPassword: undefined },
+    ];
+    const [kept, off] = await listBoxes();
+    expect(kept?.vncEnabled).toBe(true);
+    expect(kept?.endpoints?.endpoints.some((e) => e.kind === 'vnc' && e.url)).toBe(true);
+    expect(off?.vncEnabled).toBe(false);
+    expect(off?.endpoints?.endpoints.some((e) => e.kind === 'vnc')).toBe(false);
+  });
+});
+
 describe('docker resolveUrl (the hub /web route the tray opens)', () => {
   it('returns the alias at the live proxy mode', async () => {
     mode.value = HTTPS;

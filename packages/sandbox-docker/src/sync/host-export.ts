@@ -179,10 +179,14 @@ export function boxStatusPathFor(box: BoxDirRef): string {
  * a freshly-written file already has one — but a file written by an older relay
  * is still sitting on disk for every box that existed before this build, and it
  * carries only the named `claude`/`codex`/`opencode` blocks.
+ *
+ * The relay names the directory from the box's REGISTRATION. A control box's
+ * record of a box another machine registered has no `projectIndex` (it numbers
+ * that machine's projects), so the two names differ; the id finds it then.
  */
 export async function readBoxStatus(box: BoxDirRef): Promise<BoxStatus | null> {
   try {
-    const raw = await readFile(boxStatusPathFor(box), 'utf8');
+    const raw = await readFile(boxStatusPathFor(box), 'utf8').catch(() => readStatusById(box.id));
     const parsed = JSON.parse(raw) as BoxStatus;
     if (parsed.schema !== 1) return null;
     const agents = normalizeAgentStatus(parsed);
@@ -190,6 +194,20 @@ export async function readBoxStatus(box: BoxDirRef): Promise<BoxStatus | null> {
   } catch {
     return null;
   }
+}
+
+/** The newest `status.json` among the run directories named after `id`. */
+async function readStatusById(id: string): Promise<string> {
+  const dirs = (await readdir(BOXES_ROOT)).filter((d) => d.startsWith(`${id}-`));
+  const found = await Promise.all(
+    dirs.map(async (d) => {
+      const file = join(BOXES_ROOT, d, 'status.json');
+      return { file, at: (await stat(file).catch(() => null))?.mtimeMs ?? -1 };
+    }),
+  );
+  const newest = found.filter((f) => f.at >= 0).sort((a, b) => b.at - a.at)[0];
+  if (!newest) throw new Error(`no status recorded for ${id}`);
+  return readFile(newest.file, 'utf8');
 }
 
 /**

@@ -264,7 +264,10 @@ export async function listBoxes(): Promise<ListedBox[]> {
             reachable: true,
           });
         }
-        if (b.vncEnabled && b.vncPassword) {
+        // Only a create with a screen records a password. The flag alone can read
+        // false: an older control box answered so for boxes it did not create.
+        const vncEnabled = b.vncEnabled || Boolean(b.vncPassword);
+        if (vncEnabled && b.vncPassword) {
           cloudEndpoints.push({
             kind: 'vnc',
             name: 'vnc',
@@ -279,6 +282,7 @@ export async function listBoxes(): Promise<ListedBox[]> {
         };
         return {
           ...b,
+          ...(vncEnabled ? { vncEnabled } : {}),
           state: b.cloud?.lastState ?? 'running',
           endpoints,
           ...agentStatusFields(persisted),

@@ -46,6 +46,7 @@ import {
   type ProjectRegrouping,
   withRegisteredAgent,
 } from './box-view';
+import type { ControlBoxStatus } from './control-box-status';
 import { createLiveStatus } from './live-status';
 import type { createVzMemory } from './vz-memory';
 
@@ -153,6 +154,8 @@ export function createDashboardState(deps: {
   boxPrs: ReturnType<typeof createBoxPrLookup>;
   custodySlugs: ReturnType<typeof createProjectCustodySlugs>;
   liveStatus: ReturnType<typeof createLiveStatus>;
+  /** Agent status of boxes that report to the control box instead of here. */
+  controlBoxStatus?: Pick<ControlBoxStatus, 'apply'>;
   /** A running vz box's memory, from its helper. */
   vzMemory?: ReturnType<typeof createVzMemory>;
   /** Multi-repo project records; boxes join them by folder (multi-repo-join.ts). */
@@ -374,7 +377,8 @@ export function createDashboardState(deps: {
       ...jobBoxes,
       ...(await Promise.all(
         [...listedBoxes, ...registeredBoxes.map(withTasks)].map(async (b) => {
-          const live = await liveStatus.apply(b);
+          const own = await liveStatus.apply(b);
+          const live = deps.controlBoxStatus?.apply(own) ?? own;
           return vzMemory ? vzMemory.apply(live) : live;
         }),
       )),

@@ -67,7 +67,9 @@ export function registrationOfRecord(b: BoxRecord): BoxRegistration {
  * become the box's label — the old chain would have fallen through to the raw
  * box name for it.
  */
-function firstSessionTitle(b: ListedBox): string | undefined {
+export function firstSessionTitle(b: {
+  agentStatus: Record<string, { sessionTitle?: string }>;
+}): string | undefined {
   const rank = (id: string): number => {
     const i = LEGACY_AGENT_STATUS_KEYS.indexOf(id);
     return i === -1 ? LEGACY_AGENT_STATUS_KEYS.length : i;
@@ -270,7 +272,9 @@ export function mapBox(
     name: b.name,
     projectRoot: root,
     projectIndex: b.projectIndex,
-    vncEnabled: b.vncEnabled ?? false,
+    // A cloud create always records it, so a cloud record without it was rebuilt
+    // from a registration, which does not say: unknown, never "off".
+    vncEnabled: b.vncEnabled ?? (b.cloud ? undefined : false),
     persistent: b.persistent === true,
     gitWorktrees: b.gitWorktrees?.map((w) => ({ kind: w.kind, branch: w.branch })),
     ...(repos ? { repos } : {}),
