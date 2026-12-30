@@ -17,11 +17,11 @@ Switch per box with `--provider tenki`, or pin it project-wide with `box.provide
 > **Community provider**
 >
 > Maintained outside the AgentBox core, at
-> [`LuxorLabs/tenki-agentbox-provider`](https://github.com/LuxorLabs/tenki-agentbox-provider)
+> [`LuxorLabs/luxor-agentbox-provider`](https://github.com/LuxorLabs/luxor-agentbox-provider)
 > ([npm](https://www.npmjs.com/package/@tenkicloud/agentbox-provider)). Built only on
 > [`@madarco/agentbox-provider-sdk`](https://www.npmjs.com/package/@madarco/agentbox-provider-sdk)
 > and the official [`@tenkicloud/sandbox`](https://www.npmjs.com/package/@tenkicloud/sandbox) SDK.
-> Report bugs at the [issue tracker](https://github.com/LuxorLabs/tenki-agentbox-provider/issues).
+> Report bugs at the [issue tracker](https://github.com/LuxorLabs/luxor-agentbox-provider/issues).
 
 > **Needs AgentBox 0.29.2 or earlier for now**
 >
@@ -30,7 +30,7 @@ Switch per box with `--provider tenki`, or pin it project-wide with `box.provide
 > marked `!` by [`agentbox plugin list`](cli.md). Until an SDK v4 build is published, stay on
 > AgentBox 0.29.2 to use tenki. Once one is, `agentbox self-update` picks it up on its own (or run
 > `agentbox plugin update`). Track it at the [issue
-> tracker](https://github.com/LuxorLabs/tenki-agentbox-provider/issues).
+> tracker](https://github.com/LuxorLabs/luxor-agentbox-provider/issues).
 
 ## Install
 
