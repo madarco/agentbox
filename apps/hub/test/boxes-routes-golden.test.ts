@@ -268,6 +268,8 @@ function makeBackend(w: World): HubBackend {
       if (name === 'boxReassigning') return () => false;
       // Asked with it, by the attach gate and every listing: none here.
       if (name === 'assignIncomplete') return async () => null;
+      // Asked for a box this hub never served skills to: no control box here.
+      if (name === 'controlBoxSkills') return async () => null;
       if (name === 'assignIncompleteAll') return async () => new Map();
       return async (...args: unknown[]) => {
         w.log.push({ [name]: withoutScope(args) });

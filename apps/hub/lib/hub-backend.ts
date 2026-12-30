@@ -7,6 +7,7 @@ import {
   listWorkspaces as listWorkspaceRecords,
   loadQueue,
   readCurrentBranch,
+  resolveControlBox,
   type RelayServerHandle,
 } from '@agentbox/relay';
 import { readState } from '@agentbox/sandbox-core';
@@ -37,6 +38,7 @@ import { createBoxShellBackend } from '../app/(boxes)/lib/box-shell';
 import { createBoxInstructionsBackend } from '../app/(boxes)/lib/box-instructions-backend';
 import { localFolderOf } from '../app/(boxes)/lib/box-view';
 import { createBoxCreateBackend } from '../app/(boxes)/lib/create';
+import { createControlBoxStatus } from '../app/(boxes)/lib/control-box-status';
 import { createDashboardState } from '../app/(boxes)/lib/dashboard-state';
 import { createJobsBackend } from '../app/(boxes)/lib/jobs';
 import { createLifecycleBackend } from '../app/(boxes)/lib/lifecycle';
@@ -108,6 +110,10 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
     notify: () => handle.hubNotifier.notify(),
   });
   liveStatus.start();
+  const controlBoxStatus = createControlBoxStatus({
+    target: () => resolveControlBox(),
+    notify: () => handle.hubNotifier.notify(),
+  });
 
   const backendDeps: BackendDeps = {
     notify: () => handle.hubNotifier.notify(),
@@ -294,11 +300,16 @@ export function createHubBackend(handle: RelayServerHandle): HubBackend {
       boxPrs,
       custodySlugs,
       liveStatus,
+      controlBoxStatus,
       vzMemory: createVzMemory(),
       multiRepoStore,
       repoProjects,
       boxMcpServers: () => boxMcp.boxMcpServers(),
     }),
+    async controlBoxSkills(id) {
+      const rec = (await readState()).boxes.find((x) => x.id === id);
+      return rec?.cloud?.topology === 'control-plane' ? controlBoxStatus.skills(id) : null;
+    },
     boxInOrganization: (id, filter) => boxScope.owns(id, filter),
     ...createProvidersBackend({ pokeQueue: () => handle.pokeQueue() }),
     ...createPruneBackend({ handle, boxGone: (id) => workspaces.boxGone(id) }),

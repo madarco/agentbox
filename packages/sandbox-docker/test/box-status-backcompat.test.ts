@@ -1,5 +1,5 @@
 import { mkdtempSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -115,6 +115,29 @@ describe('readBoxStatus — a status.json written before the agent map existed',
     const status = await readBoxStatus(box);
     expect(status!.agents?.openclaw?.state).toBe('working');
     expect(status!.agents?.claude?.state).toBe('idle');
+  });
+
+  it('finds a snapshot the relay filed under a project index the record lacks', async () => {
+    for (const [dir, state, at] of [
+      ['abc123def456-1-smoke', 'idle', 1000],
+      ['abc123def456-2-smoke', 'working', 2000],
+      ['abc123def4567-1-smoke', 'error', 3000],
+    ] as const) {
+      const d = join(home, '.agentbox', 'boxes', dir);
+      await mkdir(d, { recursive: true });
+      const file = join(d, 'status.json');
+      await writeFile(
+        file,
+        JSON.stringify({
+          schema: 1,
+          boxId: 'abc123def456',
+          agents: { claude: { state, updatedAt: null, sessionRunning: true } },
+        }),
+      );
+      await utimes(file, at, at);
+    }
+    const status = await readBoxStatus({ id: 'abc123def456', name: 'smoke' });
+    expect(status!.agents?.claude?.state).toBe('working');
   });
 
   it('still refuses a future-incompatible schema outright', async () => {
