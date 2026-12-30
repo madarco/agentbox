@@ -435,7 +435,7 @@ export const gitCommand = new Command('git')
       .allowUnknownOption(true)
       .argument(
         '[args...]',
-        'fetch flags: `--prune`/`-p`, `--prune-tags`, `--tags`/`--no-tags`, `--force`/`-f`, `--dry-run`, `--quiet`/`--verbose`/`--progress`. A docker box appends them to the host-built `git fetch <remote> <branch>`; a cloud box honours exactly these and refuses anything else. Do NOT re-pass the remote or branch; they come from --remote and the registered worktree (same gotcha as `push`).',
+        'fetch flags: `--prune`/`-p`, `--prune-tags`, `--tags`/`--no-tags`, `--force`/`-f`, `--dry-run`, `--quiet`/`--verbose`/`--progress`. The relay refuses anything else. Do NOT re-pass the remote or branch; they come from --remote and the registered worktree (same gotcha as `push`).',
       )
       .action(async (args: string[], opts: CommonOptions) => {
         if (isDirectMode()) {
