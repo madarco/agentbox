@@ -20,17 +20,13 @@ Switch per box with `--provider tenki`, or pin it project-wide with `box.provide
 > [`LuxorLabs/luxor-agentbox-provider`](https://github.com/LuxorLabs/luxor-agentbox-provider)
 > ([npm](https://www.npmjs.com/package/@tenkicloud/agentbox-provider)). Built only on
 > [`@madarco/agentbox-provider-sdk`](https://www.npmjs.com/package/@madarco/agentbox-provider-sdk)
-> and the official [`@tenkicloud/sandbox`](https://www.npmjs.com/package/@tenkicloud/sandbox) SDK.
+> and the official [`@luxorai/sandbox`](https://www.npmjs.com/package/@luxorai/sandbox) SDK.
 > Report bugs at the [issue tracker](https://github.com/LuxorLabs/luxor-agentbox-provider/issues).
 
-> **Needs AgentBox 0.29.2 or earlier for now**
+> **Needs AgentBox 0.31.4 or later**
 >
-> The published `@tenkicloud/agentbox-provider` targets **provider SDK v2**, and AgentBox 0.30.0
-> accepts only v4 — `agentbox plugin add` refuses it, and a copy registered before you upgraded is
-> marked `!` by [`agentbox plugin list`](cli.md). Until an SDK v4 build is published, stay on
-> AgentBox 0.29.2 to use tenki. Once one is, `agentbox self-update` picks it up on its own (or run
-> `agentbox plugin update`). Track it at the [issue
-> tracker](https://github.com/LuxorLabs/luxor-agentbox-provider/issues).
+> `@tenkicloud/agentbox-provider` 0.4.0 targets **provider SDK v4**. On an older AgentBox, run
+> `agentbox self-update` first.
 
 ## Install
 
@@ -39,7 +35,7 @@ Install the plugin, then register it so `--provider tenki` resolves:
 ```bash
 npm i -g @tenkicloud/agentbox-provider
 agentbox plugin add @tenkicloud/agentbox-provider
-agentbox plugin list            # → tenki … (SDK v4)
+agentbox plugin list            # → luxor, tenki … (SDK v4)
 ```
 
 A plugin runs in-process with full host and credential access, so `plugin add` is the trust
@@ -69,7 +65,7 @@ agentbox prepare --provider tenki
 
 `prepare` boots a throwaway builder sandbox from Tenki's base image, installs the runtime, tmux,
 Docker and the coding agents, snapshots it, and pins the snapshot id to
-`~/.agentbox/tenki-prepared.json`. Every `create` then boots from that snapshot, so new boxes are
+`~/.agentbox/luxor-prepared.json`. Every `create` then boots from that snapshot, so new boxes are
 ready in seconds. A repeat `prepare` reuses the pinned snapshot unless you pass `--force`, and
 re-bakes by itself if the snapshot has been deleted from the workspace.
 
@@ -132,7 +128,7 @@ keys plus its own environment variables:
 | ------------------ | ----------------------------- | ---------------------------------------------------------- |
 | VM size            | `--size` / `box.size`         | `cpu-memory[-disk]` in GB, e.g. `4-8-20`                   |
 | Default checkpoint | `box.defaultCheckpoint`       | Generic key; there is no per-provider variant              |
-| Base image         | `AGENTBOX_TENKI_BASE_IMAGE`   | Tenki base image `prepare` layers onto (default `sandbox`) |
+| Base image         | `AGENTBOX_TENKI_BASE_IMAGE`   | Image `prepare` layers onto (default: your workspace's)    |
 | Workspace          | `AGENTBOX_TENKI_WORKSPACE_ID` | Defaults to the token's own scope                          |
 | Session lifetime   | `AGENTBOX_TENKI_TIMEOUT_MS`   | Seeds the host keepalive loop (default 45 min)             |
 
@@ -140,9 +136,8 @@ keys plus its own environment variables:
 
 - **No live stats** — `agentbox top` / `dashboard` render `—` for cloud boxes, and `list` reports
   them optimistically from the last known state.
-- **`prune` does not cover tenki** — `agentbox prune --provider <name>` accepts built-in cloud
-  providers only, so orphan sessions left by an interrupted `create` have to be cleaned up from the
-  Tenki dashboard.
+- **Leftover boxes** — `agentbox prune --provider tenki` lists sandboxes that no box record owns,
+  such as those left by an interrupted `create`, and offers to delete them.
 - **Privileged ports** — the WebProxy runs on 8080 (not 80), matching the other microVM providers;
   `agentbox url` resolves the 8080 preview.
 - **Push through the relay** — use `agentbox-ctl git push` from a box; the relay holds the
