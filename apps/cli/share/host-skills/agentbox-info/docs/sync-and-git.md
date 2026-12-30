@@ -384,6 +384,8 @@ In a cloud box the `fetch` flags mean:
 
 All of `push`/`pull`/`fetch` additionally take `--quiet`/`-q`, `--verbose`/`-v`, and `--progress`/`--no-progress`. Anything else exits `2` with `unsupported flag '<x>'`. Flags that would rewrite or delete remote refs (`--delete`, `--mirror`, `push --prune`, `push --force`) stay off the list on purpose — use `--force-with-lease` for a force-push.
 
+To use a remote other than `origin`, pass `--remote <name>` to `agentbox-ctl git push`/`fetch`/`pull` in the box, or to `agentbox git` on the host. The relay takes only the name of a remote configured in the repo on your machine and exits `64` for anything else, a URL included: run `git remote add` there first. When the relay's machine has no checkout of the repo (a control box), any name goes to the repo's registered origin. The relay checks `fetch` flags against the list above on every provider and exits `2` for others, such as `--depth`.
+
 `git -C <dir> push` (and `pull`, `fetch`, `clone`) runs the op in `<dir>`, the same as `cd <dir> && git push`.
 
 ### Which repo a push goes to

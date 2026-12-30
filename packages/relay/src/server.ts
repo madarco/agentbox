@@ -78,6 +78,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
+import { boxRemoteRefusal, isPlainBranchArg } from './git-argv.js';
 import { hubGitEnv, isGitHubCredentialError } from './github-credentials.js';
 import { decideHostInitiatedPush, hashRpcParams, HostInitiatedTokens } from './host-initiated.js';
 import { GitHubAppLeaser, loadGitHubAppConfig, type GitHubAppConfig } from './github-app.js';
@@ -95,6 +96,7 @@ import {
   worktreeLabel,
   type GitTarget,
 } from './worktree.js';
+import { parseFetchFlags } from './fetch-bundle.js';
 import {
   adminGateAllows,
   isLocalRequest,
@@ -1905,6 +1907,15 @@ export function createRelayServer(opts: RelayServerOptions): RelayServerHandle {
           }
           const params = body.params as GitRpcParams | undefined;
           const worktree = targetTree;
+          // Checked again where git runs; here so nobody is asked to approve a
+          // push that is then refused.
+          const badRemote = worktree
+            ? await boxRemoteRefusal(worktree.hostMainRepo, params?.remote)
+            : null;
+          if (badRemote) {
+            send(res, 500, { exitCode: 64, stdout: '', stderr: `git push: ${badRemote}\n` });
+            return;
+          }
           // The docker relay chooses the branch it pushes — the worktree's
           // host-selected `sanctionedBranch` (updated by `agentbox git
           // checkout`), falling back to the create-time `branch` — and then
@@ -3222,6 +3233,7 @@ async function handleGitSaveToHost(
   // by `agentbox git checkout`), matching what `git.push` publishes — not the
   // stale create-time scratch ref.
   const src = worktree.sanctionedBranch ?? worktree.branch;
+  if (!isPlainBranchArg(src)) return notABranch(src);
   const dest = resolveLandDest(src, params?.as);
   if (dest === src) {
     return {
@@ -3247,6 +3259,10 @@ async function handleGitSaveToHost(
     };
   }
   return result;
+}
+
+function notABranch(branch: string): GitRpcResult {
+  return { exitCode: 64, stdout: '', stderr: `'${branch}' is not a branch name git can push\n` };
 }
 
 /**
@@ -3276,15 +3292,24 @@ async function handleGitRpc(
     return { exitCode: 64, stdout: '', stderr: unavailable };
   }
   const op = method === 'git.push' ? 'push' : 'fetch';
+  const badRemote = await boxRemoteRefusal(worktree.hostMainRepo, params?.remote);
+  if (badRemote) return { exitCode: 64, stdout: '', stderr: `git ${op}: ${badRemote}\n` };
   const remote = resolveRemote(params?.remote);
+  const args = sanitizeGitArgs(params?.args);
+  // A fetch never asks, so its flags are an allowlist, the one a cloud box has.
+  // A push's were judged by `pushDestructiveReason` before it got here.
+  if (method === 'git.fetch') {
+    const flags = parseFetchFlags(args);
+    if ('error' in flags) return { exitCode: 2, stdout: '', stderr: `${flags.error}\n` };
+  }
   // Operate on the host-sanctioned branch (updated by `agentbox git checkout`),
   // falling back to the create-time `branch` for records without the field.
   // The relay picks THIS branch, but the appended tail can name further
   // refspecs — which is why the gate above vets the tail's targets before
   // letting a push bypass approval.
   const pushBranch = worktree.sanctionedBranch ?? worktree.branch;
-  const argv = [realGit(), '-C', worktree.hostMainRepo, op, remote, pushBranch];
-  argv.push(...sanitizeGitArgs(params?.args));
+  if (!isPlainBranchArg(pushBranch)) return notABranch(pushBranch);
+  const argv = [realGit(), '-C', worktree.hostMainRepo, op, remote, pushBranch, ...args];
   // The GitHub account is the REGISTERED origin's, whatever remote or URL the
   // args name (docs/hub-git-accounts-plan.md).
   let gitEnv: NodeJS.ProcessEnv;

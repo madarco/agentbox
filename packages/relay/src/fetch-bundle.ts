@@ -78,7 +78,7 @@ export function parseFetchFlags(args: readonly string[]): FetchFlags | { error: 
     else {
       return {
         error:
-          `git fetch in a cloud box does not support '${a}'. Supported: --prune/-p, --prune-tags, ` +
+          `git fetch from a box does not support '${a}'. Supported: --prune/-p, --prune-tags, ` +
           `--tags/--no-tags, --force/-f, --dry-run, and --quiet/--verbose/--progress.`,
       };
     }
