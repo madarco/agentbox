@@ -11,6 +11,12 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+## [0.39.1] - 2026-12-31
+
+### Fixed
+
+- **`agentbox agy` works** as the short name for `agentbox antigravity`, also after a provider (`agentbox hetzner agy`). `agentbox claude-code` works for `agentbox claude` too.
+
 ## [0.39.0] - 2026-12-31
 
 ### Security
