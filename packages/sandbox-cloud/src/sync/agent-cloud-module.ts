@@ -37,6 +37,13 @@ export interface AgentCloudModule {
    */
   stageCredentials?(): Promise<CloudStageResult>;
   /**
+   * Stage a NAMED login account's credential, from its stored secret at
+   * `secretPath` (which may not exist: an account whose secret is missing). Optional: without it the account's file alone is staged at
+   * `credential.boxRelPath`. An agent whose login is more than that one file
+   * (antigravity's empty marker, its onboarding state) supplies one.
+   */
+  stageAccountCredentials?(secretPath: string): Promise<CloudStageResult>;
+  /**
    * Stage this agent's static config. Optional for the same reason, and rarely
    * needed: `stageAllAgentStatic` already covers any agent from its registry
    * row. Only an agent whose staging is more than a copy supplies one.

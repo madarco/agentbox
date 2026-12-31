@@ -30,6 +30,21 @@ const BOX_INSTRUCTIONS_INTRO_ALONE =
 export const BOX_INSTRUCTIONS_FILE = '/etc/agentbox/box-instructions.md';
 
 /**
+ * antigravity's copy of the text, box-local. Always present (empty when the
+ * owner has none) once agy is in the box, because the include that names it
+ * (`~/.gemini/AGENTS.md`) is on the docker volume every box shares, and agy
+ * leaves a dangling include's raw line in the prompt (measured, 1.6.0).
+ */
+export const BOX_INSTRUCTIONS_ANTIGRAVITY_FILE = '/etc/agentbox/antigravity-box-instructions.md';
+
+/**
+ * The line agy's global rules file holds: an include of
+ * {@link BOX_INSTRUCTIONS_ANTIGRAVITY_FILE}. agy inlines `@[label](/abs/path)`
+ * in global rules (not in a workspace's), so the shared file holds no text.
+ */
+const ANTIGRAVITY_INCLUDE = `@[AgentBox box instructions](${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE})`;
+
+/**
  * pi's extension, relative to pi's agent dir (`~/.pi/agent`); pi's registry
  * row lists it in `ownedFiles`, so a pull never offers it. pi auto-loads
  * every file in `extensions/`; on docker that dir is the `agentbox-pi-config`
@@ -119,6 +134,11 @@ export function boxInstructionsBlock(text: string): string {
  *   opencode 1.19.6).
  * - pi (when `~/.pi/agent` exists): the extension at
  *   {@link BOX_INSTRUCTIONS_EXTENSION_REL}, which reads that file.
+ * - antigravity (when `~/.gemini` exists): {@link BOX_INSTRUCTIONS_ANTIGRAVITY_FILE}
+ *   (the text, or empty), and a marked include of it in `~/.gemini/AGENTS.md`,
+ *   agy's global rules file beside the user's own `config/AGENTS.md` (agy reads
+ *   both, measured). Not `config/AGENTS.md`: that is the user's file, synced from
+ *   and pulled back to the PC.
  *
  * Each rewrite is atomic and keeps the file's mode and owner.
  */
@@ -146,6 +166,12 @@ function boxInstructionsProgram(): string {
     `const PI_SRC = ${c(PI_EXTENSION_SOURCE)};`,
     `const OC_PATH = ${c(BOX_INSTRUCTIONS_FILE)};`,
     `const INTRO_ALONE = ${c(BOX_INSTRUCTIONS_INTRO_ALONE)};`,
+    "const AGY_DIR = HOME + '/.gemini';",
+    // agy's own dir: ctl writes ~/.gemini/config files in every box, agy or not.
+    "const AGY_CLI_DIR = AGY_DIR + '/antigravity-cli';",
+    "const AGY_RULES = AGY_DIR + '/AGENTS.md';",
+    `const AGY_TEXT = root + ${c(BOX_INSTRUCTIONS_ANTIGRAVITY_FILE)};`,
+    `const AGY_INCLUDE = ${c(ANTIGRAVITY_INCLUDE)};`,
     'const exists = (f) => fs.existsSync(f);',
     // Files under the home are the box user's: new dirs and files get the home's owner.
     'function owned(f, content) {',
@@ -240,6 +266,18 @@ function boxInstructionsProgram(): string {
     'if (exists(PI_DIR)) {',
     '  if (read(PI_EXT) !== PI_SRC) owned(PI_EXT, PI_SRC);',
     "  done.push(text ? 'pi=set' : 'pi=cleared');",
+    '}',
+    // antigravity: the box-local text (empty when none) and the generic include.
+    'if (exists(AGY_CLI_DIR) || exists(AGY_TEXT)) {',
+    "  const agyText = aloneNext === null ? '' : aloneNext;",
+    '  if (read(AGY_TEXT) !== agyText) write(AGY_TEXT, agyText, 0o644);',
+    '}',
+    'if (exists(AGY_CLI_DIR)) {',
+    '  const rules = read(AGY_RULES);',
+    "  const rulesBase = rules === null ? '' : strip(rules, BEGIN, END);",
+    "  const rulesNext = (rulesBase.length > 0 ? rulesBase.replace(/\\n*$/, '\\n\\n') : '') + BEGIN + '\\n' + AGY_INCLUDE + '\\n' + END + '\\n';",
+    '  if (rulesNext !== rules) owned(AGY_RULES, rulesNext);',
+    "  done.push(text ? 'antigravity=set' : 'antigravity=cleared');",
     '}',
     // openclaw: only our own generated file.
     'const claw = read(OPENCLAW);',
@@ -342,6 +380,7 @@ export function boxInstructionsPresentArgv(): string[] {
     [
       `for f in ${files.join(' ')}; do grep -qsF '${marker}' "$f" && exit ${String(PRESENT_EXIT)}; done`,
       `[ -e ${BOX_INSTRUCTIONS_FILE} ] && exit ${String(PRESENT_EXIT)}`,
+      `[ -s ${BOX_INSTRUCTIONS_ANTIGRAVITY_FILE} ] && exit ${String(PRESENT_EXIT)}`,
       'exit 0',
     ].join('; '),
   ];

@@ -25,9 +25,13 @@ import {
   writeAccountLoginState,
   type AccountLoginWorkerState,
 } from '@agentbox/sandbox-core';
-import { captureVolumeLogin, dockerVolumeFileReader } from '@agentbox/sandbox-docker';
+import {
+  captureVolumeLogin,
+  dockerVolumeFileReader,
+  writeVolumeFileInPlace,
+} from '@agentbox/sandbox-docker';
 import { agentLoginSpec } from '../agents/command/login.js';
-import { bestEffort, storeDefaultLogin, writeVolumeFileAtomic } from '../lib/login-fanout.js';
+import { bestEffort, storeDefaultLogin } from '../lib/login-fanout.js';
 import { resolveSigninEngine, type SigninEngine } from '../lib/signin-engine.js';
 import { syncAgentCredentialsIfChanged } from './control-plane.js';
 
@@ -126,10 +130,11 @@ export async function signInAndStore(
     if (!reader) return undefined;
     return reader.parse(await read(reader.files));
   };
-  const command = engine.loginCommand(binding.dockerArgv, volume);
+  const dockerArgv = (await binding.prepareDockerArgv?.()) ?? binding.dockerArgv;
+  const command = engine.loginCommand(dockerArgv, volume);
   const res = await runAgentLogin({
     spec: binding.spec,
-    dockerArgv: binding.dockerArgv,
+    dockerArgv,
     ...(command ? { command } : {}),
     writeRaw: (chunk) => {
       if (held === null) log.raw(chunk);
@@ -239,12 +244,13 @@ export async function signInAndStore(
     // to date, and a failure there must not undo the sign-in or skip the
     // fan-out. The volume is what a new box on the account seeds from (an
     // existing credential there is never overwritten by the seed), so the new
-    // login goes in now, atomically; the fan-out only reaches existing boxes.
+    // login goes in now, in place (a rename would detach the credential bind of
+    // every running box on the account); the fan-out only reaches existing boxes.
     const logLine = (line: string): void => log.write(line);
     if (credRel) {
       await bestEffort(
         `writing the login into ${target}`,
-        () => writeVolumeFileAtomic(target, image, credRel, content),
+        () => writeVolumeFileInPlace(target, image, credRel, content),
         logLine,
       );
     }

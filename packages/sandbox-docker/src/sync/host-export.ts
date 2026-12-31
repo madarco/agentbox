@@ -179,10 +179,14 @@ export function boxStatusPathFor(box: BoxDirRef): string {
  * a freshly-written file already has one — but a file written by an older relay
  * is still sitting on disk for every box that existed before this build, and it
  * carries only the named `claude`/`codex`/`opencode` blocks.
+ *
+ * The relay names the directory from the box's REGISTRATION. A control box's
+ * record of a box another machine registered has no `projectIndex` (it numbers
+ * that machine's projects), so the two names differ; the id finds it then.
  */
 export async function readBoxStatus(box: BoxDirRef): Promise<BoxStatus | null> {
   try {
-    const raw = await readFile(boxStatusPathFor(box), 'utf8');
+    const raw = await readFile(boxStatusPathFor(box), 'utf8').catch(() => readStatusById(box.id));
     const parsed = JSON.parse(raw) as BoxStatus;
     if (parsed.schema !== 1) return null;
     const agents = normalizeAgentStatus(parsed);
@@ -190,6 +194,20 @@ export async function readBoxStatus(box: BoxDirRef): Promise<BoxStatus | null> {
   } catch {
     return null;
   }
+}
+
+/** The newest `status.json` among the run directories named after `id`. */
+async function readStatusById(id: string): Promise<string> {
+  const dirs = (await readdir(BOXES_ROOT)).filter((d) => d.startsWith(`${id}-`));
+  const found = await Promise.all(
+    dirs.map(async (d) => {
+      const file = join(BOXES_ROOT, d, 'status.json');
+      return { file, at: (await stat(file).catch(() => null))?.mtimeMs ?? -1 };
+    }),
+  );
+  const newest = found.filter((f) => f.at >= 0).sort((a, b) => b.at - a.at)[0];
+  if (!newest) throw new Error(`no status recorded for ${id}`);
+  return readFile(newest.file, 'utf8');
 }
 
 /**
@@ -794,7 +812,13 @@ export async function copyCarryPathsToBox(opts: CopyCarryOptions): Promise<CopyC
       continue;
     }
     try {
-      await copyOneEntry(opts.container, entry);
+      const outcome = await copyOneEntry(opts.container, entry);
+      if (outcome === 'mounted') {
+        log(
+          `${where}: skipped (${entry.absDest} is a file agentbox mounts into the box, such as the box's own agent login, which follows the account the box runs on)`,
+        );
+        continue;
+      }
       copied += 1;
       applied.push({
         src: entry.absSrc,
@@ -812,14 +836,17 @@ export async function copyCarryPathsToBox(opts: CopyCarryOptions): Promise<CopyC
   return { copied, errors, applied };
 }
 
-async function copyOneEntry(container: string, entry: ResolvedCarryEntry): Promise<void> {
+async function copyOneEntry(
+  container: string,
+  entry: ResolvedCarryEntry,
+): Promise<'copied' | 'mounted' | 'missing'> {
   // Shared, byte-for-byte carry decisions (~/ expansion, file-vs-dir, exclude,
   // owner/mode defaults, rename-needed, parent-chain-needed) — see
   // `@agentbox/sandbox-core`'s files concern. `~/` is expanded host-side, NOT
   // inside the box's shell, so we never depend on the executing user's $HOME
   // (which is /root when we `--user 0:0` below).
   const plan = planCarryEntry(entry);
-  if (!plan) return; // missing (optional + absent on host)
+  if (!plan) return 'missing'; // optional + absent on host
   const {
     boxDest,
     parentDir,
@@ -843,6 +870,10 @@ async function copyOneEntry(container: string, entry: ResolvedCarryEntry): Promi
   }
 
   if (!plan.isDir) {
+    // A bind-mounted file (a box's own agent login file) cannot be replaced:
+    // tar unlinks before it extracts, which fails on a mount point. Writing it
+    // in place instead would put the host's login into a box on another account.
+    if (await isMountPoint(container, boxDest)) return 'mounted';
     // `docker cp` cannot write into the bind-mounted /workspace (it fails with a
     // tar "read/write on closed pipe"). Stream the file through `docker exec
     // tar -x` instead — that extracts from *inside* the container, through the
@@ -972,4 +1003,23 @@ async function copyOneEntry(container: string, entry: ResolvedCarryEntry): Promi
       throw new Error(`chown parents failed: ${String(chownParents.stderr).slice(0, 300)}`);
     }
   }
+  return 'copied';
+}
+
+/** Whether `path` is a mount point in the container (field 5 of mountinfo). */
+async function isMountPoint(container: string, path: string): Promise<boolean> {
+  const r = await execa(
+    'docker',
+    [
+      'exec',
+      container,
+      'awk',
+      '-v',
+      `p=${path}`,
+      '$5 == p { found = 1 } END { exit !found }',
+      '/proc/self/mountinfo',
+    ],
+    { reject: false },
+  );
+  return r.exitCode === 0;
 }

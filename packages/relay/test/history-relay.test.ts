@@ -129,6 +129,7 @@ describe('HistoryRelay', () => {
     const cloud = await relay.config(reg({ kind: 'cloud', backend: 'hetzner' }));
     expect(cloud.enabled).toBe(true);
     expect(cloud.agents.map((a) => a.agent).sort()).toEqual([
+      'antigravity',
       'claude',
       'codex',
       'openclaw',

@@ -12,6 +12,8 @@
  * `cloudAgentStartDetached` → `buildAttach({ detached: true })` (`runCloudJob`).
  */
 
+import { recordQueuedSkipPermissions } from '../lib/box-skip-permissions.js';
+import { assertDockerUnattendedStartReady } from '../lib/unattended-start.js';
 import { Command } from 'commander';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -40,6 +42,8 @@ import {
 } from '@agentbox/agent-claude';
 import { startOpencodeSession, ensureOpencodeInstalled } from '@agentbox/agent-opencode';
 import { startPiSession, ensurePiInstalled } from '@agentbox/agent-pi';
+import { startAntigravitySession, ensureAntigravityInstalled } from '@agentbox/agent-antigravity';
+import { antigravityRuntime } from '@agentbox/agent-antigravity/cli';
 import { startCodexSession, ensureCodexInstalled } from '@agentbox/agent-codex';
 import {
   configureTimelineSinkFromConfig,
@@ -515,7 +519,16 @@ async function runDockerJob(
   // registered. Written before the session starts so a crash mid-launch is
   // still attributable to a box.
   onBoxCreated(result.record.id);
-  if (plan.spec) await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+  if (plan.spec) {
+    await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+    await recordQueuedSkipPermissions(
+      result.record.id,
+      plan.spec.id,
+      job.agentArgs,
+      cfg.effective,
+      job.createOpts.remoteControl,
+    );
+  }
   // Preserve any `login` sub-state a re-login wrote to the manifest: the in-memory
   // `job` predates it, so a bare replace would wipe it mid-stream and the hub could
   // lose the OAuth phase/url or leave the create modal stuck on "Login required".
@@ -590,6 +603,11 @@ async function runDockerJob(
     await ensurePiInstalled(result.record.container, {
       onProgress: (line) => log.write(line),
     });
+  } else if (job.agent === 'antigravity') {
+    log.write(`checking agy`);
+    await ensureAntigravityInstalled(result.record.container, {
+      onProgress: (line) => log.write(line),
+    });
   } else {
     throw new Error(`unknown agent kind: ${String(job.agent satisfies QueueAgentKind)}`);
   }
@@ -607,6 +625,9 @@ async function runDockerJob(
       { onLog: (line) => log.write(line) },
     );
   }
+
+  // A queued run has nobody attached: fail on a screen only a person answers.
+  await assertDockerUnattendedStartReady(plan.spec.id, result.record.container, result.record.name);
 
   let sessionName: string;
   if (job.agent === 'claude-code') {
@@ -635,6 +656,14 @@ async function runDockerJob(
       opencodeArgs: promptedArgs,
       sessionName,
     });
+  } else if (job.agent === 'antigravity') {
+    log.write(`starting antigravity session`);
+    sessionName = cfg.effective.antigravity.sessionName;
+    await startAntigravitySession({
+      container: result.record.container,
+      agyArgs: antigravityRuntime.skipPermissions!.apply(promptedArgs, cfg.effective),
+      sessionName,
+    });
   } else {
     log.write(`starting pi session`);
     sessionName = cfg.effective.pi.sessionName;
@@ -654,7 +683,7 @@ async function runDockerJob(
     container: result.record.container,
     boxName: result.record.name,
     sessionName,
-    binary: plan.spec.binary,
+    binary: plan.spec.id,
   });
 
   await maybeOpenQueuedTerminal(job, plan.spec.id, result.record.name, log);
@@ -851,7 +880,16 @@ async function runCloudJob(
   // Record boxId before the session starts so a crash mid-launch is still
   // attributable to a box and the working-agent gate can join it to its box.
   onBoxCreated(result.record.id);
-  if (plan.spec) await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+  if (plan.spec) {
+    await recordLastAgent(result.record.id, plan.spec.id).catch(() => {});
+    await recordQueuedSkipPermissions(
+      result.record.id,
+      plan.spec.id,
+      job.agentArgs,
+      cfg.effective,
+      job.createOpts.remoteControl,
+    );
+  }
   // Preserve any `login` sub-state a re-login wrote to the manifest: the in-memory
   // `job` predates it, so a bare replace would wipe it mid-stream and the hub could
   // lose the OAuth phase/url or leave the create modal stuck on "Login required".
@@ -919,6 +957,12 @@ async function runCloudJob(
     sessionName = cfg.effective.pi.sessionName;
     // No `skipPermissions.apply`: Pi has no bypass flag (see the docker branch).
     extraArgs = promptedArgs;
+  } else if (job.agent === 'antigravity') {
+    // The agent id: the launcher execs the registry's binary (`agy`), and the
+    // resume/account/status lookups downstream are keyed by id.
+    binary = 'antigravity';
+    sessionName = cfg.effective.antigravity.sessionName;
+    extraArgs = antigravityRuntime.skipPermissions!.apply(promptedArgs, cfg.effective);
   } else {
     throw new Error(`unknown agent kind: ${String(job.agent satisfies QueueAgentKind)}`);
   }
@@ -951,6 +995,7 @@ function buildOverridesFromJob(job: QueueJob): Partial<UserConfig> {
     if (job.agent === 'claude-code') out.claude = { sessionName: opts.sessionName };
     else if (job.agent === 'codex') out.codex = { sessionName: opts.sessionName };
     else if (job.agent === 'opencode') out.opencode = { sessionName: opts.sessionName };
+    else if (job.agent === 'antigravity') out.antigravity = { sessionName: opts.sessionName };
   }
   // Per-box `--no-dangerously-skip-permissions` must survive the queue round-trip
   // so the worker honors the user's safety opt-out instead of the built-in `true`.
@@ -959,6 +1004,11 @@ function buildOverridesFromJob(job: QueueJob): Partial<UserConfig> {
       out.claude = { ...out.claude, dangerouslySkipPermissions: opts.dangerouslySkipPermissions };
     } else if (job.agent === 'codex') {
       out.codex = { ...out.codex, dangerouslySkipPermissions: opts.dangerouslySkipPermissions };
+    } else if (job.agent === 'antigravity') {
+      out.antigravity = {
+        ...out.antigravity,
+        dangerouslySkipPermissions: opts.dangerouslySkipPermissions,
+      };
     }
   }
   return out;

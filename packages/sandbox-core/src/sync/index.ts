@@ -169,6 +169,7 @@ export {
   type CredentialsUpdate,
   type ExtractCredentialsOptions,
 } from './concerns/credentials.js';
+export { assertUnattendedStartReady, UnattendedStartError } from './concerns/unattended-start.js';
 export {
   classifyUntrackedOverlay,
   dropEmbeddedRepos,

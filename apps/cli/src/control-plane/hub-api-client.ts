@@ -67,6 +67,10 @@ export interface HubApiBox {
   accountsInfo?: Array<{ agent: string; account: string; kind?: string }>;
   /** The hub egress proxy the box was created with (llm-accounts Phase 7). */
   llmProxy?: { mode: 'forward'; upstream: string };
+  /** Per agent, the create-time skip-permissions choice (see `BoxRecord.skipPermissions`). */
+  skipPermissions?: Record<string, boolean>;
+  /** Per agent, the create-time Remote Control choice (see `BoxRecord.remoteControl`). */
+  remoteControl?: Record<string, boolean>;
   name?: string;
   /** Cosmetic user label (set via rename); the CLI prefers it over `name`. */
   displayName?: string | null;
@@ -108,6 +112,8 @@ export interface HubApiBox {
       updatedAt?: string;
       sessionTitle?: string;
       sessionId?: string;
+      /** The Remote Control takeover link the agent printed (antigravity). */
+      remoteControlUrl?: string;
       /** Hub-derived working-on line (Phase 3); see `liveActivity` for when it applies. */
       activity?: string;
       usage?: AgentLiveUsageView;
@@ -222,6 +228,7 @@ export function hubBoxAgentStatus(b: HubApiBox): AgentStatusMap {
         sessionRunning: false,
         ...(body?.sessionTitle ? { sessionTitle: body.sessionTitle } : {}),
         ...(body?.sessionId ? { sessionId: body.sessionId } : {}),
+        ...(body?.remoteControlUrl ? { remoteControlUrl: body.remoteControlUrl } : {}),
       });
       if (entry) out[agent] = entry;
     }
@@ -1590,10 +1597,14 @@ export class HubApiClient {
     return this.sessionTurnValue;
   }
 
-  private async requestHeaders(): Promise<Record<string, string>> {
+  private async requestHeaders(method = 'GET'): Promise<Record<string, string>> {
     const session = await this.sessionHeader();
-    // Only with a session: a turn on its own names nobody.
-    const turn = session ? await this.sessionTurnHeader() : undefined;
+    // Only with a session: a turn on its own names nobody. Only on a write: the
+    // turn stamps the timeline entry a change makes, and reading it parses the
+    // session's whole transcript, a second of CPU in a long session that a
+    // bounded read (`ls`, 1.5 s) cannot spend.
+    const write = method !== 'GET' && method !== 'HEAD';
+    const turn = session && write ? await this.sessionTurnHeader() : undefined;
     return {
       Authorization: `Bearer ${this.token}`,
       ...(session ? { 'X-AgentBox-Session': session } : {}),
@@ -1608,10 +1619,13 @@ export class HubApiClient {
   ): Promise<T> {
     const { contractClient } = await import('./hub-contract-client.js');
     // Before `fn`: a call's timeout must not spend itself on detecting the session.
-    const headers = { ...(await this.requestHeaders()), ...extraHeaders };
+    const base = { ...(await this.requestHeaders()), ...extraHeaders };
     const api = contractClient(this.base, {
       fetchImpl: this.fetchImpl,
-      headers: () => headers,
+      headers: async (method) =>
+        method === 'GET' || method === 'HEAD'
+          ? base
+          : { ...(await this.requestHeaders(method)), ...extraHeaders },
       settle: settleAnswer,
     });
     return fn(api);
@@ -1771,8 +1785,8 @@ export class HubApiClient {
   }
 
   /** Create-job status (poll until done/failed). */
-  getJob(id: string): Promise<HubApiJob> {
-    return this.call((api) => api.jobs.get({ params: { id } }));
+  getJob(id: string, opts: { timeoutMs?: number } = {}): Promise<HubApiJob> {
+    return this.call((api) => api.jobs.get({ params: { id } }, callSignal(opts)));
   }
 
   /** The unified background-job listing (`queue list` / `hub jobs`). Newest first. */

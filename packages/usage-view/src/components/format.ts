@@ -143,6 +143,7 @@ export const AGENT_LABEL: Record<AgentId, string> = {
   codex: 'codex',
   opencode: 'opencode',
   pi: 'pi',
+  antigravity: 'agy',
   openclaw: 'openclaw',
   other: 'other',
 };
@@ -164,6 +165,7 @@ export const AGENT_COLOR: Record<AgentId, string> = {
   codex: 'var(--s1)',
   pi: 'var(--s3)',
   opencode: 'var(--s4)',
+  antigravity: 'var(--s6)',
   openclaw: 'var(--s5)',
   other: 'var(--faint)',
 };

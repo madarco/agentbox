@@ -5,6 +5,6 @@
 export { opencodeCliSpec } from './cli-spec.js';
 export { agentModule } from './module.js';
 export { opencodeRuntime } from './runtime.js';
-export { OPENCODE_LOGIN_SPEC } from './login.js';
+export { OPENCODE_LOGIN_SPEC, loginMethodOptions } from './login.js';
 export { opencodeLoginBinding } from './login-binding.js';
 export { opencodeAuthAvailable } from './host-creds.js';

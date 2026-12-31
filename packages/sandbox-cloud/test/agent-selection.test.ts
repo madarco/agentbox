@@ -59,7 +59,11 @@ describe('cloud agent selection', () => {
     // One mount per agent that declares a credential -- fewer than `expected`,
     // because an agent may declare none and then gets no subpath of the shared
     // volume at all.
-    const mounted = expected.filter((id) => AGENT_SYNC_SPECS.find((a) => a.id === id)?.credential);
+    const mounted = expected.filter((id) => {
+      const a = AGENT_SYNC_SPECS.find((s) => s.id === id);
+      // A credential in the agent's own config dir (antigravity) is not mounted.
+      return a?.credential && a.credential.cloudMountPath !== a.staticPaths[0]?.boxDir;
+    });
     expect(mounted.length).toBeLessThan(expected.length);
     const res = await ensureAgentVolumesForCloud(volumeBackend(), {});
     expect(res.agents).toEqual(expected);

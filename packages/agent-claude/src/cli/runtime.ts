@@ -12,6 +12,7 @@ import {
   ensureImage,
   hostBackupHasCredentials,
   imageExists,
+  protectVolumeCredential,
   syncClaudeCredentials,
   volumeClaudeCredentials,
   type BoxRecord,
@@ -59,8 +60,9 @@ async function runClaudeLoginContainer(
   extraArgs: string[],
   volume: string = SHARED_CLAUDE_VOLUME,
 ): Promise<number> {
+  const credentialMount = await protectVolumeCredential(volume, image, 'claude');
   const { exitCode } = runInteractiveClaudeLogin(
-    buildClaudeLoginRunArgv({ volume, image, extraArgs }),
+    buildClaudeLoginRunArgv({ volume, image, extraArgs, credentialMount }),
   );
   if (exitCode === 0) {
     // Absorb the fresh-token first-request 400 in a throwaway container before

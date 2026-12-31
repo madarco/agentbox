@@ -219,6 +219,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaults": {
@@ -227,6 +242,18 @@
           "source": "default"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -328,6 +355,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaults": {
@@ -336,6 +378,18 @@
           "source": "default"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -437,6 +491,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaults": {
@@ -445,6 +514,18 @@
           "source": "default"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -546,6 +627,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaults": {
@@ -554,6 +650,18 @@
           "source": "default"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -903,6 +1011,18 @@
         "codex": {
           "account": "default",
           "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
+          "account": "default",
+          "source": "default"
         }
       }
     }
@@ -1010,6 +1130,18 @@
         "codex": {
           "account": "default",
           "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
+          "account": "default",
+          "source": "default"
         }
       }
     }
@@ -1028,6 +1160,18 @@
         "codex": {
           "account": "default",
           "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
+          "account": "default",
+          "source": "default"
         }
       }
     }
@@ -1044,6 +1188,18 @@
           "global": "idle"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1192,6 +1348,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaults": {
@@ -1202,6 +1373,18 @@
           "global": "idle"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1220,6 +1403,18 @@
           "global": "idle"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1800,6 +1995,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaults": {
@@ -1808,6 +2018,18 @@
           "source": "default"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1828,6 +2050,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaults": {
@@ -1836,6 +2073,18 @@
           "source": "default"
         },
         "codex": {
+          "account": "default",
+          "source": "default"
+        },
+        "opencode": {
+          "account": "default",
+          "source": "default"
+        },
+        "pi": {
+          "account": "default",
+          "source": "default"
+        },
+        "antigravity": {
           "account": "default",
           "source": "default"
         }
@@ -1877,6 +2126,21 @@
         {
           "id": "codex",
           "kinds": ["login", "api-key"]
+        },
+        {
+          "id": "opencode",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "pi",
+          "kinds": ["login"],
+          "terminalLogin": true
+        },
+        {
+          "id": "antigravity",
+          "kinds": ["login"],
+          "terminalLogin": true
         }
       ],
       "defaultsError": "cannot read the config: <home>/.agentbox/config.yaml: yaml parse error: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1:\n\nclaude: [unclosed\n\n^\n",

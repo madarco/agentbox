@@ -18,6 +18,12 @@ import type { AgentLoginSpec } from './agent-login-specs.js';
 export interface AgentLoginBinding {
   spec: AgentLoginSpec;
   dockerArgv: string[];
+  /**
+   * The argv to run, when it needs a docker round-trip first (claude's mounts
+   * its credential file over itself so its save cannot detach a running box's
+   * credential bind). Callers that have it run its result, not `dockerArgv`.
+   */
+  prepareDockerArgv?: () => Promise<string[]>;
   /** True once the login actually wrote credentials into the volume. */
   verify: () => Promise<boolean>;
   /** Post-success work, e.g. claude's warm-up + host-backup sync. */

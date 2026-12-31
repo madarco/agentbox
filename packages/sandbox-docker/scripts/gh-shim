@@ -107,7 +107,8 @@ handle_pr() {
     # the PR ref: no branch injection, and the host resolves against its own
     # checkout — a comment on the wrong PR.
     comment) value_flags="$value_flags|$body_flags|--attach" ;;
-    review) value_flags="$value_flags|$body_flags" ;;
+    # A later gh added the same `--attach <file>` to `pr review`.
+    review) value_flags="$value_flags|$body_flags|--attach" ;;
     merge)
       # -t is --subject here, NOT --template; -A is --author-email.
       value_flags="$value_flags|$body_flags|--subject|-t|--author-email|-A|--match-head-commit"

@@ -178,11 +178,24 @@ export const PORTABLE_CREATE_OPT_KEYS = [
   'imageRegistry',
   'providerOptions',
   'gitIdentity',
+  'dangerouslySkipPermissions',
+  'remoteControl',
 ] as const;
 
 export type PortableCreateOptKey = (typeof PORTABLE_CREATE_OPT_KEYS)[number];
 
 export interface CreateJobRequestOpts {
+  /**
+   * The submitter's explicit `--[no-]dangerously-skip-permissions`. Recorded on
+   * the box so a restart follows it; never applied again (`agentArgs` already
+   * carries the flag when it is on).
+   */
+  dangerouslySkipPermissions?: boolean;
+  /**
+   * The submitter's own `--remote-control`. Recorded on the box so a restart
+   * keeps it; never applied again (`agentArgs` already carries the flag).
+   */
+  remoteControl?: boolean;
   /** Start from this checkpoint (CLI `--snapshot`). */
   snapshot?: string;
   /**

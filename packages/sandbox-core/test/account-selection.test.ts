@@ -152,8 +152,8 @@ describe('resolveBoxAccounts', () => {
   it('an agent without accounts cannot be given one', async () => {
     await expect(
       resolveBoxAccounts({
-        agents: ['opencode'],
-        config: layers({ global: { opencode: { account: 'x' } } }),
+        agents: ['openclaw'],
+        config: layers({ global: { openclaw: { account: 'x' } } }),
         store,
       }),
     ).rejects.toThrow(/does not support named accounts/);

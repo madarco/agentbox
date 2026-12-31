@@ -26,13 +26,19 @@ const SUBPROCESS_TIMEOUT_MS = 30_000;
 
 describe('opencode host staging', () => {
   it(
-    'prefers the cloud credential backup over the host auth.json',
+    'prefers the cloud credential backup over the host auth.json on a tie',
     async () => {
-      // The backup is what a PREVIOUS cloud box captured; the host's real file
-      // may be older or absent. Getting this order wrong ships a stale login.
+      // The backup is what a PREVIOUS box or `agentbox opencode login` captured;
+      // an entry in both that is not a newer OAuth token keeps the backup's.
       const home = await mkdtemp(join(tmpdir(), 'agentbox-oc-stage-'));
-      await writeFileAt(join(home, '.agentbox', 'opencode-credentials.json'), '{"from":"backup"}');
-      await writeFileAt(join(home, '.local', 'share', 'opencode', 'auth.json'), '{"from":"host"}');
+      await writeFileAt(
+        join(home, '.agentbox', 'opencode-credentials.json'),
+        '{"groq":{"type":"api","key":"backup"}}',
+      );
+      await writeFileAt(
+        join(home, '.local', 'share', 'opencode', 'auth.json'),
+        '{"groq":{"type":"api","key":"host"}}',
+      );
 
       const res = await stageOpencodeCredentialsForUpload({ hostHome: home });
       expect(res.tarballPath).not.toBeNull();
@@ -49,7 +55,10 @@ describe('opencode host staging', () => {
     'falls back to the host auth.json when no backup exists',
     async () => {
       const home = await mkdtemp(join(tmpdir(), 'agentbox-oc-stage-'));
-      await writeFileAt(join(home, '.local', 'share', 'opencode', 'auth.json'), '{"from":"host"}');
+      await writeFileAt(
+        join(home, '.local', 'share', 'opencode', 'auth.json'),
+        '{"groq":{"type":"api","key":"host"}}',
+      );
 
       const res = await stageOpencodeCredentialsForUpload({ hostHome: home });
       expect(res.tarballPath).not.toBeNull();

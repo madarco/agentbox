@@ -71,8 +71,12 @@ async function preparePrecheck(id: string): Promise<string | null> {
 
 export function createProvidersBackend(deps: {
   pokeQueue(): void;
-}): Pick<HubBackend, 'providersWithFreshness' | 'prepareProvider'> {
+}): Pick<HubBackend, 'providers' | 'providersWithFreshness' | 'prepareProvider'> {
   return {
+    async providers(): Promise<ProviderOption[]> {
+      return withRemoteProviders(listProviders(await loadQueue().catch(() => [])));
+    },
+
     async providersWithFreshness(opts): Promise<ProviderOption[]> {
       const fresh = await listProvidersWithFreshness(
         await withRemoteProviders(listProviders(await loadQueue())),

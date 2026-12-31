@@ -39,7 +39,7 @@ describe('agent post-install vs the credentials mount', () => {
   it('covers every shipped recipe, including the alternates', () => {
     const ids = postInstalls().map((p) => p.id);
     expect(new Set(ids)).toEqual(
-      new Set(['claude', 'codex', 'opencode', 'pi', 'openclaw', 'example']),
+      new Set(['claude', 'codex', 'opencode', 'pi', 'antigravity', 'openclaw', 'example']),
     );
     // claude declares an `npm` alternate with its own postInstall.
     expect(ids.filter((id) => id === 'claude').length).toBeGreaterThan(1);
@@ -60,9 +60,12 @@ describe('agent post-install vs the credentials mount', () => {
     }
   });
 
-  it('still creates the agent subdir of the mount -- for an agent that has a credential', () => {
+  it('still creates the agent subdir of the mount -- for an agent whose credential lives there', () => {
+    // Antigravity's credential is a plain file in its config dir (agy replaces
+    // it by rename on refresh, which a symlink into the mount would not
+    // survive), so it is the one agent with a credential and no subdir.
     for (const { id, script } of postInstalls()) {
-      if (!byId(id)?.credential) continue;
+      if (!byId(id)?.credential?.cloudMountPath.startsWith(BOX_CREDS_DIR)) continue;
       expect(script, id).toContain(`mkdir -p ${BOX_CREDS_DIR}/`);
     }
   });

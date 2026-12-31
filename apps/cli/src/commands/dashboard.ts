@@ -1,4 +1,6 @@
 import { agentConfigVolume, LEGACY_AGENT_STATUS_KEYS } from '@agentbox/core';
+import { applyRelaunchSkipPermissions } from '@agentbox/cli-kit';
+import { recordCreateSkipPermissions } from '../lib/box-skip-permissions.js';
 import { spawn } from 'node:child_process';
 import { log } from '@clack/prompts';
 import { Command } from 'commander';
@@ -42,6 +44,12 @@ import {
   startOpencodeSession,
 } from '@agentbox/agent-opencode';
 import { DEFAULT_PI_SESSION, ensurePiInstalled, startPiSession } from '@agentbox/agent-pi';
+import {
+  DEFAULT_ANTIGRAVITY_SESSION,
+  ensureAntigravityInstalled,
+  startAntigravitySession,
+} from '@agentbox/agent-antigravity';
+import { antigravityRuntime } from '@agentbox/agent-antigravity/cli';
 import {
   DEFAULT_CODEX_SESSION,
   ensureCodexInstalled,
@@ -454,7 +462,13 @@ export const dashboardCommand = new Command('dashboard')
         await ingestModelAuth(box, 'claude');
         await startClaudeSession({
           container: box.container,
-          claudeArgs: claudeRuntime.skipPermissions!.apply([], claudeCfg.effective),
+          claudeArgs: applyRelaunchSkipPermissions(
+            claudeRuntime,
+            [],
+            claudeCfg.effective,
+            box,
+            'claude',
+          ),
           boxName: box.name,
           agentSettings: agentSettings(claudeCfg.effective, 'claude'),
         });
@@ -483,7 +497,13 @@ export const dashboardCommand = new Command('dashboard')
         await ingestModelAuth(box, 'codex');
         await startCodexSession({
           container: box.container,
-          codexArgs: codexRuntime.skipPermissions!.apply([], codexCfg.effective),
+          codexArgs: applyRelaunchSkipPermissions(
+            codexRuntime,
+            [],
+            codexCfg.effective,
+            box,
+            'codex',
+          ),
         });
         await waitForTmuxPaneContent(box.container, DEFAULT_CODEX_SESSION);
         return {
@@ -530,6 +550,32 @@ export const dashboardCommand = new Command('dashboard')
           command: 'docker',
           args: buildDashboardAttachArgv(box.container, DEFAULT_PI_SESSION),
           mode: 'pi',
+        };
+      };
+
+      const startAntigravity = async (boxId: string): Promise<RightTarget> => {
+        const box = await findBox(boxId);
+        if (isCloudBox(box)) {
+          return buildCloudAttachTarget(await loadBoxRecord(boxId), 'antigravity');
+        }
+        await ensureAntigravityInstalled(box.container);
+        const agyCfg = await loadEffectiveConfig(box.workspacePath);
+        await startAntigravitySession({
+          container: box.container,
+          agyArgs: applyRelaunchSkipPermissions(
+            antigravityRuntime,
+            [],
+            agyCfg.effective,
+            box,
+            'antigravity',
+          ),
+        });
+        await waitForTmuxPaneContent(box.container, DEFAULT_ANTIGRAVITY_SESSION);
+        return {
+          kind: 'attach',
+          command: 'docker',
+          args: buildDashboardAttachArgv(box.container, DEFAULT_ANTIGRAVITY_SESSION),
+          mode: 'antigravity',
         };
       };
 
@@ -590,6 +636,13 @@ export const dashboardCommand = new Command('dashboard')
           ...(agent === 'pi'
             ? { agentConfig: { pi: { isolate: cfg.effective.box.isolatePiConfig } } }
             : {}),
+          ...(agent === 'antigravity'
+            ? {
+                agentConfig: {
+                  antigravity: { isolate: cfg.effective.box.isolateAntigravityConfig },
+                },
+              }
+            : {}),
           withPlaywright:
             cfg.effective.box.withPlaywright || cfg.effective.browser.default !== 'agent-browser',
           withEnv: cfg.effective.box.withEnv,
@@ -608,6 +661,11 @@ export const dashboardCommand = new Command('dashboard')
             container: ctr,
             codexArgs: codexRuntime.skipPermissions!.apply([], cfg.effective),
           });
+          await recordCreateSkipPermissions(
+            result.record.id,
+            'codex',
+            codexRuntime.skipPermissions!.apply([], cfg.effective),
+          );
           // Attach only once the agent TUI has drawn — see waitForTmuxPaneContent.
           await waitForTmuxPaneContent(ctr, DEFAULT_CODEX_SESSION);
           return {
@@ -650,6 +708,28 @@ export const dashboardCommand = new Command('dashboard')
             },
           };
         }
+        if (agent === 'antigravity') {
+          await ensureAntigravityInstalled(ctr, { onProgress });
+          await startAntigravitySession({
+            container: ctr,
+            agyArgs: antigravityRuntime.skipPermissions!.apply([], cfg.effective),
+          });
+          await recordCreateSkipPermissions(
+            result.record.id,
+            'antigravity',
+            antigravityRuntime.skipPermissions!.apply([], cfg.effective),
+          );
+          await waitForTmuxPaneContent(ctr, DEFAULT_ANTIGRAVITY_SESSION);
+          return {
+            boxId: result.record.id,
+            attach: {
+              kind: 'attach',
+              command: 'docker',
+              args: buildDashboardAttachArgv(ctr, DEFAULT_ANTIGRAVITY_SESSION),
+              mode: 'antigravity',
+            },
+          };
+        }
         await ensureClaudeInstalled(ctr);
         await rebuildPluginNativeDeps(ctr, { volume: result.record.claudeConfigVolume });
         await ingestModelAuth(result.record, 'claude');
@@ -659,6 +739,11 @@ export const dashboardCommand = new Command('dashboard')
           boxName: result.record.name,
           agentSettings: agentSettings(cfg.effective, 'claude'),
         });
+        await recordCreateSkipPermissions(
+          result.record.id,
+          'claude',
+          claudeRuntime.skipPermissions!.apply([], cfg.effective),
+        );
         const info = await claudeSessionInfo(ctr);
         await waitForTmuxPaneContent(ctr, info.sessionName);
         return {
@@ -897,6 +982,7 @@ export const dashboardCommand = new Command('dashboard')
           startCodex,
           startOpencode,
           startPi,
+          startAntigravity,
           openShell,
           createNewBox,
           resumeBox,

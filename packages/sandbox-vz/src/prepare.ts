@@ -6,7 +6,8 @@
  * key; `users:` lists only root so install-box.sh can give UID 1000 to `vscode`). The runtime
  * assets go over scp, install-box.sh runs as root, then the guest is generalised (cloud-init
  * state, machine id and the bake key removed, so every box boots as a new instance), synced and
- * powered off. The disk moves to `~/.agentbox/vz/bases/vz/<fingerprint>/disk.raw`.
+ * powered off. A throwaway box then boots from a clone of the disk and must answer ssh
+ * (`checkBaseBoots`) before the disk moves to `~/.agentbox/vz/bases/vz/<fingerprint>/disk.raw`.
  *
  * The base is agentless and carries none of the host's agent config: the agent installs at
  * create, and the host config is seeded per box (`seedsAgentStaticAtCreate`).
@@ -25,6 +26,7 @@ import {
   type SshTargetArgs,
 } from '@agentbox/sandbox-core';
 import { findStagedCliRuntimeRoot, resolveRuntimeAssets } from '@agentbox/sandbox-hetzner';
+import { checkBaseBoots } from './base-check.js';
 import { pullPublishedVzBase, vzPullRegistry } from './base-pull.js';
 import { HelperError, readHelperLogTail } from './helper-client.js';
 import { vzBakesDir, vzBaseDir, vzHome } from './paths.js';
@@ -302,6 +304,15 @@ export async function prepareVz(opts: PrepareVzOptions = {}): Promise<PrepareVzR
       `builder VM off (${stopped.how}) after ${String(Math.round((Date.now() - poweroffStarted) / 1000))} s`,
     );
 
+    await checkBaseBoots({
+      deps,
+      binary,
+      disk,
+      dir: join(bakeDir, 'check'),
+      stamp,
+      progress,
+    });
+
     const baseDir = vzBaseDir('vz', fp.slice(0, 16), home);
     const aside = existsSync(baseDir) ? `${baseDir}.old-${stamp}` : null;
     await mkdir(resolve(baseDir, '..'), { recursive: true, mode: 0o700 });
@@ -369,8 +380,8 @@ export const prepareVzProvider: NonNullable<Provider['prepare']> = async (req) =
 };
 
 /**
- * Remove what an interrupted bake left: stop its builder VM (when the helper still runs) and
- * delete its dir. Only dirs under `~/.agentbox/vz/bakes/` are touched.
+ * Remove what an interrupted bake left: stop its builder VM and check box (when their helpers
+ * still run) and delete its dir. Only dirs under `~/.agentbox/vz/bakes/` are touched.
  */
 export async function cleanupVzBakeResources(
   resources: BakeResource[],
@@ -385,16 +396,19 @@ export async function cleanupVzBakeResources(
       if (r.kind !== BAKE_DIR_KIND) throw new Error(`unknown vz bake resource kind '${r.kind}'`);
       const dir = resolve(r.id);
       if (!dir.startsWith(`${bakes}/`)) throw new Error(`${r.id} is not a vz bake dir`);
-      const p = await deps.probeHelper(dir);
-      if (p.status === 'running') {
-        await p.client.stop({ force: true }).catch((e: unknown) => {
-          if (!(e instanceof HelperError)) throw e;
-        });
-      } else if (p.status === 'unresponsive') {
-        try {
-          process.kill(p.pid, 'SIGKILL');
-        } catch {
-          // already gone
+      // The builder VM, and the check box booted from its disk (checkBaseBoots).
+      for (const vmDir of [dir, join(dir, 'check')]) {
+        const p = await deps.probeHelper(vmDir);
+        if (p.status === 'running') {
+          await p.client.stop({ force: true }).catch((e: unknown) => {
+            if (!(e instanceof HelperError)) throw e;
+          });
+        } else if (p.status === 'unresponsive') {
+          try {
+            process.kill(p.pid, 'SIGKILL');
+          } catch {
+            // already gone
+          }
         }
       }
       await rm(dir, { recursive: true, force: true });

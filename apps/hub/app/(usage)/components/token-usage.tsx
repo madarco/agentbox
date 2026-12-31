@@ -64,7 +64,7 @@ const BREAKDOWNS: Array<{ dim: Dim; title: string; filter?: FilterDim }> = [
 ];
 
 // Fixed order, so an agent keeps its colour whatever the filter shows.
-const AGENT_ORDER = ['claude', 'codex', 'pi', 'opencode', 'openclaw'];
+const AGENT_ORDER = ['claude', 'codex', 'pi', 'opencode', 'antigravity', 'openclaw'];
 function seriesColor(agent: string, extra: string[]): string {
   const i = AGENT_ORDER.indexOf(agent);
   const slot = i >= 0 ? i : AGENT_ORDER.length + extra.indexOf(agent);

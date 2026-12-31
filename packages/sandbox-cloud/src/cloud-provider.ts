@@ -854,6 +854,7 @@ export function createCloudProvider(
         await reconcileAgentCredentials(backend, h, {
           onLog: () => {},
           backups: plan.backups,
+          accountBackups: true,
           // Absent on pre-selection boxes, which correctly means "all".
           ...(box.agents || plan.skip.length > 0 ? { agents } : {}),
         });
@@ -1313,10 +1314,11 @@ export function createCloudProvider(
           ...(req.accounts ? { accounts: req.accounts } : {}),
         });
         await sync.seedCredentials(syncCtx);
-        // A pasted-kind account authenticates by env only: drop any login file
+        // A pasted-kind account authenticates by env only, and a named login
+        // with no stored login of its own has none to seed: drop any login file
         // a checkpoint or install carried in (llm-accounts Phase 3).
         for (const agent of await clearPastedAccountCredentials(backend, handle, req.accounts)) {
-          log(`${agent}: cleared login file (account authenticates by token)`);
+          log(`${agent}: cleared login file (not the account's own login)`);
         }
         await sync.seedAgentConfig(syncCtx);
         await sync.seedGitIdentity(syncCtx);

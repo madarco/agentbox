@@ -752,9 +752,12 @@ export const boxesRouter = hub.boxes.router({
     status: read.boxes.skills.status.handler(async ({ context, input }) => {
       const store = globalThis.__AGENTBOX_HUB_CUSTODY;
       if (!store) throw apiError('backend_unavailable', CUSTODY_UNAVAILABLE);
-      if (backendOrNull()) await backendForBox(context, input.params.id);
+      const backend = backendOrNull() ? await backendForBox(context, input.params.id) : null;
       try {
-        return { ...(await boxSkillsStatus(store, input.params.id)) };
+        const own = await boxSkillsStatus(store, input.params.id);
+        // Never served by this hub: the box may pull from the control box.
+        const theirs = own.recordedAt ? null : await backend?.controlBoxSkills(input.params.id);
+        return { ...(theirs ?? own) };
       } catch (err) {
         throw skillsError(err, 'box skills read failed');
       }

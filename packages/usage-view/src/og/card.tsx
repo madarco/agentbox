@@ -32,12 +32,13 @@ export const OG_ALT =
 const mono = 'IBM Plex Mono';
 const sans = 'IBM Plex Sans';
 
-// Series colours per agent (packages/usage-view usage.css --s1..--s5, --faint).
+// Series colours per agent (packages/usage-view usage.css --s1..--s6, --faint).
 const AGENT_COLOR: Record<AgentId, string> = {
   claude: '#eb6834',
   codex: '#2a78d6',
   pi: '#1baf7a',
   opencode: '#eda100',
+  antigravity: '#6250d6',
   openclaw: '#e87ba4',
   other: '#a4a9b0',
 };

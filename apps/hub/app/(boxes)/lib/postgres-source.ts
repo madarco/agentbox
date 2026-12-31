@@ -171,7 +171,11 @@ function mapBox(r: Registration, s: Snapshot | undefined): Box {
     image: r.image,
     webPort: r.webPort,
     lastAgent:
-      r.agent === 'claude' || r.agent === 'codex' || r.agent === 'opencode' || r.agent === 'pi'
+      r.agent === 'claude' ||
+      r.agent === 'codex' ||
+      r.agent === 'opencode' ||
+      r.agent === 'pi' ||
+      r.agent === 'antigravity'
         ? r.agent
         : undefined,
     ...(r.ownerUserId ? { ownerUserId: r.ownerUserId } : {}),

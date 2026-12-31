@@ -344,6 +344,18 @@ export function workingOnLines(b: HubApiBox, width: number): string[] {
 }
 
 /**
+ * The Remote Control line under a box row: one per agent that printed a
+ * takeover link (antigravity's `--remote-control`). Never clipped: a cut link
+ * does not open.
+ */
+export function remoteControlLines(b: HubApiBox): string[] {
+  if (effectiveState(b) !== 'running') return [];
+  return sortedAgentStatus(b)
+    .filter(([, e]) => e.remoteControlUrl)
+    .map(([agent, e]) => `   ${agent} remote control: ${e.remoteControlUrl}`);
+}
+
+/**
  * A box's agents in a stable display order: the built-ins first, in their
  * historical claude > codex > opencode precedence, then anything else
  * alphabetically. Order matters because it decides which agent `primaryAgent`
@@ -620,7 +632,7 @@ function renderTable(
         .join('  ')
         .trimEnd();
       const box = idx > 0 ? boxes[idx - 1] : undefined;
-      const sub = box ? workingOnLines(box, term) : [];
+      const sub = box ? [...workingOnLines(box, term), ...remoteControlLines(box)] : [];
       return [line, ...sub.map((l) => (color ? colorize(l, 'dim') : l))];
     })
     .join('\n');

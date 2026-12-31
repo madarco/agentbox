@@ -378,3 +378,59 @@ test('no boxes in the project: no band', async ($, on) => {
   expect(await ui.find({ key: 'scope' })).toBeUndefined();
   await ui.unmount();
 });
+
+function memoryStore(on: On, seed: Record<string, unknown> = {}) {
+  const data = new Map<string, { value: unknown; version: number }>(
+    Object.entries(seed).map(([k, v]) => [k, { value: v, version: 1 }]),
+  );
+  on('store.get', (_, e) => {
+    const hit = data.get(e.key);
+    return { value: hit?.value, version: hit?.version ?? 0 };
+  });
+  on('store.set', (_, e) => {
+    const cur = data.get(e.key)?.version ?? 0;
+    if (e.ifVersion !== undefined && e.ifVersion !== cur) {
+      return { value: { isSet: false, version: cur } };
+    }
+    data.set(e.key, { value: e.value, version: cur + 1 });
+    return { value: { isSet: true, version: cur + 1 } };
+  });
+  return data;
+}
+
+const POLL_KEY = 'poll:http://127.0.0.1:8787';
+const NOW = Date.parse('2026-11-28T10:05:00Z');
+const hubRows = () => ({
+  boxes: (HUB.boxes as { boxes: unknown[] }).boxes,
+  managers: (HUB.managers as { managers: unknown[] }).managers,
+  approvals: (HUB.approvals as { approvals: unknown[] }).approvals,
+});
+
+test('sessions share one hub read: a fresh one from another session is used as is', async ($, on) => {
+  memoryStore(on, { [POLL_KEY]: { result: { at: NOW - 1_000, ...hubRows() } } });
+  const out: Out = { statuses: [], toasts: [], urls: [] };
+  await started($, on, out);
+  expect(out.urls?.some((u) => u.endsWith('/api/v1/boxes'))).toBe(false);
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' });
+  expect(await ui.find({ type: 'Text', text: /1 approval/ })).toBeDefined();
+  await ui.unmount();
+});
+
+test('sessions share one hub read: the session that reads leaves it for the others', async ($, on) => {
+  const store = memoryStore(on, { [POLL_KEY]: { result: { at: NOW - 60_000, ...hubRows() } } });
+  const out: Out = { statuses: [], toasts: [], urls: [] };
+  await started($, on, out);
+  expect(out.urls?.filter((u) => u.endsWith('/api/v1/boxes'))).toHaveLength(1);
+  const saved = store.get(POLL_KEY)?.value as { result?: { at: number }; claimedAt?: number };
+  expect(saved.result?.at).toBe(NOW);
+  expect(saved.claimedAt).toBeUndefined();
+});
+
+test('sessions share one hub read: another session claimed it, the last read is shown', async ($, on) => {
+  memoryStore(on, {
+    [POLL_KEY]: { result: { at: NOW - 6_000, ...hubRows() }, claimedAt: NOW - 2_000 },
+  });
+  const out: Out = { statuses: [], toasts: [], urls: [] };
+  await started($, on, out);
+  expect(out.urls?.some((u) => u.endsWith('/api/v1/boxes'))).toBe(false);
+});

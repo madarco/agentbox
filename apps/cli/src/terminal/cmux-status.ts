@@ -39,6 +39,7 @@ const AGENT_LABEL: Record<Exclude<CmuxAgentMode, 'shell'>, string> = {
   codex: 'codex',
   opencode: 'opencode',
   pi: 'pi',
+  antigravity: 'agy',
 };
 
 /**

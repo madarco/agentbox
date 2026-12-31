@@ -119,6 +119,8 @@ export type Account = z.infer<typeof accountSchema>;
 export const accountAgentSchema = z.object({
   id: z.string(),
   kinds: z.array(accountKindSchema).readonly(),
+  /** Its login is signed in from a terminal (`agentbox credentials add|renew`), never by the hub. */
+  terminalLogin: z.boolean().optional(),
 });
 export type AccountAgent = z.infer<typeof accountAgentSchema>;
 

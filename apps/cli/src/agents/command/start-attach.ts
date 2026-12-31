@@ -6,6 +6,8 @@
  * the agent's config into its volume, launch the agent, then attach. Cloud boxes
  * short-circuit to the SDK attach path before any of that.
  */
+import { applyRelaunchSkipPermissions } from '@agentbox/cli-kit';
+import { assertDockerUnattendedStartReady } from '../../lib/unattended-start.js';
 import { loadEffectiveConfig, type EffectiveConfig, type UserConfig } from '@agentbox/config';
 import { isDefaultAccount, parseProviderWarning, type LoopbackEndpoint } from '@agentbox/core';
 import {
@@ -44,6 +46,12 @@ import type { AgentStartOptions } from './options.js';
 import type { AgentCliSpec, HookOutput } from '@agentbox/cli-kit';
 import { assertMayAttach } from '../../lib/attach-gate.js';
 
+/** `--remote-control` / `--no-remote-control` on this command, for an agent that adds them. */
+function explicitRemoteControl(opts: object): boolean | undefined {
+  const v = (opts as { remoteControl?: unknown }).remoteControl;
+  return typeof v === 'boolean' ? v : undefined;
+}
+
 /**
  * The tmux session `<agent> attach` / `<agent> start` should target: the
  * explicit `--session-name`, else the CONFIGURED name.
@@ -79,6 +87,7 @@ export async function startOrAttach(
   const cliOverrides: Partial<UserConfig> = a.runtime.cliOverrides({
     sessionName: opts.sessionName,
     skipPermissions: opts.dangerouslySkipPermissions,
+    agentOptions: opts as unknown as Record<string, unknown>,
   });
   if (attachIn !== undefined) cliOverrides.attach = { openIn: attachIn };
   if (opts.resync !== undefined)
@@ -115,12 +124,15 @@ export async function startOrAttach(
     return;
   }
 
-  // First-run sign-in offer — before any box prep.
-  await a.runtime.offerDockerLogin({
-    image: box.image,
-    yes: false,
-    hostWorkspace: box.workspacePath,
-  });
+  // First-run sign-in offer — before any box prep. Not for a box on a named
+  // account: the offer signs in the default login.
+  if (isDefaultAccount(boxAccount(box, a.id))) {
+    await a.runtime.offerDockerLogin({
+      image: box.image,
+      yes: false,
+      hostWorkspace: box.workspacePath,
+    });
+  }
 
   // One spinner for the whole prepare→attach sequence: every phase overwrites
   // the single line instead of leaving a scroll of `●`/`◇` rows.
@@ -238,9 +250,16 @@ export async function startOrAttach(
     );
   }
 
-  let effectiveArgs = a.runtime.skipPermissions
-    ? a.runtime.skipPermissions.apply(agentArgs, cfg)
-    : agentArgs;
+  // The box's create-time choice, unless this command's own flag says otherwise.
+  let effectiveArgs = applyRelaunchSkipPermissions(
+    a.runtime,
+    agentArgs,
+    cfg,
+    box,
+    a.id,
+    opts.dangerouslySkipPermissions,
+    explicitRemoteControl(opts),
+  );
   // Attach path on a box that just came back up: resume the box's recorded
   // session rather than starting fresh. Only when the user gave no args of their
   // own, isn't teleporting a host session, and the box actually has one.
@@ -285,6 +304,7 @@ export async function startOrAttach(
     effectiveArgs = buildPromptArgs(a.spec.wireId ?? a.id, resyncWarning, effectiveArgs);
   }
 
+  if (!wantAttach) await assertDockerUnattendedStartReady(a.id, box.container, box.name);
   s.message(`starting ${a.id} session`);
   await a.runtime.startSession({
     container: box.container,
@@ -323,14 +343,33 @@ export function wireAttachAction(a: AgentCliSpec, cmd: Command): Command {
       await assertMayAttach(box);
       if ((box.provider ?? 'docker') !== 'docker') {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
-          cliOverrides: attachIn ? { attach: { openIn: attachIn } } : {},
+          cliOverrides: {
+            ...(attachIn ? { attach: { openIn: attachIn } } : {}),
+            // An agent's own flags (`--remote-control`) for a session this
+            // attach recreates.
+            ...a.runtime.cliOverrides({
+              skipPermissions: opts.dangerouslySkipPermissions,
+              agentOptions: opts as unknown as Record<string, unknown>,
+            }),
+          },
         });
         await cloudAgentAttach({
           box,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName: resolveSessionName(a, opts, cfg.effective),
           mode: a.id,
           openIn: hostAwareOpenIn(cfg),
+          // A session this attach recreates follows the box's recorded choice.
+          launchArgs: (args) =>
+            applyRelaunchSkipPermissions(
+              a.runtime,
+              args,
+              cfg.effective,
+              box,
+              a.id,
+              opts.dangerouslySkipPermissions,
+              explicitRemoteControl(opts),
+            ),
         });
         return;
       }
@@ -396,14 +435,21 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
         const cfg = await loadEffectiveConfig(box.workspacePath, {
           cliOverrides: {
             ...(attachIn ? { attach: { openIn: attachIn } } : {}),
-            ...(opts.dangerouslySkipPermissions !== undefined
-              ? a.runtime.cliOverrides({ skipPermissions: opts.dangerouslySkipPermissions })
-              : {}),
+            ...a.runtime.cliOverrides({
+              skipPermissions: opts.dangerouslySkipPermissions,
+              agentOptions: opts as unknown as Record<string, unknown>,
+            }),
           },
         });
-        if (a.runtime.skipPermissions) {
-          effectiveArgs = a.runtime.skipPermissions.apply(effectiveArgs, cfg.effective);
-        }
+        effectiveArgs = applyRelaunchSkipPermissions(
+          a.runtime,
+          effectiveArgs,
+          cfg.effective,
+          box,
+          a.id,
+          opts.dangerouslySkipPermissions,
+          explicitRemoteControl(opts),
+        );
         if (resumePrepared) {
           try {
             const provider = await providerForBox(box);
@@ -423,7 +469,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
           // of deferring the agent until the next attach.
           await cloudAgentStartDetached({
             box,
-            binary: a.spec.binary,
+            binary: a.spec.id,
             sessionName,
             extraArgs: effectiveArgs,
           });
@@ -434,7 +480,7 @@ export function wireStartAction(a: AgentCliSpec, cmd: Command): Command {
         }
         await cloudAgentAttach({
           box,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName,
           mode: a.id,
           extraArgs: effectiveArgs,

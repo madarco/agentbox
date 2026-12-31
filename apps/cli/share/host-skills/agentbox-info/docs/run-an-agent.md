@@ -1,10 +1,10 @@
 # Run an agent
 
-Launch Claude Code, Codex, OpenCode, or Pi in a box and attach or detach sessions
+Launch Claude Code, Codex, OpenCode, Pi or Antigravity in a box and attach or detach sessions
 
-AgentBox runs **Claude Code**, **OpenAI Codex**, **OpenCode**, and **Pi** inside a box, in a detachable tmux session — so you can leave the agent working, detach, and reattach later.
+AgentBox runs **Claude Code**, **OpenAI Codex**, **OpenCode**, **Pi** and Google's **Antigravity CLI** (`agy`) inside a box, in a detachable tmux session — so you can leave the agent working, detach, and reattach later.
 
-The agent verbs (`claude`, `codex`, `opencode`, `pi`) each create the box if it doesn't already exist, start the agent, and attach you. They share all `agentbox create` flags — see [CLI commands](cli.md) — plus session-resume and attach controls. This page assumes you've read [core concepts](core-concepts.md); the project-teleport mechanics live in [teleport a project](teleport-a-project.md).
+The agent verbs (`claude`, `codex`, `opencode`, `pi`, `antigravity` — alias `agy`) each create the box if it doesn't already exist, start the agent, and attach you. They share all `agentbox create` flags — see [CLI commands](cli.md) — plus session-resume and attach controls. This page assumes you've read [core concepts](core-concepts.md); the project-teleport mechanics live in [teleport a project](teleport-a-project.md).
 
 > **NOTE**
 >
@@ -12,7 +12,7 @@ The agent verbs (`claude`, `codex`, `opencode`, `pi`) each create the box if it 
 
 ## Launch an agent
 
-`agentbox claude` is the one-liner: it creates a box (snapshotting the current directory), starts Claude Code in a detached tmux session, and attaches you. `agentbox codex`, `agentbox opencode` and `agentbox pi` have the identical shape.
+`agentbox claude` is the one-liner: it creates a box (snapshotting the current directory), starts Claude Code in a detached tmux session, and attaches you. `agentbox codex`, `agentbox opencode`, `agentbox pi` and `agentbox antigravity` have the identical shape.
 
 **In the menu-bar app:**
 
@@ -80,12 +80,13 @@ Codex, OpenCode and Pi follow the identical flow — `agentbox codex` / `agentbo
 agentbox codex                        # OpenAI Codex in a box
 agentbox opencode                     # OpenCode in a box
 agentbox pi                           # Pi in a box
+agentbox antigravity                  # Antigravity (agy) in a box
 agentbox dashboard                    # switch between running boxes/agents
 ```
 
 Auto-approve is on by default because the box is isolated from your host; pass `--no-dangerously-skip-permissions` to keep the agent's own approval prompts. Pi has no such flag — it ships with no permission prompts at all, which is why its own docs recommend running it in a container. Each agent shares an identity volume across boxes by default — opt out per box with `--isolate-claude-config` (and the codex/opencode/pi equivalents). See [configuration](configuration.md) and [CLI commands](cli.md).
 
-You can run different agents in different boxes for the same project and switch between them with `agentbox dashboard`. Claude, Codex and Pi resume sessions; OpenCode does not yet (resume starts a fresh box).
+You can run different agents in different boxes for the same project and switch between them with `agentbox dashboard`. Claude, Codex, Pi and Antigravity resume sessions; OpenCode does not yet (resume starts a fresh box).
 
 A box carries **only the agent you launched it for** — its binary, its config volume and its credentials. `agentbox claude` gives you a box with no Codex, OpenCode or Pi credentials in it at all. If you later point another agent at that same box (from `agentbox dashboard`, or by running `agentbox codex <box>`), AgentBox installs it on first use, which adds a few seconds to that one launch. The same goes for a box made with `agentbox create`, which has no agent: `agentbox claude start <box>` installs Claude with your login, then starts it. `agentbox <agent> start <box>` also syncs that agent's host config into the box (its model, provider and MCP settings), the same as a box created for it; `--no-sync-config` and `attach` skip the sync.
 
@@ -110,11 +111,31 @@ agentbox codex login                  # device-auth flow for Codex
 agentbox codex login --browser        # Codex's own browser sign-in (device code turned off)
 agentbox opencode login -- --provider anthropic
 agentbox pi login                     # opens Pi's TUI; run /login, then /exit
+agentbox antigravity login            # Google URL + pasted code, then agy's first-run screens once
 ```
 
 Sign-in runs in a throwaway container, but the agent's own login TUI never takes over your terminal: AgentBox drives it behind the scenes, prints the approval URL, and prompts you for the code (or API key) itself. That keeps the flow identical in every terminal emulator.
 
+OpenCode providers with several login methods (OpenAI: ChatGPT or an API key) ask which one on the host. The browser method is left out when a headless one exists, since its redirect can't reach the container; the headless one prints a URL and a one-time code. Pass `-- --provider openai --method "<label>"` to skip the question. The login runs with `--pure`, so a plugin in your OpenCode config can't stall it.
+
 **Pi is the exception**, and not by omission: its only sign-in is the in-TUI `/login` slash command, so there is no prompt sequence a host can drive. `agentbox pi login` hands your terminal to Pi itself — run `/login`, pick a provider, then `/exit`, and the captured `auth.json` is reused by every later box. Pi also reads `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` and the other provider keys straight from your environment, which is the headless path.
+
+**Antigravity** signs in with `agy login --no-browser` in a throwaway container on its config volume: open the printed Google URL on any device and paste the code back (agy gives up after 5 minutes). The first time only, AgentBox then opens agy's own TUI so you go through Google's first-run screens yourself: a color theme and Google's Terms of Service, with a data-collection checkbox that is pre-checked. AgentBox never accepts those terms for you and never writes `onboarding.json`: finishing them stores agy's own copy in the shared volume, so later docker boxes skip the screens, and AgentBox copies it to `~/.agentbox/antigravity-onboarding.json` beside the token. Every box, docker or cloud, is seeded from that copy (or, on a Linux host, from `~/.gemini/antigravity-cli/cache/onboarding.json` when the host's own `agy` says `onboardingComplete: true`), only when the box or volume has none. With neither, the box shows the screens. Quit with `/exit`.
+
+- **A start with nobody attached** (`-d`, a queued `-i` run, the hub worker) is refused while the box lacks your finished first-run screens, with a message to `agentbox antigravity attach <box>`, finish them, and re-run: agy would otherwise sit on them while the start reported success.
+
+- **macOS keeps agy's login in the Keychain**, which a box can't read, so the host's own `agy` sign-in is never reused there: `agentbox antigravity login` is the way in, and its token is copied to `~/.agentbox/antigravity-credentials.json` for cloud boxes. On Linux, `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` is reused directly.
+- **The token is a plain file in the box** (`~/.gemini/antigravity-cli/antigravity-oauth-token-unified`, plus an empty `-session` marker agy requires): agy refreshes it by replacing the file, which a symlink or bind mount would break. Its refresh token does not rotate, so copies in several boxes keep working.
+- **API key:** `GEMINI_API_KEY` (and `GOOGLE_GEMINI_BASE_URL`) are forwarded; agy uses the key only with `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`, so AgentBox counts it as a sign-in only then. The key crosses into a docker box by name, never on a command line.
+- **Resume:** a restart runs `agy -r <id>` with the conversation the box last reported (kept per box in `~/.local/state/agentbox/antigravity-session`), so it works on the shared docker volume too. If you quit agy, the pointer is cleared and a restart does not bring it back. Only a box whose ctl never kept a pointer (an image or cloud base older than this support) falls back to `agy -c`, the newest conversation, and only on a cloud box or with `--isolate-antigravity-config`.
+- **Live status:** agy's `title` command, set in the box-only `--settings`, runs `/usr/local/share/agentbox/antigravity-agentbox-state.cjs` (seeded to `~/.gemini/antigravity-cli/agentbox-state.cjs`), which reports working, waiting (a tool confirmation is pending), idle and error plus the session id through `agentbox-ctl agent-state antigravity`. It is agy's only report of a pending approval; no hook has one. `error` is an idle whose turn ended on API errors: the transcript's last prompt, reply or error line is an `ERROR_MESSAGE` that is not retried or is `(attempt 8)`, the attempt agy gives up after. An Esc during the retries leaves an earlier attempt last and reads `idle`, and a non-retryable error (a bad API key's 400) writes no line and reads `idle` too. The next turn clears it. It replaces a `title` command of your own in the box only, and your `hooks.json` is left as it is. The pane title is the conversation's generated title, with control characters blanked. On a cloud box, the status needs a base prepared with this version: an older base's ctl takes the reports but does not publish them, so re-bake the base with `agentbox prepare --provider <name> -f` (the base reads as stale, since ctl is part of its fingerprint). `prepare --agents antigravity` alone rebuilds only the agent layer on the old base and keeps the old ctl.
+- **History:** each conversation's `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl` is shipped to the hub (prompts, replies, tool calls, token usage, API errors), so it shows in `agentbox sessions` and the usage page. The attempt agy gives up after counts as a fatal error; earlier attempts count as retries. The session title is the first prompt; agy's generated title is not in the transcript.
+- **Pin the version** with `agentbox config set antigravity.version 1.6.0` (default `latest`). Google's update server serves only its newest build, so a pin cannot install an older one: the install fails naming the version Google serves, rather than drift. The installed version is recorded in `/usr/local/share/agentbox/agy-version`. The download is checked against the sha512 in the same manifest, which catches a corrupt download, not a tampered manifest.
+- **Config:** a box gets an allowlist from `~/.gemini/antigravity-cli/` (`settings.json`, `keybindings.json`, `hooks.json`, `AGENTS.md`, `skills/`) and `~/.gemini/config` (hooks, `AGENTS.md`, skills, shared with the Antigravity app). Your MCP servers never reach a box: its `~/.gemini/config/mcp_config.json` holds only the box's `servers` entry from the hub's [MCP library](mcp-servers.md). The hub's [skills](skills.md) are listed in `~/.gemini/config/skills.json`, and your [box instructions](configuration.md#your-own-box-instructions) are included from `~/.gemini/AGENTS.md`. The generated conversation title becomes the session's title in the hub and `agentbox sessions`. Nothing else in `antigravity-cli/` is copied: not the login, the conversations, agy's conversation summaries (`jetbox_*`) or other state, and never a Gemini CLI login (`~/.gemini/oauth_creds.json`). Box-only settings (`/workspace` trusted) ride `--settings` and are never saved.
+- **Remote Control:** `agentbox antigravity --remote-control` (also on `start` and `attach`, when they start the session) or `antigravity.remoteControl: true` launches agy with `--remote-control`, so antigravity.google.com, signed in as the box's Google account, can take the session over. A detached docker create (`-d`) waits up to 30 s for agy's takeover link (`https://antigravity.google.com/r/<id>-v2`) and prints it. On every provider, ctl reads the link from agy's pane while the session runs (only off the `Open <link> on another device to take over.` line agy prints it on) and reports it with the agent's status: `agentbox ls` prints it under the box row, `agentbox inspect` and the hub's box page show it, and the Box payload carries it as `agentStatus.antigravity.remoteControlUrl`. A box created with the flag records it (`remoteControl` on the box record and the Box payload) and every relaunch (start, unpause, recover, the dashboard, the hub's restart) adds it again, the same rule as skip-permissions; `--no-remote-control` on `start`/`attach` leaves it off for that launch. The setting covers every box. `agy remote-control start` (the daemon) needs systemd and does not run in a docker box; the per-session flag does. A conversation started from the web's "New Conversation" runs in agy's scratch dir (`brain/<id>/scratch`), not `/workspace`: take over the box's own session to work on the repo.
+- **The Antigravity app over SSH** (measured on hetzner; any box with an `ssh <box>` alias should work the same): the app's "SSH Host" list reads `~/.ssh/config`, so the `Include ~/.agentbox/ssh/config` box aliases show up. Connecting installs `~/.antigravity-hub-server/` and `~/.gemini/antigravity/` in the box, and the app signs in there on its own (`~/.gemini/jetski-standalone-oauth-token-unified`, plus `-session`); the CLI's token and the running `agy` are untouched. AgentBox never stages, backs up, pulls or syncs the app's login or dirs (they are outside both synced dirs and named in their excludes). A cloud checkpoint is a whole-disk image and does carry them. vercel/e2b have no SSH path. A local docker box has a loopback sshd and an alias (not measured with the app), but its `~/.gemini` is the shared `agentbox-antigravity-config` volume, so the app's login and dirs would land in every docker agy box: use `--isolate-antigravity-config` for a box the app connects to.
+- **Named accounts:** `agentbox credentials add antigravity <name> --login`, then `agentbox antigravity --account <name>` (see [Several accounts per agent](#several-accounts-per-agent)).
+- **Not yet:** `--model-auth` (the login is never lent to another agent), teleport. Auto-approve is `--dangerously-skip-permissions` (`antigravity.dangerouslySkipPermissions`, default `true`); pass your own `--mode` or `--sandbox` to keep agy's prompts.
 
 ### Pi's config in a box
 
@@ -165,8 +186,9 @@ Setting `ANTHROPIC_API_KEY` / `CLAUDE_CODE_OAUTH_TOKEN` (Claude) or `OPENAI_API_
 
 ## Several accounts per agent
 
-Claude and Codex can keep more than one login: a personal and a work
-subscription, a long-lived token for CI, or an API key. The plain
+Claude, Codex, OpenCode, Pi and Antigravity can keep more than one login, such as a personal
+and a work subscription. Claude also takes a long-lived token for CI, and Claude
+and Codex an API key. The plain
 `agentbox <agent> login` signs in the **default** account. Everything else lives
 under `agentbox credentials`. Run it bare in a terminal for a table of every
 account with its status, plan meters and boxes, under two actions (**Add an
@@ -180,7 +202,34 @@ agentbox credentials add codex work --login
 agentbox credentials add codex work2 --browser              # codex's browser sign-in, not a device code
 agentbox credentials add claude ci --setup-token              # paste a `claude setup-token` token
 agentbox credentials add claude overflow --api-key            # paste an API key
+agentbox credentials add opencode work --login                # asks which provider, then signs in
+agentbox credentials add pi work --login                      # opens Pi: /login, then /exit
+agentbox credentials add antigravity work --login             # a Google URL, paste the code back
 ```
+
+OpenCode and Pi accounts are logins only. A named one starts from an empty
+`auth.json`, so it holds only the providers you signed in to it, not the ones in
+your default login, and a box on it gets just those. Their sign-in needs a
+terminal (OpenCode asks for the provider, Pi has only its TUI `/login`), so the
+hub refuses to run it: its Subscriptions page and `POST /accounts/{agent}/{id}/login`
+point at `agentbox credentials add|renew` instead, and the agent carries
+`terminalLogin: true` in `GET /accounts`. Switching a docker box between them
+rebuilds the box on the other login; a cloud box restarts the agent.
+
+Antigravity accounts are Google logins only, signed in from a terminal for the
+same reason (`agy login --no-browser` waits for a pasted code). Each account has
+its own config volume (`agentbox-antigravity-config-acct-<name>`), which every
+docker box on that account mounts at `~/.gemini` (`--isolate-antigravity-config` does
+not apply to a box on a named account, so the Antigravity app's login would reach
+every box on it): your default login never goes into it, your own `onboarding.json` (Google's first-run screens, already
+finished) does. The account list shows each login's Google address. A docker box
+cannot switch to another Antigravity account (its login is that volume, fixed at
+create): create a box with `--account <name>`. A cloud box can: the account's
+token is written into the box and agy is restarted, since a running agy does
+not re-read its token file (measured). A box on a named account never gets the host's
+`GEMINI_API_KEY` or `GOOGLE_GEMINI_BASE_URL`, so it runs on that Google login and
+not on your key. The login is still never lent to another agent (`--model-auth`)
+and never goes through the LLM proxy.
 
 A named login signs in against its own config volume, separate from the default
 one. Your host's login and its cached profile are never copied into it, so each
@@ -340,7 +389,9 @@ keeps its conversation on the new account:
   the new account. Other boxes on either account are not touched. A docker box
   can switch while running, paused or stopped. A cloud box must be running.
   Codex can't switch to a login on docker yet. On a cloud box it is restarted,
-  since it isn't known to re-read its file.
+  since it isn't known to re-read its file. Antigravity can't switch on docker
+  (its login is the account's config volume); on a cloud box agy is restarted,
+  since it does not re-read its token file.
 - To a **setup token** or **API key**, on any provider: the agent's session
   restarts with that token set and the other auth variable cleared, and resumes
   the same conversation. A token that does not have the agent's shape is
@@ -531,6 +582,7 @@ claude               built-in
 codex                built-in
 opencode             built-in
 pi                   built-in
+antigravity          built-in
 demo                 agentbox-agent-demo@0.1.0 (agent API v1)
 ```
 

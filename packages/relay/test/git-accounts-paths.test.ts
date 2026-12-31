@@ -118,6 +118,9 @@ async function checkout(): Promise<{ host: string; bare: string }> {
   execFileSync(realGit, ['clone', '-q', bare, host]);
   // A local branch, not checked out: the cloud push lands the bundle into it.
   git(host, 'branch', BRANCH, `origin/${BRANCH}`);
+  // Remotes of other owners: a box may name one, and its account must not follow.
+  git(host, 'remote', 'add', 'acme-fork', ACME);
+  git(host, 'remote', 'add', 'someone-fork', SOMEONE);
   return { host, bare };
 }
 
@@ -164,13 +167,13 @@ describe('docker /rpc', () => {
     const { host } = await checkout();
     await register('dflt', SOMEONE, host);
     await register('acme', ACME, host);
-    await rpc('dflt', 'git.push', { path: '/workspace', remote: ACME });
-    await rpc('acme', 'git.push', { path: '/workspace', remote: SOMEONE });
+    await rpc('dflt', 'git.push', { path: '/workspace', remote: 'acme-fork' });
+    await rpc('acme', 'git.push', { path: '/workspace', remote: 'someone-fork' });
     await rpc('acme', 'git.fetch', { path: '/workspace' });
     const calls = await gitCalls();
-    const push = (url: string) => calls.find((c) => c.includes(`push ${url}`));
-    expect(push(ACME)).toMatch(/^PIN=github\.com\/someone /);
-    expect(push(SOMEONE)).toMatch(/^PIN=github\.com\/acme /);
+    const push = (remote: string) => calls.find((c) => c.includes(`push ${remote}`));
+    expect(push('acme-fork')).toMatch(/^PIN=github\.com\/someone /);
+    expect(push('someone-fork')).toMatch(/^PIN=github\.com\/acme /);
     expect(calls.find((c) => c.includes(' fetch origin'))).toMatch(/^PIN=github\.com\/acme /);
   });
 
@@ -278,12 +281,12 @@ describe('cloud executeCloudAction', () => {
   }
 
   it('runGitRpc push and fetch pin the registered origin, not the remote param', async () => {
-    await run('git.push', { remote: ACME }, SOMEONE);
-    await run('git.fetch', { remote: ACME }, SOMEONE);
+    await run('git.push', { remote: 'acme-fork' }, SOMEONE);
+    await run('git.fetch', { remote: 'acme-fork' }, SOMEONE);
     await run('git.push', {}, ACME);
     const calls = await gitCalls();
-    expect(calls.find((c) => c.includes(`push ${ACME}`))).toMatch(/^PIN=github\.com\/someone /);
-    expect(calls.find((c) => c.includes(`fetch ${ACME}`))).toMatch(/^PIN=github\.com\/someone /);
+    expect(calls.find((c) => c.includes('push acme-fork'))).toMatch(/^PIN=github\.com\/someone /);
+    expect(calls.find((c) => c.includes('fetch acme-fork'))).toMatch(/^PIN=github\.com\/someone /);
     expect(calls.find((c) => c.includes(`push origin ${BRANCH}`))).toMatch(
       /^PIN=github\.com\/acme /,
     );

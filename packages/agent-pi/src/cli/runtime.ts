@@ -54,14 +54,20 @@ const PI_HOST_BACKUP = requireAgentCredential(PI_SPEC).hostBackup;
  * inert — there is no guided flow to opt out of — but the parameter stays in
  * the signature because the shared `<agent> login` body passes it.
  */
-async function runPiLoginContainer(image: string, extraArgs: string[]): Promise<number> {
-  const { exitCode } = runInteractivePiLogin(
-    buildPiLoginRunArgv({ volume: SHARED_PI_VOLUME, image, extraArgs }),
-  );
+async function runPiLoginContainer(
+  image: string,
+  extraArgs: string[],
+  volume: string = SHARED_PI_VOLUME,
+): Promise<number> {
+  const { exitCode } = runInteractivePiLogin(buildPiLoginRunArgv({ volume, image, extraArgs }));
   return exitCode;
 }
 
-async function signInToPi(image: string, extraArgs: string[]): Promise<SignInResult> {
+async function signInToPi(
+  image: string,
+  extraArgs: string[],
+  opts: { volume?: string } = {},
+): Promise<SignInResult> {
   if (!process.stdin.isTTY) {
     return {
       ok: false,
@@ -70,7 +76,7 @@ async function signInToPi(image: string, extraArgs: string[]): Promise<SignInRes
     };
   }
   log.info('Pi signs in from inside its own TUI: type `/login`, pick a provider, then `/exit`.');
-  const exitCode = await runPiLoginContainer(image, extraArgs);
+  const exitCode = await runPiLoginContainer(image, extraArgs, opts.volume);
   return exitCode === 0
     ? { ok: true }
     : { ok: false, error: `\`pi\` exited with code ${String(exitCode)}` };
@@ -128,7 +134,14 @@ export const piRuntime: AgentRuntime = {
   sessionInfo: (container, sessionName) => piSessionInfo(container, sessionName),
   ensureInstalled: (container, o) => ensurePiInstalled(container, o),
   ensureVolume: (target, o) =>
-    ensurePiVolume(target, { syncFromHost: o.syncFromHost, image: o.image }),
+    ensurePiVolume(target, {
+      syncFromHost: o.syncFromHost,
+      image: o.image,
+      ...(o.account === undefined ? {} : { account: o.account }),
+    }),
+  // Named logins sign in through the same TUI, so only from a terminal: the hub
+  // has no prompt sequence to drive (see signInToPi).
+  supportsAccountLogin: true,
   buildAttachArgv: (container, sessionName) => buildPiAttachArgv(container, sessionName),
 
   // Through the accessor and the GENERIC create option, not a `piConfigVolume`
@@ -188,7 +201,8 @@ export const piRuntime: AgentRuntime = {
 
   hostConfigNotices: async () => (await scanPiMcpConfig()).notices,
 
-  signIn: (image, extraArgs) => signInToPi(image, extraArgs),
+  signIn: (image, extraArgs, o) =>
+    signInToPi(image, extraArgs, o.volume === undefined ? {} : { volume: o.volume }),
   loginBinding: (o) => piLoginBinding(o),
   // Pi's login is its TUI; there is no keystroke-free path.
   loginNeedsTty: 'always',

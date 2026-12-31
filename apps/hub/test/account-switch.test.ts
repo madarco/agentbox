@@ -263,6 +263,12 @@ describe('switchBoxAccount', () => {
     expect(loginSwitchRefusal(box(), SPEC, 'stopped')).toBeNull();
     const codex = { id: 'codex', credential: {} } as AgentSyncSpec;
     expect(loginSwitchRefusal(box(), codex, 'running')).toMatch(/use an API key/);
+    const agy = {
+      id: 'antigravity',
+      credential: { ...SPEC.credential!, bindMountable: false },
+      accountKinds: ['login'] as const,
+    };
+    expect(loginSwitchRefusal(box(), agy as never, 'running')).toMatch(/--account/);
   });
 
   it('rejects an unknown account, the current account and an agent the box lacks', async () => {

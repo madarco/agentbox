@@ -32,6 +32,17 @@ export interface HubCreateFlags {
   vnc?: boolean;
   build?: boolean;
   credentialSync?: boolean;
+  /**
+   * `--[no-]dangerously-skip-permissions` when given. The control box records it
+   * on the box so its restarts follow it (it never re-applies it: `agentArgs`
+   * already carries the flag when it is on).
+   */
+  dangerouslySkipPermissions?: boolean;
+  /**
+   * `--remote-control` when given. The control box records it on the box so
+   * its restarts keep it (`agentArgs` already carries the flag).
+   */
+  remoteControl?: boolean;
   /** Docker-only or host-local — carried here only so they can be warned about. */
   memory?: string;
   cpus?: string;
@@ -255,6 +266,10 @@ export function buildHubCreateOpts(input: HubCreateOptsInput): HubCreateOpts {
     ...(resolved.persistent !== undefined ? { persistent: resolved.persistent } : {}),
     ...(flags.bundleDepth !== undefined ? { bundleDepth: flags.bundleDepth } : {}),
     ...(flags.credentialSync === false ? { credentialSync: false } : {}),
+    ...(flags.dangerouslySkipPermissions !== undefined
+      ? { dangerouslySkipPermissions: flags.dangerouslySkipPermissions }
+      : {}),
+    ...(flags.remoteControl === true ? { remoteControl: true } : {}),
     ...(resolved.borrowCredentials?.length
       ? { borrowCredentials: [...resolved.borrowCredentials] }
       : {}),

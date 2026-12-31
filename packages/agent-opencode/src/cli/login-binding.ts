@@ -16,13 +16,19 @@ export function opencodeLoginBinding(o: {
   volume?: string;
   extraArgs?: string[];
   docker?: DockerRun;
+  containerName?: string;
 }): AgentLoginBinding {
   const volume = o.volume ?? SHARED_OPENCODE_VOLUME;
   const { image } = o;
   const extraArgs = withLoginDefaults(OPENCODE_LOGIN_SPEC, o.extraArgs ?? []);
   return {
     spec: OPENCODE_LOGIN_SPEC,
-    dockerArgv: buildOpencodeLoginRunArgv({ volume, image, extraArgs }),
+    dockerArgv: buildOpencodeLoginRunArgv({
+      volume,
+      image,
+      extraArgs,
+      ...(o.containerName ? { containerName: o.containerName } : {}),
+    }),
     verify: () => volumeHasOpencodeAuth(volume, image, o.docker),
   };
 }

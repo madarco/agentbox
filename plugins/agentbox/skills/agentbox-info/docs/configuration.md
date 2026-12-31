@@ -207,7 +207,7 @@ See [teleport a project](teleport-a-project.md), [environment](environment.md), 
 
 | Key                                                                                                        | Type | Default | Meaning                                                            |
 | ---------------------------------------------------------------------------------------------------------- | ---- | ------- | ------------------------------------------------------------------ |
-| `box.isolateClaudeConfig` / `box.isolateCodexConfig` / `box.isolateOpencodeConfig` / `box.isolatePiConfig` | bool | `false` | give the box its own agent config volume instead of the shared one |
+| `box.isolateClaudeConfig` / `box.isolateCodexConfig` / `box.isolateOpencodeConfig` / `box.isolatePiConfig` / `box.isolateAntigravityConfig` | bool | `false` | give the box its own agent config volume instead of the shared one |
 
 ### Vercel only
 
@@ -237,6 +237,7 @@ See [checkpoints and pausing](checkpoints-and-pausing.md).
 | `pi.sessionName`                    | string | `pi`       | tmux session name for the pi agent                                         |
 | `claude.dangerouslySkipPermissions` | bool   | `true`     | launch claude with `--dangerously-skip-permissions` (auto-accept tool use) |
 | `codex.dangerouslySkipPermissions`  | bool   | `true`     | launch codex with `--dangerously-bypass-approvals-and-sandbox`             |
+| `antigravity.dangerouslySkipPermissions` | bool | `true` | launch agy with `--dangerously-skip-permissions`                     |
 
 These keys are generated per agent, so every agent AgentBox ships gets the same
 set — `<agent>.sessionName` always, and `<agent>.dangerouslySkipPermissions` only
@@ -246,14 +247,16 @@ Pi ships with no permission prompts at all).
 ### Agent settings
 
 An agent can also declare **settings of its own**, and those become config keys
-in the same block. Claude declares two, Pi declares `pi.version`:
+in the same block. Claude declares two, Pi declares `pi.version`, Antigravity `antigravity.version` and `antigravity.remoteControl`:
 
 | Key                                                          | Type                               | Default   | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------------ | ---------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `claude.install`                                             | enum `native`/`npm`                | `native`  | how Claude Code is installed into a box: `native` runs Anthropic's installer, `npm` installs `@anthropic-ai/claude-code`. A fallback for cloud egress IPs the native installer's CDN 403s. Bake-time — changing it re-derives the agent layer (the agentless base is unaffected). Override per-bake with `prepare --agent-setting claude.install=npm`                                                                                                                                                                                                                                                                                                                                                                                          |
 | `claude.tui`                                                 | enum `default`/`fullscreen`/`auto` | `default` | terminal renderer Claude Code uses **inside a box**. Claude's `fullscreen` renderer repaints differentially and leaves stale characters in the blank areas of the screen over a network transport — visible while scrolling, cleared only by resizing the terminal. Boxes pin the classic renderer; set `fullscreen` to opt back in, or `auto` to let Claude decide. Rides the agent's next launch                                                                                                                                                                                                                                                                                                                                             |
-| `claude.account` / `codex.account`                           | string                             | `default` | the [named LLM account](run-an-agent.md#choosing-the-account-a-box-runs-on) new boxes of that agent run on. Global or per-project config only — a repo's `agentbox.yaml` cannot set it. `--account` overrides it; recorded on the box at create                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `claude.account` / `codex.account` / `opencode.account` / `pi.account` / `antigravity.account` | string                             | `default` | the [named LLM account](run-an-agent.md#choosing-the-account-a-box-runs-on) new boxes of that agent run on. Global or per-project config only — a repo's `agentbox.yaml` cannot set it. `--account` overrides it; recorded on the box at create                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `pi.version`                                                 | string                             | `latest`  | which Pi release is installed into a box: an exact version (`0.70.2`) or npm dist-tag (`latest`); ranges such as `^0.70` are refused. Pin it so boxes stop drifting to whatever was newest at bake time. Bake-time — changing it re-derives the agent layer (or re-bakes a cloud provider's agent snapshot); a runtime install into an existing box reads it too. Anything else is refused before npm runs; unset means `latest`                                                                                                                                                                                                                                                                                                               |
+| `antigravity.version` | string | `latest` | which agy release is installed into a box: `latest` or an exact version (`1.6.0`). Google's update server serves only its newest build, so a pin cannot install an older one: the install fails naming the version Google serves instead of drifting. Bake-time, like `pi.version` |
+| `antigravity.remoteControl` | bool | `false` | launch agy with `--remote-control`, so the box's session can be taken over from antigravity.google.com. `--remote-control` on `agentbox antigravity` turns it on for that box, restarts included (recorded on the box); `--no-remote-control` on `start`/`attach` turns it off for one launch. Rides the launch: takes effect on the agent's next start ([Remote Control](run-an-agent.md#antigravity)) |
 | `openclaw.modelAuth` / `pi.modelAuth` / `opencode.modelAuth` | list of `none`/`codex`             | `none`    | which host model-provider logins a new box of that agent is seeded with, comma-separated (`none` only on its own). `codex` copies your Codex (ChatGPT) OAuth login into the box and the agent imports it as its own OpenAI profile. `--model-auth` overrides per create. Only OpenClaw asks at create time — a service agent has no TUI to sign in through; for `pi` and `opencode` the flag or this key is the only way in. Note a seeded box cannot refresh a borrowed login itself — `agentbox credentials propagate --agent codex` is what renews it. `agentbox create` has no key of its own — an agentless box has no agent to default from, so its `--model-auth` is explicit or nothing. See [OpenClaw](openclaw.md#model-provider) |
 
 These are deliberately **not** generic keys. Which installer Claude Code uses and
@@ -281,7 +284,7 @@ change to AgentBox — run `agentbox config list` to see what an agent declares.
 Every box has a system prompt: `/etc/claude-code/CLAUDE.md`, which Claude Code
 reads as managed instructions. It holds facts about the box (it is a sandbox,
 `/workspace` is its own branch, `git push` goes through your computer). You can
-add your own rules for every agent (Claude Code, Codex, OpenCode, Pi, OpenClaw),
+add your own rules for every agent (Claude Code, Codex, OpenCode, Pi, OpenClaw, Antigravity),
 in every box you own, on every provider:
 
 ```console
@@ -307,6 +310,9 @@ What a box gets:
   Your own `instructions` still apply; the box file is added to them.
 - **Pi**: the same text, added after Pi's own system prompt (and your
   `APPEND_SYSTEM.md`) by an AgentBox extension in `~/.pi/agent/extensions/`.
+- **Antigravity**: the same text, in a file of the box
+  (`/etc/agentbox/antigravity-box-instructions.md`) that an AgentBox block in
+  `~/.gemini/AGENTS.md` includes. Your own `AGENTS.md` text stays.
 
 An agent added to a box that already runs gets it with
 `agentbox instructions apply <box>`. If a new box cannot receive its owner's text,
@@ -538,7 +544,7 @@ See [web apps and tunnels](web-apps-and-tunnels.md), [local Docker](local-docker
 
 ## history — session history
 
-The hub keeps the agent transcripts of your boxes: every claude, codex, pi, opencode and openclaw session a box runs is shipped to the hub as it happens, attributed to its box, and kept after the box is destroyed. That covers boxes on every provider. For openclaw, every conversation of the box's default agent (`main`) is captured. Opt-in, the claude sessions you run directly on your PCs are shipped too (`history.hostSessions`). Boxes built before this support capture claude only until their image is rebuilt (docker) or their provider re-baked (`agentbox prepare --provider <name>`), because codex, pi and opencode report their session ids through hooks baked into the box.
+The hub keeps the agent transcripts of your boxes: every claude, codex, pi, opencode, antigravity and openclaw session a box runs is shipped to the hub as it happens, attributed to its box, and kept after the box is destroyed. That covers boxes on every provider. For openclaw, every conversation of the box's default agent (`main`) is captured. Opt-in, the claude sessions you run directly on your PCs are shipped too (`history.hostSessions`). Boxes built before this support capture claude only until their image is rebuilt (docker) or their provider re-baked (`agentbox prepare --provider <name>`), because codex, pi, opencode and antigravity report their session ids through hooks baked into the box.
 
 A box's last turns reach the hub before it stops, pauses (by hand, from the hub, or by docker autopause) or is destroyed: the hub flushes what the box still holds first, waiting at most 30 seconds (90 for a destroy) so a dead box never holds the action up. A cloud box that is already paused or stopped is not woken for it.
 

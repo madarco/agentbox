@@ -44,7 +44,9 @@ function freeAlias(base: string, id: string, taken: ReadonlySet<string> | undefi
  * `vnc-<name>` for the desktop) and the VNC facts. The aliases are only names;
  * `routedPortlessUrl` points them at whatever forward is current when a URL is
  * resolved. Existing aliases win, so a refresh never renames a route. A
- * `vncEnabled` the owning hub states wins either way, false included.
+ * `vncEnabled` the owning hub states wins either way, false included, except
+ * over a VNC password: only a box with a screen has one, while an older
+ * control box answers false for every box another machine created.
  *
  * Returns the same object when nothing changes, so a caller can skip the write.
  */
@@ -55,7 +57,8 @@ export function withAdoptedLinkFields(box: BoxRecord, facts: AdoptedLinkFacts): 
     next.portlessAlias = freeAlias(box.name, box.id, facts.takenAliases);
     changed = true;
   }
-  if (facts.vncEnabled === true) {
+  const hasScreen = facts.vncEnabled === true || Boolean(facts.vncPassword ?? next.vncPassword);
+  if (hasScreen) {
     if (next.vncEnabled !== true) {
       next.vncEnabled = true;
       changed = true;
@@ -69,7 +72,7 @@ export function withAdoptedLinkFields(box: BoxRecord, facts: AdoptedLinkFacts): 
       changed = true;
     }
   }
-  if (facts.vncEnabled === false && next.vncEnabled === true) {
+  if (facts.vncEnabled === false && !hasScreen && next.vncEnabled === true) {
     next.vncEnabled = false;
     changed = true;
   }

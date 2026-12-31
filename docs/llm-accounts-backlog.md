@@ -382,3 +382,37 @@ on a remote hub a subscription belongs to the hub. These items are done:
   custody sweep runs once per batch now; reading the rows and owner keys once
   per batch and updating them as items land would make a 64-item push cheaper.
   Small today (a PC has a handful of logins).
+
+## OpenCode and Pi named logins (2026-12-17)
+
+Both agents take `login` accounts now (`accountKinds: ['login']`, an `account`
+setting, `supportsAccountLogin`), and their credential files are
+`bindMountable` (measured: each writes `auth.json` in place), so a docker box
+gets its own file and `credentials switch` / the tray move it. Left open:
+
+- **Sign-in needs a terminal.** The hub refuses a hub-run sign-in for both
+  (`accountLoginFromTerminal`, `terminalLogin` in `GET /accounts`) and the web
+  shows the CLI command. A control-box hub has no way to add one except a push
+  from a PC.
+- **Pi's named login was not run live**: pi's `/login` offers OAuth providers
+  only, and no second subscription was at hand. The volume and seed paths are
+  the same as opencode's, which was run live (create on a named account, switch
+  to default and back, a real turn).
+- **One `auth.json`, many providers.** An opencode or pi account is everything
+  signed in to it. A named account starts empty and never gets the host's
+  providers, so a box on it lacks a provider the default login has. Host
+  provider API keys in the env still reach the box.
+- **`--model-auth` into a named-account box** writes the borrowed login into
+  the box's own file; the credential watcher then reports it as an update of
+  the box's account. Not measured.
+- **A directory carry that contains the login file** (e.g. all of
+  `~/.local/share/opencode/`) still fails on docker: only a file entry onto a
+  mounted file is skipped.
+- **Changing `<agent>.account` in config re-keys the derived image**: every
+  agent setting is exported into the install recipe, `account` included, so
+  `credentials use <agent> <name> --global` rebuilds `box:dev-<agent>`. Same
+  for codex today; `account` should not reach the recipe env.
+- **`hub setup` drops the auth lines** when it rewrites
+  `~/.agentbox/control-plane/control-plane.env`, and `hub update` ships a
+  `.env` without `BETTER_AUTH_SECRET` with no warning: the control box then
+  answers 503 to everything. Seen while updating the control box for this work.

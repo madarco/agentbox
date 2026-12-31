@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { fetchAgentDescriptorsOrThrow } from '../agent-registry.js';
+import { registerSkillsManifests, type SkillsManifestTarget } from '../skills-manifest.js';
 import { describeSkillsSync, syncBoxSkills } from '../skills-sync.js';
 
 /**
@@ -16,14 +17,16 @@ skillsCommand
   .description("Install, update and remove this box's library skills to match the hub")
   .action(async () => {
     let linkDirs: readonly string[];
+    let manifests: readonly SkillsManifestTarget[];
     try {
-      linkDirs = (await fetchAgentDescriptorsOrThrow()).skillDirs;
+      ({ skillDirs: linkDirs, skillManifests: manifests } = await fetchAgentDescriptorsOrThrow());
     } catch (err) {
       process.stderr.write(
         `skills: could not read the agent registry: ${err instanceof Error ? err.message : String(err)}\n`,
       );
       process.exit(1);
     }
+    await registerSkillsManifests(manifests, { log: (m) => void process.stderr.write(`${m}\n`) });
     const r = await syncBoxSkills({
       linkDirs,
       log: (m) => void process.stderr.write(`${m}\n`),

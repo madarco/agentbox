@@ -285,7 +285,7 @@ export function addCreateOptions(cmd: Command, a: AgentCliSpec): Command {
     // hands a flag the parent also declares to the parent.
     cmd.option(
       '--account <name>',
-      `named LLM account the box runs on (see \`agentbox credentials\`; default: ${a.spec.id}.account, else the default login). Use <agent>=<name> for a borrowed --model-auth login; repeatable. Fixed at create.`,
+      `named LLM account the box runs on (see \`agentbox credentials\`; default: ${a.spec.id}.account, else the default login).${a.spec.modelAuth?.sources.length ? ' Use <agent>=<name> for a borrowed --model-auth login; repeatable.' : ''} Fixed at create.`,
       collectRepeatable,
     );
   }

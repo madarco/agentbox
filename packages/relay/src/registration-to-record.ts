@@ -21,12 +21,13 @@
  * Kept pure (no fs, no network) so both callers layer their own IO around it.
  */
 import {
+  isServiceAgent,
   ownerStampOf,
   type BoxRecord,
   type GitWorktreeRecord,
   type SshTargetRecord,
 } from '@agentbox/core';
-import { boxSshDirForProvider } from '@agentbox/sandbox-core';
+import { boxSshDirForProvider, findAgentSpec } from '@agentbox/sandbox-core';
 import { dirname, join } from 'node:path';
 import type { BoxRegistration, BoxWorktree } from './types.js';
 import { primaryWorktree } from './worktree.js';
@@ -82,7 +83,9 @@ export function recordAgents(
 
 /** Narrow a registration's free-form agent string to the record's union. */
 export function normalizeRegistrationAgent(agent: string | undefined): BoxRecord['lastAgent'] {
-  return agent === 'claude' || agent === 'codex' || agent === 'opencode' ? agent : undefined;
+  if (agent === undefined) return undefined;
+  const spec = findAgentSpec(agent);
+  return spec && !isServiceAgent(spec) ? spec.id : undefined;
 }
 
 /**
@@ -211,6 +214,14 @@ export function registrationToBoxRecord(
     // The hub egress proxy too, or an adopted box's agent would run direct.
     ...((reg.llmProxy ?? existing?.llmProxy)
       ? { llmProxy: reg.llmProxy ?? existing?.llmProxy }
+      : {}),
+    // And the create-time skip-permissions choice, or a relaunch from here
+    // would follow this machine's config default.
+    ...((reg.skipPermissions ?? existing?.skipPermissions)
+      ? { skipPermissions: reg.skipPermissions ?? existing?.skipPermissions }
+      : {}),
+    ...((reg.remoteControl ?? existing?.remoteControl)
+      ? { remoteControl: reg.remoteControl ?? existing?.remoteControl }
       : {}),
     // The repo identity, so this PC's own re-registrations keep it.
     ...((reg.originUrl ?? existing?.originUrl)

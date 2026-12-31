@@ -537,6 +537,7 @@ export function createBoxCreateBackend({
             portless: o.portless,
             sessionName: o.sessionName,
             dangerouslySkipPermissions: o.dangerouslySkipPermissions,
+            remoteControl: o.remoteControl,
             memory: o.memory,
             cpus: o.cpus,
             pidsLimit: o.pidsLimit,

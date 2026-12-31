@@ -8,6 +8,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -50,6 +51,25 @@ const AGENT_CRED_FILES = [
 ];
 
 /**
+ * Copy the logins the run's boxes renewed back to the real `~/.agentbox`. A renewal
+ * rotates the refresh token, so the copy the run started from is dead afterwards:
+ * left alone, the user's own boxes (and the next run, which copies it again) fail to
+ * sign in. Newest file wins, so a login the user renewed meanwhile is kept.
+ */
+export function syncBackRenewedLogins(log: (line: string) => void = () => {}): void {
+  for (const f of AGENT_CRED_FILES) {
+    const run = join(STATE, f);
+    const real = join(REAL_STATE, f);
+    if (!existsSync(run) || !existsSync(real)) continue;
+    if (statSync(run).mtimeMs <= statSync(real).mtimeMs) continue;
+    if (readFileSync(run).equals(readFileSync(real))) continue;
+    copyFileSync(run, real);
+    chmodSync(real, 0o600);
+    log(`copied the renewed ${f} back to ~/.agentbox`);
+  }
+}
+
+/**
  * Host-side agent config the CLI reads when seeding a box (logins, settings). Linked,
  * not copied, so an e2e run sees exactly what the user's own `agentbox claude` would.
  */
@@ -81,18 +101,24 @@ export function readSecretsEnv(path = join(REAL_STATE, 'secrets.env')): Map<stri
 }
 
 /**
- * Build a fresh e2e `$HOME`. Wipes the previous one (keeping prepared-state files on
- * `--reuse-bake`), then seeds only what a logged-in user would have: provider keys,
+ * Build a fresh e2e `$HOME`. Wipes the previous one (keeping prepared-state files and
+ * the remote-docker host list on `--reuse-bake`), then seeds only what a logged-in user would have: provider keys,
  * agent-login backups, the agent config dirs, a git identity and a login-shell profile
  * that puts the e2e install first on PATH (the tray shells `zsh -lc agentbox`).
  */
 export function bootstrapHome(opts: HomeOptions): void {
   assertIsolatedHome();
+  // A previous run that died before its own write-back.
+  syncBackRenewedLogins();
 
   const kept = new Map<string, Buffer>();
   if (opts.reuseBake && existsSync(STATE)) {
     for (const f of readdirSync(STATE)) {
-      if (f.endsWith('-prepared.json')) kept.set(f, readFileSync(join(STATE, f)));
+      // `remote-docker-hosts.json` registers the host the remote-docker bake is
+      // keyed by: without it a run that skips S1 has no `docker:<host>` to create on.
+      if (f.endsWith('-prepared.json') || f === 'remote-docker-hosts.json') {
+        kept.set(f, readFileSync(join(STATE, f)));
+      }
     }
   }
   const keptConfig =

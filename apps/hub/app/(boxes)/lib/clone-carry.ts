@@ -104,6 +104,8 @@ export const CLONE_RECORD_POLICY = {
   // A TUI agent is not cloned (documented: `agentbox claude <box>` adds it);
   // a service agent is resolved by prepareClone from the box itself.
   lastAgent: 'drop',
+  skipPermissions: 'drop', // the clone's own create records its choice
+  remoteControl: 'drop', // same
   agents: 'drop',
   borrowedCredentials: 'carry',
   accounts: 'carry',

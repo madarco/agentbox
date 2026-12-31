@@ -67,7 +67,9 @@ export function registrationOfRecord(b: BoxRecord): BoxRegistration {
  * become the box's label — the old chain would have fallen through to the raw
  * box name for it.
  */
-function firstSessionTitle(b: ListedBox): string | undefined {
+export function firstSessionTitle(b: {
+  agentStatus: Record<string, { sessionTitle?: string }>;
+}): string | undefined {
   const rank = (id: string): number => {
     const i = LEGACY_AGENT_STATUS_KEYS.indexOf(id);
     return i === -1 ? LEGACY_AGENT_STATUS_KEYS.length : i;
@@ -95,9 +97,27 @@ function wireAgentStatus(agents: ListedBox['agentStatus']): Record<string, Agent
       ...(entry.updatedAt ? { updatedAt: entry.updatedAt } : {}),
       ...(entry.sessionTitle ? { sessionTitle: entry.sessionTitle } : {}),
       ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}),
+      ...(remoteControlUrlOf(id, entry.remoteControlUrl)
+        ? { remoteControlUrl: entry.remoteControlUrl }
+        : {}),
     };
   }
   return out;
+}
+
+/**
+ * A box's reported takeover link, only when it is the whole of what the
+ * agent's registry row says it prints (`AgentSyncSpec.remoteControlUrl`): the
+ * box is untrusted, and the UIs label it "Remote control".
+ */
+export function remoteControlUrlOf(agent: string, url: string | undefined): string | undefined {
+  const source = url ? findAgentSpec(agent)?.remoteControlUrl : undefined;
+  if (!url || !source) return undefined;
+  try {
+    return new RegExp(`^(?:${source})$`, 'u').test(url) ? url : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function mapStatus(b: ListedBox): BoxStatus {
@@ -252,7 +272,9 @@ export function mapBox(
     name: b.name,
     projectRoot: root,
     projectIndex: b.projectIndex,
-    vncEnabled: b.vncEnabled ?? false,
+    // A cloud create always records it, so a cloud record without it was rebuilt
+    // from a registration, which does not say: unknown, never "off".
+    vncEnabled: b.vncEnabled ?? (b.cloud ? undefined : false),
     persistent: b.persistent === true,
     gitWorktrees: b.gitWorktrees?.map((w) => ({ kind: w.kind, branch: w.branch })),
     ...(repos ? { repos } : {}),
@@ -305,6 +327,8 @@ export function mapBox(
       ? { accountSwitches: b.accountSwitches.map((x) => ({ ...x })) }
       : {}),
     ...(b.llmProxy ? { llmProxy: { ...b.llmProxy } } : {}),
+    ...(b.skipPermissions ? { skipPermissions: { ...b.skipPermissions } } : {}),
+    ...(b.remoteControl ? { remoteControl: { ...b.remoteControl } } : {}),
     ...ownerStampOf(b),
     topology: b.cloud?.topology,
   };
@@ -427,6 +451,8 @@ export function mapRegistrationToBox(reg: BoxRegistration): Box {
     ...(reg.agent && reg.agent !== 'none' ? { agents: [reg.agent] } : {}),
     ...(reg.accounts ? { accounts: { ...reg.accounts } } : {}),
     ...(reg.llmProxy ? { llmProxy: { ...reg.llmProxy } } : {}),
+    ...(reg.skipPermissions ? { skipPermissions: { ...reg.skipPermissions } } : {}),
+    ...(reg.remoteControl ? { remoteControl: { ...reg.remoteControl } } : {}),
     ...ownerStampOf(reg),
     // A control box only knows a registered box through the plane, so it is by
     // definition a control-plane-topology box.

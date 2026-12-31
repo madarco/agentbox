@@ -208,9 +208,17 @@ export interface AccountEnvPolicy {
 
 export const NO_ACCOUNT_ENV: AccountEnvPolicy = { inject: {}, suppress: [] };
 
-/** Every env key `spec` authenticates by (`accountEnv`): what a named account suppresses. */
-export function accountSuppressKeys(spec: Pick<AgentSyncSpec, 'accountEnv'>): string[] {
-  return Object.values(spec.accountEnv ?? {}).filter((v): v is string => typeof v === 'string');
+/**
+ * Every env key `spec` authenticates by (`accountEnv`, plus `accountSuppressEnv`):
+ * what a named account suppresses.
+ */
+export function accountSuppressKeys(
+  spec: Pick<AgentSyncSpec, 'accountEnv' | 'accountSuppressEnv'>,
+): string[] {
+  const keys = Object.values(spec.accountEnv ?? {}).filter(
+    (v): v is string => typeof v === 'string',
+  );
+  return [...new Set([...keys, ...(spec.accountSuppressEnv ?? [])])];
 }
 
 /**

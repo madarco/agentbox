@@ -15,7 +15,8 @@
  * use are still exported from `sandbox-core`.
  */
 
-import { homedir } from 'node:os';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { formatLoopbackUnreachable, providerWarning, scanLoopbackJsonFiles } from '@agentbox/core';
 import { join } from 'node:path';
 import {
@@ -25,6 +26,7 @@ import {
   stageSingleFileTarball,
   type StageResult,
 } from '@agentbox/sandbox-core';
+import { mergeOpencodeAuth } from './auth-merge.js';
 import { opencodeEndpointFiles } from './endpoints.js';
 import { stripOpencodeMcpInDir } from './mcp-strip.js';
 
@@ -66,25 +68,47 @@ export async function stageOpencodeStaticForUpload(
 }
 
 /**
- * Tarball with **only** `auth.json`. Prefers the cloud backup
- * `~/.agentbox/opencode-credentials.json` (captured from a previous cloud box);
- * falls back to the host's real `~/.local/share/opencode/auth.json`. Returns an
- * empty result when neither exists.
+ * Tarball with **only** `auth.json`: the cloud backup
+ * `~/.agentbox/opencode-credentials.json` merged with the host's real
+ * `~/.local/share/opencode/auth.json` by {@link mergeOpencodeAuth}, so a login
+ * the host renewed later is not shadowed by an older backup. Returns an empty
+ * result when neither exists.
  */
 export async function stageOpencodeCredentialsForUpload(
   opts: StageOpencodeOptions = {},
 ): Promise<StageResult> {
   const hostHome = opts.hostHome ?? homedir();
-  // Cloud backup under <hostHome>/.agentbox, derived from hostHome so the path
-  // tracks the active home and tests stay hermetic; production matches
+  // Derived from hostHome so tests stay hermetic; production matches
   // OPENCODE_CREDENTIALS_BACKUP_FILE.
   const cloudBackup = join(hostHome, '.agentbox', 'opencode-credentials.json');
-  if (await pathExists(cloudBackup)) {
-    return stageSingleFileTarball('opencode-creds', cloudBackup, 'auth.json');
-  }
   const hostAuth = join(hostHome, '.local', 'share', 'opencode', 'auth.json');
-  if (!(await pathExists(hostAuth))) return emptyResult();
-  return stageSingleFileTarball('opencode-creds', hostAuth, 'auth.json');
+  const merged = mergeOpencodeAuth([await readOrNull(cloudBackup), await readOrNull(hostAuth)]);
+  if (merged === null) {
+    // Present but not JSON: ship it as before and let opencode say so.
+    if (await pathExists(cloudBackup)) {
+      return stageSingleFileTarball('opencode-creds', cloudBackup, 'auth.json');
+    }
+    if (await pathExists(hostAuth)) {
+      return stageSingleFileTarball('opencode-creds', hostAuth, 'auth.json');
+    }
+    return emptyResult();
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'agentbox-opencode-auth-'));
+  try {
+    const file = join(dir, 'auth.json');
+    await writeFile(file, merged, { mode: 0o600 });
+    return await stageSingleFileTarball('opencode-creds', file, 'auth.json');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function readOrNull(path: string): Promise<string | null> {
+  try {
+    return await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
 }
 
 /**

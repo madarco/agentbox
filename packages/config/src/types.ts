@@ -183,6 +183,7 @@ export interface UserConfig {
     isolateCodexConfig?: boolean;
     isolateOpencodeConfig?: boolean;
     isolatePiConfig?: boolean;
+    isolateAntigravityConfig?: boolean;
     isolateExampleConfig?: boolean;
     image?: string;
     /**
@@ -231,6 +232,7 @@ export interface UserConfig {
   codex?: AgentConfigBlock;
   opencode?: AgentConfigBlock;
   pi?: AgentConfigBlock;
+  antigravity?: AgentConfigBlock;
   openclaw?: AgentConfigBlock;
   example?: AgentConfigBlock;
   attach?: {
@@ -519,6 +521,7 @@ export interface EffectiveConfig {
     isolateCodexConfig: boolean;
     isolateOpencodeConfig: boolean;
     isolatePiConfig: boolean;
+    isolateAntigravityConfig: boolean;
     isolateExampleConfig: boolean;
     image: string;
     imageDocker: string;
@@ -562,6 +565,7 @@ export interface EffectiveConfig {
   codex: EffectiveAgentBlock;
   opencode: EffectiveAgentBlock;
   pi: EffectiveAgentBlock;
+  antigravity: EffectiveAgentBlock;
   // No `box.isolateOpenclawConfig` leaf: a service agent's config volume is
   // always per-box (see `isolatable`).
   openclaw: EffectiveAgentBlock;

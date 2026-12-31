@@ -66,7 +66,7 @@ describe('buildOpencodeLoginRunArgv', () => {
     expect(argv).toContain('agentbox/box:dev');
     expect(argv).toContain('OPENCODE_CONFIG_DIR=/home/vscode/.local/share/opencode/config');
     expect(argv).toContain('XDG_STATE_HOME=/home/vscode/.local/share/opencode/.state');
-    expect(argv.slice(-3)).toEqual(['opencode', 'auth', 'login']);
+    expect(argv.slice(-4)).toEqual(['opencode', 'auth', 'login', '--pure']);
   });
 
   it('blanks DISPLAY and appends extra args verbatim', () => {
@@ -78,7 +78,14 @@ describe('buildOpencodeLoginRunArgv', () => {
     const i = argv.indexOf('DISPLAY=');
     expect(i).toBeGreaterThan(0);
     expect(argv[i - 1]).toBe('-e');
-    expect(argv.slice(-5)).toEqual(['opencode', 'auth', 'login', '--provider', 'anthropic']);
+    expect(argv.slice(-6)).toEqual([
+      'opencode',
+      'auth',
+      'login',
+      '--pure',
+      '--provider',
+      'anthropic',
+    ]);
   });
 });
 

@@ -107,6 +107,7 @@ export interface CompositorDeps {
   startCodex: (boxId: string) => Promise<RightTarget>;
   startOpencode: (boxId: string) => Promise<RightTarget>;
   startPi: (boxId: string) => Promise<RightTarget>;
+  startAntigravity: (boxId: string) => Promise<RightTarget>;
   /** Open an interactive shell in the box, resolve to attach. */
   openShell: (boxId: string) => Promise<RightTarget>;
   /** Create a new box (config defaults). When `agent` is set, also start that
@@ -774,6 +775,10 @@ export class Compositor {
         void this.chooseAction('pi');
         return;
       }
+      if (b === 0x67) {
+        void this.chooseAction('antigravity');
+        return;
+      }
       if (b === 0x73) {
         void this.chooseAction('shell');
         return;
@@ -793,11 +798,13 @@ export class Compositor {
         ? 'shell'
         : which === 'pi'
           ? 'Pi'
-          : which === 'opencode'
-            ? 'OpenCode'
-            : which === 'codex'
-              ? 'Codex'
-              : 'Claude';
+          : which === 'antigravity'
+            ? 'Antigravity'
+            : which === 'opencode'
+              ? 'OpenCode'
+              : which === 'codex'
+                ? 'Codex'
+                : 'Claude';
     this.placeholder = ['', which === 'shell' ? '  Opening shell…' : `  Starting ${label}…`];
     this.prevRows = null;
     this.drawChrome();
@@ -810,9 +817,11 @@ export class Compositor {
             ? await this.deps.startCodex(id)
             : which === 'pi'
               ? await this.deps.startPi(id)
-              : which === 'opencode'
-                ? await this.deps.startOpencode(id)
-                : await this.deps.startClaude(id);
+              : which === 'antigravity'
+                ? await this.deps.startAntigravity(id)
+                : which === 'opencode'
+                  ? await this.deps.startOpencode(id)
+                  : await this.deps.startClaude(id);
       if (this.selectedId !== id || this.tornDown) return; // switched away
       this.applyTarget(target);
     } catch (err) {
@@ -1096,6 +1105,10 @@ export class Compositor {
       }
       if (b === 0x70) {
         void this.chooseCreate('pi');
+        return;
+      }
+      if (b === 0x67) {
+        void this.chooseCreate('antigravity');
         return;
       }
       if (b === 0x6e) {

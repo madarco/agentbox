@@ -393,6 +393,9 @@ export function createAccountLoginBackend(deps: AccountLoginDeps): AccountLoginB
     if (!spec.credential || !agentAccountKinds(spec).includes('login')) {
       return `${spec.id} has no sign-in to run from the hub`;
     }
+    if (spec.accountLoginFromTerminal) {
+      return `${spec.id} signs in from a terminal: run \`agentbox credentials add ${spec.id} <name> --login\` (or \`renew\`) on your computer`;
+    }
     return spec;
   }
 

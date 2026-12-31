@@ -240,6 +240,9 @@ export interface GitAccountsBackend {
 
 export interface SystemBackend extends GitIdentityBackend, GitAccessBackend, GitAccountsBackend {
   // ── providers ──
+  // The provider rows of the dashboard state (`getData().providers`), without
+  // building the rest of it. Backs plain GET /api/v1/providers.
+  providers(): Promise<ProviderOption[]>;
   // Provider list enriched with base-image freshness (`baseStatus`/
   // `baseStaleReason`). Off the getData() hot path — computing it loads provider
   // code + hashes the runtime build context (memoized with a short TTL). Backs

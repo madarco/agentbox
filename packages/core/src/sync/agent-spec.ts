@@ -203,6 +203,19 @@ export interface AgentCredential {
    * file, so only it can switch to another login on docker.
    */
   bindMountable?: boolean;
+  /**
+   * Empty files the agent needs NEXT TO the credential, relative to its
+   * directory. Created (0600) at launch when the credential exists and they do
+   * not, since every push path moves only the credential itself. Antigravity:
+   * `agy` reads a login as signed out without its empty `-session` marker.
+   */
+  companions?: readonly string[];
+  /**
+   * `false`: this login is never lent to another agent as model auth (a
+   * `modelAuth` source naming this agent is refused, built-in or plugin).
+   * Antigravity's Google login is licensed for agy only. Absent means lendable.
+   */
+  borrowable?: false;
 }
 
 /**
@@ -823,11 +836,22 @@ export interface AgentSkillsSpec {
    * - `config`: a config array the agent's OWN boot task merges `{dir}` into
    *   (nothing generic writes another agent's config format). openclaw
    *   (`skills.load.extraDirs`).
+   * - `manifest`: ctl adds `entry` (each `{dir}` filled) to the JSON array at
+   *   `arrayPath` in `file` (absolute or `~/`-relative), once, leaving the rest
+   *   of the file alone. The entry names the library dir, the same path in every
+   *   box, so a file on a shared docker volume stays right for all of them.
+   *   antigravity (`~/.gemini/config/skills.json` `entries`).
    */
   inject:
     | { kind: 'dir'; path: string }
     | { kind: 'flag'; argv: readonly string[] }
-    | { kind: 'config'; jsonPath: readonly string[] };
+    | { kind: 'config'; jsonPath: readonly string[] }
+    | {
+        kind: 'manifest';
+        file: string;
+        arrayPath: readonly string[];
+        entry: Readonly<Record<string, string>>;
+      };
 }
 
 /**
@@ -862,10 +886,27 @@ export function agentLaunchFlags(spec: Pick<AgentSyncSpec, 'launchFlags' | 'skil
  * path is a constant with no shell metacharacters, so it is safe unquoted inside
  * either launcher's quoting.
  */
-export function agentLaunchPrelude(spec: Pick<AgentSyncSpec, 'skills'>): string {
-  return spec.skills?.inject.kind === 'flag'
-    ? `mkdir -p ${BOX_SKILLS_LIBRARY_DIR} 2>/dev/null; `
-    : '';
+export function agentLaunchPrelude(spec: Pick<AgentSyncSpec, 'skills' | 'credential'>): string {
+  const skills =
+    spec.skills?.inject.kind === 'flag' ? `mkdir -p ${BOX_SKILLS_LIBRARY_DIR} 2>/dev/null; ` : '';
+  return skills + credentialCompanionsPrelude(spec);
+}
+
+/**
+ * `credential.companions` as launch shell. Double quotes only: the cloud
+ * launcher wraps the prelude in a single-quoted `bash -lc`. The paths come from
+ * the registry row, never from user input.
+ */
+function credentialCompanionsPrelude(spec: Pick<AgentSyncSpec, 'credential'>): string {
+  const cred = spec.credential;
+  if (!cred?.companions?.length) return '';
+  const dir = cred.boxAbsPath.slice(0, cred.boxAbsPath.lastIndexOf('/'));
+  return cred.companions
+    .map(
+      (name) =>
+        `if [ -s "${cred.boxAbsPath}" ] && [ ! -e "${dir}/${name}" ]; then (umask 077; : > "${dir}/${name}"); fi 2>/dev/null; `,
+    )
+    .join('');
 }
 
 /**
@@ -916,6 +957,22 @@ export interface AgentSyncSpec {
    * the image, the host's registry is not.
    */
   paneTitle?: AgentPaneTitleSpec;
+  /**
+   * A JavaScript regex source (compiled with the `u` flag) matching the whole
+   * takeover link the agent prints when it runs with Remote Control
+   * (antigravity: `https://antigravity.google.com/r/<id>`). The hub passes a
+   * link a box reports only when it matches this in full.
+   */
+  remoteControlUrl?: string;
+  /**
+   * A regex source matching the LINE the agent prints that link on, with the
+   * link as capture group 1 (antigravity: `Open <link> on another device to
+   * take over.`). ctl reads it from the agent's pane and reports the link as
+   * `agentStatus[agent].remoteControlUrl`; matching the line, not any link, keeps
+   * a link in a file or page the agent printed from passing for it. Shipped
+   * like {@link paneTitle}, so a new format needs no re-bake.
+   */
+  remoteControlLine?: string;
   /** Command name to probe with `command -v` — how we tell "already installed". */
   binary: string;
   /** How to install the binary into a box that lacks it. */
@@ -963,6 +1020,13 @@ export interface AgentSyncSpec {
    */
   accountKinds?: readonly LlmAccountKind[];
   /**
+   * The agent's login needs a person at a terminal, so the hub cannot run it:
+   * pi signs in only through its TUI `/login`, opencode asks which provider
+   * first. `agentbox credentials add|renew` still signs it in on this computer;
+   * the hub refuses it and the web shows that command instead.
+   */
+  accountLoginFromTerminal?: boolean;
+  /**
    * Where this agent's transcripts live, for the hub's session history. Data
    * only; the parser is the agent module's `AgentHistoryModule`. Absent means
    * the agent's sessions are not captured.
@@ -977,6 +1041,13 @@ export interface AgentSyncSpec {
    * pasted kind in `accountKinds`.
    */
   accountEnv?: Readonly<Partial<Record<Exclude<LlmAccountKind, 'login'>, string>>>;
+  /**
+   * Host env keys a box on a NAMED account must not receive, beyond
+   * {@link accountEnv}'s: an auth route the agent has that is not an account
+   * kind (antigravity's `GEMINI_API_KEY`), which would otherwise run a box
+   * labelled with a Google login on the host's key.
+   */
+  accountSuppressEnv?: readonly string[];
   /**
    * The shape a pasted token of each kind must have (a regular expression
    * source), checked before a box is switched onto it (hub settings 3c): an
@@ -1044,6 +1115,15 @@ export interface AgentSyncSpec {
    * flags have to precede it.
    */
   launchFlags?: readonly string[];
+  /**
+   * A file the box must hold before the agent is started with nobody attached
+   * (`-d`, a queued `-i` run, the hub worker, a restore). Without it the agent
+   * would sit on a screen only a person can answer while the start reports
+   * success, so the start fails with `message` instead (`{box}` is replaced by
+   * the box name). Antigravity: Google's first-run screens, which the user
+   * answers themselves and AgentBox never answers for them.
+   */
+  unattendedStartRequires?: { readonly path: string; readonly message: string };
   /**
    * The flag this agent takes its `-i` seed prompt behind (`--prompt` for
    * opencode). Absent means the prompt is a leading positional, which is what

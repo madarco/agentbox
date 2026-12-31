@@ -45,6 +45,7 @@ describe('fetchWatchList', () => {
       renders: [],
       // Likewise no skill injection dirs: they come only from the host.
       skillDirs: [],
+      skillManifests: [],
       mcpTargets: [],
       source: 'timeout',
     });
@@ -75,6 +76,7 @@ describe('fetchWatchList', () => {
       renders: [],
       // The fake descriptor declares no `skills`, so no agent gets a link dir.
       skillDirs: [],
+      skillManifests: [],
       mcpTargets: [],
       source: 'host',
     });

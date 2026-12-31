@@ -3,9 +3,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import {
+  GLOBAL_CONFIG_FILE,
   hashProjectPath,
   listProjectsConfigured,
   loadEffectiveConfig,
+  projectConfigFile,
   registerProject,
   resolveDefaultCheckpoint,
   tryGetMachineId,
@@ -13,7 +15,8 @@ import {
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import { localFolderOf } from '../../(boxes)/lib/box-view';
 import type { Project } from '../../../lib/boxes/types';
-import { hostBranchOf, hostOriginOf } from '../../../lib/host-git';
+import { hostRepoFacts } from '../../../lib/host-git';
+import { createStampedCache, fileStamp } from '../../../lib/stamped-cache';
 import { isLabProjectDir } from '../../../lib/bench-lab-project';
 import type { TenantFilter } from '@agentbox/core';
 import { createMultiRepoStore, isMultiRepoProjectId } from './multi-repo-store';
@@ -34,6 +37,25 @@ async function computeNeedsSetup(root: string, provider: string): Promise<boolea
   } catch {
     return false;
   }
+}
+
+/** At most this old: `findProjectRoot` may also read an `agentbox.yaml` above the folder. */
+const NEEDS_SETUP_MAX_AGE_MS = 60_000;
+const needsSetupCache = createStampedCache<boolean>(NEEDS_SETUP_MAX_AGE_MS);
+
+/**
+ * `computeNeedsSetup`, reused while the three config files it reads are
+ * unchanged: it runs for every registered project on every state read.
+ */
+async function needsSetupOf(root: string, provider: string): Promise<boolean> {
+  const stamp = (
+    await Promise.all(
+      [path.join(root, 'agentbox.yaml'), GLOBAL_CONFIG_FILE, projectConfigFile(root)].map(
+        fileStamp,
+      ),
+    )
+  ).join('|');
+  return needsSetupCache(`${root}\0${provider}`, stamp, () => computeNeedsSetup(root, provider));
 }
 
 /**
@@ -144,12 +166,12 @@ export async function listProjects(
     [...byId.entries()].map(async ([id, proj]) => {
       const repo = pathById.get(id);
       if (!repo) return;
-      let origin: string | null;
-      [proj.currentBranch, proj.needsSetup, origin] = await Promise.all([
-        hostBranchOf(repo),
-        computeNeedsSetup(repo, proj.provider),
-        hostOriginOf(repo),
+      const [{ branch, origin }, needsSetup] = await Promise.all([
+        hostRepoFacts(repo),
+        needsSetupOf(repo, proj.provider),
       ]);
+      proj.currentBranch = branch;
+      proj.needsSetup = needsSetup;
       if (origin) proj.originUrl = origin;
       // Persist the origin the first time we can read it. It is the only thing
       // that still identifies the project once its folder goes away, and a hub

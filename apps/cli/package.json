@@ -1,6 +1,6 @@
 {
   "name": "@madarco/agentbox",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "description": "Launch Claude Code, Codex, and other coding agents in isolated sandboxes",
   "license": "MIT",
   "author": "Marco D'Alia",
@@ -82,6 +82,7 @@
     "@homebridge/node-pty-prebuilt-multiarch": "^0.15.0"
   },
   "devDependencies": {
+    "@agentbox/agent-antigravity": "workspace:*",
     "@agentbox/agent-claude": "workspace:*",
     "@agentbox/agent-codex": "workspace:*",
     "@agentbox/agent-example": "workspace:*",

@@ -16,7 +16,7 @@ Each server has a **placement**, which decides where it runs and where its crede
 
 1. The hub keeps a **library**: one definition per server (command or url, plus env and headers), with each secret value stored apart from the definition and never shown again.
 2. Each box gets the servers its **bindings** allow (all of them by default, except a server a [project request](#project-requests) added, which only its project's boxes get), narrowed by `--mcp`, `--skip-mcp` and `--no-mcp` at create.
-3. Every agent in the box has one MCP entry called `servers`, the same in every box, which starts that box's servers on demand. Claude, Codex and OpenCode all get it; it needs no launch flag, so it works for an agent you start by hand in a box shell too. The tools show up as `mcp__servers__<server>__<tool>` in Claude.
+3. Every agent in the box has one MCP entry called `servers`, the same in every box, which starts that box's servers on demand. Claude, Codex, OpenCode and Antigravity all get it (Antigravity in the box's `~/.gemini/config/mcp_config.json`, which holds only that entry: the servers in your own Antigravity config never reach a box); it needs no launch flag, so it works for an agent you start by hand in a box shell too. The tools show up as `mcp__servers__<server>__<tool>` in Claude.
 4. When a server starts, its secret values come over the box's relay and live in two places only: that server's own environment, and a `0600` file on a tmpfs (`/run/agentbox/mcp/` or `/dev/shm/agentbox-mcp/`) that is removed when the agent's session ends. They are never in an agent config file, a command line, a log, or a checkpoint of the disk.
 
 Pi has no MCP client, so it gets none.

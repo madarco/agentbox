@@ -12,7 +12,7 @@ import {
   writeCredentialBackup,
 } from '@agentbox/sandbox-core';
 import { execa } from 'execa';
-import { volumeSettingsTarget } from '@agentbox/sandbox-docker';
+import { volumeSettingsTarget, writeVolumeFileInPlace } from '@agentbox/sandbox-docker';
 import { withHubClient } from '../control-plane/with-hub.js';
 
 /**
@@ -132,54 +132,6 @@ export async function readDefaultVolumeLogin(agent: string, image: string): Prom
 }
 
 /**
- * The shell script that writes stdin to `/dst/<rel>` atomically: a temp file
- * beside it, owned and moded, then renamed over it. A box reading the file
- * (claude re-reads it before every request) never sees half a login. Pure.
- */
-export function atomicVolumeWriteScript(rel: string): string {
-  if (!/^[A-Za-z0-9._/-]+$/.test(rel) || rel.split('/').some((p) => p === '' || p === '..')) {
-    throw new Error(`refusing to write an unsafe volume path: ${rel}`);
-  }
-  const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
-  return [
-    'set -e',
-    ...(dir ? [`mkdir -p '/dst/${dir}'`] : []),
-    `t='/dst/${rel}.tmp.'$$`,
-    'cat > "$t"',
-    'chown 1000:1000 "$t"',
-    'chmod 600 "$t"',
-    `mv -f "$t" '/dst/${rel}'`,
-  ].join('; ');
-}
-
-/** Write `content` into a docker volume's `rel` atomically (see {@link atomicVolumeWriteScript}). */
-export async function writeVolumeFileAtomic(
-  volume: string,
-  image: string,
-  rel: string,
-  content: string,
-): Promise<void> {
-  const r = await execa(
-    'docker',
-    [
-      'run',
-      '--rm',
-      '-i',
-      '--user',
-      '0',
-      '-v',
-      `${volume}:/dst`,
-      image,
-      'sh',
-      '-c',
-      atomicVolumeWriteScript(rel),
-    ],
-    { input: content, reject: false },
-  );
-  if (r.exitCode !== 0) throw new Error(`could not write ${rel} into ${volume}`);
-}
-
-/**
  * Run a step after a login is already stored: its failure is logged, never
  * thrown, so the sign-in still ends signed in and is fanned out.
  */
@@ -201,7 +153,7 @@ export async function bestEffort(
 
 /**
  * Store a freshly signed-in default login: into the agent's shared volume
- * (what later default boxes seed from), atomically, and the default login's
+ * (what later default boxes seed from), in place, and the default login's
  * backup (what the fan-out pushes). False when `content` is not a real login.
  * `volume: false` stores the backup only: on a machine whose docker holds no
  * shared volume boxes mount (a control box), the backup is all there is.
@@ -215,7 +167,7 @@ export async function storeDefaultLogin(
   const spec = resolveAgentSpec(agent);
   if (!spec.credential || !isRealAgentCredential(spec.id, content)) return false;
   if (opts.volume !== false) {
-    await writeVolumeFileAtomic(spec.dockerVolume, image, spec.credential.boxRelPath, content);
+    await writeVolumeFileInPlace(spec.dockerVolume, image, spec.credential.boxRelPath, content);
   }
   // The person just signed this login in: it replaces the stored one.
   if ((await readCredentialBackup(spec.id)) !== content) {

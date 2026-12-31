@@ -138,6 +138,13 @@ export const AGENT_KINDS = [
         description:
           'Which host model-provider logins a new opencode box is seeded with, comma-separated. `codex` copies your Codex (ChatGPT) OAuth login into the box and imports it as `openai`. `none` leaves model auth to the box, and is only valid on its own. `--model-auth` overrides per create.',
       },
+      {
+        key: 'account',
+        type: 'string',
+        default: 'default',
+        description:
+          "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
+      },
     ],
   },
   {
@@ -164,6 +171,45 @@ export const AGENT_KINDS = [
         default: 'none',
         description:
           'Which host model-provider logins a new pi box is seeded with, comma-separated. `codex` copies your Codex (ChatGPT) OAuth login into the box and imports it as `openai-codex`. `none` leaves model auth to the box, and is only valid on its own. `--model-auth` overrides per create.',
+      },
+      {
+        key: 'account',
+        type: 'string',
+        default: 'default',
+        description:
+          "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
+      },
+    ],
+  },
+  {
+    id: 'antigravity',
+    defaultSessionName: 'antigravity',
+    hasSkipPermissions: true,
+    skipPermissionsDesc:
+      'Launch Antigravity (agy) in new boxes with --dangerously-skip-permissions (auto-approve tool use). On by default for the same reason as claude; set false to be asked.',
+    isolateVolumeDesc:
+      'Use a per-box Antigravity config volume (~/.gemini) instead of the shared one.',
+    settings: [
+      {
+        key: 'version',
+        type: 'string',
+        default: 'latest',
+        description:
+          'Which agy release a box gets: `latest`, or an exact version such as `1.6.0`. Google serves only its newest build, so a pin cannot install an older one: it fails the install, naming the version Google serves, instead of drifting. Bake-time - changing it re-derives the agent layer.',
+      },
+      {
+        key: 'remoteControl',
+        type: 'bool',
+        default: false,
+        description:
+          "Launch agy with `--remote-control`, so the box's session can be taken over from antigravity.google.com (signed in as the box's Google account). `agentbox ls` and the hub show the takeover URL while the session runs. `--remote-control` on `agentbox antigravity` turns it on for that box, restarts included. Rides the launch, so it takes effect on the agent's next start.",
+      },
+      {
+        key: 'account',
+        type: 'string',
+        default: 'default',
+        description:
+          "Named LLM account new boxes of this agent run on (`agentbox credentials` lists them, `agentbox credentials use` sets it; `default` is the plain login). Read from your global or per-project config only - a repo's agentbox.yaml cannot choose it. Recorded on the box at create; `--account` overrides it.",
       },
     ],
   },

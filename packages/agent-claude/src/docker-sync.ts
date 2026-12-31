@@ -40,6 +40,7 @@ import {
   sessionAccountPolicy,
   withSessionLlmProxy,
   localDockerRun,
+  protectVolumeCredential,
   type DockerRun,
 } from '@agentbox/sandbox-docker';
 import { encodeClaudeProjectsKey } from '@agentbox/sandbox-core';
@@ -1364,6 +1365,8 @@ export function buildClaudeLoginRunArgv(opts: {
   volume: string;
   image: string;
   extraArgs: string[];
+  /** From `protectVolumeCredential`: keeps the login's save off running boxes' binds. */
+  credentialMount?: string[];
 }): string[] {
   const term = process.env['TERM'] ?? 'xterm-256color';
   return [
@@ -1376,6 +1379,7 @@ export function buildClaudeLoginRunArgv(opts: {
     'DISPLAY=',
     '-v',
     `${opts.volume}:${CONTAINER_CLAUDE_DIR}`,
+    ...(opts.credentialMount ?? []),
     '--user',
     CONTAINER_USER,
     opts.image,
@@ -1441,6 +1445,8 @@ export async function warmUpClaudeCredentials(
   const MAX_ATTEMPTS = Math.max(1, opts.attempts ?? 6);
   const SLEEP_MS = 5000;
   const run = opts.run ?? localDockerRun;
+  // A turn may refresh the token, and claude saves it by rename.
+  const credentialMount = await protectVolumeCredential(volume, image, 'claude', run);
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     opts.onProgress?.(`checking credentials... ${attempt}/${MAX_ATTEMPTS}`);
     const res = await run(
@@ -1449,6 +1455,7 @@ export async function warmUpClaudeCredentials(
         '--rm',
         '-v',
         `${volume}:${CONTAINER_CLAUDE_DIR}`,
+        ...credentialMount,
         '--user',
         CONTAINER_USER,
         '-e',

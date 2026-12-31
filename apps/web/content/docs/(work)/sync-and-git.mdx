@@ -183,6 +183,8 @@ Inside the box, use a bare `git push`, not `git push origin main`. The relay pic
 
 Anything else fails with `unsupported flag`. For a force push, use `--force-with-lease`.
 
+To use a remote other than `origin`, run `agentbox-ctl git push --remote <name>`. The name must be a remote of the repo on your machine. URLs are refused, so add the remote there first with `git remote add`.
+
 ### Which repo a push goes to
 
 The relay pushes the repo you run `git` in. A box can hold several repos, such as `/workspace` and `/workspace/web`, and each pushes to its own remote. See [`repos:`](/docs/agentbox-yaml#repos) and [`--repo`](/docs/cli#several-repos---repo) for setting them up.

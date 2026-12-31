@@ -5,7 +5,7 @@
 import { reportLoginRefused } from './login-refused';
 import { loadEffectiveConfig } from '@agentbox/config';
 import { isDefaultAccount, type BoxRecord, type Provider } from '@agentbox/core';
-import { loadAgentCliModule } from '@agentbox/agent-modules';
+import { applyRelaunchSkipPermissions, loadAgentCliModule } from '@agentbox/agent-modules';
 import { startDetachedCloudAgent } from '@agentbox/sandbox-cloud';
 import { resolveAgentSpec, runModelAuthIngest } from '@agentbox/sandbox-core';
 
@@ -69,15 +69,19 @@ export async function restartBoxAgent(
     }
   };
 
+  // Read the session to resume BEFORE the kill: ctl clears an agent's pointer
+  // when it sees the tmux session end, so a read after it could find nothing
+  // and start a fresh conversation.
+  const resume = runtime.resume ? await runtime.resume.resumeArgs(execRead) : null;
+
   await provider
     .exec(box, ['bash', '-lc', `tmux kill-session -t ${q(sessionName)} 2>/dev/null || true`], {
       user: 'vscode',
     })
     .catch(() => undefined);
 
-  const resume = runtime.resume ? await runtime.resume.resumeArgs(execRead) : null;
   let args = resume ?? [];
-  if (cfg && runtime.skipPermissions) args = runtime.skipPermissions.apply(args, cfg.effective);
+  if (cfg) args = applyRelaunchSkipPermissions(runtime, args, cfg.effective, box, agent);
 
   if ((box.provider ?? 'docker') === 'docker') {
     if ((box.borrowedCredentials ?? []).length > 0) {

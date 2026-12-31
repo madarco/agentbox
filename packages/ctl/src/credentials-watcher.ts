@@ -59,6 +59,11 @@ export const WATCHED_CREDENTIALS: readonly WatchedCredential[] = [
     shape: 'nonempty-json',
   },
   { agent: 'pi', path: '/home/vscode/.pi/agent/auth.json', shape: 'nonempty-json' },
+  {
+    agent: 'antigravity',
+    path: '/home/vscode/.gemini/antigravity-cli/antigravity-oauth-token-unified',
+    shape: 'nonempty-json',
+  },
   // NO OPENCLAW ROW, deliberately: openclaw's registry row declares no
   // `credential`, because its gateway token is generated per box during
   // `openclaw onboard` and must never leave it. A row pointed at

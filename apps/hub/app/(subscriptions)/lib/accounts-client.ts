@@ -36,6 +36,8 @@ export interface Account {
 export interface AgentKinds {
   id: string;
   kinds: AccountKind[];
+  /** Its login is signed in from a terminal, never by the hub. */
+  terminalLogin?: boolean;
 }
 
 export interface AccountsSnapshot {

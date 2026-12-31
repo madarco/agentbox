@@ -474,6 +474,8 @@ One case genuinely cannot ask: a **remote control box** has no checkout of your 
 
 Mark credential entries `optional: true` so a box still comes up when a given file or agent isn't installed on the host. `optional` covers exactly one case — the source **does not exist**. It is not a blanket "ignore problems": once a file is there and approved, a copy that fails (unreadable source, a destination the box refuses, a mode that won't set) **fails the create** and names every entry that failed. A box that came up reporting success while quietly missing a credential was the worse outcome.
 
+On a docker box, a file entry whose destination is the box's own agent login file (for example `~/.claude/.credentials.json` or `~/.local/share/opencode/auth.json` in a box running that agent) is skipped with a note in the create log. That file follows the account the box runs on (`agentbox credentials switch`), so a carried host login would sign the box in to the wrong account.
+
 For how non-carry env files reach the box, see [environment](environment.md); for how git state is seeded, see [sync and git](sync-and-git.md) and [teleport a project](teleport-a-project.md).
 
 ## tools

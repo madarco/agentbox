@@ -11,6 +11,33 @@ CLI, not the raw commits.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-31
+
+### Security
+
+- **A box can only fetch from and push to git remotes configured in your host repo.** Before, code in a box could pass a git option as the remote and run a command on the host (#789). Update, then run `agentbox hub restart`; update a control box with `agentbox hub update`. Existing boxes need no change.
+
+### Added
+
+- **Google Antigravity (`agy`).** `agentbox antigravity` runs it in a box like the other agents, with live status, history, session resume, skills, MCP servers and named accounts. `--remote-control` lets you take the session over from antigravity.google.com. Cloud boxes need a new base for live status: `agentbox prepare --provider <name> -f`.
+- **Named accounts for OpenCode and Pi**, with `agentbox credentials add opencode|pi <name> --login`.
+- **Menu-bar app 0.7.0:** Antigravity in the agent lists, a New Box form that opens faster, and a stopped local hub is started again on its own.
+
+### Changed
+
+- **Faster hub.** An idle hub no longer uses a full CPU core, and several clients listing boxes at once share one lookup.
+- **`--no-dangerously-skip-permissions` now lasts** through a box's stop and start, for every agent.
+- **Raw URLs in `--remote` are refused** for a box's push or fetch, and a Docker box's `git fetch` takes only the flags a cloud box already could.
+- **Provider SDK 4.15.0:** new optional fields for agents, such as Remote Control, terminal-only logins and logins that can't be lent to another agent.
+
+### Fixed
+
+- Boxes that report to a control box show their screen, agent status and skills on the local hub too, and opening a box's web link no longer hides its screen.
+- New Docker boxes get the newest Codex and OpenCode login, and name an expired one instead of failing later.
+- A Docker box keeps its login when another box on the same account renews it.
+- `agentbox prepare` no longer reports a finished bake as gone.
+- `gh pr review --attach` works in a box with a newer `gh`.
+
 ## [0.38.0] - 2026-12-16
 
 ### Breaking

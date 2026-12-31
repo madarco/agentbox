@@ -99,6 +99,7 @@ const FALLBACK_AGENTS: readonly { id: string; label: string }[] = [
   { id: 'codex', label: 'Codex' },
   { id: 'opencode', label: 'OpenCode' },
   { id: 'pi', label: 'Pi' },
+  { id: 'antigravity', label: 'Antigravity' },
   { id: 'openclaw', label: 'OpenClaw' },
 ];
 
@@ -178,6 +179,9 @@ export const systemRouter = hub.system.router({
         });
         return { providers: await markDefaultProvider(listed) };
       }
+      // The rows the full dashboard state would carry, without building the rest
+      // of it (every box and project) to read them.
+      if (backend) return { providers: await markDefaultProvider(await backend.providers()) };
       // Imported here: lib/boxes/source.ts is server-only, and every module that
       // loads the router (tests included) would otherwise load it too.
       const { getDashboardData } = await import('@/lib/boxes/source');

@@ -78,6 +78,7 @@ describe('fetchWatchListWithRetry', () => {
     units: [],
     renders: [],
     skillDirs: [],
+    skillManifests: [],
     mcpTargets: [],
     source: 'host' as const,
   };

@@ -73,6 +73,7 @@ export {
   AGENT_ACTIVITY_STATES,
   LEGACY_AGENT_STATUS_KEYS,
   isAgentActivityState,
+  isRemoteControlUrl,
   parseAgentStatusEntry,
   normalizeAgentStatus,
   legacyAgentStatusFields,
@@ -160,3 +161,8 @@ export {
   usageSummary,
   usageTotal,
 } from './live-status-view.js';
+export {
+  applySkillsManifest,
+  filledManifestEntry,
+  type SkillsManifestResult,
+} from './skills-manifest.js';

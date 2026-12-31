@@ -19,7 +19,17 @@ export const HELP_GROUPS: HelpGroup[] = [
     // `openclaw` sits with the agent commands even though it is a SERVICE
     // agent: what the user types is still "create-or-resume a box for this
     // tool". What differs is where it ends — a URL instead of a terminal.
-    commands: ['create', 'attach', 'fork', 'claude', 'codex', 'opencode', 'pi', 'openclaw'],
+    commands: [
+      'create',
+      'attach',
+      'fork',
+      'claude',
+      'codex',
+      'opencode',
+      'pi',
+      'antigravity',
+      'openclaw',
+    ],
   },
   {
     title: 'Access',
@@ -93,6 +103,7 @@ export const SHORT_DESCRIPTIONS: Record<string, string> = {
   codex: 'Create a box and launch OpenAI Codex (detachable tmux session)',
   opencode: 'Create a box and launch OpenCode (detachable tmux session)',
   pi: 'Create a box and launch Pi (detachable tmux session)',
+  antigravity: 'Create a box and launch Google Antigravity (detachable tmux session)',
   fork: 'Fork the current host agent session into a new box and resume it there',
   attach: 'Attach to the running agent tmux session in a box',
   url: "Open a box's web app URL in the browser",
@@ -242,7 +253,7 @@ export const COMPACT_HELP: CompactGroup[] = [
     title: 'Run an agent',
     rows: [
       {
-        commands: ['claude', 'codex', 'opencode', 'pi'],
+        commands: ['claude', 'codex', 'opencode', 'pi', 'antigravity'],
         description: 'Start the agent in a new isolated box',
       },
     ],

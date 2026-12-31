@@ -171,6 +171,51 @@ export async function recordLastAgent(
   );
 }
 
+/**
+ * Record whether `agent` was launched in a box with its skip-permissions flag
+ * (`BoxRecord.skipPermissions`), so every relaunch follows the create-time
+ * choice. No-op when the box isn't in state (a control box's job, a race with
+ * `destroy`).
+ */
+export async function recordBoxSkipPermissions(
+  boxId: string,
+  agent: string,
+  skip: boolean,
+  path: string = STATE_FILE,
+): Promise<void> {
+  await mutateState(
+    (state) => ({
+      version: 1,
+      boxes: state.boxes.map((b) =>
+        b.id === boxId ? { ...b, skipPermissions: { ...b.skipPermissions, [agent]: skip } } : b,
+      ),
+    }),
+    path,
+  );
+}
+
+/**
+ * Record that `agent` was launched in a box with its Remote Control flag
+ * (`BoxRecord.remoteControl`), so every relaunch adds it again. Same no-op
+ * rules as {@link recordBoxSkipPermissions}.
+ */
+export async function recordBoxRemoteControl(
+  boxId: string,
+  agent: string,
+  on: boolean,
+  path: string = STATE_FILE,
+): Promise<void> {
+  await mutateState(
+    (state) => ({
+      version: 1,
+      boxes: state.boxes.map((b) =>
+        b.id === boxId ? { ...b, remoteControl: { ...b.remoteControl, [agent]: on } } : b,
+      ),
+    }),
+    path,
+  );
+}
+
 /** Stamp a finished create's `readyAt`. No-op when the box isn't in state. */
 export async function recordBoxReady(
   boxId: string,

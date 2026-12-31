@@ -126,8 +126,16 @@ const EXPECTED_AGENTS = AGENT_SYNC_SPECS.filter((a) => a.staticPaths[0]?.boxDir)
  * subpath of the shared credentials volume.
  */
 const EXPECTED_MOUNTED = AGENT_SYNC_SPECS.filter(
-  (a) => a.staticPaths[0]?.boxDir && a.credential,
+  (a) => a.staticPaths[0]?.boxDir && a.credential && !credentialInConfigDir(a),
 ).map((a) => a.id);
+
+/**
+ * A credential kept in the agent's own config dir (antigravity's token sits in
+ * `~/.gemini`) gets no credentials-volume mount: it would hide that dir.
+ */
+function credentialInConfigDir(a: (typeof AGENT_SYNC_SPECS)[number]): boolean {
+  return a.credential?.cloudMountPath === a.staticPaths[0]?.boxDir;
+}
 
 /**
  * `sandbox-cloud` cannot import an agent package — that is the cycle — so the
@@ -204,6 +212,10 @@ describe('ensureAgentVolumesForCloud', () => {
       if (!spec.staticPaths[0]?.boxDir) continue;
       const cred = spec.credential;
       if (!cred) continue;
+      if (credentialInConfigDir(spec)) {
+        expect(byPath.get(cred.cloudMountPath), spec.id).toBeUndefined();
+        continue;
+      }
       expect(byPath.get(cred.cloudMountPath), spec.id).toBeDefined();
       expect(byPath.get(cred.cloudMountPath)?.subpath, spec.id).toBe(cred.cloudSubpath);
     }
@@ -224,7 +236,9 @@ describe('ensureAgentVolumesForCloud', () => {
     for (const spec of credentialless) expect(res.agents).toContain(spec.id);
     // Every mount that IS reserved traces back to a declared credential.
     const declared = new Set(
-      AGENT_SYNC_SPECS.flatMap((s) => (s.credential ? [s.credential.cloudMountPath] : [])),
+      AGENT_SYNC_SPECS.flatMap((s) =>
+        s.credential && !credentialInConfigDir(s) ? [s.credential.cloudMountPath] : [],
+      ),
     );
     for (const mount of res.mounts) {
       expect(declared.has(mount.mountPath), `unexpected mount ${mount.mountPath}`).toBe(true);

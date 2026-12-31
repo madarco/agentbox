@@ -40,6 +40,7 @@ const AGENT_MODULES: Record<string, () => Promise<{ agentModule: AgentModule }>>
   codex: () => import('@agentbox/agent-codex/cli'),
   opencode: () => import('@agentbox/agent-opencode/cli'),
   pi: () => import('@agentbox/agent-pi/cli'),
+  antigravity: () => import('@agentbox/agent-antigravity/cli'),
   example: () => import('@agentbox/agent-example/cli'),
 };
 

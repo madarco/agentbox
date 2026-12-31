@@ -2,7 +2,7 @@
 // block `inspect` adds from the hub.
 import { describe, expect, it } from 'vitest';
 import type { HubApiBox } from '../src/control-plane/hub-api-client.js';
-import { workingOnLines } from '../src/commands/list.js';
+import { remoteControlLines, workingOnLines } from '../src/commands/list.js';
 import { renderAgentLiveLines } from '../src/commands/inspect.js';
 
 function box(p: Partial<HubApiBox>): HubApiBox {
@@ -40,6 +40,17 @@ describe('ls working-on line', () => {
     expect(workingOnLines(b, 120)).toEqual(['   > claude: bash: npm test']);
     expect(workingOnLines({ ...b, state: 'paused', status: 'paused' }, 120)).toEqual([]);
     expect(workingOnLines(box({ agentStatus: { claude: { state: 'working' } } }), 120)).toEqual([]);
+  });
+  it('shows the Remote Control link of a running box, unclipped', () => {
+    const url = 'https://antigravity.google.com/r/0c1d2e3f-aaaa-bbbb-cccc-1234567890ab-v2';
+    const b = box({
+      agentStatus: {
+        antigravity: { state: 'idle', remoteControlUrl: url },
+        claude: { state: 'idle' },
+      },
+    });
+    expect(remoteControlLines(b)).toEqual([`   antigravity remote control: ${url}`]);
+    expect(remoteControlLines({ ...b, state: 'stopped', status: 'stopped' })).toEqual([]);
   });
   it('fits the terminal width', () => {
     const b = box({ agentStatus: { claude: { state: 'working', activity: 'x'.repeat(200) } } });

@@ -25,6 +25,16 @@ const WORKSPACE_RETRY_MS = 60_000;
 /** How often the hub is looked up again: soon after a failed poll, else rarely. */
 const TARGET_RETRY_MS = 60_000;
 const TARGET_REFRESH_MS = 10 * 60_000;
+/**
+ * Every Claude Code session on this machine runs this plugin, and each one used
+ * to poll the hub itself: thirty sessions made the hub rebuild its box list six
+ * times a second. One session fetches per interval and leaves the result in the
+ * store sessions share; the rest read it. A claim older than CLAIM_MS is a
+ * session that died mid-fetch, and a shared result older than SHARED_MAX_AGE_MS
+ * is not shown: the session fetches for itself instead.
+ */
+const CLAIM_MS = 10_000;
+const SHARED_MAX_AGE_MS = 30_000;
 const ROLL_MAX = 5;
 const SEEN_MAX = 300;
 
@@ -107,6 +117,55 @@ async function hubGet<T>($: EngineInterface, hub: Hub, path: string): Promise<T>
   return JSON.parse(res.text) as T;
 }
 
+type PollResult = {
+  at: number;
+  boxes: HubBox[];
+  managers: HubManager[];
+  approvals: HubApproval[];
+};
+type SharedPoll = { result?: PollResult; claimedAt?: number };
+
+async function fetchPoll($: EngineInterface, hub: Hub, now: number): Promise<PollResult> {
+  const [b, m, a] = await Promise.all([
+    hubGet<{ boxes: HubBox[] }>($, hub, 'boxes'),
+    hubGet<{ managers: HubManager[] }>($, hub, 'managers'),
+    hubGet<{ approvals: HubApproval[] }>($, hub, 'approvals'),
+  ]);
+  return {
+    at: now,
+    boxes: b.boxes ?? [],
+    managers: m.managers ?? [],
+    approvals: a.approvals ?? [],
+  };
+}
+
+/** This interval's hub read: another session's when it already made one, else ours. */
+async function sharedPoll(
+  $: EngineInterface,
+  hub: Hub,
+  now: number,
+  intervalMs: number,
+): Promise<PollResult> {
+  const key = `poll:${hub.url}`;
+  const held = await $.store.get(key, { isVersioned: true }).catch(() => null);
+  const cur = (held?.value ?? {}) as SharedPoll;
+  const result = cur.result;
+  const usable = result && now - result.at < SHARED_MAX_AGE_MS ? result : undefined;
+  if (usable && now - usable.at < intervalMs - 1_000) return usable;
+  // Another session is fetching this interval: show the last result meanwhile.
+  if (usable && cur.claimedAt && now - cur.claimedAt < CLAIM_MS) return usable;
+  if (held) {
+    const claim = await $.store
+      .set(key, { ...cur, claimedAt: now }, { ifVersion: held.version })
+      .catch(() => null);
+    // Lost the claim to a session that got there first.
+    if (claim && !claim.isSet && usable) return usable;
+  }
+  const fresh = await fetchPoll($, hub, now);
+  await $.store.set(key, { result: fresh } satisfies SharedPoll).catch(() => {});
+  return fresh;
+}
+
 async function poll($: EngineInterface, opts: Options): Promise<void> {
   if (polling) return;
   polling = true;
@@ -128,16 +187,14 @@ async function poll($: EngineInterface, opts: Options): Promise<void> {
     // Ticks come every LOCAL_POLL_MS; a remote hub skips them until its own is up.
     if (!isLocal(hub.url) && polledAt && now - polledAt < REMOTE_POLL_MS - 1_000) return;
     polledAt = now;
-    const [b, m, a] = await Promise.all([
-      hubGet<{ boxes: HubBox[] }>($, hub, 'boxes'),
-      hubGet<{ managers: HubManager[] }>($, hub, 'managers'),
-      hubGet<{ approvals: HubApproval[] }>($, hub, 'approvals'),
-    ]);
+    const { boxes, managers, approvals } = await sharedPoll(
+      $,
+      hub,
+      now,
+      isLocal(hub.url) ? LOCAL_POLL_MS : REMOTE_POLL_MS,
+    );
     const sessionId = await $.session.id();
     const repo: Repo = await $.session.repo().catch(() => null);
-    const approvals = a.approvals ?? [];
-    const boxes = b.boxes ?? [];
-    const managers = m.managers ?? [];
     const s = snapshot({ boxes, managers, approvals }, sessionId, repo);
     const ids = new Set([...s.session, ...s.project].map((x) => x.id));
     const n = approvals.filter((x) => ids.has(x.boxId)).length;

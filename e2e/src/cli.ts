@@ -14,7 +14,7 @@ import {
 } from './lib/env.js';
 import { ab, poll } from './lib/exec.js';
 import { TEST_REPO, TEST_REPO_2, cleanupGithub, setTestRepo, setTestRepo2 } from './lib/github.js';
-import { bootstrapHome } from './lib/home.js';
+import { bootstrapHome, syncBackRenewedLogins } from './lib/home.js';
 import { buildTarball, installTarball, latestTarball } from './lib/pack.js';
 import { isGreen, writeSummary, type RunSummary } from './lib/report.js';
 import {
@@ -285,6 +285,8 @@ async function main(): Promise<number> {
       : Promise.resolve([] as ScenarioResult[]),
   ]);
   const results = [...local, ...remote];
+
+  if (!values.worker) syncBackRenewedLogins(progress);
 
   const sweep: RunSummary['sweep'] = [];
   const sweepLog = join(runDir, 'sweep.log');

@@ -87,7 +87,7 @@ export default function SubscriptionsPage() {
   const load = refreshAccounts;
 
   const pastedAgents = agents.filter((a) => a.kinds.some((k) => k !== 'login'));
-  const loginAgents = agents.filter((a) => a.kinds.includes('login'));
+  const loginAgents = agents.filter((a) => a.kinds.includes('login') && !a.terminalLogin);
 
   const act = async (key: string, fn: () => Promise<unknown>): Promise<void> => {
     setBusy(key);
@@ -225,7 +225,9 @@ export default function SubscriptionsPage() {
                           confirming={confirmRemove === subscriptionKey(a)}
                           boxHref={boxHref}
                           onRenew={
-                            a.kind === 'login' && !denied
+                            a.kind === 'login' &&
+                            !denied &&
+                            !agents.some((x) => x.id === a.agent && x.terminalLogin)
                               ? () => setSignIn({ agent: a.agent, account: a.id, mode: 'renew' })
                               : undefined
                           }
@@ -467,7 +469,9 @@ export function SubscriptionCard({
               ? 'An admin can renew it.'
               : onRenew
                 ? 'Renew signs it in again and pushes the new login to its boxes.'
-                : 'Replace its token with a new one.'}
+                : a.kind === 'login'
+                  ? `Sign it in again from a terminal: agentbox credentials renew ${a.agent} ${a.id}.`
+                  : 'Replace its token with a new one.'}
           </span>
         </div>
       ) : null}

@@ -17,6 +17,7 @@
  * resuming the exact (claude) / most-recent-in-cwd (codex) session. An agent
  * that declares no `caps.resume` is skipped — it has nothing to resume.
  */
+import { applyRelaunchSkipPermissions } from '@agentbox/cli-kit';
 import { loadEffectiveConfig } from '@agentbox/config';
 import type { AgentId, BoxRecord, Provider } from '@agentbox/core';
 import { agentIds, resolveAgentSpec, runModelAuthIngest } from '@agentbox/sandbox-core';
@@ -153,8 +154,7 @@ async function startFreshSession(
   isDocker: boolean,
 ): Promise<void> {
   const { runtime } = await loadAgentModule(kind);
-  const args =
-    cfg && runtime.skipPermissions ? runtime.skipPermissions.apply([], cfg.effective) : [];
+  const args = cfg ? applyRelaunchSkipPermissions(runtime, [], cfg.effective, box, kind) : [];
   if (isDocker) {
     await startDockerSession(box, kind, sessionName, args);
   } else {
@@ -189,15 +189,19 @@ export async function restoreAgentSessions(
 
   // Resume one resumable agent from its in-box pointer. Returns true if it
   // (re)launched, false if there was nothing to resume / it failed.
-  const tryResume = async (kind: AgentId, sessionName: string): Promise<boolean> => {
-    const resume = await agentResumeArgs(provider, box, kind);
+  // `known`: resume args already read (before a forced kill).
+  const tryResume = async (
+    kind: AgentId,
+    sessionName: string,
+    known?: string[] | null,
+  ): Promise<boolean> => {
+    const resume = known !== undefined ? known : await agentResumeArgs(provider, box, kind);
     if (!resume) return false;
     // Non-null resume args mean the module loaded above.
     const { runtime } = await loadAgentModule(kind);
-    const args =
-      cfg && runtime.skipPermissions
-        ? runtime.skipPermissions.apply(resume, cfg.effective)
-        : resume;
+    const args = cfg
+      ? applyRelaunchSkipPermissions(runtime, resume, cfg.effective, box, kind)
+      : resume;
     try {
       if (isDocker) {
         await startDockerSession(box, kind, sessionName, args);
@@ -218,15 +222,18 @@ export async function restoreAgentSessions(
   const only = opts.restoreOnly;
   if (only) {
     const sessionName = await sessionNameFor(only);
+    let known: string[] | null | undefined;
     if (await tmuxAlive(provider, box, sessionName)) {
       if (!opts.force) return;
       // Force: kill the running session so it relaunches with the current box
       // env (e.g. after flipping to git direct mode). A resumable agent then
-      // resumes the same conversation via its in-box pointer below.
+      // resumes the same conversation via its in-box pointer, read BEFORE the
+      // kill: ctl clears the pointer when it sees the session end.
+      known = await agentResumeArgs(provider, box, only);
       await killTmuxSession(provider, box, sessionName);
       opts.onLog?.(`stopped the running ${only} session to restart it`);
     }
-    if (await tryResume(only, sessionName)) return;
+    if (await tryResume(only, sessionName, known)) return;
     try {
       await startFreshSession(box, only, sessionName, cfg, isDocker);
       opts.onLog?.(`started ${only} session`);

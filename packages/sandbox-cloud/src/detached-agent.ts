@@ -18,6 +18,7 @@ import { agentSettingsFor } from '@agentbox/config';
 import {
   agentTuiEnv,
   allAgentLlmHosts,
+  assertUnattendedStartReady,
   findAgentSpec,
   isRuntimeAgent,
   llmProxyLaunchPreamble,
@@ -100,12 +101,16 @@ export function buildCloudAttachInnerCommand(
   // host rewrites on every create and wake (`writeCloudAgentEnvFile`), sourced
   // before the exports above so those still win.
   const agentEnv = `if [ -r ${CLOUD_AGENT_ENV_FILE} ]; then set -a; . ${CLOUD_AGENT_ENV_FILE}; set +a; fi; `;
+  // `binary` is the agent's id (or alias) everywhere else on this path, since the
+  // lookups that key on it are by id; the executable is the registry's
+  // (`antigravity` runs `agy`).
+  const exe = isRuntimeAgent(binary) ? resolveAgentSpec(binary).binary : binary;
   const launchFlags = launchFlagsFor(binary);
   // Creates the dir a `flag` skills injection names (pi warns on a missing one).
   const prelude = isRuntimeAgent(binary) ? agentLaunchPrelude(resolveAgentSpec(binary)) : '';
   const args = [...launchFlags, ...(extraArgs ?? [])];
   if (args.length === 0) {
-    return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}exec ${binary}'`;
+    return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}exec ${exe}'`;
   }
   // Encode EACH arg to its own base64 token, newline-join the tokens, then
   // base64 that whole list once more into a single opaque `blob`. The launcher
@@ -128,7 +133,7 @@ export function buildCloudAttachInnerCommand(
   // the `bash -lc` body MUST be single-quoted — a double-quoted `"${A[@]}"`
   // expands eagerly under the outer `/bin/sh -c` before the loop runs, dropping
   // the seed prompt. Single quotes are inert to sh; bash runs `${A[@]}`/`$(…)`.
-  return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}A=(); while IFS= read -r t; do A+=("$(printf %s "$t" | base64 -d)"); done <<< "$(echo ${blob} | base64 -d)"; exec ${binary} "\${A[@]}"'`;
+  return `bash -lc '${agentStartBanner(binary)}${preamble}${agentEnv}${exports}${prelude}A=(); while IFS= read -r t; do A+=("$(printf %s "$t" | base64 -d)"); done <<< "$(echo ${blob} | base64 -d)"; exec ${exe} "\${A[@]}"'`;
 }
 
 /**
@@ -168,8 +173,13 @@ export async function startDetachedSession(
 const AGENT_AUTH_FAILURE =
   /Please run \/login|Invalid authentication credentials|API Error: 401|Invalid API key|\bUnauthorized\b/i;
 
-/** The agent's own "log in again" lines: specific enough to outrank ctl's first-turn error. */
-const AGENT_LOGIN_EXPIRED = /Please run \/login|Login expired|Invalid authentication credentials/i;
+/**
+ * The agent's own "log in again" lines: specific enough to outrank ctl's
+ * first-turn error. Claude's, opencode's failed token renewal, and codex's
+ * sign-in screen (codex opens it, instead of erroring, on a dead login).
+ */
+const AGENT_LOGIN_EXPIRED =
+  /Please run \/login|Login expired|Invalid authentication credentials|Token refresh failed|Sign in with ChatGPT/i;
 
 /** The agent's login was refused at launch; `account` is the one the box runs it on. */
 export class AgentAuthError extends Error {
@@ -291,6 +301,9 @@ export async function verifyAgentSessionStaysUp(
   opts: VerifySessionOpts = {},
 ): Promise<void> {
   const scanAuth = opts.scanAuth !== false && !AGENT_AUTH_FAILURE.test(opts.seedText ?? '');
+  // Naming the login on a turn that already failed adds no false failure, so
+  // this runs where the broad scan is off (docker) too.
+  const nameLogin = !AGENT_LOGIN_EXPIRED.test(opts.seedText ?? '');
   const windowMs = opts.windowMs ?? 10_000;
   const pollMs = opts.pollMs ?? 2_000;
   const q = tmuxTarget(sessionName);
@@ -333,6 +346,9 @@ export async function verifyAgentSessionStaysUp(
         errorsSince !== null &&
         reportedError(status.slice(nl + 1), [binary, sessionName], errorsSince)
       ) {
+        if (nameLogin && AGENT_LOGIN_EXPIRED.test(pane)) {
+          throw authFailure(binary, boxName, opts.account);
+        }
         throw new Error(
           `agent '${binary}' reported an error on its first turn in box ${boxName} (an unsupported model, a rejected request). ` +
             `Attach to see it: agentbox ${binary} attach ${boxName}`,
@@ -498,6 +514,14 @@ export async function startDetachedCloudAgent(
       },
       {},
     );
+  }
+  // Nobody is attached to answer a screen the agent would wait on (agy's
+  // first-run terms), so fail here rather than report a started session.
+  if (isRuntimeAgent(binary)) {
+    await assertUnattendedStartReady(resolveAgentSpec(binary), box.name, async (script) => {
+      const r = await provider.exec(box, ['sh', '-c', script], { user: 'vscode' });
+      return r.exitCode ?? 1;
+    });
   }
   let extraArgs = args.extraArgs;
   if ((!extraArgs || extraArgs.length === 0) && args.resolveResumeArgs) {

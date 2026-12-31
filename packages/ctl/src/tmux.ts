@@ -112,3 +112,12 @@ export async function probeAgentSession(
     ...(tmuxSessionId ? { tmuxSessionId } : {}),
   };
 }
+
+/**
+ * The last `lines` lines of a session's pane, wrapped lines joined (`-J`), or
+ * null when tmux fails. `target` is a session name or its `$N` id.
+ */
+export async function capturePane(target: string, lines = 200): Promise<string | null> {
+  const r = await runTool('tmux', ['capture-pane', '-p', '-J', '-S', `-${lines}`, '-t', target]);
+  return r.exitCode === 0 ? r.stdout : null;
+}

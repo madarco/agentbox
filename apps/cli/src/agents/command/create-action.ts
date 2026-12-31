@@ -7,6 +7,7 @@
  * this through {@link AgentCliSpec} — its runtime bindings for the docker calls,
  * and at most five hooks for the code an agent runs itself.
  */
+import { assertDockerUnattendedStartReady } from '../../lib/unattended-start.js';
 import { homedir } from 'node:os';
 import type { LlmProxyRecord } from '@agentbox/core';
 import { expandRemoteUrlAtEdge, resolveLlmProxyRecord } from '@agentbox/sandbox-core';
@@ -19,6 +20,7 @@ import {
   registerProject,
   resolveBoxImage,
   resolveDefaultCheckpoint,
+  type EffectiveConfig,
   type UserConfig,
 } from '@agentbox/config';
 import type { ResolvedCarryEntry } from '@agentbox/core';
@@ -55,6 +57,7 @@ import { hostAwareOpenIn } from '../../terminal/host.js';
 import { buildResyncWarning } from '../../lib/resync-warning.js';
 import { resolveAttachInOption } from '../../commands/_attach-in.js';
 import { cloudAgentAttach, cloudAgentStartDetached } from '../../commands/_cloud-attach.js';
+import { recordCreateSkipPermissions } from '../../lib/box-skip-permissions.js';
 import { cloudAgentCreate } from '../../commands/_cloud-agent-create.js';
 import {
   createCloudBoxViaHubAndAdopt,
@@ -125,6 +128,7 @@ function buildCliOverrides(a: AgentCliSpec, opts: AgentCreateOptions): Partial<U
     sessionName: opts.sessionName,
     skipPermissions: opts.dangerouslySkipPermissions,
     isolate: opts[isolateOptionKey(a.id)] === true ? true : undefined,
+    agentOptions: opts as Record<string, unknown>,
   });
   const mergedBox = { ...box, ...(out.box ?? {}) };
   if (Object.keys(mergedBox).length > 0) out.box = mergedBox;
@@ -133,6 +137,22 @@ function buildCliOverrides(a: AgentCliSpec, opts: AgentCreateOptions): Partial<U
   const attachIn = resolveAttachInOption(opts);
   if (attachIn !== undefined) out.attach = { openIn: attachIn };
   return out;
+}
+
+/** `agentArgs` with the agent's setting-driven launch flags ahead, once each. */
+export function withSettingLaunchArgs(
+  a: Pick<AgentCliSpec, 'runtime'>,
+  agentArgs: string[],
+  cfg: EffectiveConfig,
+): string[] {
+  const add = (a.runtime.settingLaunchArgs?.(cfg) ?? []).filter((f) => !agentArgs.includes(f));
+  return add.length > 0 ? [...add, ...agentArgs] : agentArgs;
+}
+
+/** `--remote-control` / `--no-remote-control` given on this create, for an agent that adds them. */
+function explicitRemoteControl(opts: object): boolean | undefined {
+  const v = (opts as { remoteControl?: unknown }).remoteControl;
+  return typeof v === 'boolean' ? v : undefined;
 }
 
 /** The subset of the create flags the background-queue worker replays. */
@@ -156,6 +176,7 @@ export function pickQueueCreateOpts(
     ...(a.runtime.skipPermissions
       ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
       : {}),
+    ...(explicitRemoteControl(opts) === true ? { remoteControl: true } : {}),
     memory: opts.memory,
     cpus: opts.cpus,
     pidsLimit: opts.pidsLimit,
@@ -287,6 +308,15 @@ export async function runAgentCreate(
    * fails the create.
    */
   const recordCreate = async (target: { boxId: string } | { boxJobId: string }): Promise<void> => {
+    // Every relaunch of the box follows this create's skip-permissions choice.
+    if ('boxId' in target) {
+      await recordCreateSkipPermissions(
+        target.boxId,
+        a.id,
+        applySkip(agentArgs),
+        explicitRemoteControl(opts),
+      );
+    }
     if (sessionHint) {
       // Quiet: a docker create never needed the hub, so an unreachable one must
       // not print an error, set a failing exit code, or get auto-started here.
@@ -631,6 +661,10 @@ export async function runAgentCreate(
           ...(typeof opts.image === 'string' ? { image: opts.image } : {}),
           ...(typeof opts.snapshot === 'string' ? { snapshot: opts.snapshot } : {}),
           ...(typeof opts.useBranch === 'string' ? { useBranch: opts.useBranch } : {}),
+          ...(opts.dangerouslySkipPermissions !== undefined
+            ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
+            : {}),
+          ...(explicitRemoteControl(opts) === true ? { remoteControl: true } : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),
@@ -781,7 +815,9 @@ export async function runAgentCreate(
       boxName: opts.name ?? '',
       providerName,
       prompt: opts.initialPrompt,
-      agentArgs,
+      // The agent's setting-driven flags (`--remote-control`): the worker
+      // rebuilds config from the job, where they are not.
+      agentArgs: withSettingLaunchArgs(a, agentArgs, cfg),
       // `persistent` rides RESOLVED, not raw: the worker replays flags, and the
       // agent-surface default is not one of them.
       createOpts: {
@@ -830,6 +866,9 @@ export async function runAgentCreate(
    */
   let portlessEnabled: boolean | undefined;
   const offerSignIn = async (): Promise<void> => {
+    // A box on a named account signs in nothing here: the offer is for the
+    // default login, and accepting it would change that, not the account's.
+    if (await namesAccount()) return;
     // The cloud login runs in a throwaway DOCKER container to capture the token
     // to ~/.agentbox, so it needs a docker image — `box.image` on the cloud path
     // can be a snapshot ref that `docker build` rejects.
@@ -998,6 +1037,10 @@ export async function runAgentCreate(
           ...(typeof opts.image === 'string' ? { image: opts.image } : {}),
           ...(typeof opts.snapshot === 'string' ? { snapshot: opts.snapshot } : {}),
           ...(typeof opts.useBranch === 'string' ? { useBranch: opts.useBranch } : {}),
+          ...(opts.dangerouslySkipPermissions !== undefined
+            ? { dangerouslySkipPermissions: opts.dangerouslySkipPermissions }
+            : {}),
+          ...(explicitRemoteControl(opts) === true ? { remoteControl: true } : {}),
           ...(opts.withPlaywright !== undefined
             ? { withPlaywright: opts.withPlaywright === true }
             : {}),
@@ -1083,7 +1126,7 @@ export async function runAgentCreate(
           // a box that was created fine.
           await cloudAgentStartDetached({
             box: adopted,
-            binary: a.spec.binary,
+            binary: a.spec.id,
             sessionName,
             extraArgs: effectiveArgs,
           });
@@ -1095,7 +1138,7 @@ export async function runAgentCreate(
         }
         await cloudAgentAttach({
           box: adopted,
-          binary: a.spec.binary,
+          binary: a.spec.id,
           sessionName,
           mode: a.id,
           extraArgs: effectiveArgs,
@@ -1174,7 +1217,7 @@ export async function runAgentCreate(
           remoteHost,
         }),
       },
-      binary: a.spec.binary,
+      binary: a.spec.id,
       sessionName,
       mode: a.id,
       onCreated: (box) => recordCreate({ boxId: box.id }),
@@ -1348,6 +1391,9 @@ export async function runAgentCreate(
       effectiveArgs = buildPromptArgs(a.spec.wireId ?? a.id, createResyncWarning, effectiveArgs);
     }
 
+    if (opts.attach === false) {
+      await assertDockerUnattendedStartReady(a.id, result.record.container, result.record.name);
+    }
     s.message(`starting ${a.id} session`);
     await a.runtime.startSession({
       container: result.record.container,
@@ -1382,7 +1428,17 @@ export async function runAgentCreate(
       checkpointRef: effectiveCheckpointRef,
       attaching: opts.attach !== false,
     });
-    if (opts.attach === false) return;
+    if (opts.attach === false) {
+      const lines = await a.hooks
+        ?.afterDetachedStart?.(result.record, {
+          sessionName,
+          args: effectiveArgs,
+          progress: (line) => log.info(line),
+        })
+        .catch(() => undefined);
+      for (const line of lines ?? []) log.info(line);
+      return;
+    }
     await a.attachWrapped(
       result.record,
       sessionName,

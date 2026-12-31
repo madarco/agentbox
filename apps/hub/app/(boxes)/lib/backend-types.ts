@@ -3,6 +3,7 @@
 // stay out of it.
 import type { AgentId, BoxOwnerStamp, TenantFilter, TenantScope } from '@agentbox/core';
 import type { SwitchRequest, SwitchResult } from '../../(subscriptions)/lib/account-switch';
+import type { BoxSkillsStatus } from '../../(skills)/lib/skill-boxes';
 import type { TimelineMeta } from '../../(workspaces)/lib/backend-types';
 import type { HubState } from '../../../lib/boxes/types';
 import type { AddBoxAgentResult } from './box-agents';
@@ -212,6 +213,8 @@ export interface CreateBoxOpts {
   remoteHost?: string;
   /** Per-box `--no-dangerously-skip-permissions` opt-out. */
   dangerouslySkipPermissions?: boolean;
+  /** The submitter's own `--remote-control`, recorded on the box (`BoxRecord.remoteControl`). */
+  remoteControl?: boolean;
   sessionName?: string;
   /**
    * carry: entries the CLI resolved + approved on the host (`ResolvedCarryEntry[]`
@@ -837,6 +840,11 @@ export interface BoxesBackend {
   // store). null when the hub doesn't know the box; `{ claude: null }` when it
   // knows the box but no snapshot has been reported yet.
   getAgentState(id: string): Promise<AgentStateResult | null>;
+  /**
+   * The skill set the CONTROL BOX last served a box of its own that this hub
+   * also lists, or null (not such a box, no control box, or no answer).
+   */
+  controlBoxSkills(id: string): Promise<BoxSkillsStatus | null>;
   // Add an agent to an existing box: this hub records it and re-registers the
   // box with its own token, so `agents.list` hands the box that agent's units
   // (`agentbox openclaw <box>`; the box's ctl then runs `reload --agents`).

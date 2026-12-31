@@ -7,6 +7,7 @@ const fsMock = {
   writeFileSync: vi.fn(),
   mkdirSync: vi.fn(),
   rmSync: vi.fn(),
+  existsSync: vi.fn<(path: string) => boolean>(() => false),
 };
 vi.mock('node:fs', () => fsMock);
 
@@ -80,10 +81,22 @@ describe('a pointer only ever gets the shape its agent actually has', () => {
 
   it('records a session id for claude, and rejects a malformed one', () => {
     recordAgentSessionId('claude', '0f9c2a11-dead-beef-0000-000000000000');
-    expect(fsMock.writeFileSync).toHaveBeenCalledTimes(1);
+    // The pointer, then the never-removed `-tracked` marker (first time only).
+    expect(fsMock.writeFileSync.mock.calls.map((c) => c[0])).toEqual([
+      AGENT_SESSION_POINTERS.claude!.path,
+      `${AGENT_SESSION_POINTERS.claude!.path}-tracked`,
+    ]);
     // A malformed payload must not write junk we would later hand to --resume.
     recordAgentSessionId('claude', '../../etc/passwd');
-    expect(fsMock.writeFileSync).toHaveBeenCalledTimes(1);
+    expect(fsMock.writeFileSync).toHaveBeenCalledTimes(2);
+  });
+
+  it('writes the tracked marker only once', () => {
+    fsMock.existsSync.mockReturnValueOnce(true);
+    recordAgentSessionId('antigravity', '0f9c2a11-dead-beef-0000-000000000000');
+    expect(fsMock.writeFileSync.mock.calls.map((c) => c[0])).toEqual([
+      AGENT_SESSION_POINTERS.antigravity!.path,
+    ]);
   });
 
   it('does nothing at all for an agent with no pointer', () => {

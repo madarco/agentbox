@@ -87,6 +87,7 @@ import {
   runHostGh,
   type GhExecRpcParams,
 } from './gh.js';
+import { boxRemoteRefusal, isPlainBranchArg } from './git-argv.js';
 import { hubGitEnv, isGitHubCredentialError } from './github-credentials.js';
 import {
   boxBundleCommand,
@@ -2125,6 +2126,10 @@ async function runGitRpc(
       stderr: `failed to resolve branch in sandbox ${containerPath}: ${branchProbe.stderr || branch}`,
     };
   }
+  // The box's own answer, and it goes into the host's git argv below.
+  if (!isPlainBranchArg(branch)) {
+    return { exitCode: 64, stdout: '', stderr: `'${branch}' is not a branch name git can push\n` };
+  }
 
   // Host-only landing: copy the box's branch into the host's *local* repo
   // (no remote push, nothing published). This is the push flow's bundle
@@ -2208,6 +2213,12 @@ async function runGitRpc(
         /* best-effort */
       });
     }
+  }
+
+  const badRemote = await boxRemoteRefusal(hostRepoDir, params.remote);
+  if (badRemote) {
+    const op = action.method === 'git.push' ? 'push' : 'fetch';
+    return { exitCode: 64, stdout: '', stderr: `git ${op}: ${badRemote}\n` };
   }
 
   // Gate `git.push` (and only `git.push`) behind the same host-side confirm

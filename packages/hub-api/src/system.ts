@@ -36,7 +36,7 @@ const optionalBool = (field: string) =>
 const nonBlank = (s: string) => s.trim().length > 0;
 
 /** Agents a base can be baked with (mirrors @agentbox/core's bakeable agents). */
-export const BAKEABLE_AGENTS = ['claude', 'codex', 'opencode', 'pi'] as const;
+export const BAKEABLE_AGENTS = ['claude', 'codex', 'opencode', 'pi', 'antigravity'] as const;
 
 export { HOST_ALIAS_RE };
 /** A private key large enough to be one, small enough not to be an upload. */

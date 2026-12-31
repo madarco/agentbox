@@ -150,7 +150,6 @@ const HOST_LOCAL_OPT_KEYS = new Set([
   'gitPushMode',
   'remoteHost',
   'resync',
-  'dangerouslySkipPermissions',
   // A mode the hub resolves into a record itself (llm-accounts Phase 7).
   'llmProxy',
 ]);

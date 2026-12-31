@@ -22,7 +22,14 @@ let workspace: string;
 beforeEach(async () => {
   workspace = await mkdtemp(join(tmpdir(), 'agentbox-carry-chown-'));
   execaMock.mockReset();
-  execaMock.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+  // Exit 1 from the mountinfo probe: the destination is not a mount point.
+  execaMock.mockImplementation((_cmd: string, argv: string[]) =>
+    Promise.resolve({
+      exitCode: argv.includes('/proc/self/mountinfo') ? 1 : 0,
+      stdout: '',
+      stderr: '',
+    }),
+  );
   streamTarPipeMock.mockReset();
   streamTarPipeMock.mockResolvedValue([
     { exitCode: 0, stdout: '', stderr: '' },
@@ -58,6 +65,25 @@ function execArgvs(): string[][] {
  * otherwise untested (it needs a container), and it is where the uid-1000
  * hardcode lived.
  */
+describe('docker carry onto a mounted file', () => {
+  it('skips a destination agentbox bind-mounts (a box login file) instead of failing', async () => {
+    await writeFile(join(workspace, 'x'), 'hi');
+    execaMock.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
+    const lines: string[] = [];
+
+    const res = await copyCarryPathsToBox({
+      container: 'agentbox-test',
+      entries: [entry({ absDest: '~/.local/share/opencode/auth.json' })],
+      onLog: (l) => lines.push(l),
+    });
+    expect(res.errors).toEqual([]);
+    expect(res.copied).toBe(0);
+    expect(res.applied).toEqual([]);
+    expect(streamTarPipeMock).not.toHaveBeenCalled();
+    expect(lines.join('\n')).toContain('skipped');
+  });
+});
+
 describe('docker carry chown', () => {
   it('chowns to the box user by reference, with no numeric uid', async () => {
     await writeFile(join(workspace, 'x'), 'hi');

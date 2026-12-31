@@ -75,6 +75,7 @@ const contextFiles = [
   'packages/sandbox-docker/scripts/agentbox-codex-hooks.json',
   'packages/sandbox-docker/scripts/opencode-agentbox-plugin.js',
   'packages/sandbox-docker/scripts/pi-agentbox-extension.js',
+  'packages/sandbox-docker/scripts/antigravity-agentbox-state.cjs',
 ];
 
 let missing = 0;
@@ -184,6 +185,11 @@ const hetznerFiles = [
     false,
   ],
   ['packages/sandbox-docker/scripts/pi-agentbox-extension.js', 'pi-agentbox-extension.js', false],
+  [
+    'packages/sandbox-docker/scripts/antigravity-agentbox-state.cjs',
+    'antigravity-agentbox-state.cjs',
+    false,
+  ],
   ['apps/cli/share/agentbox-setup/SKILL.md', 'agentbox-setup-skill.md', false],
   ['apps/cli/share/agentbox-identity/SKILL.md', 'agentbox-identity-skill.md', false],
 ];
@@ -225,6 +231,11 @@ const sharedFiles = [
     false,
   ],
   ['packages/sandbox-docker/scripts/pi-agentbox-extension.js', 'pi-agentbox-extension.js', false],
+  [
+    'packages/sandbox-docker/scripts/antigravity-agentbox-state.cjs',
+    'antigravity-agentbox-state.cjs',
+    false,
+  ],
   ['apps/cli/share/agentbox-setup/SKILL.md', 'agentbox-setup-skill.md', false],
   ['apps/cli/share/agentbox-identity/SKILL.md', 'agentbox-identity-skill.md', false],
 ];
@@ -269,6 +280,11 @@ const digitaloceanFiles = [
     false,
   ],
   ['packages/sandbox-docker/scripts/pi-agentbox-extension.js', 'pi-agentbox-extension.js', false],
+  [
+    'packages/sandbox-docker/scripts/antigravity-agentbox-state.cjs',
+    'antigravity-agentbox-state.cjs',
+    false,
+  ],
   ['apps/cli/share/agentbox-setup/SKILL.md', 'agentbox-setup-skill.md', false],
   ['apps/cli/share/agentbox-identity/SKILL.md', 'agentbox-identity-skill.md', false],
 ];

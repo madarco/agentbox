@@ -57,7 +57,7 @@ export interface JobAgentPlan {
  * `agentSettings` and its `rebuildPluginNativeDeps` pre-step. Tracked in
  * `docs/plans/service-boxes-backlog.md`.
  */
-const QUEUE_LAUNCHABLE_KINDS = ['claude', 'codex', 'opencode', 'pi'];
+const QUEUE_LAUNCHABLE_KINDS = ['claude', 'codex', 'opencode', 'pi', 'antigravity'];
 
 /**
  * Resolve a queued job's agent, or throw naming what is missing.

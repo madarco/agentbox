@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { PRICED_MODEL_IDS } from './api-prices.js';
 
-export const AGENT_IDS = ['claude', 'codex', 'opencode', 'pi', 'openclaw', 'other'] as const;
+export const AGENT_IDS = [
+  'claude',
+  'codex',
+  'opencode',
+  'pi',
+  'antigravity',
+  'openclaw',
+  'other',
+] as const;
 export const PROVIDER_IDS = [
   'docker',
   'hetzner',
