@@ -404,6 +404,7 @@ reading them whole.
 
 ### Providers: Community providers
 
+- [Heaven](docs/heaven.md): Run your agents in Heaven sandboxes, a community provider with in-box Docker, a browser, public preview URLs and pause and resume that keeps memory
 - [islo](docs/islo.md): Run your agents on islo.dev microVMs — a community AgentBox provider plugin with pause/resume, public preview URLs, and fast async exec
 - [Sprites](docs/sprites.md): Run AgentBox agents in persistent, hardware-isolated Sprites environments through a community provider plugin
 - [Tenki](docs/tenki.md): Run your agents in Tenki Firecracker microVMs — a community AgentBox provider plugin with in-box Docker, public preview URLs, and free pause/resume
