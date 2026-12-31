@@ -71,6 +71,14 @@
       "created_at": "2026-12-08T19:51:17Z",
       "repoId": 1236599897,
       "pullRequestNo": 702
+    },
+    {
+      "name": "GuzmanPintos",
+      "id": 37162183,
+      "comment_id": 8249253388,
+      "created_at": "2026-12-31T08:48:26Z",
+      "repoId": 1236599897,
+      "pullRequestNo": 791
     }
   ]
 }
