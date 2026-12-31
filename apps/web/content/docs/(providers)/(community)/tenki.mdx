@@ -8,11 +8,11 @@ Run your agents in a [Tenki](https://tenki.cloud) sandbox, a Firecracker microVM
 Use it for one box with `--provider tenki`, or for the whole project with `box.provider: tenki` in [`agentbox.yaml`](/docs/agentbox-yaml). To compare, see the built-in [local-docker](/docs/local-docker), [hetzner](/docs/hetzner), [daytona](/docs/daytona), [vercel](/docs/vercel) and [e2b](/docs/e2b).
 
 <Callout type="info" title="Community provider">
-  Maintained outside AgentBox at [`LuxorLabs/tenki-agentbox-provider`](https://github.com/LuxorLabs/tenki-agentbox-provider) ([npm](https://www.npmjs.com/package/@tenkicloud/agentbox-provider)). Report bugs at the [issue tracker](https://github.com/LuxorLabs/tenki-agentbox-provider/issues).
+  Maintained outside AgentBox at [`LuxorLabs/luxor-agentbox-provider`](https://github.com/LuxorLabs/luxor-agentbox-provider) ([npm](https://www.npmjs.com/package/@tenkicloud/agentbox-provider)). Report bugs at the [issue tracker](https://github.com/LuxorLabs/luxor-agentbox-provider/issues).
 </Callout>
 
-<Callout type="warn" title="Needs AgentBox 0.29.2 or earlier for now">
-  The published plugin targets provider SDK v2, and AgentBox 0.30.0 accepts only v4, so `agentbox plugin add` refuses it. Stay on AgentBox 0.29.2 to use tenki until a v4 build is out. `agentbox self-update` then picks it up. Track it at the [issue tracker](https://github.com/LuxorLabs/tenki-agentbox-provider/issues).
+<Callout type="info" title="Needs AgentBox 0.31.4 or later">
+  Plugin 0.4.0 targets provider SDK v4. On an older AgentBox, run `agentbox self-update` first.
 </Callout>
 
 ## Install
@@ -99,7 +99,7 @@ Tenki uses the generic keys:
 Keep these in mind on Tenki:
 
 - **No live stats**: `agentbox top` and `dashboard` show no usage numbers for cloud boxes.
-- **No `prune`**: clean up leftover sessions in the Tenki dashboard.
+- **Leftover boxes**: `agentbox prune --provider tenki` lists sandboxes that no box record owns and offers to delete them.
 - **No privileged ports**: the web proxy runs on 8080, and `agentbox url` uses it.
 - **Push through the relay**: run `agentbox-ctl git push` in the box. See [sync-and-git](/docs/sync-and-git).
 
