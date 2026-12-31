@@ -12,7 +12,7 @@ import {
   type ProjectNameSource,
 } from '@agentbox/config';
 import { loadQueue, repoProjectKey, type RelayServerHandle } from '@agentbox/relay';
-import { readAccounts } from '@agentbox/sandbox-core';
+import { readAccounts, STATE_FILE } from '@agentbox/sandbox-core';
 import { listBoxes, type ListedBox } from '@agentbox/sandbox-docker';
 import { listApprovals } from '../../(approvals)/lib/approvals';
 import { createProjectCustodySlugs } from '../../(projects)/lib/project-custody';
@@ -31,6 +31,7 @@ import { accountsInfoOf, subscriptionsOf } from '../../(subscriptions)/lib/accou
 import { listProviders, withRemoteProviders } from '../../(system)/lib/provider-list';
 import type { HubBackend } from '../../../lib/boxes/backend-types';
 import { createSharedRead } from '../../../lib/shared-read';
+import { fileStamp } from '../../../lib/stamped-cache';
 import type { Box, BoxTaskSummary, HubState, User } from '../../../lib/boxes/types';
 import { providerForBox } from './box-access';
 import { createBoxPrLookup } from './box-prs';
@@ -439,7 +440,9 @@ export function createDashboardState(deps: {
   // status plugin: dozens of callers on one PC), and one computation spawns git,
   // tmux and docker probes. Callers within a moment of each other share one; a
   // hub change notification (a box's status, an approval, a lifecycle op) makes
-  // the next caller compute again. `?live=1` always computes.
+  // the next caller compute again, and so does a write to the box state file: the
+  // CLI records a box there itself, and must find it listed the moment it exits.
+  // `?live=1` always computes.
   const shared = createSharedRead<Omit<HubState, 'authMode'>>(SHARED_STATE_MAX_AGE_MS);
   let subscribed = false;
   // A REST write (Next's route bundle, a separate module graph) clears it through here.
@@ -455,7 +458,8 @@ export function createDashboardState(deps: {
       const key =
         typeof tenant === 'string' ? tenant : `${tenant.organizationId}/${tenant.teamId ?? ''}`;
       // Each caller gets its own copy: callers decorate the rows they return.
-      return structuredClone(await shared.read(key, () => computeData(opts)));
+      const stamp = await fileStamp(STATE_FILE);
+      return structuredClone(await shared.read(key, () => computeData(opts), stamp));
     },
   };
 }

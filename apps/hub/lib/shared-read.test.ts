@@ -58,6 +58,17 @@ describe('createSharedRead', () => {
     expect(await shared.read('k', async () => 3)).toBe(2);
   });
 
+  it('computes again under a new stamp, even when the old one is still running', async () => {
+    const shared = createSharedRead<number>(1000);
+    const d = deferred<number>();
+    const old = shared.read('k', () => d.promise, 'before');
+    const fresh = shared.read('k', async () => 2, 'after');
+    d.resolve(1);
+    expect(await old).toBe(1);
+    expect(await fresh).toBe(2);
+    expect(await shared.read('k', async () => 3, 'after')).toBe(2);
+  });
+
   it('does not keep a failed computation', async () => {
     const shared = createSharedRead<number>(1000);
     await expect(shared.read('k', () => Promise.reject(new Error('x')))).rejects.toThrow('x');
