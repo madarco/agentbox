@@ -43,7 +43,7 @@ import { agentCommand } from './commands/agent.js';
 import { appCommand } from './commands/app.js';
 import { attachCommand } from './commands/attach.js';
 import { agentCommands, hiddenAgentCommandIds } from './agents/commands.js';
-import { agentIds, benchLabEnabled } from '@agentbox/sandbox-core';
+import { benchLabEnabled } from '@agentbox/sandbox-core';
 import { checkpointCommand } from './commands/checkpoint.js';
 import { credentialsCommand } from './commands/credentials.js';
 import { instructionsCommand } from './commands/instructions.js';
@@ -126,7 +126,7 @@ import { unpauseCommand } from './commands/unpause.js';
 import { updateCommand } from './commands/update.js';
 import { urlCommand } from './commands/url.js';
 import { waitCommand } from './commands/wait.js';
-import { rewriteProviderPrefix } from './provider/argv-prefix.js';
+import { agentAliases, rewriteProviderPrefix, sugaredCommands } from './provider/argv-prefix.js';
 import { installConfigWarningSink } from './lib/config-warnings.js';
 import { guardDefaultSubcommands } from './lib/unknown-subcommand.js';
 import { installHubOption, splitHubFlag, withHubArgs } from './lib/hub-flag.js';
@@ -381,10 +381,11 @@ const FIRST_RUN_EXEMPT = new Set([
 // command instead (`list`, `config`, …), and both updates are always reported by
 // the passive one-line nudge, which never blocks.
 const UPDATE_PROMPT_EXEMPT = new Set([
-  'create',
-  // Every agent command — derived, so a new agent is exempt from day one rather
-  // than getting an update prompt in the middle of its first launch.
-  ...agentIds(),
+  // `create` and every agent command, short names included — derived, so a new
+  // agent is exempt from day one rather than getting an update prompt in the
+  // middle of its first launch.
+  ...sugaredCommands(),
+  ...agentAliases(),
   'shell',
   'sh',
   'attach',

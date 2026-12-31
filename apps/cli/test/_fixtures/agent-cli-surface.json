@@ -1,7 +1,9 @@
 {
   "antigravity": {
     "name": "antigravity",
-    "aliases": [],
+    "aliases": [
+      "agy"
+    ],
     "description": "Create a sandboxed box and launch Antigravity in a detachable tmux session",
     "arguments": [
       {
@@ -581,7 +583,9 @@
   },
   "claude": {
     "name": "claude",
-    "aliases": [],
+    "aliases": [
+      "claude-code"
+    ],
     "description": "Create a sandboxed box and launch Claude Code in a detachable tmux session",
     "arguments": [
       {
