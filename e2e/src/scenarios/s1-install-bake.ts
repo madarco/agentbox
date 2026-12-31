@@ -107,6 +107,9 @@ async function wizard(ctx: Ctx): Promise<void> {
       async () => {
         const s = await pty.screen().catch(() => 'EXITED');
         if (/menu-bar app/.test(s)) return 'offer';
+        // An app at least as new as the published one gets no offer: the wizard goes
+        // straight to its outro.
+        if (/Setup complete|star it on GitHub/.test(s)) return 'no-offer';
         if (!pathAnswered && /Keep agentbox on PATH/.test(s)) {
           pathAnswered = true;
           await shot('2-path');
