@@ -63,6 +63,13 @@ describe('per-agent dispatch table', () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
+  it('every alias in the registry works as a command name', () => {
+    for (const spec of AGENT_SYNC_SPECS) {
+      expect(agentCommandEntry(spec.id)!.command.aliases()).toEqual([...spec.aliases]);
+    }
+    expect(agentCommandEntry('antigravity')!.command.aliases()).toContain('agy');
+  });
+
   it('an unknown agent gets no entry rather than someone else’s', () => {
     expect(agentCommandEntry('gemini')).toBeUndefined();
   });

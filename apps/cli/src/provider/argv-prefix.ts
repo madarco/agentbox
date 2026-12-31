@@ -22,7 +22,7 @@
  * host back out of it (see `./spec.ts`). It is NOT expanded to `--remote-host`
  * here, so that the last-one-wins property above still holds for the whole spec.
  */
-import { agentIds } from '@agentbox/sandbox-core';
+import { AGENT_SYNC_SPECS, agentIds } from '@agentbox/sandbox-core';
 import { isKnownProvider } from './registry.js';
 
 /**
@@ -35,8 +35,13 @@ export function sugaredCommands(): string[] {
   return ['create', ...agentIds()];
 }
 
+/** The agents' short names (`agy`): accepted like the ids, but not listed. */
+export function agentAliases(): string[] {
+  return AGENT_SYNC_SPECS.flatMap((s) => [...s.aliases]);
+}
+
 function isSugared(name: string): boolean {
-  return sugaredCommands().includes(name);
+  return sugaredCommands().includes(name) || agentAliases().includes(name);
 }
 
 export function rewriteProviderPrefix(argv: readonly string[]): string[] {

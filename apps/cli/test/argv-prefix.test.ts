@@ -25,6 +25,12 @@ describe('rewriteProviderPrefix', () => {
     }
   });
 
+  it('rewrites an agent short name', () => {
+    expect(rewriteProviderPrefix(argv('hetzner', 'agy', '-n', 'foo'))).toEqual(
+      argv('agy', '--provider', 'hetzner', '-n', 'foo'),
+    );
+  });
+
   it('leaves existing provider-group subcommands alone', () => {
     // daytona credential management
     expect(rewriteProviderPrefix(argv('daytona', 'login'))).toEqual(argv('daytona', 'login'));

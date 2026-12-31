@@ -79,6 +79,11 @@ const AGENT_COMMANDS: Record<string, AgentCommandEntry> = {
   ...serviceAgentEntries(),
 };
 
+// The registry row is the one place an agent's short names are declared.
+for (const spec of AGENT_SYNC_SPECS) {
+  if (spec.aliases.length > 0) AGENT_COMMANDS[spec.id]?.command.aliases([...spec.aliases]);
+}
+
 /** Agent ids with a command in this build. */
 export function agentCommandIds(): string[] {
   return Object.keys(AGENT_COMMANDS);

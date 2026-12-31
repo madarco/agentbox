@@ -80,7 +80,7 @@ Codex, OpenCode and Pi follow the identical flow — `agentbox codex` / `agentbo
 agentbox codex                        # OpenAI Codex in a box
 agentbox opencode                     # OpenCode in a box
 agentbox pi                           # Pi in a box
-agentbox antigravity                  # Antigravity (agy) in a box
+agentbox antigravity                  # Antigravity in a box; `agentbox agy` is the same
 agentbox dashboard                    # switch between running boxes/agents
 ```
 
